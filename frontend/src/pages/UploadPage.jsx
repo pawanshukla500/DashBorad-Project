@@ -387,7 +387,7 @@ export default function UploadPage() {
     <div className="space-y-5 max-w-5xl">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold text-ink">Upload Data</h1>
+          <h1 className="font-display text-headline-lg font-semibold text-ink">Upload Data</h1>
           <p className="text-sm text-secondary mt-1">Guided recon checklist — upload files in order for accurate dashboards</p>
         </div>
       </div>
@@ -399,7 +399,7 @@ export default function UploadPage() {
             <h2 className="text-sm font-semibold text-ink">
               {marketplace === 'amazon' ? 'Amazon' : 'Flipkart'} recon health
             </h2>
-            <div className="flex gap-3 text-[11px] text-secondary flex-wrap">
+            <div className="flex gap-3 text-2xs text-secondary flex-wrap">
               <span><b className="text-ink">{(linkage.orders || 0).toLocaleString()}</b> orders</span>
               <span><b className="text-emerald-700">{linkage.settledPct ?? 0}%</b> settled</span>
               <span><b className="text-ink">{linkage.returnsMatchedPct ?? 0}%</b> returns matched</span>
@@ -420,11 +420,11 @@ export default function UploadPage() {
                 <li key={step.key}
                   className={`rounded-lg border px-3 py-2 text-xs ${done ? 'border-emerald-200 bg-emerald-50' : 'border-slate-150 bg-surface-container-low'}`}>
                   <div className="flex items-center gap-2">
-                    <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${done ? 'bg-emerald-600 text-white' : 'bg-surface-container-high text-secondary'}`}>
+                    <span className={`w-5 h-5 rounded-full flex items-center justify-center text-2xs font-bold ${done ? 'bg-emerald-600 text-white' : 'bg-surface-container-high text-secondary'}`}>
                       {done ? '✓' : i + 1}
                     </span>
                     <span className="font-semibold text-ink">{step.label}</span>
-                    {step.required && !done && <span className="text-[9px] text-amber-600 font-bold ml-auto">REQ</span>}
+                    {step.required && !done && <span className="text-2xs text-amber-600 font-bold ml-auto">REQ</span>}
                   </div>
                 </li>
               );
@@ -441,7 +441,7 @@ export default function UploadPage() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         <div className="bg-surface rounded-xl border border-border p-5 shadow-sm">
           <h2 className="text-sm font-semibold text-ink mb-4 flex items-center gap-2">
-            <span className="w-5 h-5 rounded-full bg-surface-container text-secondary flex items-center justify-center text-[10px]">1</span>
+            <span className="w-5 h-5 rounded-full bg-surface-container text-secondary flex items-center justify-center text-2xs">1</span>
             Select Dataset Type
           </h2>
           <div className="flex flex-wrap gap-2">
@@ -451,7 +451,7 @@ export default function UploadPage() {
                 selectSource(source);
               }}
                 disabled={uploading}
-                className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all border disabled:cursor-not-allowed disabled:opacity-50 ${
+                className={`px-4 py-2 rounded-lg text-sm font-semibold transition border disabled:cursor-not-allowed disabled:opacity-50 ${
                   marketplace === source.marketplace && sellerAccount === source.sellerAccount
                     ? source.active
                     : 'bg-surface border-border text-secondary hover:bg-surface-container-low hover:border-border'
@@ -464,7 +464,7 @@ export default function UploadPage() {
           <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2">
             {dataTypesForMarketplace(marketplace).map(dt => (
               <button key={dt.key} onClick={() => handleDataTypeChange(dt.key)} disabled={uploading}
-                className={`px-3 py-2.5 rounded-lg text-xs font-semibold text-left transition-all border disabled:cursor-not-allowed disabled:opacity-50 ${
+                className={`px-3 py-2.5 rounded-lg text-xs font-semibold text-left transition border disabled:cursor-not-allowed disabled:opacity-50 ${
                   dataType === dt.key 
                     ? 'bg-primary text-white border-primary shadow-md' 
                     : 'bg-surface border-border text-secondary hover:border-border hover:bg-surface-container-low'
@@ -612,7 +612,7 @@ function PreflightSummary({ preflight, file }) {
               {preflight.required != null ? ` · ${preflight.mapped}/${preflight.required} columns mapped` : ''}
             </p>
           </div>
-          <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ${
+          <span className={`rounded-full px-2.5 py-1 text-2xs font-bold uppercase ${
             ready ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
           }`}>
             {ready ? 'Ready' : `${preflight.errors.length} error${preflight.errors.length === 1 ? '' : 's'}`}
@@ -679,7 +679,7 @@ function ColumnMapper({ file, uploading, progress, error, onUpload, onReset }) {
           </div>
           <div className="w-full h-2 bg-primary-container rounded-full overflow-hidden">
             <div
-              className="h-2 bg-primary rounded-full transition-all duration-300"
+              className="h-2 bg-primary rounded-full transition-[width] duration-300"
               style={{ width: progress.percent != null ? `${progress.percent}%` : '15%' }}
             />
           </div>
@@ -757,7 +757,7 @@ function UploadProgressBar({ progress, className = '' }) {
         <span className="text-xs text-on-primary-container font-bold tabular-nums">{pct != null ? `${pct}%` : 'Working…'}</span>
       </div>
       <div className="w-full h-2 bg-surface rounded-full overflow-hidden">
-        <div className="h-2 bg-primary rounded-full transition-all duration-300" style={{ width: pct != null ? `${pct}%` : '15%' }} />
+        <div className="h-2 bg-primary rounded-full transition-[width] duration-300" style={{ width: pct != null ? `${pct}%` : '15%' }} />
       </div>
     </div>
   );
@@ -788,7 +788,7 @@ function MeeshoSettlementReady({ file, uploading, progress, error, onUpload, onR
           <span className="font-medium text-secondary">{file?.name}</span>
         </div>
       </div>
-      <div className="mt-6 mb-8 text-center bg-gray-50 rounded-xl p-8 border border-gray-100">
+      <div className="mt-6 mb-8 text-center bg-surface-container-low rounded-xl p-8 border border-border">
         <h3 className="text-sm font-bold text-ink">Meesho Payments File</h3>
         <p className="text-xs text-secondary max-w-md mx-auto mt-1">
           This file will be parsed and loaded directly. The backend automatically extracts Order Payments, Ads Cost, and Referrals. No manual column mapping required.
@@ -800,9 +800,9 @@ function MeeshoSettlementReady({ file, uploading, progress, error, onUpload, onR
           <span>{error}</span>
         </div>
       )}
-      <div className="flex items-center justify-between mt-6 pt-5 border-t border-gray-100">
+      <div className="flex items-center justify-between mt-6 pt-5 border-t border-border">
         <button onClick={onReset} disabled={uploading} className="px-4 py-2 text-sm font-medium text-secondary hover:text-ink transition-colors disabled:opacity-40">Back</button>
-        <button onClick={() => onUpload('')} className="px-5 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors shadow-sm">
+        <button onClick={() => onUpload('')} className="px-5 py-2 text-sm font-medium text-on-primary bg-primary rounded-lg hover:bg-indigo-dark transition-colors shadow-sm">
           {error ? 'Retry Payment File' : 'Process Payment File'}
         </button>
       </div>
@@ -923,11 +923,11 @@ function FkSettlementReady({ file, uploading, progress, error, onUpload, onReset
       {/* Sheet table */}
       <div className="rounded-xl border border-border overflow-hidden mb-4">
         <div className="bg-surface-container-low border-b border-border px-4 py-2.5 grid grid-cols-[1fr_1fr_auto]">
-          <p className="text-[11px] font-semibold text-secondary uppercase tracking-wide">Sheet</p>
-          <p className="text-[11px] font-semibold text-secondary uppercase tracking-wide">What gets saved</p>
-          <p className="text-[11px] font-semibold text-secondary uppercase tracking-wide w-16 text-right">Action</p>
+          <p className="text-2xs font-semibold text-secondary uppercase tracking-wide">Sheet</p>
+          <p className="text-2xs font-semibold text-secondary uppercase tracking-wide">What gets saved</p>
+          <p className="text-2xs font-semibold text-secondary uppercase tracking-wide w-16 text-right">Action</p>
         </div>
-        <div className="divide-y divide-slate-50">
+        <div className="divide-y divide-border">
           {SHEETS.map(s => {
             const isThisUploading = isUploading && activeSheet === s.key;
             return (
@@ -943,7 +943,7 @@ function FkSettlementReady({ file, uploading, progress, error, onUpload, onReset
                 <button
                   onClick={() => handleSheet(s.key)}
                   disabled={isUploading}
-                  className="w-16 text-right text-[11px] font-semibold text-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="w-16 text-right text-2xs font-semibold text-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   {isThisUploading ? 'Uploading…' : 'Upload'}
                 </button>
@@ -968,7 +968,7 @@ function FkSettlementReady({ file, uploading, progress, error, onUpload, onReset
         <div className="mb-4 px-4 py-3 bg-primary-container border border-primary rounded-xl">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-semibold text-primary">
-              {currentLabel && <span className="text-indigo-400 mr-1">[{currentLabel}]</span>}
+              {currentLabel && <span className="text-primary/70 mr-1">[{currentLabel}]</span>}
               {progress.sheet}
             </span>
             <span className="text-xs text-primary">
@@ -979,7 +979,7 @@ function FkSettlementReady({ file, uploading, progress, error, onUpload, onReset
           </div>
           <div className="w-full h-2 bg-primary-container rounded-full overflow-hidden">
             <div
-              className="h-2 bg-primary rounded-full transition-all duration-300"
+              className="h-2 bg-primary rounded-full transition-[width] duration-300"
               style={{ width: progress.sheetTotal > 0 ? `${Math.min(100, (progress.sheetDone / progress.sheetTotal) * 100)}%` : '15%' }}
             />
           </div>
@@ -1044,7 +1044,7 @@ function RemarkBox({ logId, onSaved }) {
   return (
     <div className="w-full max-w-lg space-y-2">
       <p className="text-xs font-semibold text-secondary">Add a remark for this upload (optional)</p>
-      <p className="text-[11px] text-outline">e.g. "March 2026 orders batch" — shown in history until next upload of same type</p>
+      <p className="text-2xs text-outline">e.g. "March 2026 orders batch" — shown in history until next upload of same type</p>
       <div className="flex gap-2">
         <input
           type="text"
@@ -1095,7 +1095,7 @@ function ResultPanel({ result, dataType, marketplace, sellerAccount, onReset, on
             const r = results[key];
             if (!r) return null;
             return (
-              <div key={key} className="flex items-center justify-between px-4 py-2.5 border-b border-slate-50 last:border-0">
+              <div key={key} className="flex items-center justify-between px-4 py-2.5 border-b border-border last:border-0">
                 <span className="text-sm font-medium text-ink">{label}</span>
                 <div className="flex gap-4 text-xs">
                   <span className="text-emerald-700 font-semibold">{(r.inserted||0).toLocaleString()} saved</span>
@@ -1110,7 +1110,7 @@ function ResultPanel({ result, dataType, marketplace, sellerAccount, onReset, on
             <p className="text-sm font-semibold text-amber-800 mb-1">⚠️ New columns detected</p>
             <div className="flex flex-wrap gap-1 mt-1">
               {newColumnsFound.map(c => (
-                <span key={c} className="text-[10px] font-mono bg-amber-100 text-amber-800 px-2 py-0.5 rounded">{c}</span>
+                <span key={c} className="text-2xs font-mono bg-amber-100 text-amber-800 px-2 py-0.5 rounded">{c}</span>
               ))}
             </div>
           </div>
@@ -1156,7 +1156,7 @@ function ResultPanel({ result, dataType, marketplace, sellerAccount, onReset, on
           </p>
           <div className="flex flex-wrap gap-1 mt-2">
             {result.newFCs.map(c => (
-              <span key={c} className="text-[10px] font-mono bg-amber-100 text-amber-800 px-2 py-0.5 rounded border border-amber-300">{c}</span>
+              <span key={c} className="text-2xs font-mono bg-amber-100 text-amber-800 px-2 py-0.5 rounded border border-amber-300">{c}</span>
             ))}
           </div>
         </div>
@@ -1244,11 +1244,11 @@ function SkippedRowsPanel({ logId, total, compact = false }) {
         </div>
         <div className="flex items-center gap-2">
           <button onClick={downloadAll}
-            className="text-[11px] font-semibold text-primary hover:text-primary border border-primary bg-surface px-2.5 py-1 rounded-lg">
+            className="text-2xs font-semibold text-primary hover:text-primary border border-primary bg-surface px-2.5 py-1 rounded-lg">
             Download
           </button>
           <button onClick={toggle}
-            className="text-[11px] font-semibold text-amber-700 border border-amber-200 bg-surface px-2.5 py-1 rounded-lg">
+            className="text-2xs font-semibold text-amber-700 border border-amber-200 bg-surface px-2.5 py-1 rounded-lg">
             {open ? 'Hide' : 'View'}
           </button>
         </div>
@@ -1269,7 +1269,7 @@ function SkippedRowsPanel({ logId, total, compact = false }) {
                       {cols.map(c => <th key={c} className="px-3 py-2 font-semibold text-secondary whitespace-nowrap">{c}</th>)}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-border">
                     {rows.map(r => (
                       <tr key={r.rowNum} className="hover:bg-amber-50/40">
                         <td className="px-3 py-1.5 text-secondary">{r.rowNum}</td>
@@ -1306,8 +1306,8 @@ function DateFormatSummary({ formats }) {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         {rows.map(([field, info]) => (
           <div key={field} className="bg-surface border border-border rounded-lg px-3 py-2">
-            <p className="text-[11px] font-semibold text-secondary">{field}</p>
-            <p className="text-[10px] text-outline mt-0.5">
+            <p className="text-2xs font-semibold text-secondary">{field}</p>
+            <p className="text-2xs text-outline mt-0.5">
               {info.format || 'Auto'} from "{String(info.sample)}" ({info.source})
             </p>
           </div>
@@ -1376,14 +1376,14 @@ function DbBanner({ configured, counts, lastUploads, fkSettlementPeriod }) {
             : null;
           return (
             <div key={key} className="bg-surface rounded-xl border border-emerald-100 px-3 py-2.5">
-              <p className="text-[10px] font-semibold text-secondary uppercase tracking-widest">{label}</p>
+              <p className="text-2xs font-semibold text-secondary uppercase tracking-widest">{label}</p>
               <p className="text-lg font-bold text-ink mt-0.5">{(count || 0).toLocaleString()}</p>
               {fkPeriodStr && (
-                <p className="text-[10px] text-primary font-semibold mt-0.5">{fkPeriodStr}</p>
+                <p className="text-2xs text-primary font-semibold mt-0.5">{fkPeriodStr}</p>
               )}
               {lastUp
-                ? <p className="text-[10px] text-outline mt-0.5">Last upload: {fmtDate(lastUp)}</p>
-                : <p className="text-[10px] text-outline mt-0.5">Not uploaded yet</p>
+                ? <p className="text-2xs text-outline mt-0.5">Last upload: {fmtDate(lastUp)}</p>
+                : <p className="text-2xs text-outline mt-0.5">Not uploaded yet</p>
               }
             </div>
           );
@@ -1419,7 +1419,7 @@ function SetupGuide() {
             On the VPS, let the API reach PostgreSQL through the Docker network. Do not open PostgreSQL to the public internet for production traffic.
           </GuideStep>
           <GuideStep n={3} title="Add credentials to backend/.env">
-            <div className="mt-1.5 bg-primary rounded-lg p-3 font-mono text-[11px] text-green-400 space-y-0.5">
+            <div className="mt-1.5 bg-primary rounded-lg p-3 font-mono text-2xs text-green-400 space-y-0.5">
               <p>DATABASE_URL=<span className="text-yellow-300">postgresql://user:password@postgres:5432/paymentapp</span></p>
               <p>DATABASE_ENGINE=<span className="text-yellow-300">postgresql</span></p>
               <p>PG_SSL=<span className="text-yellow-300">false</span></p>
@@ -1437,7 +1437,7 @@ function SetupGuide() {
 function GuideStep({ n, title, children }) {
   return (
     <div className="flex gap-3">
-      <span className="w-6 h-6 rounded-full bg-primary-container text-primary text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">{n}</span>
+      <span className="w-6 h-6 rounded-full bg-primary-container text-primary text-2xs font-bold flex items-center justify-center shrink-0 mt-0.5">{n}</span>
       <div>
         <p className="text-sm font-semibold text-ink">{title}</p>
         <div className="text-xs text-secondary mt-0.5 leading-relaxed">{children}</div>
@@ -1467,9 +1467,9 @@ function DbUtilities() {
   }
 
   return (
-    <div className="bg-surface rounded-2xl border border-border divide-y divide-slate-100">
+    <div className="bg-surface rounded-2xl border border-border divide-y divide-border">
       <div className="px-6 py-4 flex items-center gap-2">
-        <span className="w-5 h-5 rounded-full bg-primary text-white text-[10px] font-bold flex items-center justify-center shrink-0">⚙️</span>
+        <span className="w-5 h-5 rounded-full bg-primary text-white text-2xs font-bold flex items-center justify-center shrink-0">⚙️</span>
         <span className="text-xs font-semibold text-secondary uppercase tracking-widest">DB Utilities</span>
       </div>
       <div className="px-6 py-5 flex flex-wrap items-center gap-5">
@@ -1489,7 +1489,7 @@ function DbUtilities() {
           <button
             onClick={handlePush}
             disabled={pushState === 'loading'}
-            className={`shrink-0 flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+            className={`shrink-0 flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition ${
               pushState === 'success' ? 'bg-emerald-600 text-white' :
               pushState === 'error'   ? 'bg-rose-600 text-white' :
               pushState === 'loading' ? 'bg-surface-container-highest text-secondary cursor-not-allowed' :
@@ -1663,11 +1663,11 @@ function UploadHistory({ logs, counts = {}, onRemarkSaved, activeTab, marketplac
       <div className="px-5 py-4 border-b border-border flex items-center justify-between">
         <div>
           <h3 className="text-sm font-semibold text-ink">Upload Status Board</h3>
-          <p className="text-[11px] text-outline mt-0.5">Latest upload per data type — click the trash icon to clear and re-upload</p>
+          <p className="text-2xs text-outline mt-0.5">Latest upload per data type — click the trash icon to clear and re-upload</p>
         </div>
-        <span className="text-[10px] text-outline">{cards.length} active {cards.length === 1 ? 'dataset' : 'datasets'}</span>
+        <span className="text-2xs text-outline">{cards.length} active {cards.length === 1 ? 'dataset' : 'datasets'}</span>
       </div>
-      <div className="divide-y divide-slate-50">
+      <div className="divide-y divide-border">
         {cards.map(log => {
           const mpId = (log.marketplace || 'flipkart').toLowerCase();
           const isOk = log.status === 'ok';
@@ -1681,18 +1681,18 @@ function UploadHistory({ logs, counts = {}, onRemarkSaved, activeTab, marketplac
               {/* Left: type + meta */}
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full capitalize ${MP_BADGE[mpId] || 'bg-surface-container text-secondary'}`}>{mpId}</span>
+                  <span className={`text-2xs font-bold px-2 py-0.5 rounded-full capitalize ${MP_BADGE[mpId] || 'bg-surface-container text-secondary'}`}>{mpId}</span>
                   <span className="text-sm font-semibold text-ink">{typeLabel}</span>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isOk ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
+                  <span className={`text-2xs font-bold px-2 py-0.5 rounded-full ${isOk ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
                     {isOk ? '✅ OK' : '❌ Error'}
                   </span>
                   {liveCount != null && (
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-surface-container text-secondary" title="Live row count in database">
+                    <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-surface-container text-secondary" title="Live row count in database">
                       DB: {liveCount.toLocaleString('en-IN')} rows
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-3 mt-1 text-[11px] text-secondary flex-wrap">
+                <div className="flex items-center gap-3 mt-1 text-2xs text-secondary flex-wrap">
                   <span>{dtStr}</span>
                   <span>·</span>
                   <span title={log.filename} className="max-w-[200px] truncate">
@@ -1736,10 +1736,10 @@ function UploadHistory({ logs, counts = {}, onRemarkSaved, activeTab, marketplac
                     <div className="flex items-center gap-2">
                       {log.remark
                         ? <span className="text-xs text-secondary italic">"{log.remark}"</span>
-                        : <span className="text-[11px] text-outline">No remark — add one to track this batch</span>
+                        : <span className="text-2xs text-outline">No remark — add one to track this batch</span>
                       }
                       <button onClick={() => startEdit(log)}
-                        className="flex items-center gap-1 text-[10px] text-primary hover:text-primary font-semibold px-1.5 py-0.5 rounded hover:bg-primary-container/40 transition-colors">
+                        className="flex items-center gap-1 text-2xs text-primary hover:text-primary font-semibold px-1.5 py-0.5 rounded hover:bg-primary-container/40 transition-colors">
                         <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                           <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
                         </svg>
@@ -1754,9 +1754,9 @@ function UploadHistory({ logs, counts = {}, onRemarkSaved, activeTab, marketplac
               <div className="flex items-center gap-4 shrink-0">
                 {isOk && (
                   <div className="flex gap-4 text-center">
-                    <div><p className="text-base font-bold text-emerald-700">{(log.rows_inserted||0).toLocaleString()}</p><p className="text-[10px] text-outline">Processed</p></div>
-                    <div><p className="text-base font-bold text-primary">{(log.rows_updated||0).toLocaleString()}</p><p className="text-[10px] text-outline">Updated</p></div>
-                    <div><p className="text-base font-bold text-outline">{(log.rows_skipped||0).toLocaleString()}</p><p className="text-[10px] text-outline">Skipped</p></div>
+                    <div><p className="text-base font-bold text-emerald-700">{(log.rows_inserted||0).toLocaleString()}</p><p className="text-2xs text-outline">Processed</p></div>
+                    <div><p className="text-base font-bold text-primary">{(log.rows_updated||0).toLocaleString()}</p><p className="text-2xs text-outline">Updated</p></div>
+                    <div><p className="text-base font-bold text-outline">{(log.rows_skipped||0).toLocaleString()}</p><p className="text-2xs text-outline">Skipped</p></div>
                   </div>
                 )}
                 <button
@@ -1817,7 +1817,7 @@ function DataCoveragePanel({ coverage = {}, marketplace, sellerAccount, onRefres
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold text-sky-900">Current data coverage</h3>
-          <p className="mt-0.5 text-[11px] text-sky-700">Business dates currently stored in the database — use this to know data is updated through which date.</p>
+          <p className="mt-0.5 text-2xs text-sky-700">Business dates currently stored in the database — use this to know data is updated through which date.</p>
         </div>
         <button
           type="button"
@@ -1834,10 +1834,10 @@ function DataCoveragePanel({ coverage = {}, marketplace, sellerAccount, onRefres
           const start = fmtDate(period?.periodStart);
           return (
             <div key={key} className="rounded-lg border border-sky-100 bg-surface px-3 py-2.5">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-secondary">{label}</p>
+              <p className="text-2xs font-semibold uppercase tracking-wide text-secondary">{label}</p>
               {through ? <>
                 <p className="mt-1 text-sm font-bold text-ink">Updated through {through}</p>
-                <p className="mt-0.5 text-[10px] text-secondary">Range: {start || through} → {through}</p>
+                <p className="mt-0.5 text-2xs text-secondary">Range: {start || through} → {through}</p>
               </> : <p className="mt-1 text-xs text-outline">No business date has been imported yet</p>}
             </div>
           );
@@ -1930,7 +1930,7 @@ function UploadLog({ refreshToken, onRefresh }) {
         >
         <div>
           <h3 className="text-sm font-semibold text-ink">All upload history</h3>
-          <p className="text-[11px] text-outline mt-0.5">Every file attempt, including cleared datasets, across all marketplaces — {pageInfo.total.toLocaleString()} records</p>
+          <p className="text-2xs text-outline mt-0.5">Every file attempt, including cleared datasets, across all marketplaces — {pageInfo.total.toLocaleString()} records</p>
         </div>
         <svg className={`w-4 h-4 text-outline transition-transform ${open ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
@@ -1977,18 +1977,18 @@ function UploadLog({ refreshToken, onRefresh }) {
             <table className="w-full text-xs">
             <thead>
               <tr className="bg-surface-container-low border-b border-border">
-                <th className="text-left px-4 py-2.5 text-[10px] font-semibold text-secondary uppercase tracking-wide">Uploaded at</th>
-                <th className="text-left px-4 py-2.5 text-[10px] font-semibold text-secondary uppercase tracking-wide">Marketplace</th>
-                <th className="text-left px-4 py-2.5 text-[10px] font-semibold text-secondary uppercase tracking-wide">Type</th>
-                <th className="text-left px-4 py-2.5 text-[10px] font-semibold text-secondary uppercase tracking-wide">Status</th>
-                <th className="text-right px-4 py-2.5 text-[10px] font-semibold text-secondary uppercase tracking-wide">Processed</th>
-                <th className="text-right px-4 py-2.5 text-[10px] font-semibold text-secondary uppercase tracking-wide">Updated</th>
-                <th className="text-right px-4 py-2.5 text-[10px] font-semibold text-secondary uppercase tracking-wide">Skipped</th>
-                <th className="text-left px-4 py-2.5 text-[10px] font-semibold text-secondary uppercase tracking-wide">File</th>
-                <th className="text-left px-4 py-2.5 text-[10px] font-semibold text-secondary uppercase tracking-wide">Error / Remark</th>
+                <th className="text-left px-4 py-2.5 text-2xs font-semibold text-secondary uppercase tracking-wide">Uploaded at</th>
+                <th className="text-left px-4 py-2.5 text-2xs font-semibold text-secondary uppercase tracking-wide">Marketplace</th>
+                <th className="text-left px-4 py-2.5 text-2xs font-semibold text-secondary uppercase tracking-wide">Type</th>
+                <th className="text-left px-4 py-2.5 text-2xs font-semibold text-secondary uppercase tracking-wide">Status</th>
+                <th className="text-right px-4 py-2.5 text-2xs font-semibold text-secondary uppercase tracking-wide">Processed</th>
+                <th className="text-right px-4 py-2.5 text-2xs font-semibold text-secondary uppercase tracking-wide">Updated</th>
+                <th className="text-right px-4 py-2.5 text-2xs font-semibold text-secondary uppercase tracking-wide">Skipped</th>
+                <th className="text-left px-4 py-2.5 text-2xs font-semibold text-secondary uppercase tracking-wide">File</th>
+                <th className="text-left px-4 py-2.5 text-2xs font-semibold text-secondary uppercase tracking-wide">Error / Remark</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-50">
+            <tbody className="divide-y divide-border">
               {historyLoading && <tr><td colSpan={9} className="px-4 py-8 text-center text-outline">Loading upload history…</td></tr>}
               {!historyLoading && historyError && <tr><td colSpan={9} className="px-4 py-8 text-center text-rose-600">{historyError}</td></tr>}
               {!historyLoading && !historyError && sorted.length === 0 && <tr><td colSpan={9} className="px-4 py-8 text-center text-outline">No upload records match these filters.</td></tr>}
@@ -2010,11 +2010,11 @@ function UploadLog({ refreshToken, onRefresh }) {
                   <tr key={log.id} className={`hover:bg-surface-container-low/40 ${isCleared ? 'bg-amber-50/40' : !isOk ? 'bg-rose-50/30' : ''}`}>
                     <td className="px-4 py-2.5 text-secondary whitespace-nowrap">{dtStr}</td>
                     <td className="px-4 py-2.5">
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full capitalize ${MP_BADGE[mpId] || 'bg-surface-container text-secondary'}`}>{mpId}</span>
+                      <span className={`text-2xs font-bold px-2 py-0.5 rounded-full capitalize ${MP_BADGE[mpId] || 'bg-surface-container text-secondary'}`}>{mpId}</span>
                     </td>
                     <td className="px-4 py-2.5 text-secondary font-medium whitespace-nowrap">{TYPE_LABEL[log.data_type] || log.data_type}</td>
                     <td className="px-4 py-2.5">
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isCleared ? 'bg-amber-100 text-amber-800' : isOk ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
+                      <span className={`text-2xs font-bold px-2 py-0.5 rounded-full ${isCleared ? 'bg-amber-100 text-amber-800' : isOk ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
                         {isCleared ? '🗑 Cleared' : isOk ? '✅ OK' : '❌ Error'}
                       </span>
                     </td>
@@ -2033,7 +2033,7 @@ function UploadLog({ refreshToken, onRefresh }) {
                         <span className="text-rose-600 truncate block font-mono" title={log.error_msg}>{log.error_msg}</span>
                       )}
                       {isCleared && (
-                        <div className="mb-1.5 rounded border border-amber-200 bg-amber-50 px-2 py-1.5 text-[10px] leading-4 text-amber-900">
+                        <div className="mb-1.5 rounded border border-amber-200 bg-amber-50 px-2 py-1.5 text-2xs leading-4 text-amber-900">
                           <p className="font-semibold">Data cleared {clearedAt}{log.cleared_by_email ? ` by ${log.cleared_by_email}` : ''}</p>
                           {log.clear_reason && <p>Reason: {log.clear_reason}</p>}
                           {clearedCounts.length > 0 && <p>Removed: {clearedCounts.map(([table, count]) => `${Number(count).toLocaleString()} ${table}`).join(', ')}</p>}
@@ -2054,20 +2054,20 @@ function UploadLog({ refreshToken, onRefresh }) {
                                   maxLength={500}
                                   className="flex-1 min-w-0 text-xs border border-primary rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-primary"
                                 />
-                                <button onClick={() => handleSave(log.id)} disabled={saving} className="text-[10px] px-2 py-1 bg-primary hover:bg-primary text-white font-semibold rounded shrink-0">
+                                <button onClick={() => handleSave(log.id)} disabled={saving} className="text-2xs px-2 py-1 bg-primary hover:bg-primary text-white font-semibold rounded shrink-0">
                                   {saving ? '…' : 'Save'}
                                 </button>
-                                <button onClick={cancelEdit} className="text-[10px] text-outline hover:text-secondary px-1 shrink-0">Cancel</button>
+                                <button onClick={cancelEdit} className="text-2xs text-outline hover:text-secondary px-1 shrink-0">Cancel</button>
                               </div>
-                              {saveError && <p className="text-[10px] text-rose-600" role="alert">{saveError}</p>}
+                              {saveError && <p className="text-2xs text-rose-600" role="alert">{saveError}</p>}
                             </div>
                           ) : (
                             <div className="flex items-center gap-1.5 w-full group">
                               {log.remark 
                                 ? <span className="text-secondary italic text-xs truncate" title={log.remark}>"{log.remark}"</span>
-                                : <span className="text-[10px] text-outline italic group-hover:text-secondary transition-colors">Add remark</span>
+                                : <span className="text-2xs text-outline italic group-hover:text-secondary transition-colors">Add remark</span>
                               }
-                              <button onClick={() => startEdit(log)} className="text-[10px] text-primary hover:text-primary opacity-0 group-hover:opacity-100 transition-opacity p-0.5 rounded hover:bg-primary-container/40 shrink-0">
+                              <button onClick={() => startEdit(log)} className="text-2xs text-primary hover:text-primary opacity-0 group-hover:opacity-100 transition-opacity p-0.5 rounded hover:bg-primary-container/40 shrink-0">
                                 Edit
                               </button>
                             </div>

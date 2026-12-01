@@ -56,7 +56,7 @@ export default function OrderLifecyclePage() {
                     <td className="px-5 py-3.5 text-right font-medium">{currency(row.final_invoice_amount)}</td>
                     <td className="px-5 py-3.5">
                       {row.return_status ? (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 uppercase">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-2xs font-bold bg-rose-100 text-rose-700 uppercase">
                           {row.return_status}
                         </span>
                       ) : (

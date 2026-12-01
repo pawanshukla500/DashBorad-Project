@@ -13,6 +13,16 @@
 
   h1, h2, h3, h4, h5, h6 {
     @apply font-display;
+    text-wrap: balance;
+  }
+
+  p, li, dd, figcaption {
+    text-wrap: pretty;
+  }
+
+  /* Amounts and counts line up digit-for-digit and do not shift as they update. */
+  table, .tabular-nums, [data-numeric] {
+    font-variant-numeric: tabular-nums lining-nums;
   }
 
   .text-financial-lg,

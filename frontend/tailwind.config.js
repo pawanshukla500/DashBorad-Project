@@ -97,6 +97,10 @@ export default {
         mono: ["JetBrains Mono", "ui-monospace", "monospace"],
       },
       fontSize: {
+        // Smallest readable size for dense finance tables, chips and captions.
+        // Replaces the old 8/9/10/11px arbitrary sizes (font-size only, so the
+        // surrounding line-height is unchanged).
+        "2xs": "11px",
         "label-sm": ["11px", { "lineHeight": "16px", "letterSpacing": "0", "fontWeight": "500" }],
         "label-md": ["11px", { "lineHeight": "16px", "letterSpacing": "0", "fontWeight": "500" }],
         "display-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "0", "fontWeight": "600" }],

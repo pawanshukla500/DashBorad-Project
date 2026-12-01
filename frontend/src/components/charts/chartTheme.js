@@ -1,5 +1,7 @@
+// Brand burgundy leads; the rest are distinct hues that stay readable next to
+// it (no pink/rose neighbours that would read as the same series).
 export const CHART_COLORS = {
-  primary: '#4F46E5',
+  primary: '#902A4A',
   secondary: '#64748B',
   danger: '#EF4444',
   warning: '#F59E0B',
@@ -9,8 +11,8 @@ export const CHART_COLORS = {
 };
 
 export const CHART_PALETTE = [
-  '#4F46E5', '#3B82F6', '#10B981', '#F59E0B', '#F43F5E',
-  '#8B5CF6', '#EC4899', '#F97316', '#14B8A6', '#64748B',
+  '#902A4A', '#3B82F6', '#10B981', '#F59E0B', '#64748B',
+  '#8B5CF6', '#0EA5E9', '#F97316', '#14B8A6', '#E11D48',
 ];
 
 export const TOOLTIP_STYLE = {

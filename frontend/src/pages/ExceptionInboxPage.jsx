@@ -66,7 +66,7 @@ export default function ExceptionInboxPage() {
           ['Rate gaps', data.summary.missing_rate_card || 0, 'text-primary'],
         ].map(([label, value, color]) => (
           <div key={label} className="rounded-xl border border-border bg-surface p-4 shadow-sm">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-outline">{label}</p>
+            <p className="text-2xs font-bold uppercase tracking-wider text-outline">{label}</p>
             <p className={`mt-2 text-financial-lg font-semibold tabular-nums ${color}`}>{value}</p>
           </div>
         ))}
@@ -111,7 +111,7 @@ export default function ExceptionInboxPage() {
             <p className="mt-1 text-sm text-outline">No issues match this view.</p>
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-border">
             {items.map(item => {
               const resolved = item.resolution?.status === 'resolved';
               return (
@@ -120,8 +120,8 @@ export default function ExceptionInboxPage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="font-bold text-ink">{item.title}</p>
-                      {item.marketplace && <span className="rounded-full bg-surface-container px-2 py-0.5 text-[10px] font-bold uppercase text-secondary">{item.marketplace}</span>}
-                      <span className="rounded-full bg-primary-container px-2 py-0.5 text-[10px] font-bold text-primary">{TYPE_LABELS[item.type]}</span>
+                      {item.marketplace && <span className="rounded-full bg-surface-container px-2 py-0.5 text-2xs font-bold uppercase text-secondary">{item.marketplace}</span>}
+                      <span className="rounded-full bg-primary-container px-2 py-0.5 text-2xs font-bold text-primary">{TYPE_LABELS[item.type]}</span>
                     </div>
                     <p className="mt-1 text-sm text-secondary">{item.detail}</p>
                   </div>

@@ -131,7 +131,7 @@ function UserMenu({ user, onLogout }) {
         </div>
         <div className="hidden md:block text-left">
           <p className="font-sans text-body-sm font-medium text-ink leading-4">{user?.username || 'User'}</p>
-          <p className="font-sans text-[11px] capitalize text-outline leading-4">{user?.role || 'viewer'}</p>
+          <p className="font-sans text-2xs capitalize text-outline leading-4">{user?.role || 'viewer'}</p>
         </div>
       </button>
       {open && (

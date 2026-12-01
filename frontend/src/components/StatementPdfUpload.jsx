@@ -152,7 +152,7 @@ export default function StatementPdfUpload() {
 
           <div className="overflow-x-auto rounded-lg border border-stone-200">
             <table className="w-full text-xs">
-              <thead className="bg-stone-50 text-left text-[11px] uppercase tracking-wide text-outline">
+              <thead className="bg-stone-50 text-left text-2xs uppercase tracking-wide text-outline">
                 <tr>
                   <th scope="col" className="px-3 py-2 font-semibold">Description</th>
                   <th scope="col" className="px-3 py-2 font-semibold">Category</th>
@@ -170,7 +170,7 @@ export default function StatementPdfUpload() {
                       <td className="px-3 py-1.5 text-ink">
                         {item.description}
                         {issues.length > 0 && (
-                          <ul className="mt-0.5 text-[11px] font-normal text-rose-700">
+                          <ul className="mt-0.5 text-2xs font-normal text-rose-700">
                             {issues.map(issue => <li key={issue}>{issue}</li>)}
                           </ul>
                         )}
@@ -189,7 +189,7 @@ export default function StatementPdfUpload() {
 
           <div className="flex items-center justify-end gap-3">
             {!canSave && step === 'review' && (
-              <span className="text-[11px] text-outline">Tick the confirmation{needsReplace && flagged ? 's' : ''} above to save.</span>
+              <span className="text-2xs text-outline">Tick the confirmation{needsReplace && flagged ? 's' : ''} above to save.</span>
             )}
             <button type="button" onClick={handleSave} disabled={!canSave}
               className="rounded-lg bg-[#902A4A] px-4 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50">
@@ -212,7 +212,7 @@ export default function StatementPdfUpload() {
 function Fact({ label, value }) {
   return (
     <div className="rounded-lg bg-stone-50 px-3 py-2">
-      <dt className="text-[10px] font-semibold uppercase tracking-wide text-outline">{label}</dt>
+      <dt className="text-2xs font-semibold uppercase tracking-wide text-outline">{label}</dt>
       <dd className="mt-0.5 font-semibold text-ink">{value}</dd>
     </div>
   );

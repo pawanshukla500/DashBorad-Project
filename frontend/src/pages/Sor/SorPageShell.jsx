@@ -474,7 +474,7 @@ export default function SorPageShell({
                           {row.variance == null ? '—' : formatSignedINR(row.variance)}
                         </td>
                         <td className="px-3 py-2">
-                          <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${badge.className}`}>{badge.label}</span>
+                          <span className={`inline-flex rounded-full px-2 py-0.5 text-2xs font-semibold ${badge.className}`}>{badge.label}</span>
                         </td>
                         <td className="px-3 py-2 text-right">
                           <button
@@ -562,7 +562,7 @@ function KpiTile({ label, value, sub, tone = 'neutral', loading, className = '' 
       <p className={`mt-2 font-display text-headline-md font-semibold tabular-nums ${tone === 'warn' ? 'text-primary' : 'text-ink'}`}>
         {loading ? '…' : value}
       </p>
-      {sub && !loading && <p className="mt-1 text-[11px] text-outline">{sub}</p>}
+      {sub && !loading && <p className="mt-1 text-2xs text-outline">{sub}</p>}
     </div>
   );
 }
@@ -608,7 +608,7 @@ function UploadStream({ stream, canUpload, busy, disabled, onUpload, onTemplate 
         </span>
         <div className="min-w-0">
           <p className="font-sans text-sm font-semibold text-ink">{stream.label}</p>
-          <p className="text-[11px] text-outline">{stream.note}</p>
+          <p className="text-2xs text-outline">{stream.note}</p>
         </div>
       </div>
       <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">

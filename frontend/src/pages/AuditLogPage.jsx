@@ -43,7 +43,7 @@ export default function AuditLogPage() {
       <div className="overflow-hidden rounded-xl border border-border bg-surface">
         <div className="overflow-x-auto">
           <table className="min-w-full text-left text-xs">
-            <thead className="border-b border-border bg-surface-container-low text-[10px] uppercase tracking-wider text-outline">
+            <thead className="border-b border-border bg-surface-container-low text-2xs uppercase tracking-wider text-outline">
               <tr>
                 <th className="px-4 py-3">Time</th>
                 <th className="px-4 py-3">Actor</th>
@@ -52,15 +52,15 @@ export default function AuditLogPage() {
                 <th className="px-4 py-3">Result</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-border">
               {events.map(event => (
                 <tr key={event.id} className="hover:bg-surface-container-low/60">
                   <td className="whitespace-nowrap px-4 py-3 text-secondary">{new Date(event.created_at).toLocaleString('en-IN')}</td>
                   <td className="px-4 py-3">
                     <p className="font-semibold text-ink">{event.actor_email || 'System'}</p>
-                    <p className="text-[10px] uppercase text-outline">{event.actor_role || 'service'}</p>
+                    <p className="text-2xs uppercase text-outline">{event.actor_role || 'service'}</p>
                   </td>
-                  <td className="px-4 py-3 font-mono text-[11px] text-ink">{event.action}</td>
+                  <td className="px-4 py-3 font-mono text-2xs text-ink">{event.action}</td>
                   <td className="px-4 py-3 text-secondary">{event.entity_type}{event.entity_id ? ` · ${event.entity_id}` : ''}</td>
                   <td className="px-4 py-3">
                     <span className="rounded-full bg-emerald-50 px-2 py-1 font-bold text-emerald-700">

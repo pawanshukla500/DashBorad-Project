@@ -56,7 +56,7 @@ export function OrderIdCell({ id, onOpen }) {
     <button
       type="button"
       onClick={() => onOpen(id)}
-      className="group inline-flex items-center gap-1 rounded text-left font-mono text-[11px] font-medium text-primary hover:text-indigo-800 hover:underline focus-visible:ring-2 focus-visible:ring-primary/40"
+      className="group inline-flex items-center gap-1 rounded text-left font-mono text-2xs font-medium text-primary hover:text-indigo-dark hover:underline focus-visible:ring-2 focus-visible:ring-primary/40"
       title="Click to view full detail"
     >
       <span>{id}</span>
@@ -70,7 +70,7 @@ function DetailContent({ data }) {
   const { order, returnInfo, settlementRows, bankReceived, refundAmount, settlementStatus, rcFees } = data;
 
   return (
-    <div className="divide-y divide-slate-100">
+    <div className="divide-y divide-border">
       {/* Status Banner */}
       <div className={`px-6 py-3 flex items-center gap-2 ${STATUS_BG[settlementStatus] || 'bg-surface-container-low'}`}>
         <div className={`w-2 h-2 rounded-full ${STATUS_DOT[settlementStatus] || 'bg-surface-container-highest'}`} />
@@ -242,7 +242,7 @@ function RcFeeComparison({ rcFees, settlementRows, order }) {
   return (
     <div className="space-y-3">
       {!hasSettled && (
-        <div className="text-[11px] text-amber-600 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
+        <div className="text-2xs text-amber-600 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
           Order not yet settled — FK column shows ₹0. RC column shows expected fees based on your rate card.
         </div>
       )}
@@ -267,7 +267,7 @@ function RcFeeComparison({ rcFees, settlementRows, order }) {
               <th className="text-right px-4 py-2.5 text-secondary font-semibold">Variance</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-50">
+          <tbody className="divide-y divide-border">
             {lines.map(l => {
               const variance = (hasSettled && l.rc != null) ? l.fk - l.rc : null;
               return (
@@ -276,8 +276,8 @@ function RcFeeComparison({ rcFees, settlementRows, order }) {
                     {l.label}
                     {(l.fkLabel || l.rcLabel) && (
                       <div className="flex gap-2 mt-0.5">
-                        {l.fkLabel && <span className="text-[10px] text-outline">{l.fkLabel}</span>}
-                        {l.rcLabel && <span className="text-[10px] text-indigo-400">{l.rcLabel}</span>}
+                        {l.fkLabel && <span className="text-2xs text-outline">{l.fkLabel}</span>}
+                        {l.rcLabel && <span className="text-2xs text-primary/70">{l.rcLabel}</span>}
                       </div>
                     )}
                   </td>
@@ -290,13 +290,13 @@ function RcFeeComparison({ rcFees, settlementRows, order }) {
           </tbody>
           {/* Total row */}
           <tfoot>
-            <tr className="bg-surface-container border-t-2 border-border font-semibold text-[11px]">
+            <tr className="bg-surface-container border-t-2 border-border font-semibold text-2xs">
               <td className="px-4 py-3 text-ink font-bold">Total Fees</td>
               <td className="px-4 py-3 text-right font-mono text-ink">{hasSettled ? `₹${fkTotal.toFixed(2)}` : '—'}</td>
               <td className="px-4 py-3 text-right font-mono text-primary">₹{rcTotal.toFixed(2)}</td>
               <td className="px-4 py-3 text-right">{fmtVar(totalVariance)}</td>
             </tr>
-            <tr className="bg-surface-container-low border-t border-border text-[11px]">
+            <tr className="bg-surface-container-low border-t border-border text-2xs">
               <td className="px-4 py-2.5 text-secondary">Net to Seller</td>
               <td className="px-4 py-2.5 text-right font-mono text-emerald-700">{hasSettled ? `₹${(price - fkTotal).toFixed(2)}` : '—'}</td>
               <td className="px-4 py-2.5 text-right font-mono text-primary">₹{(rc.netToSeller || 0).toFixed(2)}</td>
@@ -401,7 +401,7 @@ function NeftCycleTable({ rows }) {
   };
   const fmtCredit = v => {
     if (Math.abs(v) < 0.005) return <span className="text-outline">—</span>;
-    return <span className="text-secondary text-[10px]">{v >= 0 ? '' : '−'}₹{Math.abs(v).toFixed(3)}</span>;
+    return <span className="text-secondary text-2xs">{v >= 0 ? '' : '−'}₹{Math.abs(v).toFixed(3)}</span>;
   };
 
   return (
@@ -413,12 +413,12 @@ function NeftCycleTable({ rows }) {
             {rows.map((r, i) => (
               <th key={i} className="text-right px-3 py-2 font-semibold min-w-[160px] border-l border-primary">
                 <div className="flex flex-col items-end gap-1">
-                  <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wide ${
+                  <span className={`text-2xs px-1.5 py-0.5 rounded font-bold uppercase tracking-wide ${
                     (r.neftType || '').toLowerCase().includes('reverse') || (r.neftType || '').toLowerCase().includes('return')
                       ? 'bg-rose-500 text-white' : 'bg-emerald-600 text-white'
                   }`}>{r.neftType || 'Forward'}</span>
-                  <span className="font-mono text-[10px] text-indigo-300 break-all">{r.neftId}</span>
-                  <span className="text-[10px] text-outline">{r.paymentDate}</span>
+                  <span className="font-mono text-2xs text-primary-fixed-dim break-all">{r.neftId}</span>
+                  <span className="text-2xs text-outline">{r.paymentDate}</span>
                 </div>
               </th>
             ))}
@@ -591,12 +591,12 @@ function GroupRow({ label, icon, values, total, n, green, fmtV, fmtTotal }) {
 function DataRow({ label, values, total, n, fmtV, fmtTotal, indent }) {
   const active = values.some(v => Math.abs(v) > 0.005);
   return (
-    <tr className="border-t border-slate-50 hover:bg-surface-container-low/60">
+    <tr className="border-t border-border hover:bg-surface-container-low/60">
       <td className={`py-2 text-secondary border-r border-border ${indent ? 'px-8' : 'px-4'}`}>
         {label}
       </td>
       {values.map((v, i) => (
-        <td key={i} className="px-3 py-2 text-right border-l border-slate-50">
+        <td key={i} className="px-3 py-2 text-right border-l border-border">
           {fmtV(v, true)}
         </td>
       ))}
@@ -629,7 +629,7 @@ function Grid2({ children }) {
 function Field({ label, value, mono }) {
   return (
     <div>
-      <p className="text-[10px] text-outline uppercase tracking-wide font-medium mb-0.5">{label}</p>
+      <p className="text-2xs text-outline uppercase tracking-wide font-medium mb-0.5">{label}</p>
       <div className={`text-xs text-ink font-medium ${mono ? 'font-mono break-all' : ''}`}>
         {value != null && value !== '' ? value : <span className="text-outline">—</span>}
       </div>
@@ -648,7 +648,7 @@ function AmountBox({ label, amount, color }) {
   }[color] || { bg: 'bg-surface-container-low', text: 'text-secondary', val: 'text-ink' };
   return (
     <div className={`${cols.bg} rounded-xl p-3`}>
-      <p className={`text-[10px] font-medium uppercase tracking-wide ${cols.text}`}>{label}</p>
+      <p className={`text-2xs font-medium uppercase tracking-wide ${cols.text}`}>{label}</p>
       <p className={`text-base font-bold mt-1 ${cols.val}`}>{currencyFull(amount)}</p>
     </div>
   );
@@ -665,7 +665,7 @@ function Tag({ color, children }) {
     orange:  'bg-orange-100 text-orange-700',
     purple:  'bg-purple-100 text-purple-700',
   }[color] || 'bg-surface-container text-secondary';
-  return <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold ${cls}`}>{children}</span>;
+  return <span className={`inline-block px-2 py-0.5 rounded-full text-2xs font-semibold ${cls}`}>{children}</span>;
 }
 
 function resultColor(r) {

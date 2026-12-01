@@ -19,7 +19,7 @@ import {
 } from 'recharts';
 
 const CAT_COLOR = {
-  Revenue: '#6366f1', 'Return Cost': '#f43f5e',
+  Revenue: '#902A4A', 'Return Cost': '#f43f5e',
   'Marketplace Fee': '#f59e0b', Tax: '#8b5cf6',
   Adjustment: '#0ea5e9', Total: '#10b981', Other: '#94a3b8',
 };
@@ -68,7 +68,7 @@ export default function StatementPage() {
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-xl font-bold text-ink">Statement &amp; Reconciliation</h1>
+          <h1 className="font-display text-headline-lg font-semibold text-ink">Statement &amp; Reconciliation</h1>
           <p className="text-sm text-outline mt-0.5">
             Sale-based P&amp;L · Marketplace fee deductions · carry forward of pending orders
           </p>
@@ -220,7 +220,7 @@ function SaleStatementView({ data }) {
                     <tr
                       key={r.saleMonth}
                       onClick={() => setExpanded(isOpen ? null : r.saleMonth)}
-                      className={`border-b border-slate-50 cursor-pointer transition-colors ${isOpen ? 'bg-primary-container' : 'hover:bg-surface-container-low/80'}`}
+                      className={`border-b border-border cursor-pointer transition-colors ${isOpen ? 'bg-primary-container' : 'hover:bg-surface-container-low/80'}`}
                     >
                       <td className="px-4 py-3 font-semibold text-primary">
                         <span className="flex items-center gap-1.5">
@@ -233,21 +233,21 @@ function SaleStatementView({ data }) {
                       <td className="px-4 py-3 text-right text-secondary">{r.orderCount}</td>
                       <td className="px-4 py-3 text-right font-medium text-ink">{currencyFull(r.grossSale)}</td>
                       <td className="px-4 py-3 text-right text-rose-600">
-                        {r.returnAmount > 0 ? <>−{currencyFull(r.returnAmount)}<div className="text-[10px] text-outline">{r.returnCount} orders</div></> : <span className="text-outline">—</span>}
+                        {r.returnAmount > 0 ? <>−{currencyFull(r.returnAmount)}<div className="text-2xs text-outline">{r.returnCount} orders</div></> : <span className="text-outline">—</span>}
                       </td>
                       <td className="px-4 py-3 text-right text-amber-700">
-                        {r.totalMpFees > 0 ? <>−{currencyFull(r.totalMpFees)}<div className="text-[10px] text-outline">{r.grossSale>0?(r.totalMpFees/r.grossSale*100).toFixed(1):0}%</div></> : <span className="text-outline">—</span>}
+                        {r.totalMpFees > 0 ? <>−{currencyFull(r.totalMpFees)}<div className="text-2xs text-outline">{r.grossSale>0?(r.totalMpFees/r.grossSale*100).toFixed(1):0}%</div></> : <span className="text-outline">—</span>}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <span className="font-semibold text-emerald-700">{currencyFull(r.bankReceived)}</span>
-                        <div className="text-[10px] text-outline">{r.settledCount} orders</div>
+                        <div className="text-2xs text-outline">{r.settledCount} orders</div>
                       </td>
                       <td className="px-4 py-3 text-right">
                         {r.pendingCount > 0 ? (
                           <><span className="font-semibold text-amber-700">{currencyFull(r.pendingExpectedNet)}</span>
-                          <div className="text-[10px] text-outline">{r.pendingCount} orders pending</div></>
+                          <div className="text-2xs text-outline">{r.pendingCount} orders pending</div></>
                         ) : (
-                          <span className="text-emerald-600 text-[11px] font-semibold">✓ Fully settled</span>
+                          <span className="text-emerald-600 text-2xs font-semibold">✓ Fully settled</span>
                         )}
                       </td>
                       <td className="px-4 py-3"><SettlePctBar pct={r.settlementPct} /></td>
@@ -301,7 +301,7 @@ function SaleStatementView({ data }) {
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-50">
+              <tbody className="divide-y divide-border">
                 {cashFlow.map(c => (
                   <tr key={c.paymentMonth} className="hover:bg-surface-container-low/60">
                     <td className="px-4 py-2.5 font-medium text-ink">{c.paymentMonth}</td>
@@ -359,7 +359,7 @@ function SaleFeeDetail({ row }) {
   return (
     <div className="px-6 py-4">
       <div className="max-w-3xl">
-        <p className="text-[11px] font-bold text-primary uppercase tracking-widest mb-2">
+        <p className="text-2xs font-bold text-primary uppercase tracking-widest mb-2">
           Fee Breakdown — {row.saleMonth} &nbsp;·&nbsp;
           <span className="font-normal text-secondary normal-case">MP Deducted = actual from settlement sheet · RC Calculated = from your Rate Card config</span>
         </p>
@@ -367,13 +367,13 @@ function SaleFeeDetail({ row }) {
           <thead>
             <tr className="bg-surface-container">
               <th className="text-left px-4 py-2 text-secondary font-medium">Fee Line</th>
-              <th className="text-right px-4 py-2 text-rose-700 font-semibold">MP Deducted<br/><span className="font-normal text-[9px] text-rose-400">Actual from settlement</span></th>
-              <th className="text-right px-4 py-2 text-primary font-semibold">RC Calculated<br/><span className="font-normal text-[9px] text-indigo-400">Our rate card</span></th>
-              <th className="text-right px-4 py-2 text-emerald-700 font-semibold">Variance<br/><span className="font-normal text-[9px] text-emerald-400">MP − RC</span></th>
+              <th className="text-right px-4 py-2 text-rose-700 font-semibold">MP Deducted<br/><span className="font-normal text-2xs text-rose-400">Actual from settlement</span></th>
+              <th className="text-right px-4 py-2 text-primary font-semibold">RC Calculated<br/><span className="font-normal text-2xs text-primary/70">Our rate card</span></th>
+              <th className="text-right px-4 py-2 text-emerald-700 font-semibold">Variance<br/><span className="font-normal text-2xs text-emerald-400">MP − RC</span></th>
               <th className="text-right px-4 py-2 text-secondary font-medium">% of Sale</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 bg-surface">
+          <tbody className="divide-y divide-border bg-surface">
             <tr className="bg-primary-container/30">
               <td className="px-4 py-2 font-semibold text-ink">Gross Sale ({row.orderCount} orders)</td>
               <td className="px-4 py-2 text-right text-primary font-semibold">{currencyFull(row.grossSale)}</td>
@@ -391,7 +391,7 @@ function SaleFeeDetail({ row }) {
               </tr>
             )}
             <tr className="bg-amber-50">
-              <td colSpan={5} className="px-4 py-1.5 text-[10px] font-bold text-amber-700 uppercase tracking-widest">
+              <td colSpan={5} className="px-4 py-1.5 text-2xs font-bold text-amber-700 uppercase tracking-widest">
                 Deductions (settled orders only — {row.settledCount} of {row.orderCount})
               </td>
             </tr>
@@ -405,8 +405,8 @@ function SaleFeeDetail({ row }) {
                     {l.rc !== null && l.rc > 0.005 ? (
                       <span className="font-medium text-primary">{currencyFull(l.rc)}</span>
                     ) : l.vb !== null && l.vb > 0.005 ? (
-                      <span className="font-medium text-indigo-400 text-[10px]">{currencyFull(l.vb)} <span className="text-outline">(VB)</span></span>
-                    ) : <span className="text-outline text-[10px]">N/A</span>}
+                      <span className="font-medium text-primary/70 text-2xs">{currencyFull(l.vb)} <span className="text-outline">(VB)</span></span>
+                    ) : <span className="text-outline text-2xs">N/A</span>}
                   </td>
                   <td className="px-4 py-2 text-right">
                     {variance !== null ? <VarPill v={variance} /> : <span className="text-outline">—</span>}
@@ -418,14 +418,14 @@ function SaleFeeDetail({ row }) {
             <tr className="bg-primary text-white font-bold">
               <td className="px-4 py-2.5">Total MP Fees</td>
               <td className="px-4 py-2.5 text-right text-rose-300">{currencyFull(row.totalMpFees)}</td>
-              <td className="px-4 py-2.5 text-right text-indigo-200">{currencyFull(row.totalRcFees)}</td>
+              <td className="px-4 py-2.5 text-right text-primary-fixed-dim">{currencyFull(row.totalRcFees)}</td>
               <td className="px-4 py-2.5 text-right"><VarPill v={row.feeVariance} light /></td>
               <td className="px-4 py-2.5 text-right text-outline">{pctOf(row.totalMpFees)}%</td>
             </tr>
             <tr className="bg-emerald-50 border-t-2 border-emerald-200">
               <td className="px-4 py-2.5 font-bold text-emerald-800">Bank Received (settled {row.settledCount} orders)</td>
               <td className="px-4 py-2.5 text-right font-bold text-emerald-800">{currencyFull(row.bankReceived)}</td>
-              <td className="px-4 py-2.5 text-right text-outline text-[10px]">Actual MP bank</td>
+              <td className="px-4 py-2.5 text-right text-outline text-2xs">Actual MP bank</td>
               <td className="px-4 py-2.5 text-right text-outline">—</td>
               <td className="px-4 py-2.5 text-right text-emerald-700 font-semibold">{pctOf(row.bankReceived)}%</td>
             </tr>
@@ -434,11 +434,11 @@ function SaleFeeDetail({ row }) {
                 <td className="px-4 py-2.5 font-bold text-amber-800">Carry Forward ({row.pendingCount} orders pending)</td>
                 <td className="px-4 py-2.5 text-right font-bold text-amber-800">
                   {currencyFull(row.pendingInvoice)}
-                  <div className="text-[10px] font-normal text-secondary">Gross invoice</div>
+                  <div className="text-2xs font-normal text-secondary">Gross invoice</div>
                 </td>
                 <td className="px-4 py-2.5 text-right">
                   <span className="font-semibold text-amber-700">{currencyFull(row.pendingExpectedNet)}</span>
-                  <div className="text-[10px] text-secondary">Est. net (after ~{currencyFull(row.pendingVbFees)} VB fees)</div>
+                  <div className="text-2xs text-secondary">Est. net (after ~{currencyFull(row.pendingVbFees)} VB fees)</div>
                 </td>
                 <td className="px-4 py-2.5 text-right text-outline">—</td>
                 <td className="px-4 py-2.5 text-right text-amber-700">{pctOf(row.pendingExpectedNet)}%</td>
@@ -506,7 +506,7 @@ function RecoView({ data }) {
             <p className="text-xs text-outline mt-0.5">MP Deducted = actual from settlement sheet · RC Calculated = from Rate Card config · Variance = MP minus RC</p>
           </div>
           <div className="flex items-center gap-3">
-            <div className="flex items-center gap-3 text-[10px] text-secondary">
+            <div className="flex items-center gap-3 text-2xs text-secondary">
               <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-full bg-rose-400" />MP overcharged</span>
               <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-full bg-emerald-400" />MP undercharged</span>
             </div>
@@ -553,14 +553,14 @@ function RecoView({ data }) {
                 <th className="text-right px-4 py-3 text-secondary font-medium">% of Sale</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-50">
+            <tbody className="divide-y divide-border">
               {/* Gross Sale */}
               <tr className="bg-primary-container/30">
                 <td className="px-4 py-3 font-semibold text-ink">Gross Sale Amount</td>
                 <td className="px-4 py-3 text-right font-semibold text-primary">{currencyFull(mpSale)}</td>
                 <td className="px-4 py-3 text-right font-medium text-primary">
                   {currencyFull(md.vbSale)}
-                  <div className="text-[10px] text-outline">{md.vbOrderCount} orders matched</div>
+                  <div className="text-2xs text-outline">{md.vbOrderCount} orders matched</div>
                 </td>
                 <td className="px-4 py-3 text-right"><VarPill v={mpSale - md.vbSale} invert={false} /></td>
                 <td className="px-4 py-3 text-right text-secondary">100%</td>
@@ -577,13 +577,13 @@ function RecoView({ data }) {
               )}
               {/* Fee lines */}
               <tr className="bg-amber-50">
-                <td colSpan={5} className="px-4 py-1.5 text-[10px] font-bold text-amber-700 uppercase tracking-widest">Marketplace Fees</td>
+                <td colSpan={5} className="px-4 py-1.5 text-2xs font-bold text-amber-700 uppercase tracking-widest">Marketplace Fees</td>
               </tr>
               {(md.lines || []).filter(l => l.cat === 'fee').map(l => (
                 <tr key={l.key} className="hover:bg-surface-container-low/60">
                   <td className="px-4 py-2.5 text-ink pl-8">{l.label}</td>
                   <td className="px-4 py-2.5 text-right font-semibold text-rose-700">{currencyFull(l.fk)}</td>
-                  <td className="px-4 py-2.5 text-right">{l.vb !== null ? <span className="font-medium text-primary">{currencyFull(l.vb)}</span> : <span className="text-outline text-[10px]">N/A</span>}</td>
+                  <td className="px-4 py-2.5 text-right">{l.vb !== null ? <span className="font-medium text-primary">{currencyFull(l.vb)}</span> : <span className="text-outline text-2xs">N/A</span>}</td>
                   <td className="px-4 py-2.5 text-right">{l.variance !== null ? <VarPill v={l.variance} /> : <span className="text-outline">—</span>}</td>
                   <td className="px-4 py-2.5 text-right text-secondary">−{pctOf(l.fk)}%</td>
                 </tr>
@@ -591,14 +591,14 @@ function RecoView({ data }) {
               {/* Tax lines */}
               {(md.lines || []).some(l => l.cat === 'tax') && (
                 <tr className="bg-violet-50">
-                  <td colSpan={5} className="px-4 py-1.5 text-[10px] font-bold text-violet-700 uppercase tracking-widest">Tax</td>
+                  <td colSpan={5} className="px-4 py-1.5 text-2xs font-bold text-violet-700 uppercase tracking-widest">Tax</td>
                 </tr>
               )}
               {(md.lines || []).filter(l => l.cat === 'tax').map(l => (
                 <tr key={l.key} className="hover:bg-surface-container-low/60">
                   <td className="px-4 py-2.5 text-ink pl-8">{l.label}</td>
                   <td className="px-4 py-2.5 text-right font-semibold text-violet-700">{currencyFull(l.fk)}</td>
-                  <td className="px-4 py-2.5 text-right text-outline text-[10px]">N/A</td>
+                  <td className="px-4 py-2.5 text-right text-outline text-2xs">N/A</td>
                   <td className="px-4 py-2.5 text-right text-outline">—</td>
                   <td className="px-4 py-2.5 text-right text-secondary">−{pctOf(l.fk)}%</td>
                 </tr>
@@ -606,7 +606,7 @@ function RecoView({ data }) {
               {/* Adjustments */}
               {(md.spfTotal !== 0 || md.storTotal !== 0 || md.adsTotal !== 0) && (
                 <tr className="bg-sky-50">
-                  <td colSpan={5} className="px-4 py-1.5 text-[10px] font-bold text-sky-700 uppercase tracking-widest">Other Adjustments</td>
+                  <td colSpan={5} className="px-4 py-1.5 text-2xs font-bold text-sky-700 uppercase tracking-widest">Other Adjustments</td>
                 </tr>
               )}
               {md.spfTotal !== 0 && (
@@ -640,7 +640,7 @@ function RecoView({ data }) {
               <tr className="bg-primary text-white">
                 <td className="px-4 py-3 font-bold">Total Deductions</td>
                 <td className="px-4 py-3 text-right font-bold text-rose-300">{currencyFull(md.totalMpFees)}</td>
-                <td className="px-4 py-3 text-right font-bold text-indigo-200">{currencyFull(md.totalVbFees)}</td>
+                <td className="px-4 py-3 text-right font-bold text-primary-fixed-dim">{currencyFull(md.totalVbFees)}</td>
                 <td className="px-4 py-3 text-right"><VarPill v={md.feeVariance} light /></td>
                 <td className="px-4 py-3 text-right text-outline">{pctOf(md.totalMpFees)}%</td>
               </tr>
@@ -649,7 +649,7 @@ function RecoView({ data }) {
                 <td className="px-4 py-3 text-right font-bold text-emerald-800 text-sm">{currencyFull(md.netSettled)}</td>
                 <td className="px-4 py-3 text-right">
                   <span className="font-semibold text-emerald-700">{currencyFull(md.vbExpectedNet)}</span>
-                  <div className="text-[10px] text-outline">VB expected</div>
+                  <div className="text-2xs text-outline">VB expected</div>
                 </td>
                 <td className="px-4 py-3 text-right"><VarPill v={md.netSettled - md.vbExpectedNet} invert={false} /></td>
                 <td className="px-4 py-3 text-right font-semibold text-emerald-700">{pctOf(md.netSettled)}%</td>
@@ -662,7 +662,7 @@ function RecoView({ data }) {
       {/* Pending panel */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         <div className={`rounded-xl border p-5 ${md.pending ? 'bg-amber-50 border-amber-200' : 'bg-surface-container-low border-border'}`}>
-          <p className="text-[11px] font-bold uppercase tracking-wide text-amber-700 mb-1">Carry Forward — {selMonth}</p>
+          <p className="text-2xs font-bold uppercase tracking-wide text-amber-700 mb-1">Carry Forward — {selMonth}</p>
           <p className="text-2xl font-bold text-amber-900">{md.pending ? currency(md.pending.amount) : '₹0'}</p>
           <p className="text-xs text-amber-700 mt-0.5">{md.pending ? `${md.pending.count} orders placed in this month not yet settled` : 'All orders fully settled'}</p>
         </div>
@@ -673,7 +673,7 @@ function RecoView({ data }) {
           ) : (
             <div className="space-y-1.5 max-h-40 overflow-y-auto">
               {allMonthsPending.map(d => (
-                <div key={d.month} className="flex items-center justify-between text-xs py-1 border-b border-slate-50 last:border-0">
+                <div key={d.month} className="flex items-center justify-between text-xs py-1 border-b border-border last:border-0">
                   <span className="font-medium text-ink">{d.month}</span>
                   <div className="text-right">
                     <span className="font-bold text-amber-700">{currencyFull(d.pending.amount)}</span>
@@ -756,7 +756,7 @@ function SummaryView({ data }) {
                   const col = CAT_COLOR[item.category] || '#94a3b8';
                   return (
                     <div key={i}>
-                      <div className="flex justify-between text-[11px] mb-1">
+                      <div className="flex justify-between text-2xs mb-1">
                         <span className="text-secondary font-medium truncate max-w-[200px]">{item.description}</span>
                         <div className="flex items-center gap-3 ml-2 shrink-0">
                           <span className={`font-bold ${pos?'text-emerald-700':'text-rose-600'}`}>{pos?'+':''}{(item.pct||0).toFixed(1)}%</span>
@@ -805,7 +805,7 @@ function SummaryView({ data }) {
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-50">
+                <tbody className="divide-y divide-border">
                   {monthItems.map((item,i) => {
                     const prev    = prevMap[item.description];
                     const pctDiff = prev !== undefined ? item.pct - prev.pct : null;
@@ -815,7 +815,7 @@ function SummaryView({ data }) {
                       <tr key={i} className={`hover:bg-surface-container-low/60 ${isHot?(isUp?'bg-emerald-50/50':'bg-rose-50/50'):item.description==='Sale Amount'?'bg-primary-container/30':''}`}>
                         <td className="px-4 py-2.5 font-medium text-ink">{item.description}</td>
                         <td className="px-4 py-2.5">
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold" style={{backgroundColor:(CAT_COLOR[item.category]||'#94a3b8')+'20',color:CAT_COLOR[item.category]||'#94a3b8'}}>
+                          <span className="px-2 py-0.5 rounded-full text-2xs font-semibold" style={{backgroundColor:(CAT_COLOR[item.category]||'#94a3b8')+'20',color:CAT_COLOR[item.category]||'#94a3b8'}}>
                             {item.category}
                           </span>
                         </td>
@@ -849,7 +849,7 @@ function SummaryView({ data }) {
               <YAxis tickFormatter={v=>currency(v)} tick={{fontSize:10,fill:'#94a3b8'}} axisLine={false} tickLine={false} width={68} />
               <Tooltip formatter={(v,n)=>[currencyFull(v),n]} contentStyle={ttStyle} />
               <Legend wrapperStyle={{fontSize:11,paddingTop:8}} />
-              <Bar dataKey="saleAmt"    name="Sale Amount"   fill="#6366f1" opacity={0.25} radius={[3,3,0,0]} maxBarSize={40} />
+              <Bar dataKey="saleAmt"    name="Sale Amount"   fill="#902A4A" opacity={0.25} radius={[3,3,0,0]} maxBarSize={40} />
               <Bar dataKey="deductions" name="MP Fees"       fill="#f59e0b" opacity={0.8}  radius={[3,3,0,0]} maxBarSize={40} />
               <Bar dataKey="refunds"    name="Refunds"       fill="#f43f5e" opacity={0.75} radius={[3,3,0,0]} maxBarSize={40} />
               <Line type="monotone" dataKey="netSettled" name="Net Settlement" stroke="#10b981" strokeWidth={2.5} dot={{r:4,fill:'#10b981'}} />
@@ -867,14 +867,14 @@ function SummaryView({ data }) {
 function VarPill({ v, invert = true, light = false }) {
   if (v === null || v === undefined) return <span className="text-outline">—</span>;
   const abs = Math.abs(v);
-  if (abs < 0.01) return <span className={`text-[11px] font-semibold ${light?'text-emerald-300':'text-emerald-600'}`}>₹0 ✓</span>;
+  if (abs < 0.01) return <span className={`text-2xs font-semibold ${light?'text-emerald-300':'text-emerald-600'}`}>₹0 ✓</span>;
   const bad  = invert ? v > 0 : v < 0;
   const sign = v > 0 ? '+' : '−';
   const col  = bad ? (light?'text-rose-300':'text-rose-600') : (light?'text-emerald-300':'text-emerald-600');
   return (
-    <span className={`text-[11px] font-semibold ${col}`}>
+    <span className={`text-2xs font-semibold ${col}`}>
       {sign}₹{abs.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
-      {bad && !light && <span className="ml-0.5 text-[9px]">⚠</span>}
+      {bad && !light && <span className="ml-0.5 text-2xs">⚠</span>}
     </span>
   );
 }
@@ -884,7 +884,7 @@ function SettlePctBar({ pct }) {
   const color = p >= 95 ? '#10b981' : p >= 60 ? '#f59e0b' : '#f43f5e';
   return (
     <div className="w-20">
-      <div className="text-[10px] font-semibold mb-0.5" style={{ color }}>{p}%</div>
+      <div className="text-2xs font-semibold mb-0.5" style={{ color }}>{p}%</div>
       <div className="h-1.5 bg-surface-container-high rounded-full overflow-hidden">
         <div className="h-full rounded-full" style={{ width:`${p}%`, backgroundColor:color }} />
       </div>
@@ -900,7 +900,7 @@ function PctBar({ value, net }) {
       <div className="flex-1 bg-surface-container rounded-full h-1.5 overflow-hidden">
         <div className="h-full rounded-full" style={{width:`${Math.max(w,1)}%`,backgroundColor:pos?'#10b981':'#f43f5e'}} />
       </div>
-      <span className={`text-[10px] font-semibold w-10 text-right ${pos?'text-emerald-700':'text-rose-600'}`}>{pos?'+':''}{(value||0).toFixed(1)}%</span>
+      <span className={`text-2xs font-semibold w-10 text-right ${pos?'text-emerald-700':'text-rose-600'}`}>{pos?'+':''}{(value||0).toFixed(1)}%</span>
     </div>
   );
 }

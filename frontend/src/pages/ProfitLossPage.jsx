@@ -16,7 +16,7 @@ import {
   PieChart, Pie, Legend, Line,
 } from 'recharts';
 
-const FEE_COLORS  = ['#6366f1','#f43f5e','#f59e0b','#10b981','#8b5cf6','#0ea5e9','#ec4899','#14b8a6','#f97316','#64748b'];
+const FEE_COLORS  = ['#902A4A','#f43f5e','#f59e0b','#10b981','#8b5cf6','#0ea5e9','#ec4899','#14b8a6','#f97316','#64748b'];
 
 export default function ProfitLossPage() {
   const navigate = useNavigate();
@@ -101,7 +101,7 @@ export default function ProfitLossPage() {
 
   // Waterfall data — uses adjusted figures when charges differ
   const waterfall = [
-    { label: 'Gross Revenue',   value: s.grossRevenue    || 0, color: '#6366f1' },
+    { label: 'Gross Revenue',   value: s.grossRevenue    || 0, color: '#902A4A' },
     { label: 'Bank Received',   value: s.bankReceived    || 0, color: '#0ea5e9' },
     { label: 'Deductions',      value: chargesAdjusted ? adjustedDeductions : (s.totalDeductions || 0), color: '#f43f5e' },
     { label: 'Refund Debited',  value: s.refundDebited   || 0, color: '#f59e0b' },
@@ -211,12 +211,12 @@ export default function ProfitLossPage() {
               <div className="flex items-start justify-between mb-0.5">
                 <h3 className="text-sm font-semibold text-ink">Fee Breakdown</h3>
                 {hiddenCount > 0 && isAdmin && (
-                  <Link to="/charges" className="text-[10px] text-outline hover:text-[#902A4A]">
+                  <Link to="/charges" className="text-2xs text-outline hover:text-[#902A4A]">
                     {hiddenCount} hidden · Configure
                   </Link>
                 )}
                 {hiddenCount > 0 && !isAdmin && (
-                  <span className="text-[10px] text-outline">{hiddenCount} fee types hidden</span>
+                  <span className="text-2xs text-outline">{hiddenCount} fee types hidden</span>
                 )}
               </div>
               <p className="text-xs text-outline mb-4">
@@ -248,11 +248,11 @@ export default function ProfitLossPage() {
                   <div key={i} className={`bg-surface-container-low rounded-lg p-3 border ${f.isCustom ? 'border-emerald-200 bg-emerald-50/40' : 'border-border'}`}>
                     <div className="flex items-center gap-1.5 mb-1.5">
                       <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: FEE_COLORS[i % FEE_COLORS.length] }} />
-                      <p className="text-[11px] text-secondary truncate">{f.name}</p>
-                      {f.isCustom && <span className="text-[9px] bg-emerald-100 text-emerald-700 px-1 rounded font-medium ml-auto shrink-0">custom</span>}
+                      <p className="text-2xs text-secondary truncate">{f.name}</p>
+                      {f.isCustom && <span className="text-2xs bg-emerald-100 text-emerald-700 px-1 rounded font-medium ml-auto shrink-0">custom</span>}
                     </div>
                     <p className="text-sm font-bold text-ink">{currency(f.value)}</p>
-                    <p className="text-[10px] text-outline mt-0.5">
+                    <p className="text-2xs text-outline mt-0.5">
                       {totalFees > 0 ? ((+f.value / +totalFees) * 100).toFixed(1) : 0}% of deductions
                     </p>
                   </div>
@@ -277,7 +277,7 @@ export default function ProfitLossPage() {
                     labelStyle={{ color: '#475569', fontWeight: 600, marginBottom: 4 }}
                   />
                   <Legend wrapperStyle={{ fontSize: 11, paddingTop: 8 }} />
-                  <Bar dataKey="revenue"      name="Gross Revenue"   fill="#6366f1" opacity={0.3} radius={[3,3,0,0]} maxBarSize={40} />
+                  <Bar dataKey="revenue"      name="Gross Revenue"   fill="#902A4A" opacity={0.3} radius={[3,3,0,0]} maxBarSize={40} />
                   <Bar dataKey="bankReceived" name="Bank Received"   fill="#0ea5e9" opacity={0.8} radius={[3,3,0,0]} maxBarSize={40} />
                   <Bar dataKey="refunds"      name="Refund Debited"  fill="#f59e0b" opacity={0.8} radius={[3,3,0,0]} maxBarSize={40} />
                   <Line type="monotone" dataKey="net" name="Net Settlement" stroke="#10b981" strokeWidth={2.5} dot={{ r: 3, fill: '#10b981' }} />
@@ -303,11 +303,11 @@ export default function ProfitLossPage() {
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-50">
+                <tbody className="divide-y divide-border">
                   {byCategory.map((c, i) => (
                     <tr key={i} className="hover:bg-surface-container-low/60 transition-colors">
                       <td className="px-4 py-3">
-                        <span className="inline-block bg-primary-container/40 text-primary border border-primary/20 px-2 py-0.5 rounded-full text-[10px] font-semibold capitalize whitespace-nowrap">{c.category ? c.category.replace(/_/g, ' ') : '—'}</span>
+                        <span className="inline-block bg-primary-container/40 text-primary border border-primary/20 px-2 py-0.5 rounded-full text-2xs font-semibold capitalize whitespace-nowrap">{c.category ? c.category.replace(/_/g, ' ') : '—'}</span>
                       </td>
                       <td className="px-4 py-3 text-ink font-medium">{num(c.orders)}</td>
                       <td className="px-4 py-3 text-secondary">{num(c.returns)}</td>
@@ -426,7 +426,7 @@ export default function ProfitLossPage() {
 
 function MarginBadge({ pct: p }) {
   const cls = p > 20 ? 'bg-emerald-50 text-emerald-700' : p > 10 ? 'bg-sky-50 text-sky-700' : p > 0 ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-700';
-  return <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${cls}`}>{(+(p || 0)).toFixed(1)}%</span>;
+  return <span className={`px-2 py-0.5 rounded-full text-2xs font-semibold ${cls}`}>{(+(p || 0)).toFixed(1)}%</span>;
 }
 
 function StatRow({ label, value, valueColor = 'text-ink' }) {

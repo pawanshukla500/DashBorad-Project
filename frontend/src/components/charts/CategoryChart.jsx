@@ -19,8 +19,8 @@ export default function CategoryChart({ data = [] }) {
           <BarChart data={rows} margin={{ top: 4, right: 8, bottom: 28, left: 0 }}>
             <defs>
               <linearGradient id="catRevenue" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#6366f1" stopOpacity={0.9} />
-                <stop offset="100%" stopColor="#4f46e5" stopOpacity={0.5} />
+                <stop offset="0%" stopColor="#B4536F" stopOpacity={0.9} />
+                <stop offset="100%" stopColor="#902A4A" stopOpacity={0.5} />
               </linearGradient>
               <linearGradient id="catMyShare" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="#38bdf8" stopOpacity={0.9} />

@@ -85,7 +85,7 @@ export default function FilterBar() {
                   type="button"
                   onClick={() => { updateFilter('marketplace', mp.id); if (mp.id === 'meesho') updateFilter('brand', ''); }}
                   aria-pressed={isActive}
-                  className={`rounded-full border px-3 py-1 font-sans text-label-md uppercase transition-all focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                  className={`rounded-full border px-3 py-1 font-sans text-label-md uppercase transition focus-visible:ring-2 focus-visible:ring-primary/40 ${
                     isActive
                       ? (MP_ACTIVE[mp.id] || MP_ACTIVE[''])
                       : 'bg-surface text-ink border-border hover:bg-surface-container-low hover:border-outline'
@@ -171,7 +171,7 @@ export default function FilterBar() {
             <span className={`material-symbols-outlined text-[16px] ${spinning ? 'animate-spin' : ''}`} aria-hidden="true">refresh</span>
           </button>
           {lastSynced && (
-            <span className="text-[10px] text-outline whitespace-nowrap hidden md:inline">
+            <span className="text-2xs text-outline whitespace-nowrap hidden md:inline">
               {spinning ? 'Syncing…' : fmtTime(lastSynced)}
             </span>
           )}

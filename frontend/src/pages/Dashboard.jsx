@@ -127,7 +127,7 @@ function OrderSearch() {
           ) : !hasResults ? (
             <p className="text-xs text-outline text-center py-6">No results for "{query}"</p>
           ) : (
-            <div className="divide-y divide-slate-50">
+            <div className="divide-y divide-border">
 
               {/* Orders section */}
               {results.orders?.length > 0 && (
@@ -179,7 +179,7 @@ function OrderSearch() {
                           <th className="text-right px-4 py-2 font-medium">SPF</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-50">
+                      <tbody className="divide-y divide-border">
                         {results.settlements.map((s, i) => (
                           <tr key={i} className="hover:bg-surface-container-low">
                             <td className="cell-id">{s.order_item_id}</td>
@@ -305,7 +305,7 @@ export default function Dashboard() {
           sub={
             <>
               <span>{num(summary?.customerReturns || 0)} customer · {num(summary?.courierReturns || 0)} courier</span>
-              <span className="block text-xs text-gray-400">{currency(summary?.totalRefunds)} refunded</span>
+              <span className="block text-xs text-outline">{currency(summary?.totalRefunds)} refunded</span>
             </>
           }
           color="rose"

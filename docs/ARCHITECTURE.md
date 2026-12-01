@@ -60,6 +60,16 @@ New mutation endpoints must be placed below an appropriate access guard.
    - `getPool().connect()` incorporates a 2-attempt backoff retry loop.
    - `startDatabaseHealthMonitor()` polls connectivity periodically; on socket resets or network drops, `recoverDatabaseConnection()` rebuilds the internal pool transparently in the background without dropping incoming HTTP requests.
 
+5. **Report Cache & Compute Gate** (`backend/services/reportCache.js`):
+   - Every full-history aggregate GET (data, reconcile, insights, rate-card fee summary, Marketplace Analysis overview) uses `reportCacheMiddleware`: entries are validated against PostgreSQL's per-table write counters, cleared after every successful mutation, and never stored when the data version could not be read (so a database blip cannot pin an empty answer for the TTL).
+   - Cache misses run under a concurrency gate (`REPORT_MAX_CONCURRENCY`, default 3). On 2026-12-01 a page that started ~10 aggregates at once on the shared 2-vCPU server produced a burst of 45 s statement timeouts while each query takes ~2 s alone; queued misses now finish instead of starving each other.
+
+## Frontend Reliability
+
+1. **Build-time correctness gate**: `npm run build` runs `eslint . && vite build`. `frontend/eslint.config.js` errors on undeclared identifiers/components, hook-order violations, missing keys and other definite runtime defects (the 2026-12-01 `colorBgMap is not defined` crash class). Unit and render tests run with `npm test` (Vitest, jsdom per file).
+2. **Recoverable errors**: the routed `ErrorBoundary` resets on navigation (`resetKey`), wraps the lazy login page, and reloads when "Try again" reproduces a cached lazy-import failure.
+3. **Release-safe static serving** (`backend/utils/staticClient.js` + `frontend/src/utils/chunkReload.js`): hashed `/assets` are immutable, `index.html` revalidates, missing files are 404, and a tab holding an older release reloads once when its lazy chunk is gone.
+
 ## Frontend Design System & Brand Token Architecture
 
 ```text
@@ -75,7 +85,8 @@ frontend/src/
 1. **Brand Burgundy Design Tokens**:
    - The palette is rooted on brand burgundy `#902A4A` and defined in `frontend/tailwind.config.js`.
    - **Token Pairs**: Light surfaces (`bg-primary-container`, `#fbe9f0`) must strictly take `text-on-primary-container`, never white (`text-on-primary`). Dark surfaces (`bg-primary`, `hover:bg-indigo-dark`) take `text-on-primary`.
-   - **Zero Residual Indigo Rule**: Raw Tailwind `indigo-*` and ad-hoc pink utilities are prohibited across all pages, charts, tables, and modal drawers. All active states, badges, and highlights use brand tokens (`bg-primary`, `bg-primary-container`, `text-primary`, `border-primary/20`).
+   - **Zero Residual Indigo Rule**: Raw Tailwind `indigo-*` and ad-hoc pink utilities are prohibited across all pages, charts, tables, and modal drawers. All active states, badges, and highlights use brand tokens (`bg-primary`, `bg-primary-container`, `text-primary`, `border-primary/20`). Charts lead with `#902A4A` (`components/charts/chartTheme.js`). Marketplace identity colours (e.g. Myntra pink) are data colours, not brand, and stay.
+   - **Type scale**: `text-2xs` (11px) is the smallest size; neutral grays/slates map to tokens (`text-secondary`, `text-ink`, `text-outline`, `border-border`); page titles share the `PageHeader` style; tables use tabular numerals; no `transition-all`.
 
 2. **Bundle Optimization**:
    - Rollup `manualChunks` configured in `frontend/vite.config.js`:

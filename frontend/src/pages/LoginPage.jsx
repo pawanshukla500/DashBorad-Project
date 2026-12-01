@@ -130,15 +130,15 @@ export default function LoginPage() {
             <div className="mb-10 max-w-md rounded-xl border border-white/20 bg-white/10 p-4 text-on-primary shadow-2xl backdrop-blur" aria-hidden="true">
               <div className="flex items-center justify-between border-b border-white/15 pb-3">
                 <span className="text-xs font-semibold text-on-primary">September payout</span>
-                <span className="rounded-full bg-emerald-400/30 px-2 py-0.5 text-[11px] font-semibold text-emerald-50">Live</span>
+                <span className="rounded-full bg-emerald-400/30 px-2 py-0.5 text-2xs font-semibold text-emerald-50">Live</span>
               </div>
               <div className="grid grid-cols-2 gap-4 py-4">
                 <div>
-                  <p className="text-[11px] text-on-primary opacity-80">Net received</p>
+                  <p className="text-2xs text-on-primary opacity-80">Net received</p>
                   <p className="mt-1 text-2xl font-semibold tabular-nums">₹28.4L</p>
                 </div>
                 <div>
-                  <p className="text-[11px] text-on-primary opacity-80">Open exceptions</p>
+                  <p className="text-2xs text-on-primary opacity-80">Open exceptions</p>
                   <p className="mt-1 text-2xl font-semibold tabular-nums">17</p>
                 </div>
               </div>

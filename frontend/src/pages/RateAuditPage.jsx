@@ -21,7 +21,7 @@ const STATUS_LABELS = {
 
 // Colour palette per fee group
 const GROUP_COLORS = {
-  mp:  ['#6366f1','#8b5cf6','#a78bfa','#c4b5fd','#7c3aed','#5b21b6','#4f46e5','#818cf8','#60a5fa','#93c5fd','#38bdf8'],
+  mp:  ['#902A4A','#8b5cf6','#a78bfa','#c4b5fd','#7c3aed','#5b21b6','#902A4A','#818cf8','#60a5fa','#93c5fd','#38bdf8'],
   tax: ['#f59e0b','#fbbf24','#fcd34d'],
 };
 
@@ -74,7 +74,7 @@ export function FlipkartFeeAudit({ embedded = false }) {
       {/* Header */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         {!embedded && <div>
-          <h1 className="text-xl font-bold text-ink">Rate Card Audit</h1>
+          <h1 className="font-display text-headline-lg font-semibold text-ink">Rate Card Audit</h1>
           <p className="text-sm text-outline mt-0.5">
             Settlement fee breakdown · compare FK deductions vs rate card
           </p>
@@ -180,11 +180,11 @@ export function FlipkartFeeAudit({ embedded = false }) {
                   <thead>
                     <tr className="bg-gradient-to-r from-slate-800 to-slate-700 text-white">
                       {['Order ID','Date','Category','Price','Status','Fee Type','Expected','FK Charged','Difference'].map(h => (
-                        <th key={h} className="text-left px-4 py-3 font-semibold whitespace-nowrap text-[11px] opacity-90">{h}</th>
+                        <th key={h} className="text-left px-4 py-3 font-semibold whitespace-nowrap text-2xs opacity-90">{h}</th>
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-50">
+                  <tbody className="divide-y divide-border">
                     {(paged || []).map(order =>
                       (order.issues || []).map((issue, j) => (
                         <tr key={`${order.orderItemId}-${j}`} className={`hover:bg-surface-container-low/60 ${issue.overcharged ? 'bg-rose-50/30' : 'bg-amber-50/30'}`}>
@@ -193,11 +193,11 @@ export function FlipkartFeeAudit({ embedded = false }) {
                               <td className="px-4 py-2.5" rowSpan={order.issues.length}>
                                 <OrderIdCell id={order.orderItemId} onOpen={setSelectedId} />
                               </td>
-                              <td className="px-4 py-2.5 text-secondary whitespace-nowrap font-mono text-[10px]" rowSpan={order.issues.length}>{order.orderDate ? String(order.orderDate).slice(0,10) : '—'}</td>
+                              <td className="px-4 py-2.5 text-secondary whitespace-nowrap font-mono text-2xs" rowSpan={order.issues.length}>{order.orderDate ? String(order.orderDate).slice(0,10) : '—'}</td>
                               <td className="px-4 py-2.5 text-secondary" rowSpan={order.issues.length}>{order.category}</td>
                               <td className="px-4 py-2.5 font-semibold text-ink" rowSpan={order.issues.length}>{currencyFull(order.price)}</td>
                               <td className="px-4 py-2.5" rowSpan={order.issues.length}>
-                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${STATUS_COLORS[order.status]}`}>
+                                <span className={`px-2 py-0.5 rounded-full text-2xs font-bold border ${STATUS_COLORS[order.status]}`}>
                                   {STATUS_LABELS[order.status]}
                                 </span>
                               </td>
@@ -306,7 +306,7 @@ function FeeSummaryView({ data }) {
               const colors = GROUP_COLORS[f.group] || ['#94a3b8'];
               return (
                 <div key={f.key || i} title={`${f.label}: ₹${f.amount?.toFixed?.(0) || f.amount} (${f.pctOfSales}% of sales)`}
-                  className="h-full transition-all cursor-default"
+                  className="h-full transition-[width] cursor-default"
                   style={{ width: `${w}%`, backgroundColor: colors[i % colors.length] }}
                 />
               );
@@ -316,7 +316,7 @@ function FeeSummaryView({ data }) {
             {(fees || []).map((f, i) => {
               const colors = GROUP_COLORS[f.group] || ['#94a3b8'];
               return (
-                <span key={f.key || i} className="flex items-center gap-1.5 text-[11px] text-secondary">
+                <span key={f.key || i} className="flex items-center gap-1.5 text-2xs text-secondary">
                   <span className="w-2.5 h-2.5 rounded-sm inline-block shrink-0" style={{ backgroundColor: colors[i % colors.length] }} />
                   {f.label}
                   <span className="text-outline font-mono">{f.pctOfSales}%</span>
@@ -396,7 +396,7 @@ function NonOrderFeesTable({ fees, spfFees, spfClaimRows, totalNonOrder, totalSp
               <th className="px-4 py-3 text-secondary font-semibold">Note</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-50">
+          <tbody className="divide-y divide-border">
             {(fees || []).map(f => {
               const meta = NON_ORDER_META[f.key] || {};
               const barW = grandTotal > 0 ? (f.amount / grandTotal) * 100 : 0;
@@ -414,11 +414,11 @@ function NonOrderFeesTable({ fees, spfFees, spfClaimRows, totalNonOrder, totalSp
                   </td>
                   <td className="px-4 py-3">
                     <div className="h-2 bg-surface-container rounded-full overflow-hidden w-full">
-                      <div className="h-full rounded-full bg-orange-400 transition-all"
+                      <div className="h-full rounded-full bg-orange-400 transition-[width]"
                         style={{ width: `${Math.max(barW, 1)}%` }} />
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-outline text-[11px] italic">
+                  <td className="px-4 py-3 text-outline text-2xs italic">
                     {meta.note || ''}
                   </td>
                 </tr>
@@ -441,11 +441,11 @@ function NonOrderFeesTable({ fees, spfFees, spfClaimRows, totalNonOrder, totalSp
                   </td>
                   <td className="px-4 py-3">
                     <div className="h-2 bg-surface-container rounded-full overflow-hidden w-full">
-                      <div className="h-full rounded-full bg-rose-400 transition-all"
+                      <div className="h-full rounded-full bg-rose-400 transition-[width]"
                         style={{ width: `${Math.max(barW, 1)}%` }} />
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-outline text-[11px] italic">{meta.note}</td>
+                  <td className="px-4 py-3 text-outline text-2xs italic">{meta.note}</td>
                 </tr>
               );
             })()}
@@ -486,11 +486,11 @@ function NonOrderFeesTable({ fees, spfFees, spfClaimRows, totalNonOrder, totalSp
               <tbody className="divide-y divide-rose-50">
                 {spfClaimRows.map((row, i) => (
                   <tr key={i} className="hover:bg-rose-50/40">
-                    <td className="px-4 py-2 font-mono text-secondary text-[10px]">{row.neft_id || '—'}</td>
+                    <td className="px-4 py-2 font-mono text-secondary text-2xs">{row.neft_id || '—'}</td>
                     <td className="px-4 py-2 text-secondary whitespace-nowrap">{row.payment_date ? String(row.payment_date).slice(0,10) : '—'}</td>
-                    <td className="px-4 py-2 text-secondary font-mono text-[10px]">{row.claim_id || '—'}</td>
+                    <td className="px-4 py-2 text-secondary font-mono text-2xs">{row.claim_id || '—'}</td>
                     <td className="px-4 py-2 text-secondary">{row.protection_reason || '—'}</td>
-                    <td className="px-4 py-2 text-secondary text-[10px]">
+                    <td className="px-4 py-2 text-secondary text-2xs">
                       {row.seller_sku && <span className="block">{row.seller_sku}</span>}
                       {row.fsn && <span className="block text-outline">{row.fsn}</span>}
                     </td>
@@ -539,7 +539,7 @@ function FeeTable({ title, icon, fees, totalSales, showExpected }) {
               {!showExpected && <th className="px-4 py-3 text-secondary font-semibold min-w-[120px]">Note</th>}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-50">
+          <tbody className="divide-y divide-border">
             {(fees || []).map(f => {
               const barW = total > 0 ? (f.amount / total) * 100 : 0;
               return (
@@ -547,7 +547,7 @@ function FeeTable({ title, icon, fees, totalSales, showExpected }) {
                   <td className="px-5 py-3">
                     <span className="font-semibold text-ink">{f.label}</span>
                     {f.statutory && (
-                      <span className="ml-2 text-[10px] text-outline bg-surface-container px-1.5 py-0.5 rounded">{f.statutory}</span>
+                      <span className="ml-2 text-2xs text-outline bg-surface-container px-1.5 py-0.5 rounded">{f.statutory}</span>
                     )}
                   </td>
                   <td className="px-4 py-3 text-right font-bold text-rose-700">
@@ -561,7 +561,7 @@ function FeeTable({ title, icon, fees, totalSales, showExpected }) {
                   </td>
                   <td className="px-4 py-3">
                     <div className="h-2 bg-surface-container rounded-full overflow-hidden w-full">
-                      <div className="h-full rounded-full bg-primary transition-all"
+                      <div className="h-full rounded-full bg-primary transition-[width]"
                         style={{ width: `${Math.max(barW, 1)}%` }} />
                     </div>
                   </td>
@@ -574,14 +574,14 @@ function FeeTable({ title, icon, fees, totalSales, showExpected }) {
                         {f.variance != null ? (
                           <span className={`font-bold ${Math.abs(f.variance) < 2 ? 'text-emerald-600' : f.overcharged ? 'text-rose-600' : 'text-amber-600'}`}>
                             {f.variance >= 0 ? '+' : ''}₹{Math.abs(f.variance).toFixed(2)}
-                            {Math.abs(f.variance) < 2 && <span className="ml-1 text-[10px] font-normal">✓</span>}
+                            {Math.abs(f.variance) < 2 && <span className="ml-1 text-2xs font-normal">✓</span>}
                           </span>
                         ) : <span className="text-outline">—</span>}
                       </td>
                     </>
                   )}
                   {!showExpected && (
-                    <td className="px-4 py-3 text-outline text-[11px] italic">
+                    <td className="px-4 py-3 text-outline text-2xs italic">
                       {f.key === 'commission'   ? 'Per rate card %' :
                        f.key === 'fixedFee'     ? 'Fixed per fulfilment type' :
                        f.key === 'collectionFee'? 'Prepaid/postpaid rate' :
@@ -625,7 +625,7 @@ function KPIBox({ label, value, sub, color }) {
   const animatedValue = useAnimatedDisplayValue(value);
   return (
     <div className={`${c.bg} rounded-xl p-4 border border-white shadow-sm`}>
-      <p className={`text-[11px] font-semibold uppercase tracking-wide ${c.text}`}>{label}</p>
+      <p className={`text-2xs font-semibold uppercase tracking-wide ${c.text}`}>{label}</p>
       <p className={`text-xl font-bold mt-1 tabular-nums ${c.val}`}>{animatedValue}</p>
       {sub && <p className={`text-xs mt-0.5 ${c.text}`}>{sub}</p>}
     </div>
@@ -704,7 +704,7 @@ function FeeIntelligenceView({ data }) {
                   <span className="text-xs px-2 py-0.5 bg-rose-500 text-white rounded-full font-bold">NEW FEE DETECTED</span>
                   <span className="font-bold text-rose-900 text-sm">{a.label}</span>
                   {a.source === 'order' && a.rcType && (
-                    <span className="text-[10px] bg-primary-container text-primary px-1.5 py-0.5 rounded font-medium">Configure in Rate Card → {a.rcType.replace('_', ' ')}</span>
+                    <span className="text-2xs bg-primary-container text-primary px-1.5 py-0.5 rounded font-medium">Configure in Rate Card → {a.rcType.replace('_', ' ')}</span>
                   )}
                 </div>
                 <p className="text-xs text-rose-800 mt-1.5">
@@ -781,7 +781,7 @@ function FeeIntelligenceView({ data }) {
                 <th className="text-center px-4 py-3 text-secondary font-semibold">Trend</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-50">
+            <tbody className="divide-y divide-border">
               {activeOrderFees.length === 0 && (
                 <tr><td colSpan={7} className="text-center py-8 text-outline">No fee activity in the last 60 days</td></tr>
               )}
@@ -810,7 +810,7 @@ function FeeIntelligenceView({ data }) {
                 <th className="text-center px-4 py-3 text-secondary font-semibold">Trend</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-50">
+            <tbody className="divide-y divide-border">
               {nonOrderFees.map(f => (
                 <IntelRow key={f.key} row={f} nonOrder />
               ))}
@@ -820,7 +820,7 @@ function FeeIntelligenceView({ data }) {
       </div>
 
       {/* Legend */}
-      <div className="flex flex-wrap gap-4 text-[11px] text-secondary">
+      <div className="flex flex-wrap gap-4 text-2xs text-secondary">
         <span className="flex items-center gap-1.5"><span className="font-bold text-rose-600">⚡ NEW</span> — first time this fee appeared</span>
         <span className="flex items-center gap-1.5"><span className="font-bold text-amber-600">📈 UP</span> — increased ≥25% and ≥₹100 vs previous period</span>
         <span className="flex items-center gap-1.5"><span className="font-bold text-emerald-600">📉 DOWN</span> — decreased ≥25% and ≥₹100 vs previous period</span>
@@ -851,7 +851,7 @@ function IntelRow({ row, nonOrder }) {
     : <span className={changeCls}>
         {row.change > 0 ? '+' : ''}{currencyFull(row.change)}
         &nbsp;
-        <span className="text-[10px]">({row.change > 0 ? '+' : ''}{row.changePct}%)</span>
+        <span className="text-2xs">({row.change > 0 ? '+' : ''}{row.changePct}%)</span>
       </span>;
 
   return (
@@ -861,12 +861,12 @@ function IntelRow({ row, nonOrder }) {
           {!nonOrder && row.icon && <span>{row.icon}</span>}
           {nonOrder && row.icon && <span>{row.icon}</span>}
           <span className="font-medium text-ink">{row.label}</span>
-          {isNew && <span className="text-[9px] bg-rose-500 text-white px-1.5 py-0.5 rounded-full font-bold">NEW</span>}
+          {isNew && <span className="text-2xs bg-rose-500 text-white px-1.5 py-0.5 rounded-full font-bold">NEW</span>}
         </div>
       </td>
       {!nonOrder && (
         <td className="px-3 py-2.5 text-center">
-          <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${row.rateType === 'pct' ? 'bg-primary-container text-primary' : 'bg-emerald-100 text-emerald-600'}`}>
+          <span className={`text-2xs px-1.5 py-0.5 rounded font-semibold ${row.rateType === 'pct' ? 'bg-primary-container text-primary' : 'bg-emerald-100 text-emerald-600'}`}>
             {row.rateType === 'pct' ? '% rate' : '₹ flat'}
           </span>
         </td>
@@ -971,15 +971,15 @@ function RcEntryRecoView({ data, loading, error, marketplace, sellerAccount, onM
               </div>
               <div className="flex items-center gap-5 text-right shrink-0">
                 <div>
-                  <p className="text-[10px] text-outline uppercase tracking-wide">Expected</p>
+                  <p className="text-2xs text-outline uppercase tracking-wide">Expected</p>
                   <p className="text-sm font-bold text-ink">₹{(typeExpected/1000).toFixed(1)}K</p>
                 </div>
                 <div>
-                  <p className="text-[10px] text-outline uppercase tracking-wide">Actual</p>
+                  <p className="text-2xs text-outline uppercase tracking-wide">Actual</p>
                   <p className="text-sm font-bold text-ink">₹{(typeActual/1000).toFixed(1)}K</p>
                 </div>
                 <div>
-                  <p className="text-[10px] text-outline uppercase tracking-wide">Variance</p>
+                  <p className="text-2xs text-outline uppercase tracking-wide">Variance</p>
                   <p className={`text-sm font-bold ${Math.abs(typeVariance) < 50 ? 'text-emerald-600' : typeVariance > 0 ? 'text-rose-600' : 'text-amber-600'}`}>
                     {typeVariance >= 0 ? '+' : ''}₹{typeVariance.toFixed(0)}
                   </p>
@@ -995,11 +995,11 @@ function RcEntryRecoView({ data, loading, error, marketplace, sellerAccount, onM
                   <thead>
                     <tr className="bg-surface-container-low border-b border-border">
                       {['Category','Brand','Date Range','Price Band','Rate','Orders','Settled','Expected Fee','Actual Fee','Variance','Status'].map(h => (
-                        <th key={h} className="text-left px-3 py-2.5 text-secondary font-semibold whitespace-nowrap text-[11px]">{h}</th>
+                        <th key={h} className="text-left px-3 py-2.5 text-secondary font-semibold whitespace-nowrap text-2xs">{h}</th>
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-50">
+                  <tbody className="divide-y divide-border">
                     {rows.map(r => {
                       const variance = +r.variance || 0;
                       const abv = Math.abs(variance);
@@ -1021,12 +1021,12 @@ function RcEntryRecoView({ data, loading, error, marketplace, sellerAccount, onM
                         >
                           <td className="px-3 py-2.5 font-medium text-ink">{r.category || <span className="text-outline italic">All</span>}</td>
                           <td className="px-3 py-2.5 text-secondary">{r.brand_name || <span className="text-outline">—</span>}</td>
-                          <td className="px-3 py-2.5 text-secondary font-mono text-[10px] whitespace-nowrap">
+                          <td className="px-3 py-2.5 text-secondary font-mono text-2xs whitespace-nowrap">
                             {r.start_date ? r.start_date.slice(0,10) : '∞'}
                             {' → '}
                             {r.end_date   ? r.end_date.slice(0,10)   : '∞'}
                           </td>
-                          <td className="px-3 py-2.5 text-secondary font-mono text-[10px] whitespace-nowrap">
+                          <td className="px-3 py-2.5 text-secondary font-mono text-2xs whitespace-nowrap">
                             ₹{r.price_min}–{r.price_max === 999999 ? '∞' : `₹${r.price_max}`}
                           </td>
                           <td className="px-3 py-2.5 font-bold text-primary">
@@ -1042,7 +1042,7 @@ function RcEntryRecoView({ data, loading, error, marketplace, sellerAccount, onM
                             </span>
                           </td>
                           <td className="px-3 py-2.5">
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${statusCls}`}>
+                            <span className={`px-2 py-0.5 rounded-full text-2xs font-bold border ${statusCls}`}>
                               {statusLabel}
                             </span>
                           </td>
@@ -1195,11 +1195,11 @@ function RcEntryOrdersView({ feeType, rcId, marketplace, sellerAccount, onBack }
                 <thead>
                   <tr className="bg-gradient-to-r from-slate-800 to-slate-700 text-white">
                     {['Order Item ID','Date','Category','Brand','Invoice Amt','Fulfilment','Expected Fee','Actual Fee','Variance','Status', 'Dispute'].map(h => (
-                      <th key={h} className="text-left px-3 py-3 font-semibold whitespace-nowrap text-[11px] opacity-90">{h}</th>
+                      <th key={h} className="text-left px-3 py-3 font-semibold whitespace-nowrap text-2xs opacity-90">{h}</th>
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-50">
+                <tbody className="divide-y divide-border">
                   {paged.length === 0 && (
                     <tr><td colSpan={11} className="text-center py-8 text-outline">No orders matching this filter</td></tr>
                   )}
@@ -1216,7 +1216,7 @@ function RcEntryOrdersView({ feeType, rcId, marketplace, sellerAccount, onBack }
                         <td className="px-3 py-2.5">
                           <OrderIdCell id={r.order_item_id} onOpen={setSelectedId} />
                         </td>
-                        <td className="px-3 py-2.5 text-outline font-mono text-[10px] whitespace-nowrap">{r.order_date || '—'}</td>
+                        <td className="px-3 py-2.5 text-outline font-mono text-2xs whitespace-nowrap">{r.order_date || '—'}</td>
                         <td className="px-3 py-2.5 text-secondary">{r.category || '—'}</td>
                         <td className="px-3 py-2.5 text-secondary">{r.brand_name || '—'}</td>
                         <td className="px-3 py-2.5 text-right font-semibold text-ink">₹{(+r.final_invoice_amount||0).toFixed(0)}</td>
@@ -1224,7 +1224,7 @@ function RcEntryOrdersView({ feeType, rcId, marketplace, sellerAccount, onBack }
                         <td className="px-3 py-2.5 text-right text-secondary font-mono">₹{(+r.expected_fee||0).toFixed(2)}</td>
                         <td className="px-3 py-2.5 text-right font-bold text-ink font-mono">₹{(+r.actual_fee||0).toFixed(2)}</td>
                         <td className="px-3 py-2.5 text-right">
-                          <span className={`font-bold font-mono text-[11px] ${
+                          <span className={`font-bold font-mono text-2xs ${
                             abv < 0.5 ? 'text-emerald-600' :
                             variance > 0 ? 'text-rose-600' : 'text-amber-600'
                           }`}>
@@ -1232,7 +1232,7 @@ function RcEntryOrdersView({ feeType, rcId, marketplace, sellerAccount, onBack }
                           </span>
                         </td>
                         <td className="px-3 py-2.5">
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ${statusBadge[r.status] || ''}`}>
+                          <span className={`px-2 py-0.5 rounded-full text-2xs font-bold border whitespace-nowrap ${statusBadge[r.status] || ''}`}>
                             {r.status}
                           </span>
                         </td>

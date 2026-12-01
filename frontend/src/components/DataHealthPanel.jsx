@@ -39,7 +39,7 @@ export default function DataHealthPanel() {
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
           <h2 className="text-sm font-semibold text-ink">Stored data health</h2>
-          <p className="text-[11px] text-secondary">
+          <p className="text-2xs text-secondary">
             Finds rows saved by the old upload parsing (swapped dates, dropped rows) and tells you what to re-upload.
           </p>
         </div>
@@ -84,7 +84,7 @@ export default function DataHealthPanel() {
                     type="button"
                     onClick={repair}
                     disabled={state.status === 'loading'}
-                    className="px-2.5 py-1 rounded-md text-[11px] font-semibold border border-primary text-primary bg-primary-container hover:bg-primary-container/70 disabled:opacity-60"
+                    className="px-2.5 py-1 rounded-md text-2xs font-semibold border border-primary text-primary bg-primary-container hover:bg-primary-container/70 disabled:opacity-60"
                   >
                     Repair
                   </button>

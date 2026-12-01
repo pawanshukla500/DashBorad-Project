@@ -34,7 +34,7 @@ function SummaryCard({ label, value, detail, tone = 'slate' }) {
   const animatedValue = useAnimatedDisplayValue(value);
   return (
     <div className={`rounded-xl border p-4 ${tones[tone] || tones.slate}`}>
-      <p className="text-[11px] font-bold uppercase tracking-[0.11em] opacity-60">{label}</p>
+      <p className="text-2xs font-bold uppercase tracking-[0.11em] opacity-60">{label}</p>
       <p className="mt-1 text-financial-lg font-semibold tabular-nums">{animatedValue}</p>
       {detail && <p className="mt-1 text-xs opacity-70">{detail}</p>}
     </div>
@@ -58,7 +58,7 @@ function StatusPill({ status }) {
     matched: 'Matched', overcharged: 'Potential overcharge', undercharged: 'Below rate',
     not_configured: 'Rate needed', return_review: 'Return review', not_applicable: '—',
   }[status] || status;
-  return <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${statusStyle(status)}`}>{label}</span>;
+  return <span className={`inline-flex rounded-full px-2 py-0.5 text-2xs font-bold ${statusStyle(status)}`}>{label}</span>;
 }
 
 function FeeSummary({ rows }) {
@@ -77,7 +77,7 @@ function FeeSummary({ rows }) {
             <th className="px-4 py-3 text-right font-semibold">Coverage</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100">
+        <tbody className="divide-y divide-border">
           {rows.map(row => (
             <tr key={row.code} className="hover:bg-surface-container-low/70">
               <td className="px-4 py-3 font-semibold text-ink">{row.label}</td>
@@ -182,7 +182,7 @@ function RuleForm({ catalog, initialRule, onSave, onCancel, saving }) {
 }
 
 function Field({ label, children }) {
-  return <label className="block text-[11px] font-semibold text-secondary">{label}<div className="mt-1">{children}</div></label>;
+  return <label className="block text-2xs font-semibold text-secondary">{label}<div className="mt-1">{children}</div></label>;
 }
 
 function RuleTable({ rules, onEdit, onDelete, deleting }) {
@@ -193,7 +193,7 @@ function RuleTable({ rules, onEdit, onDelete, deleting }) {
         <thead className="border-b border-border bg-surface-container-low text-left text-secondary"><tr>
           <th className="px-3 py-2.5">Fee</th><th className="px-3 py-2.5">Program</th><th className="px-3 py-2.5">Basis</th><th className="px-3 py-2.5 text-right">Rate</th><th className="px-3 py-2.5 text-right">GST</th><th className="px-3 py-2.5">Sale / weight scope</th><th className="px-3 py-2.5">Effective period</th><th className="px-3 py-2.5" />
         </tr></thead>
-        <tbody className="divide-y divide-slate-100">
+        <tbody className="divide-y divide-border">
           {rules.map(rule => <tr key={rule.id}>
             <td className="px-3 py-2.5 font-semibold text-ink">{rule.fee_code.replaceAll('_', ' ')}</td>
             <td className="px-3 py-2.5 text-secondary">{rule.program}</td>
@@ -274,7 +274,7 @@ export function AmazonReconciliationPanel({ embedded = false }) {
       <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-border bg-surface p-4">
         <label className="block text-xs font-semibold text-secondary">Settlement month
           <input type="month" value={month === 'latest' ? '' : month} onChange={event => selectMonth(event.target.value || '')} className="input mt-1 w-44" />
-          <span className="mt-1 block text-[11px] font-normal text-secondary">{month === 'latest' ? 'Latest uploaded month' : month ? 'Selected month' : 'All uploaded data'}</span>
+          <span className="mt-1 block text-2xs font-normal text-secondary">{month === 'latest' ? 'Latest uploaded month' : month ? 'Selected month' : 'All uploaded data'}</span>
         </label>
         <div className="flex flex-wrap gap-2"><ExportButton label="Download visible payment check" disabled={loading || !data?.rows?.length} buildExport={() => buildAmazonPaymentExport(data, month === 'latest' ? 'latest-settlement-month' : month)} /><button onClick={() => selectMonth('latest')} className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-secondary hover:bg-surface-container-low">Latest month</button><button onClick={() => selectMonth('')} className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-secondary hover:bg-surface-container-low">All data</button><button onClick={refreshReport} disabled={loading} className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-60">{loading ? 'Refreshing…' : 'Refresh'}</button></div>
       </div>
@@ -294,8 +294,8 @@ export function AmazonReconciliationPanel({ embedded = false }) {
         
 
         <section className="space-y-3"><div><h2 className="text-base font-bold text-ink">Order-line payment check</h2><p className="mt-1 text-xs text-secondary">This is the auditable output for a marketplace case: it shows raw payment logic by order and SKU.</p></div>
-          <div className="overflow-x-auto rounded-xl border border-border bg-surface"><table className="w-full min-w-[1100px] text-xs"><thead className="border-b border-border bg-surface-container-low text-left text-secondary"><tr><th className="px-3 py-2.5">Order / SKU</th><th className="px-3 py-2.5">Program</th><th className="px-3 py-2.5 text-right">Sale value</th><th className="px-3 py-2.5 text-right">Net settled</th><th className="px-3 py-2.5">Fee details</th></tr></thead><tbody className="divide-y divide-slate-100">
-            {currentRows.map(row => <tr key={`${row.order_id}-${row.sku || 'no-sku'}`} className="align-top hover:bg-surface-container-low/70"><td className="px-3 py-3"><p className="font-semibold text-ink">{row.order_id}</p><p className="mt-0.5 text-secondary">{row.sku || 'No SKU on payment line'} · Qty {row.quantity || 1}{row.has_refund ? ' · Refund' : ''}{row.has_fee_refund ? ' · Fee credit' : ''}</p></td><td className="px-3 py-3"><span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${row.program === 'FBA' ? 'bg-orange-100 text-orange-700' : row.program === 'FLEX' ? 'bg-cyan-100 text-cyan-700' : 'bg-violet-100 text-violet-700'}`}>{row.program}</span></td><td className="px-3 py-3 text-right font-semibold text-ink">{amount(row.sale_amount)}</td><td className="px-3 py-3 text-right font-semibold text-ink">{amount(row.net_settlement)}</td><td className="px-3 py-3"><div className="flex max-w-xl flex-wrap gap-1.5">{Object.values(row.fees || {}).filter(fee => fee.actualTotal > 0 || fee.credits > 0).map(fee => <div key={fee.code} className="rounded-lg border border-border bg-surface px-2 py-1"><div className="flex items-center gap-1.5"><span className="font-semibold text-ink">{fee.label}</span><StatusPill status={fee.status} /></div><p className="mt-0.5 text-secondary">Actual {amount(fee.actualTotal)}{fee.expectedTotal != null ? ` · Expected ${amount(fee.expectedTotal)} · Δ ${amount(fee.variance)}` : fee.credits ? ` · Credit ${amount(fee.credits)}` : ''}</p></div>)}</div></td></tr>)}
+          <div className="overflow-x-auto rounded-xl border border-border bg-surface"><table className="w-full min-w-[1100px] text-xs"><thead className="border-b border-border bg-surface-container-low text-left text-secondary"><tr><th className="px-3 py-2.5">Order / SKU</th><th className="px-3 py-2.5">Program</th><th className="px-3 py-2.5 text-right">Sale value</th><th className="px-3 py-2.5 text-right">Net settled</th><th className="px-3 py-2.5">Fee details</th></tr></thead><tbody className="divide-y divide-border">
+            {currentRows.map(row => <tr key={`${row.order_id}-${row.sku || 'no-sku'}`} className="align-top hover:bg-surface-container-low/70"><td className="px-3 py-3"><p className="font-semibold text-ink">{row.order_id}</p><p className="mt-0.5 text-secondary">{row.sku || 'No SKU on payment line'} · Qty {row.quantity || 1}{row.has_refund ? ' · Refund' : ''}{row.has_fee_refund ? ' · Fee credit' : ''}</p></td><td className="px-3 py-3"><span className={`rounded-full px-2 py-0.5 text-2xs font-bold ${row.program === 'FBA' ? 'bg-orange-100 text-orange-700' : row.program === 'FLEX' ? 'bg-cyan-100 text-cyan-700' : 'bg-violet-100 text-violet-700'}`}>{row.program}</span></td><td className="px-3 py-3 text-right font-semibold text-ink">{amount(row.sale_amount)}</td><td className="px-3 py-3 text-right font-semibold text-ink">{amount(row.net_settlement)}</td><td className="px-3 py-3"><div className="flex max-w-xl flex-wrap gap-1.5">{Object.values(row.fees || {}).filter(fee => fee.actualTotal > 0 || fee.credits > 0).map(fee => <div key={fee.code} className="rounded-lg border border-border bg-surface px-2 py-1"><div className="flex items-center gap-1.5"><span className="font-semibold text-ink">{fee.label}</span><StatusPill status={fee.status} /></div><p className="mt-0.5 text-secondary">Actual {amount(fee.actualTotal)}{fee.expectedTotal != null ? ` · Expected ${amount(fee.expectedTotal)} · Δ ${amount(fee.variance)}` : fee.credits ? ` · Credit ${amount(fee.credits)}` : ''}</p></div>)}</div></td></tr>)}
           </tbody></table></div>
           <div className="flex items-center justify-between"><p className="text-xs text-secondary">Showing {currentRows.length ? (renderedPage - 1) * 100 + 1 : 0}–{Math.min(renderedPage * 100, data.pagination.total)} of {data.pagination.total.toLocaleString()} order lines</p><div className="flex gap-2"><button onClick={() => setPage(renderedPage - 1)} disabled={renderedPage <= 1 || loading} className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-secondary disabled:opacity-40">Previous</button><button onClick={() => setPage(renderedPage + 1)} disabled={renderedPage >= totalPages || loading} className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-secondary disabled:opacity-40">Next</button></div></div>
         </section>

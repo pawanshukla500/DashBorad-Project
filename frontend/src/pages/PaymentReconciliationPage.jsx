@@ -246,7 +246,7 @@ function InvoicePaymentPanel({ market }) {
               <h3 className="text-sm font-bold text-ink">
                 Rate Card Integration: {!rateCardStatus ? 'Checking configured rules…' : rateCardConfigured ? `${commissionRuleCount} Active Commission Rule${commissionRuleCount > 1 ? 's' : ''}` : 'No Commission Rules Configured'}
               </h3>
-              <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${!rateCardStatus ? 'bg-surface-container-high text-secondary' : rateCardConfigured ? 'bg-primary-container text-primary' : 'bg-amber-100 text-amber-800'}`}>
+              <span className={`inline-flex rounded-full px-2 py-0.5 text-2xs font-bold ${!rateCardStatus ? 'bg-surface-container-high text-secondary' : rateCardConfigured ? 'bg-primary-container text-primary' : 'bg-amber-100 text-amber-800'}`}>
                 {!rateCardStatus ? 'Checking' : rateCardConfigured ? 'Active Audit' : 'Action Needed'}
               </span>
             </div>
@@ -350,7 +350,7 @@ function LedgerPaymentPanel({ market }) {
 function Metric({ label, value, sub, tone = 'slate' }) {
   const tones = { slate: 'border-border bg-surface', emerald: 'border-emerald-200 bg-emerald-50', rose: 'border-rose-200 bg-rose-50', amber: 'border-amber-200 bg-amber-50' };
   const animatedValue = useAnimatedDisplayValue(value);
-  return <div className={`rounded-xl border p-4 ${tones[tone] || tones.slate}`}><p className="text-[11px] font-bold uppercase tracking-[0.1em] text-secondary">{label}</p><p className="mt-1 text-xl font-bold tabular-nums text-ink">{animatedValue}</p>{sub && <p className="mt-1 text-xs text-secondary">{sub}</p>}</div>;
+  return <div className={`rounded-xl border p-4 ${tones[tone] || tones.slate}`}><p className="text-2xs font-bold uppercase tracking-[0.1em] text-secondary">{label}</p><p className="mt-1 text-xl font-bold tabular-nums text-ink">{animatedValue}</p>{sub && <p className="mt-1 text-xs text-secondary">{sub}</p>}</div>;
 }
 
 function ExceptionTable({ rows = [], type }) {
@@ -383,7 +383,7 @@ function ExceptionTable({ rows = [], type }) {
             )}
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100">
+        <tbody className="divide-y divide-border">
           {(rows || []).map(row => type === 'invoice' ? (
             <tr key={row.id} className={row.rate_card_status === 'overcharged' ? 'bg-rose-50/40 hover:bg-rose-50/70' : 'hover:bg-surface-container-low/70'}>
               <td className="px-3 py-2.5">
@@ -410,7 +410,7 @@ function ExceptionTable({ rows = [], type }) {
               <td className="px-3 py-2.5 text-secondary">{row.sku || '—'}</td>
               <td className="px-3 py-2.5 text-right font-medium text-ink">{money(row.invoice_amount)}</td>
               <td className="px-3 py-2.5 text-right text-secondary">
-                {row.commission_pct ? `${row.commission_pct}%` : '—'} <span className="text-[11px] text-outline">({money(row.commission_amount)})</span>
+                {row.commission_pct ? `${row.commission_pct}%` : '—'} <span className="text-2xs text-outline">({money(row.commission_amount)})</span>
               </td>
               <td className="px-3 py-2.5 text-right text-secondary">
                 {row.expected_commission_pct !== null && row.expected_commission_pct !== undefined ? `${row.expected_commission_pct}%` : '—'}
@@ -542,7 +542,7 @@ function SettlementBenchmarkPanel() {
         <button type="button" disabled={!report.summary?.alerts || sending} onClick={sendAlerts} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800 disabled:cursor-not-allowed disabled:opacity-50">{sending ? 'Sending…' : `Email ${report.summary?.alerts || 0} alert${report.summary?.alerts === 1 ? '' : 's'}`}</button>
       </div>
       {notice && <p className={`rounded-lg px-3 py-2 text-xs ${notice.includes('Could not') ? 'bg-rose-50 text-rose-700' : 'bg-surface-container text-secondary'}`}>{notice}</p>}
-      <div className="overflow-x-auto rounded-xl border border-border bg-surface"><table className="w-full min-w-[880px] text-xs"><thead className="bg-surface-container-low text-left text-secondary"><tr>{['SKU', 'Account', 'Delivered sale lines', 'Units', 'Median price / unit', 'Previous month', 'Change', 'Status'].map(label => <th key={label} className="px-3 py-2.5 font-semibold">{label}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{rows.map(row => <tr key={`${row.seller_account}:${row.sku}`} className={row.has_change_alert ? 'bg-amber-50/60' : ''}><td className="px-3 py-2.5 font-semibold text-ink">{row.sku}</td><td className="px-3 py-2.5 text-secondary">{row.seller_account || 'default'}</td><td className="px-3 py-2.5 text-right">{row.delivered_orders}</td><td className="px-3 py-2.5 text-right">{row.units}</td><td className="px-3 py-2.5 text-right font-bold text-ink">{money(row.representative_settlement)}</td><td className="px-3 py-2.5 text-right">{row.previous_representative_settlement === null ? '—' : money(row.previous_representative_settlement)}</td><td className={`px-3 py-2.5 text-right font-bold ${row.has_change_alert ? 'text-amber-800' : 'text-secondary'}`}>{row.change_from_previous === null ? '—' : `${row.change_from_previous > 0 ? '+' : ''}${money(row.change_from_previous)}`}</td><td className="px-3 py-2.5">{row.has_change_alert ? <span className="rounded-full bg-amber-100 px-2 py-0.5 font-bold text-amber-800">Review</span> : <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-bold text-emerald-700">Normal</span>}</td></tr>)}</tbody></table></div>
+      <div className="overflow-x-auto rounded-xl border border-border bg-surface"><table className="w-full min-w-[880px] text-xs"><thead className="bg-surface-container-low text-left text-secondary"><tr>{['SKU', 'Account', 'Delivered sale lines', 'Units', 'Median price / unit', 'Previous month', 'Change', 'Status'].map(label => <th key={label} className="px-3 py-2.5 font-semibold">{label}</th>)}</tr></thead><tbody className="divide-y divide-border">{rows.map(row => <tr key={`${row.seller_account}:${row.sku}`} className={row.has_change_alert ? 'bg-amber-50/60' : ''}><td className="px-3 py-2.5 font-semibold text-ink">{row.sku}</td><td className="px-3 py-2.5 text-secondary">{row.seller_account || 'default'}</td><td className="px-3 py-2.5 text-right">{row.delivered_orders}</td><td className="px-3 py-2.5 text-right">{row.units}</td><td className="px-3 py-2.5 text-right font-bold text-ink">{money(row.representative_settlement)}</td><td className="px-3 py-2.5 text-right">{row.previous_representative_settlement === null ? '—' : money(row.previous_representative_settlement)}</td><td className={`px-3 py-2.5 text-right font-bold ${row.has_change_alert ? 'text-amber-800' : 'text-secondary'}`}>{row.change_from_previous === null ? '—' : `${row.change_from_previous > 0 ? '+' : ''}${money(row.change_from_previous)}`}</td><td className="px-3 py-2.5">{row.has_change_alert ? <span className="rounded-full bg-amber-100 px-2 py-0.5 font-bold text-amber-800">Review</span> : <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-bold text-emerald-700">Normal</span>}</td></tr>)}</tbody></table></div>
     </>}
   </section>;
 }
@@ -581,7 +581,7 @@ export default function PaymentReconciliationPage() {
     {configError && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">Marketplace configuration could not be refreshed. Showing the core payment tabs.</div>}
     <div className="flex gap-2 overflow-x-auto rounded-xl border border-border bg-surface p-2" role="tablist" aria-label="Marketplace payment checks">
       <button type="button" onClick={() => setActiveKey('sku-benchmark')} role="tab" aria-selected={activeKey === 'sku-benchmark'} className={`shrink-0 rounded-lg px-4 py-2 text-sm font-bold transition ${activeKey === 'sku-benchmark' ? 'bg-primary text-on-primary shadow-sm' : 'text-secondary hover:bg-surface-container-low'}`}>SKU Benchmark</button>
-      {markets.map(market => <button key={market.marketplace} type="button" onClick={() => setActiveKey(market.marketplace)} role="tab" aria-selected={activeKey === market.marketplace} className={`shrink-0 rounded-lg px-4 py-2 text-sm font-bold transition ${activeKey === market.marketplace ? 'bg-primary text-on-primary shadow-sm' : 'text-secondary hover:bg-surface-container-low'}`}>{market.display_name}{market.reco_type === 'setup' && <span className="ml-1.5 text-[10px] font-medium opacity-70">Setup</span>}</button>)}
+      {markets.map(market => <button key={market.marketplace} type="button" onClick={() => setActiveKey(market.marketplace)} role="tab" aria-selected={activeKey === market.marketplace} className={`shrink-0 rounded-lg px-4 py-2 text-sm font-bold transition ${activeKey === market.marketplace ? 'bg-primary text-on-primary shadow-sm' : 'text-secondary hover:bg-surface-container-low'}`}>{market.display_name}{market.reco_type === 'setup' && <span className="ml-1.5 text-2xs font-medium opacity-70">Setup</span>}</button>)}
     </div>
     {configLoading && !config ? <LoadingPanel label="marketplace configuration" /> : activeKey === 'sku-benchmark' ? <SettlementBenchmarkPanel /> : active?.marketplace === 'flipkart' ? <FlipkartFeeAudit embedded /> : active?.marketplace === 'amazon' ? <AmazonReconciliationPanel embedded /> : active?.marketplace === 'myntra' ? <MyntraReconciliationPanel market={active} embedded /> : active?.marketplace === 'meesho' ? <MeeshoReconciliationPanel market={active} embedded /> : active?.reco_type === 'invoice' ? <InvoicePaymentPanel market={active} /> : active?.reco_type === 'ledger' ? <LedgerPaymentPanel market={active} /> : <SetupPanel market={active || PRESET_MARKETS[0]} />}
   </div>;

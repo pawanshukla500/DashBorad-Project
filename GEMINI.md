@@ -248,6 +248,51 @@ Whenever modifying, extending, or debugging data ingestion, orders, returns, set
    - Master Catalog Upload Template: Downloadable template format strictly has columns: `Marketplace SKU`, `VB EXPORT SKU's`, `VB Export Product Category`, `Weight Slab (kg)`, `COGS (₹)`, `Marketplace`.
    - UI Layout & Anti-Clutter Rule: Strictly maintain 6 clean top-level tabs on Profit Analysis (`Overview`, `By Category`, `By SKU`, `By Account`, `By Zone`, `COGS & Weight Slabs`). Do NOT create redundant top-level tabs; use in-tab toggles or sub-tabs instead.
 
+## Reliability, Performance & UI Gates (2026-12)
+
+Root-cause rules from the 2026-12-01 "colorBgMap is not defined" outage on
+Rate Cards (PR #58 deleted declarations the render still used; nothing
+failed until a user opened the page). Each rule closes a whole class of bug.
+
+1. **Undeclared identifiers fail the build.** `frontend/eslint.config.js` is
+   a correctness-only gate (`no-undef`, `react/jsx-no-undef`,
+   `react-hooks/rules-of-hooks`, `react/jsx-key`, …) and `npm run build` runs
+   `eslint . && vite build`, so CI, the Docker image build and local builds
+   all stop on it. Never disable these rules or bypass the gate; fix the code.
+   Frontend unit/render tests run with `npm test --prefix frontend` (Vitest;
+   a file opts into jsdom with `// @vitest-environment jsdom`) and run in CI.
+2. **Error boundaries recover.** The routed `ErrorBoundary` takes
+   `resetKey={pathname}` (navigating away clears an error) and also wraps the
+   lazy login page. "Try again" reloads when the retry reproduces the same
+   failure (React.lazy caches rejected imports).
+3. **Releases never strand open tabs.** `frontend/src/utils/chunkReload.js`
+   reloads once (30 s sessionStorage guard) when a lazy chunk from an older
+   release is gone (`vite:preloadError` / chunk-load errors).
+   `backend/utils/staticClient.js` serves `/assets/*` as immutable for a year,
+   `index.html` and deep links as `no-cache`, and answers a missing file with
+   404, never `index.html` served as JavaScript.
+4. **Heavy reports are cached and gated.** Every full-history aggregate GET
+   goes through `reportCacheMiddleware` (`backend/services/reportCache.js`):
+   version-validated against PostgreSQL write counters, invalidated on every
+   successful mutation, and computed under a concurrency gate
+   (`REPORT_MAX_CONCURRENCY`, default 3) so one page cannot start a dozen
+   aggregates that time each other out on the shared 2-vCPU server. A result
+   computed while the data version is unreadable (DB down / reconnecting) is
+   never stored. New aggregate endpoints must opt in; paginated row lists stay
+   uncached.
+5. **Type scale.** `text-2xs` (11px) is the smallest text size; do not add
+   `text-[8px]`–`text-[11px]` or other arbitrary sizes below it. Page titles
+   use `PageHeader` (or the identical `font-display text-headline-lg
+   font-semibold text-ink`). Tables and `[data-numeric]` use tabular numerals.
+   Do not use `transition-all`; name the properties (`transition`,
+   `transition-colors`, `transition-[width]` for progress bars).
+6. **Colour.** Neutral grays/slates use design tokens (`text-secondary`,
+   `text-ink`, `text-outline`, `border-border`, `divide-border`, surface
+   containers). The legacy-indigo tonal sweep is done: use brand tokens
+   (`text-primary`, `bg-primary-container/*`, `text-primary-fixed-dim` on dark
+   burgundy rows); charts lead with `#902A4A`. White text needs >= 4.5:1, so
+   cyan/amber action buttons use their 700 shades.
+
 ## Agency-Agents Codebase Audit & Hardening (Completed & Verified)
 
 In October 2026, the codebase underwent a full multi-skill audit and remediation pass across the Agency-Agents roster:
