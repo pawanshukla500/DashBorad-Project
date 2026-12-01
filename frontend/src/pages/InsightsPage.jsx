@@ -443,13 +443,16 @@ function FulfilmentPL({ mp, filters }) {
     const rows = mp2 ? data.byFulfilment.filter(r => matchesMarketplace(r.marketplace, mp2)) : data.byFulfilment.reduce((acc, r) => {
       const ex = acc.find(a => a.ft === r.ft);
       if (ex) {
+        // A merged row spans marketplaces; keep every name, not just the first.
+        if (r.marketplace && !ex.marketplaces.includes(r.marketplace)) ex.marketplaces.push(r.marketplace);
+        ex.marketplace = ex.marketplaces.join(', ');
         ex.orders = +ex.orders + +r.orders;
         ex.revenue = +ex.revenue + +r.revenue;
         ex.total_fees = +ex.total_fees + +r.total_fees;
         ex.settlement = +ex.settlement + +r.settlement;
         ex.returns = +ex.returns + +r.returns;
       } else {
-        acc.push({ ...r, orders: +r.orders, revenue: +r.revenue, total_fees: +r.total_fees, settlement: +r.settlement, returns: +r.returns });
+        acc.push({ ...r, marketplaces: r.marketplace ? [r.marketplace] : [], orders: +r.orders, revenue: +r.revenue, total_fees: +r.total_fees, settlement: +r.settlement, returns: +r.returns });
       }
       return acc;
     }, []);
