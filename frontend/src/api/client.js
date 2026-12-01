@@ -784,3 +784,12 @@ export const deactivateMarketplaceAccount = (id) =>
   api.delete(`/marketplace-accounts/${id}`).then(r => r.data);
 
 
+
+// ── Marketplace Analysis (imported report library) ───────────────────────────
+export const fetchMpAnalysisMeta     = ()                => api.get('/mp-analysis/meta').then(r => r.data);
+export const fetchMpAnalysisOverview = (marketplace = '') => api.get('/mp-analysis/overview', { params: marketplace ? { marketplace } : {} }).then(r => r.data);
+export const fetchMpAnalysisReports  = (params = {})     => api.get('/mp-analysis/reports', { params }).then(r => r.data);
+export const fetchMpAnalysisReport   = (id)              => api.get(`/mp-analysis/reports/${id}`).then(r => r.data);
+export const fetchMpAnalysisRows     = (id, params = {}) => api.get(`/mp-analysis/reports/${id}/rows`, { params }).then(r => r.data);
+export const importMpAnalysisReport  = (formData)        => api.post('/mp-analysis/reports', formData, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 300000 }).then(r => r.data);
+export const deleteMpAnalysisReport  = (id)              => api.delete(`/mp-analysis/reports/${id}`).then(r => r.data);

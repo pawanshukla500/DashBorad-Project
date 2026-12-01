@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { getPool, isDbConfigured } from './index.js';
+import { MP_ANALYSIS_SCHEMA_VERSION, applyMarketplaceAnalysisSchema } from '../services/marketplaceAnalysisStore.js';
 import { AMAZON_BRAND, ensureAmazonSettlementRollups } from '../services/amazonSettlementRollups.js';
 import { amazonReportingRollupUnifiedSelect, ensureAmazonSettlementReportingRollups } from '../services/amazonSettlementReportingRollups.js';
 import { myntraInvoicesUnifiedSelect } from '../services/myntraSettlementReportingRollups.js';
@@ -1113,6 +1114,7 @@ export async function initDb() {
       await ensureMyntraShippedSyntheticReturnsCleanup(pool);
       await ensureMyntraEjRateCardsSeed(db);
       await ensureSorSchema(pool);
+      await ensureMarketplaceAnalysisSchema(pool);
       await ensureDbConnectionOptimization(db);
       await ensureRedundantIndexCleanup(pool);
       scheduleBackgroundIndexBuilds(pool);
@@ -1815,6 +1817,7 @@ export async function initDb() {
     await ensureMyntraShippedSyntheticReturnsCleanup(pool);
     await ensureMyntraEjRateCardsSeed(db);
     await ensureSorSchema(pool);
+    await ensureMarketplaceAnalysisSchema(pool);
     await ensureDbConnectionOptimization(db);
     await ensureRedundantIndexCleanup(pool);
     scheduleBackgroundIndexBuilds(pool);
@@ -2194,6 +2197,16 @@ export async function finishSorSchema(pool, { retryMs = SOR_SCHEMA_RETRY_MS, max
   }
   await ensureSorAjioBackfill(pool);
   return true;
+}
+
+/**
+ * Marketplace Analysis report library (services/marketplaceAnalysisStore.js).
+ * Self-versioned and optional: a failure is logged and retried on the next
+ * boot without gating the rest of the API, and it never bumps
+ * CURRENT_SCHEMA_VERSION.
+ */
+export async function ensureMarketplaceAnalysisSchema(pool) {
+  return runVersionedMigration(pool, MP_ANALYSIS_SCHEMA_VERSION, applyMarketplaceAnalysisSchema);
 }
 
 /**

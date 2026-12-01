@@ -23,6 +23,7 @@ import uploadHealthRoutes from './uploadHealth.js';
 import sorRoutes from './sor.js';
 import sorUploadRoutes from './sorUpload.js';
 import marketplaceAccountsRoutes from './marketplaceAccounts.js';
+import marketplaceAnalysisRoutes from './marketplaceAnalysis.js';
 import { workersRouter, workerJobsRouter } from './workerJobs.js';
 import {
   authMiddleware,
@@ -134,6 +135,11 @@ export function mountApiRoutes(app) {
 
   protectMutations(app, '/api/marketplace-accounts');
   app.use('/api/marketplace-accounts', marketplaceAccountsRoutes);
+
+  // Marketplace Analysis report library: any signed-in role reads; imports
+  // need operator / admin and deletes need admin (mutationAccessGuard).
+  protectMutations(app, '/api/mp-analysis');
+  app.use('/api/mp-analysis', marketplaceAnalysisRoutes);
 
   // SOR (Sales Order Reconciliation) — invoice-grain outstanding ledger
   // across Myntra Jabong, Zepto, AJIO, Cocoblu. Read-only endpoints —
