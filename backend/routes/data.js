@@ -270,6 +270,8 @@ router.get('/summary', async (req, res) => {
         COALESCE(SUM(o.final_invoice_amount), 0)                                  AS "totalSaleAmount",
         -- Bank Received = net settlement cash (glossary). Legacy aliases below.
         COALESCE(SUM(COALESCE(s.net_bank,0)), 0)                                  AS "bankReceived",
+        -- Refunds debited in settlements (refund_amount is stored positive).
+        COALESCE(SUM(COALESCE(s.refund_amount,0)), 0)                             AS "totalRefunds",
         COALESCE(SUM(COALESCE(s.commission,0)), 0)                                AS "totalCommission",
         COALESCE(SUM(COALESCE(s.fixed_fee,0)+COALESCE(s.collection_fee,0)+
                      COALESCE(s.pick_pack_fee,0)+COALESCE(s.shipping_fee,0)+
@@ -303,6 +305,7 @@ router.get('/summary', async (req, res) => {
       // Legacy aliases — same value as bankReceived (do not invent a second number)
       myShare: bankReceived,
       totalSettlement: bankReceived,
+      totalRefunds:      +d.totalRefunds      || 0,
       goodReturns:       +d.goodReturns       || 0,
       badReturns:        +d.badReturns        || 0,
       pendingCondition:  +d.pendingCondition  || 0,
