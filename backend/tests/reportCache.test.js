@@ -16,6 +16,7 @@ const {
   invalidateReportCache,
   reportCacheMiddleware,
   reportCacheSize,
+  reportGateStats,
 } = await import('../services/reportCache.js');
 
 const cacheEverything = reportCacheMiddleware(() => true);
@@ -29,11 +30,23 @@ function fakeResponse() {
     statusCode: 200,
     headers: {},
     body: undefined,
+    writableEnded: false,
     closeHandlers: [],
+    finishHandlers: [],
     set(name, value) { this.headers[name] = value; return this; },
     status(code) { this.statusCode = code; return this; },
-    json(body) { this.body = body; return this; },
-    on(event, handler) { if (event === 'close') this.closeHandlers.push(handler); return this; },
+    json(body) {
+      this.body = body;
+      this.writableEnded = true;
+      for (const handler of this.finishHandlers.splice(0)) handler();
+      return this;
+    },
+    on(event, handler) {
+      if (event === 'close') this.closeHandlers.push(handler);
+      if (event === 'finish') this.finishHandlers.push(handler);
+      return this;
+    },
+    once(event, handler) { return this.on(event, handler); },
   };
   return res;
 }
@@ -195,5 +208,112 @@ describe('report cache', () => {
 
     expect(next).toHaveBeenCalledTimes(2);
     expect(reportCacheSize()).toBe(0);
+  });
+});
+
+describe('report computation gate', () => {
+  function deferred() {
+    let resolve;
+    const promise = new Promise(r => { resolve = r; });
+    return { promise, resolve };
+  }
+
+  it('runs at most REPORT_MAX_CONCURRENCY uncached reports at once and queues the rest', async () => {
+    vi.stubEnv('REPORT_MAX_CONCURRENCY', '2');
+    versionRows = [{ version: 'gate-1' }];
+    const gates = [deferred(), deferred(), deferred(), deferred()];
+    let running = 0;
+    let peak = 0;
+    const calls = gates.map((gate, i) => request(`/gate-${i}`, {}, async (_req, res) => {
+      running += 1;
+      peak = Math.max(peak, running);
+      await gate.promise;
+      running -= 1;
+      res.json({ i });
+    }));
+
+    // Let the first two acquire their slots.
+    await vi.waitFor(() => expect(running).toBe(2));
+    expect(reportGateStats()).toMatchObject({ active: 2, waiting: 2, limit: 2 });
+
+    gates[0].resolve();
+    await vi.waitFor(() => expect(reportGateStats().waiting).toBe(1));
+    gates[1].resolve();
+    gates[2].resolve();
+    gates[3].resolve();
+    const results = await Promise.all(calls);
+
+    expect(results.every(r => r.handled)).toBe(true);
+    expect(peak).toBe(2);
+    expect(reportGateStats()).toMatchObject({ active: 0, waiting: 0 });
+    vi.unstubAllEnvs();
+  });
+
+  it('skips the computation for a client that disconnected while queued', async () => {
+    vi.stubEnv('REPORT_MAX_CONCURRENCY', '1');
+    versionRows = [{ version: 'gate-2' }];
+    const first = deferred();
+    const busy = request('/gate-busy', {}, async (_req, res) => { await first.promise; res.json({}); });
+    await vi.waitFor(() => expect(reportGateStats().active).toBe(1));
+
+    const req = fakeRequest('/gate-abandoned', {});
+    const res = fakeResponse();
+    let handled = false;
+    const queued = cacheEverything(req, res, () => { handled = true; });
+    await vi.waitFor(() => expect(reportGateStats().waiting).toBe(1));
+    for (const handler of res.closeHandlers) handler();
+
+    first.resolve();
+    await busy;
+    await queued;
+    expect(handled).toBe(false);
+    expect(reportGateStats()).toMatchObject({ active: 0, waiting: 0 });
+    vi.unstubAllEnvs();
+  });
+
+  it('never gates cache hits', async () => {
+    vi.stubEnv('REPORT_MAX_CONCURRENCY', '1');
+    versionRows = [{ version: 'gate-3' }];
+    await request('/gate-hit', {}, (_req, res) => res.json({ v: 1 }));
+    const blocker = deferred();
+    const busy = request('/gate-other', {}, async (_req, res) => { await blocker.promise; res.json({}); });
+    await vi.waitFor(() => expect(reportGateStats().active).toBe(1));
+
+    const hit = await request('/gate-hit', {}, () => { throw new Error('should be served from cache'); });
+    expect(hit.handled).toBe(false);
+    expect(hit.res.headers['X-Report-Cache']).toBe('HIT');
+
+    blocker.resolve();
+    await busy;
+    vi.unstubAllEnvs();
+  });
+});
+
+describe('database outage', () => {
+  it('does not store a result computed while the data version is unreadable', async () => {
+    versionError = new Error('connection terminated');
+    const first = await request('/outage-empty', {}, (_req, res) => res.json({ configured: false }));
+    expect(first.handled).toBe(true);
+    expect(reportCacheSize()).toBe(0);
+
+    // Database back: the real data is computed, not the outage answer.
+    versionError = null;
+    await advanceVersion('after-outage');
+    const second = await request('/outage-empty', {}, (_req, res) => res.json({ configured: true, rows: 3 }));
+    expect(second.handled).toBe(true);
+    expect(second.res.body).toEqual({ configured: true, rows: 3 });
+  });
+
+  it('keeps serving a verified entry while the version cannot be read', async () => {
+    versionError = null;
+    versionRows = [{ version: 'before-outage' }];
+    await request('/outage-good', {}, (_req, res) => res.json({ rows: 7 }));
+
+    versionError = new Error('connection terminated');
+    vi.advanceTimersByTime(2_000);
+    const during = await request('/outage-good', {}, () => { throw new Error('must not recompute'); });
+    expect(during.handled).toBe(false);
+    expect(during.res.body).toEqual({ rows: 7 });
+    versionError = null;
   });
 });

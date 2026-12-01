@@ -18,6 +18,12 @@
 import { getPool } from '../db/index.js';
 
 const DEFAULT_TTL_MS = 10 * 60_000;
+// At most this many uncached reports compute at once; the rest queue. The
+// production API shares 2 vCPUs with six other databases, and a page that
+// fires ten full-history aggregates in parallel made every one of them slow
+// enough to hit the 45 s statement timeout (a burst of 11 on 2026-12-01).
+// Three at a time each finish in ~2 s, so total time to a full page drops.
+const DEFAULT_MAX_CONCURRENCY = 3;
 // Bodies are up to a few hundred KB; keep the worst case well inside the 1 GB
 // container limit.
 const MAX_ENTRIES = 150;
@@ -52,6 +58,35 @@ let versionRequest = null;
 function ttlMs() {
   const parsed = Number.parseInt(process.env.REPORT_CACHE_TTL_MS, 10);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_TTL_MS;
+}
+
+function maxConcurrency() {
+  const parsed = Number.parseInt(process.env.REPORT_MAX_CONCURRENCY, 10);
+  return Number.isFinite(parsed) && parsed >= 1 ? parsed : DEFAULT_MAX_CONCURRENCY;
+}
+
+// ── Concurrency gate for cache misses ─────────────────────────────────────────
+let activeComputations = 0;
+const waitingComputations = [];
+
+function acquireComputeSlot() {
+  if (activeComputations < maxConcurrency()) {
+    activeComputations += 1;
+    return Promise.resolve();
+  }
+  return new Promise(resolve => waitingComputations.push(resolve));
+}
+
+function releaseComputeSlot() {
+  const nextWaiter = waitingComputations.shift();
+  // Hand the slot straight to the next waiter; the active count is unchanged.
+  if (nextWaiter) nextWaiter();
+  else activeComputations = Math.max(0, activeComputations - 1);
+}
+
+/** Current gate occupancy (for tests and diagnostics). */
+export function reportGateStats() {
+  return { active: activeComputations, waiting: waitingComputations.length, limit: maxConcurrency() };
 }
 
 export function reportCacheKey(req) {
@@ -180,19 +215,44 @@ export function reportCacheMiddleware(shouldCache) {
       if (statusCode >= 200 && statusCode < 300 && stillCurrent) {
         const ttl = ttlMs();
         // A route marks a partial result (res.locals.reportCacheSkip) so it is
-        // not stored and served again until the TTL expires.
-        if (ttl > 0 && !res.locals?.reportCacheSkip) remember(key, { body, version, expiresAt: Date.now() + ttl });
+        // not stored and served again until the TTL expires. A result computed
+        // while the data version was unreadable (database down or still
+        // reconnecting, e.g. an empty "not configured" answer) is never stored:
+        // it could not be revalidated and would mask the real data for the
+        // whole TTL once the database is back. Entries stored earlier are
+        // still served during such an outage.
+        if (ttl > 0 && version !== null && !res.locals?.reportCacheSkip) {
+          remember(key, { body, version, expiresAt: Date.now() + ttl });
+        }
         res.set('X-Report-Cache', forceRefresh ? 'REFRESHED' : 'MISS');
       }
       settle({ statusCode, body });
       return sendJson(body);
     };
+    let clientGone = false;
     res.on('close', () => {
+      if (!completed) clientGone = true;
       if (!completed && inFlight.get(inFlightKey) === pending) {
         inFlight.delete(inFlightKey);
         reject(new Error('Source request closed before producing a response'));
       }
     });
+
+    await acquireComputeSlot();
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      releaseComputeSlot();
+    };
+    // A client that gave up while queued must not cost a full aggregate.
+    if (clientGone || res.writableEnded) {
+      release();
+      return undefined;
+    }
+    res.once('finish', release);
+    res.once('close', release);
+    res.set('X-Report-Queue', String(waitingComputations.length));
     return next();
   };
 }
