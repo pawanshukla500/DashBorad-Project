@@ -68,14 +68,14 @@ function DbBanner({ configured, dbConnected, counts, lastUploads, fkSettlementPe
             : null;
           return (
             <div key={key} className="bg-surface rounded-xl border border-emerald-100 px-3 py-2.5">
-              <p className="text-[10px] font-semibold text-secondary uppercase tracking-widest">{label}</p>
+              <p className="text-2xs font-semibold text-secondary uppercase tracking-widest">{label}</p>
               <p className="text-lg font-bold text-ink mt-0.5">{(count || 0).toLocaleString()}</p>
               {fkPeriodStr && (
-                <p className="text-[10px] text-primary font-semibold mt-0.5">{fkPeriodStr}</p>
+                <p className="text-2xs text-primary font-semibold mt-0.5">{fkPeriodStr}</p>
               )}
               {lastUp
-                ? <p className="text-[10px] text-outline mt-0.5">Last upload: {fmtDate(lastUp)}</p>
-                : <p className="text-[10px] text-outline mt-0.5">Not uploaded yet</p>
+                ? <p className="text-2xs text-outline mt-0.5">Last upload: {fmtDate(lastUp)}</p>
+                : <p className="text-2xs text-outline mt-0.5">Not uploaded yet</p>
               }
             </div>
           );
@@ -447,7 +447,7 @@ export default function AdminCenterPage() {
     <div className="max-w-6xl mx-auto space-y-6 animate-fade-in p-4 sm:p-6 lg:p-8 relative">
       {/* Page Header */}
       <div>
-        <h1 className="font-display text-headline-lg font-bold text-ink mb-1">Admin Settings</h1>
+        <h1 className="font-display text-headline-lg font-semibold text-ink mb-1">Admin Settings</h1>
         <p className="font-sans text-body-md text-secondary">Manage users, organization profiles, and marketplace connections.</p>
       </div>
 
@@ -518,7 +518,7 @@ export default function AdminCenterPage() {
                           {u.username?.charAt(0).toUpperCase()}
                         </div>
                         <span className="font-semibold text-ink">
-                          {u.username} {isMe && <span className="ml-1 text-[10px] text-outline font-normal">(You)</span>}
+                          {u.username} {isMe && <span className="ml-1 text-2xs text-outline font-normal">(You)</span>}
                         </span>
                       </td>
                       <td className="px-6 py-4 text-secondary">{u.email}</td>
@@ -645,16 +645,16 @@ export default function AdminCenterPage() {
                       </div>
                       <div className="flex flex-col items-end gap-1">
                         {isConfigured ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold tracking-wider uppercase">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-2xs font-bold tracking-wider uppercase">
                             <span className="material-symbols-outlined text-[12px]">lock</span> Configured
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold tracking-wider uppercase">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-2xs font-bold tracking-wider uppercase">
                             <span className="material-symbols-outlined text-[12px]">key</span> Setup Needed
                           </span>
                         )}
                         {lastUpload ? (
-                          <span className="px-1.5 py-0.5 rounded bg-surface-container-low text-secondary border border-border text-[9px] font-semibold">
+                          <span className="px-1.5 py-0.5 rounded bg-surface-container-low text-secondary border border-border text-2xs font-semibold">
                             Data loaded
                           </span>
                         ) : null}
@@ -667,30 +667,30 @@ export default function AdminCenterPage() {
                         {card.display_name}
                       </h3>
                       {card.seller_id ? (
-                        <div className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-md bg-surface-container-low border border-border text-[11px] font-mono text-secondary">
-                          <span className="text-outline text-[10px] font-sans">Seller ID:</span>
+                        <div className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-md bg-surface-container-low border border-border text-2xs font-mono text-secondary">
+                          <span className="text-outline text-2xs font-sans">Seller ID:</span>
                           <span className="font-bold text-ink">{card.seller_id}</span>
                         </div>
                       ) : (
-                        <p className="text-[11px] text-outline mt-1 italic">Seller ID: Not configured</p>
+                        <p className="text-2xs text-outline mt-1 italic">Seller ID: Not configured</p>
                       )}
                     </div>
 
                     {/* Credential summary box */}
                     <div className="bg-surface-container-lowest border border-border/80 rounded-lg p-2.5 space-y-1.5 mb-4 text-xs font-sans">
                       <div className="flex justify-between items-center">
-                        <span className="text-secondary text-[11px]">Login ID:</span>
-                        <span className="font-mono text-ink text-[11px] truncate max-w-[130px]">
+                        <span className="text-secondary text-2xs">Login ID:</span>
+                        <span className="font-mono text-ink text-2xs truncate max-w-[130px]">
                           {card.login_id || <span className="text-outline italic">Empty</span>}
                         </span>
                       </div>
                       <div className="flex justify-between items-center">
-                        <span className="text-secondary text-[11px]">Password:</span>
-                        <span className="font-mono text-ink text-[11px]">
+                        <span className="text-secondary text-2xs">Password:</span>
+                        <span className="font-mono text-ink text-2xs">
                           {card.has_password ? '••••••••' : <span className="text-outline italic">Not set</span>}
                         </span>
                       </div>
-                      <div className="flex justify-between items-center pt-1 border-t border-border/50 text-[10px] text-secondary">
+                      <div className="flex justify-between items-center pt-1 border-t border-border/50 text-2xs text-secondary">
                         <span>Latest Upload:</span>
                         <span>{lastUpload ? formatUploadTime(lastUpload) : 'None'}</span>
                       </div>
@@ -768,7 +768,7 @@ export default function AdminCenterPage() {
                   onClick={() => setEmailNotifs(!emailNotifs)}
                   className={`w-10 h-6 rounded-full relative transition-colors ${emailNotifs ? 'bg-primary' : 'bg-surface-container-high'}`}
                 >
-                  <span className={`absolute top-1 bg-surface w-4 h-4 rounded-full transition-all shadow-sm ${emailNotifs ? 'right-1' : 'left-1'}`}></span>
+                  <span className={`absolute top-1 bg-surface w-4 h-4 rounded-full transition shadow-sm ${emailNotifs ? 'right-1' : 'left-1'}`}></span>
                 </button>
               </div>
               <div className="p-6 flex items-center justify-between">
@@ -780,7 +780,7 @@ export default function AdminCenterPage() {
                   onClick={() => setTwoFactor(!twoFactor)}
                   className={`w-10 h-6 rounded-full relative transition-colors ${twoFactor ? 'bg-primary' : 'bg-surface-container-high'}`}
                 >
-                  <span className={`absolute top-1 bg-surface w-4 h-4 rounded-full transition-all shadow-sm ${twoFactor ? 'right-1' : 'left-1'}`}></span>
+                  <span className={`absolute top-1 bg-surface w-4 h-4 rounded-full transition shadow-sm ${twoFactor ? 'right-1' : 'left-1'}`}></span>
                 </button>
               </div>
               <div className="p-6 flex items-center justify-between">
@@ -792,7 +792,7 @@ export default function AdminCenterPage() {
                   onClick={() => setWeeklyReports(!weeklyReports)}
                   className={`w-10 h-6 rounded-full relative transition-colors ${weeklyReports ? 'bg-primary' : 'bg-surface-container-high'}`}
                 >
-                  <span className={`absolute top-1 bg-surface w-4 h-4 rounded-full transition-all shadow-sm ${weeklyReports ? 'right-1' : 'left-1'}`}></span>
+                  <span className={`absolute top-1 bg-surface w-4 h-4 rounded-full transition shadow-sm ${weeklyReports ? 'right-1' : 'left-1'}`}></span>
                 </button>
               </div>
             </div>
@@ -811,7 +811,7 @@ export default function AdminCenterPage() {
                     value={selfNewPassword}
                     onChange={(e) => setSelfNewPassword(e.target.value)}
                     placeholder="At least 6 characters"
-                    className="w-full px-3.5 py-2.5 bg-surface-container-low border border-border rounded-xl text-ink focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 text-sm transition-all"
+                    className="w-full px-3.5 py-2.5 bg-surface-container-low border border-border rounded-xl text-ink focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 text-sm transition"
                     required
                   />
                 </div>
@@ -859,7 +859,7 @@ export default function AdminCenterPage() {
                     value={newUsername}
                     onChange={(e) => setNewUsername(e.target.value)}
                     placeholder="E.g. Pawan Shukla"
-                    className="w-full px-3.5 py-2 bg-surface-container-low border border-border rounded-xl text-ink focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 text-sm transition-all"
+                    className="w-full px-3.5 py-2 bg-surface-container-low border border-border rounded-xl text-ink focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 text-sm transition"
                     required
                   />
                 </div>
@@ -870,7 +870,7 @@ export default function AdminCenterPage() {
                     value={newEmail}
                     onChange={(e) => setNewEmail(e.target.value)}
                     placeholder="user@example.com"
-                    className="w-full px-3.5 py-2 bg-surface-container-low border border-border rounded-xl text-ink focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 text-sm transition-all"
+                    className="w-full px-3.5 py-2 bg-surface-container-low border border-border rounded-xl text-ink focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 text-sm transition"
                     required
                   />
                 </div>
@@ -883,7 +883,7 @@ export default function AdminCenterPage() {
                     placeholder="Minimum 8 characters"
                     minLength={8}
                     required
-                    className="w-full px-3.5 py-2 bg-surface-container-low border border-border rounded-xl text-ink focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 text-sm transition-all"
+                    className="w-full px-3.5 py-2 bg-surface-container-low border border-border rounded-xl text-ink focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 text-sm transition"
                   />
                 </div>
                 <div>
@@ -891,7 +891,7 @@ export default function AdminCenterPage() {
                   <select
                     value={newRole}
                     onChange={(e) => setNewRole(e.target.value)}
-                    className="w-full px-3.5 py-2 bg-surface-container-low border border-border rounded-xl text-ink focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 text-sm transition-all"
+                    className="w-full px-3.5 py-2 bg-surface-container-low border border-border rounded-xl text-ink focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 text-sm transition"
                   >
                     <option value="viewer">Viewer (Read only)</option>
                     <option value="analyst">Analyst (Reports and exports)</option>
@@ -997,7 +997,7 @@ export default function AdminCenterPage() {
                   }`}
                 />
                 {selectedAccount.marketplace === 'myntra' && (
-                  <p className="text-[11px] text-outline mt-1">Locked per Myntra legal entity accounting policy.</p>
+                  <p className="text-2xs text-outline mt-1">Locked per Myntra legal entity accounting policy.</p>
                 )}
               </div>
 
@@ -1042,7 +1042,7 @@ export default function AdminCenterPage() {
                     className="w-full px-3.5 py-2 bg-surface-container-low border border-border rounded-xl text-ink focus:outline-none focus:border-primary text-sm font-mono"
                   />
                 </div>
-                <p className="text-[11px] text-outline mt-1">
+                <p className="text-2xs text-outline mt-1">
                   Stored securely using AES-256-GCM with distinct IVs. Never exposed in logs.
                 </p>
               </div>

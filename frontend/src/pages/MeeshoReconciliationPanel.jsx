@@ -111,34 +111,34 @@ export function MeeshoReconciliationPanel({ market, embedded = false }) {
       {/* KPI Cards */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <div className="rounded-xl border border-border bg-surface p-3.5 shadow-xs">
-          <div className="text-[11px] font-medium text-secondary">Gross Sales</div>
+          <div className="text-2xs font-medium text-secondary">Gross Sales</div>
           <div className="mt-1 text-financial-md font-semibold text-ink tabular-nums">{money(summary?.total_sale)}</div>
-          <div className="mt-0.5 text-[10px] text-secondary">{summary?.settled_items || 0} sub-orders</div>
+          <div className="mt-0.5 text-2xs text-secondary">{summary?.settled_items || 0} sub-orders</div>
         </div>
         <div className="rounded-xl border border-border bg-surface p-3.5 shadow-xs">
-          <div className="text-[11px] font-medium text-secondary">Bank Settlement</div>
+          <div className="text-2xs font-medium text-secondary">Bank Settlement</div>
           <div className="mt-1 text-financial-md font-semibold text-emerald-600 tabular-nums">{money(summary?.bank_received)}</div>
-          <div className="mt-0.5 text-[10px] text-emerald-700 font-medium">Final payout</div>
+          <div className="mt-0.5 text-2xs text-emerald-700 font-medium">Final payout</div>
         </div>
         <div className="rounded-xl border border-border bg-surface p-3.5 shadow-xs">
-          <div className="text-[11px] font-medium text-secondary">Total Deductions</div>
+          <div className="text-2xs font-medium text-secondary">Total Deductions</div>
           <div className="mt-1 text-financial-md font-semibold text-rose-600 tabular-nums">{money(summary?.total_deductions)}</div>
-          <div className="mt-0.5 text-[10px] text-secondary">Fees + Shipping</div>
+          <div className="mt-0.5 text-2xs text-secondary">Fees + Shipping</div>
         </div>
         <div className="rounded-xl border border-border bg-surface p-3.5 shadow-xs">
-          <div className="text-[11px] font-medium text-secondary">Returned Orders</div>
+          <div className="text-2xs font-medium text-secondary">Returned Orders</div>
           <div className="mt-1 text-financial-md font-semibold text-purple-700 tabular-nums">{summary?.returned_items || 0}</div>
-          <div className="mt-0.5 text-[10px] text-purple-600 font-medium">RVP + RTO</div>
+          <div className="mt-0.5 text-2xs text-purple-600 font-medium">RVP + RTO</div>
         </div>
         <div className="rounded-xl border border-border bg-surface p-3.5 shadow-xs">
-          <div className="text-[11px] font-medium text-secondary">Claims & Recovery</div>
+          <div className="text-2xs font-medium text-secondary">Claims & Recovery</div>
           <div className="mt-1 text-financial-md font-semibold text-emerald-700 tabular-nums">{money(totalClaims)}</div>
-          <div className="mt-0.5 text-[10px] text-secondary">{nonOrderData.meeshoClaims?.length || 0} claims</div>
+          <div className="mt-0.5 text-2xs text-secondary">{nonOrderData.meeshoClaims?.length || 0} claims</div>
         </div>
         <div className="rounded-xl border border-border bg-surface p-3.5 shadow-xs">
-          <div className="text-[11px] font-medium text-secondary">Unsettled Sub-Orders</div>
+          <div className="text-2xs font-medium text-secondary">Unsettled Sub-Orders</div>
           <div className="mt-1 text-financial-md font-semibold text-amber-600 tabular-nums">{summary?.unsettled_items || 0}</div>
-          <div className="mt-0.5 text-[10px] text-amber-700 font-medium">{money(summary?.unsettled_amount)}</div>
+          <div className="mt-0.5 text-2xs text-amber-700 font-medium">{money(summary?.unsettled_amount)}</div>
         </div>
       </div>
 
@@ -240,11 +240,11 @@ export function MeeshoReconciliationPanel({ market, embedded = false }) {
                       </td>
                       <td className="px-3 py-2.5 text-center">
                         {isReturn ? (
-                          <span className="inline-flex items-center rounded-full bg-purple-100 px-2 py-0.5 text-[10px] font-bold text-purple-800">
+                          <span className="inline-flex items-center rounded-full bg-purple-100 px-2 py-0.5 text-2xs font-bold text-purple-800">
                             {row.return_type || 'Return'}
                           </span>
                         ) : (
-                          <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                          <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-2xs font-bold text-emerald-800">
                             Delivered
                           </span>
                         )}
@@ -307,9 +307,9 @@ export function MeeshoReconciliationPanel({ market, embedded = false }) {
               ) : (
                 nonOrderData.meeshoClaims.map((row, idx) => (
                   <tr key={`${row.neft_id}-${idx}`} className="hover:bg-surface-container-low/50">
-                    <td className="px-3 py-2.5 font-mono text-[11px] text-ink">{row.neft_id || '—'}</td>
+                    <td className="px-3 py-2.5 font-mono text-2xs text-ink">{row.neft_id || '—'}</td>
                     <td className="px-3 py-2.5 text-secondary">{row.payment_date || '—'}</td>
-                    <td className="px-3 py-2.5 font-mono text-[11px] text-secondary">{row.order_item_id || '—'}</td>
+                    <td className="px-3 py-2.5 font-mono text-2xs text-secondary">{row.order_item_id || '—'}</td>
                     <td className="px-3 py-2.5 font-medium text-ink">{row.sku || '—'}</td>
                     <td className="px-3 py-2.5 font-medium text-ink">{row.description}</td>
                     <td className="px-3 py-2.5 text-right font-bold text-emerald-700">

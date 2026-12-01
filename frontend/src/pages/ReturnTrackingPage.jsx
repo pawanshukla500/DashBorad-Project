@@ -115,7 +115,7 @@ export default function ReturnTrackingPage() {
   return (
     <div className="p-6 bg-surface-container-low min-h-screen text-ink">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold">Returns & SPF Tracking</h1>
+        <h1 className="font-display text-headline-lg font-semibold text-ink">Returns & SPF Tracking</h1>
         <p className="text-sm text-secondary mt-1">Manage return conditions and track SPF claims order by order.</p>
       </div>
       <div className="space-y-4">
@@ -205,15 +205,15 @@ export default function ReturnTrackingPage() {
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-50">
+              <tbody className="divide-y divide-border">
                 {rows.map(r => (
                   <tr key={r.order_item_id} className="hover:bg-surface-container-low/70">
-                    <td className="px-3 py-2 font-mono text-[11px] text-ink">{r.order_id || '—'}</td>
-                    <td className="px-3 py-2 font-mono text-[11px] text-ink">{r.order_item_id}</td>
+                    <td className="px-3 py-2 font-mono text-2xs text-ink">{r.order_id || '—'}</td>
+                    <td className="px-3 py-2 font-mono text-2xs text-ink">{r.order_item_id}</td>
                     <td className="px-3 py-2 text-secondary max-w-[150px] truncate" title={r.sku}>{r.sku || '—'}</td>
                     <td className="px-3 py-2 text-secondary">{r.category || '—'}</td>
                     <td className="px-3 py-2">
-                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${r.return_type === 'RTO' ? 'bg-amber-100 text-amber-700' : 'bg-rose-100 text-rose-700'}`}>
+                      <span className={`px-1.5 py-0.5 rounded text-2xs font-semibold ${r.return_type === 'RTO' ? 'bg-amber-100 text-amber-700' : 'bg-rose-100 text-rose-700'}`}>
                         {r.return_type || '—'}
                       </span>
                     </td>
@@ -237,10 +237,10 @@ export default function ReturnTrackingPage() {
                     <td className="px-3 py-2 text-right">
                       {r.is_bad_return
                         ? r.spf_received
-                          ? <span className="text-sky-600 font-semibold text-[10px]">✓ SPF Rcvd</span>
+                          ? <span className="text-sky-600 font-semibold text-2xs">✓ SPF Rcvd</span>
                           : r.spf_deducted > 0
-                            ? <span className="text-amber-600 font-semibold text-[10px]">Pending ₹{(+r.spf_deducted).toLocaleString('en-IN',{maximumFractionDigits:0})}</span>
-                            : <span className="text-rose-500 text-[10px]">No SPF</span>
+                            ? <span className="text-amber-600 font-semibold text-2xs">Pending ₹{(+r.spf_deducted).toLocaleString('en-IN',{maximumFractionDigits:0})}</span>
+                            : <span className="text-rose-500 text-2xs">No SPF</span>
                         : <span className="text-outline">—</span>}
                     </td>
                     <td className="px-3 py-2 text-right font-medium text-ink">

@@ -24,8 +24,8 @@ export default function TopProductsChart({ data = [] }) {
           <BarChart data={display} layout="vertical" margin={{ top: 4, right: 20, bottom: 4, left: 4 }}>
             <defs>
               <linearGradient id="prodRevenue" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0%" stopColor="#4f46e5" stopOpacity={0.45} />
-                <stop offset="100%" stopColor="#6366f1" stopOpacity={0.95} />
+                <stop offset="0%" stopColor="#902A4A" stopOpacity={0.45} />
+                <stop offset="100%" stopColor="#B4536F" stopOpacity={0.95} />
               </linearGradient>
               <linearGradient id="prodMyShare" x1="0" y1="0" x2="1" y2="0">
                 <stop offset="0%" stopColor="#059669" stopOpacity={0.45} />

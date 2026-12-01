@@ -80,7 +80,7 @@ export default function ReturnsPage() {
                     const total = (types || []).reduce((s, x) => s + (+x.count || 0), 0);
                     const count = +t.count || 0;
                     const share = total > 0 ? (count / total) * 100 : 0;
-                    const color = TYPE_COLORS[t.type] || '#6366f1';
+                    const color = TYPE_COLORS[t.type] || '#902A4A';
                     const label = (t.type || 'Unknown').replace(/_/g, ' ');
                     return (
                       <div key={t.type}>
@@ -92,7 +92,7 @@ export default function ReturnsPage() {
                         </div>
                         <div className="h-2.5 bg-surface-container rounded-full overflow-hidden">
                           <div
-                            className="h-full rounded-full transition-all duration-700 ease-out"
+                            className="h-full rounded-full transition-[width] duration-700 ease-out"
                             style={{ width: `${Math.max(share, 2)}%`, background: color }}
                           />
                         </div>
@@ -125,13 +125,13 @@ export default function ReturnsPage() {
                   <button
                     onClick={() => setPage(p => Math.max(1, p-1))}
                     disabled={page === 1}
-                    className="px-3 py-1 text-sm rounded-md font-medium text-secondary disabled:opacity-30 hover:bg-white hover:shadow-sm transition-all"
+                    className="px-3 py-1 text-sm rounded-md font-medium text-secondary disabled:opacity-30 hover:bg-white hover:shadow-sm transition"
                   >← Prev</button>
                   <span className="text-sm text-outline px-2 font-medium">{page}</span>
                   <button
                     onClick={() => setPage(p => p+1)}
                     disabled={!returns || returns.data.length < 50 || returns.total <= page * 50}
-                    className="px-3 py-1 text-sm rounded-md font-medium text-secondary disabled:opacity-30 hover:bg-white hover:shadow-sm transition-all"
+                    className="px-3 py-1 text-sm rounded-md font-medium text-secondary disabled:opacity-30 hover:bg-white hover:shadow-sm transition"
                   >Next →</button>
                 </div>
               </div>
@@ -154,7 +154,7 @@ export default function ReturnsPage() {
                     {(returns?.data || []).map((o, i) => (
                       <tr
                         key={i}
-                        className={`border-b border-slate-50 hover:bg-primary-container/20 transition-colors ${i % 2 === 0 ? 'bg-surface' : 'bg-surface-container-low/30'}`}
+                        className={`border-b border-border hover:bg-primary-container/20 transition-colors ${i % 2 === 0 ? 'bg-surface' : 'bg-surface-container-low/30'}`}
                       >
                         <td className="px-4 py-3 text-secondary whitespace-nowrap font-mono text-xs">
                           {o.returnDate || <span className="text-surface">—</span>}
@@ -388,7 +388,7 @@ function SkuSummaryView({ filters, dep }) {
                 {months.flatMap(m => {
                   const t = monthTotals[m];
                   return [
-                    <td key={m+'g'} className="text-center px-3 py-2.5 border-l border-primary font-semibold text-indigo-200">{t.gross.toLocaleString()}</td>,
+                    <td key={m+'g'} className="text-center px-3 py-2.5 border-l border-primary font-semibold text-primary-fixed-dim">{t.gross.toLocaleString()}</td>,
                     <td key={m+'r'} className="text-center px-3 py-2.5 font-semibold text-orange-200">{t.returns.toLocaleString()}</td>,
                     <td key={m+'t'} className="text-center px-3 py-2.5 font-semibold text-purple-200">{t.rto.toLocaleString()}</td>,
                     <td key={m+'n'} className="text-center px-3 py-2.5 font-semibold text-emerald-200">{t.net.toLocaleString()}</td>,
@@ -408,7 +408,7 @@ function SkuSummaryView({ filters, dep }) {
                 ])}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-50">
+            <tbody className="divide-y divide-border">
               {skuRows.map((row, ri) => (
                 <tr key={row.sku} className={`hover:bg-primary-container/20 ${ri % 2 === 0 ? '' : 'bg-surface-container-low/40'}`}>
                   <td className="sticky left-0 z-10 bg-inherit px-3 py-2.5 border-r border-border whitespace-nowrap max-w-[240px]">
@@ -427,7 +427,7 @@ function SkuSummaryView({ filters, dep }) {
                           {row.sku}
                         </span>
                       </div>
-                      <svg className="w-3 h-3 text-indigo-400 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <svg className="w-3 h-3 text-primary/70 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
                       </svg>
                     </button>
@@ -582,7 +582,7 @@ function SkuDrawer({ sku, onClose }) {
               </thead>
               <tbody className="text-sm">
                 {(drawerData?.data || []).map((o, i) => (
-                  <tr key={i} className={`border-b border-slate-50 hover:bg-primary-container/20 transition-colors ${i%2===0?'bg-surface':'bg-surface-container-low/30'}`}>
+                  <tr key={i} className={`border-b border-border hover:bg-primary-container/20 transition-colors ${i%2===0?'bg-surface':'bg-surface-container-low/30'}`}>
                     <td className="px-3 py-2.5 text-secondary font-mono text-xs whitespace-nowrap">{o.orderDate || '—'}</td>
                     <td className="px-3 py-2.5">
                       <button
@@ -661,7 +661,7 @@ function TypeBadge({ type }) {
     ? 'bg-orange-50 text-orange-700 border-orange-100'
     : isRTO
     ? 'bg-purple-50 text-purple-700 border-purple-100'
-    : 'bg-slate-50 text-slate-700 border-slate-200';
+    : 'bg-surface-container-low text-ink border-border';
   return (
     <span className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${cls} flex items-center gap-1 w-fit`}>
       <span className={`w-1.5 h-1.5 rounded-full inline-block ${isCustomer ? 'bg-orange-400' : isRTO ? 'bg-purple-400' : 'bg-slate-400'}`} />

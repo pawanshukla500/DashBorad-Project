@@ -62,7 +62,7 @@ export default function SalesPage() {
             />
             <button
               onClick={() => setShowRc(v => !v)}
-              className={`px-3 py-1.5 text-xs rounded-lg border font-medium transition-all ${showRc ? 'bg-primary border-primary text-white' : 'border-border text-secondary hover:bg-surface-container-low'}`}
+              className={`px-3 py-1.5 text-xs rounded-lg border font-medium transition ${showRc ? 'bg-primary border-primary text-white' : 'border-border text-secondary hover:bg-surface-container-low'}`}
               title="Show/hide RC-calculated fee columns"
             >
               {showRc ? '✓ ' : ''}RC Fees
@@ -81,11 +81,11 @@ export default function SalesPage() {
                     <th key={h} className="text-left px-4 py-2.5 text-secondary font-medium whitespace-nowrap">{h}</th>
                   ))}
                   {showRc && ['RC Commission','RC Fixed','RC Collection','RC Pick&Pack','RC GST','RC Total Fees','RC Net','COGS','RC Profit','Margin%'].map(h => (
-                    <th key={h} className="text-right px-3 py-2.5 text-indigo-800 font-semibold whitespace-nowrap bg-indigo-100/70 text-[10px]">{h}</th>
+                    <th key={h} className="text-right px-3 py-2.5 text-indigo-dark font-semibold whitespace-nowrap bg-primary-container/70 text-2xs">{h}</th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-50">
+              <tbody className="divide-y divide-border">
                 {(orders?.data || []).map((o, i) => {
                   const hasRc = o.rcTotalFees != null;
                   const fkComm = toNum(o.commission);
@@ -100,7 +100,7 @@ export default function SalesPage() {
                     <td className="px-4 py-2.5 text-secondary">{o.deliveryState}</td>
                     <td className="px-4 py-2.5">
                       {o.shippingZone ? (
-                        <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium ${
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded text-2xs font-medium ${
                           o.shippingZone === 'Local' ? 'bg-emerald-50 text-emerald-700' :
                           o.shippingZone === 'Regional' ? 'bg-blue-50 text-blue-700' :
                           'bg-surface-container text-secondary'
@@ -119,30 +119,30 @@ export default function SalesPage() {
                     <td className="px-4 py-2.5"><StatusBadge status={o.ordersStatus} /></td>
                     <td className="px-4 py-2.5"><ReturnTypeBadge type={o.returnType} /></td>
                     {showRc && !hasRc && (
-                      <td colSpan={10} className="px-4 py-2.5 text-center text-outline text-[10px] bg-primary-container/20">RC not configured</td>
+                      <td colSpan={10} className="px-4 py-2.5 text-center text-outline text-2xs bg-primary-container/20">RC not configured</td>
                     )}
                     {showRc && hasRc && (
                       <>
-                        <td className="px-3 py-2.5 text-right text-[11px] bg-primary-container/20 whitespace-nowrap">
+                        <td className="px-3 py-2.5 text-right text-2xs bg-primary-container/20 whitespace-nowrap">
                           <span className="text-primary font-semibold">₹{toNum(o.rcCommission).toFixed(0)}</span>
-                          {o.rcCommissionRate != null && <span className="text-outline ml-1 text-[10px]">({(+o.rcCommissionRate).toFixed(1)}%)</span>}
+                          {o.rcCommissionRate != null && <span className="text-outline ml-1 text-2xs">({(+o.rcCommissionRate).toFixed(1)}%)</span>}
                           {commVar != null && Math.abs(commVar) > 2 && (
-                            <span className={`ml-1 text-[10px] font-bold ${commVar > 0 ? 'text-rose-500' : 'text-emerald-600'}`} title={`RC vs FK variance: ${commVar > 0 ? '+' : ''}₹${commVar.toFixed(0)}`}>
+                            <span className={`ml-1 text-2xs font-bold ${commVar > 0 ? 'text-rose-500' : 'text-emerald-600'}`} title={`RC vs FK variance: ${commVar > 0 ? '+' : ''}₹${commVar.toFixed(0)}`}>
                               {commVar > 0 ? '▲' : '▼'}₹{Math.abs(commVar).toFixed(0)}
                             </span>
                           )}
                         </td>
-                        <td className="px-3 py-2.5 text-right text-[11px] text-primary bg-primary-container/20 whitespace-nowrap">₹{toNum(o.rcFixedFee).toFixed(0)}</td>
-                        <td className="px-3 py-2.5 text-right text-[11px] text-primary bg-primary-container/20 whitespace-nowrap">₹{toNum(o.rcCollectionFee).toFixed(0)}</td>
-                        <td className="px-3 py-2.5 text-right text-[11px] text-primary bg-primary-container/20 whitespace-nowrap">{o.rcPickPack != null ? `₹${toNum(o.rcPickPack).toFixed(0)}` : '—'}</td>
-                        <td className="px-3 py-2.5 text-right text-[11px] text-primary bg-primary-container/20 whitespace-nowrap">₹{toNum(o.rcGstOnFees).toFixed(0)}</td>
-                        <td className="px-3 py-2.5 text-right text-[11px] font-semibold text-primary bg-primary-container/20 whitespace-nowrap">₹{toNum(o.rcTotalFees).toFixed(0)}</td>
-                        <td className="px-3 py-2.5 text-right text-[11px] font-medium text-emerald-700 bg-primary-container/20 whitespace-nowrap">₹{toNum(o.rcNetToSeller).toFixed(0)}</td>
-                        <td className="px-3 py-2.5 text-right text-[11px] text-orange-600 bg-primary-container/20 whitespace-nowrap">{+o.cogs > 0 ? `₹${toNum(o.cogs).toFixed(0)}` : <span className="text-outline">—</span>}</td>
-                        <td className={`px-3 py-2.5 text-right text-[11px] font-semibold bg-primary-container/20 whitespace-nowrap ${+o.rcProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                        <td className="px-3 py-2.5 text-right text-2xs text-primary bg-primary-container/20 whitespace-nowrap">₹{toNum(o.rcFixedFee).toFixed(0)}</td>
+                        <td className="px-3 py-2.5 text-right text-2xs text-primary bg-primary-container/20 whitespace-nowrap">₹{toNum(o.rcCollectionFee).toFixed(0)}</td>
+                        <td className="px-3 py-2.5 text-right text-2xs text-primary bg-primary-container/20 whitespace-nowrap">{o.rcPickPack != null ? `₹${toNum(o.rcPickPack).toFixed(0)}` : '—'}</td>
+                        <td className="px-3 py-2.5 text-right text-2xs text-primary bg-primary-container/20 whitespace-nowrap">₹{toNum(o.rcGstOnFees).toFixed(0)}</td>
+                        <td className="px-3 py-2.5 text-right text-2xs font-semibold text-primary bg-primary-container/20 whitespace-nowrap">₹{toNum(o.rcTotalFees).toFixed(0)}</td>
+                        <td className="px-3 py-2.5 text-right text-2xs font-medium text-emerald-700 bg-primary-container/20 whitespace-nowrap">₹{toNum(o.rcNetToSeller).toFixed(0)}</td>
+                        <td className="px-3 py-2.5 text-right text-2xs text-orange-600 bg-primary-container/20 whitespace-nowrap">{+o.cogs > 0 ? `₹${toNum(o.cogs).toFixed(0)}` : <span className="text-outline">—</span>}</td>
+                        <td className={`px-3 py-2.5 text-right text-2xs font-semibold bg-primary-container/20 whitespace-nowrap ${+o.rcProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
                           {+o.rcProfit < 0 ? '−' : ''}₹{Math.abs(toNum(o.rcProfit)).toFixed(0)}
                         </td>
-                        <td className={`px-3 py-2.5 text-right text-[11px] font-semibold bg-primary-container/20 whitespace-nowrap ${+o.rcMarginPct >= 20 ? 'text-emerald-600' : +o.rcMarginPct >= 0 ? 'text-amber-600' : 'text-rose-600'}`}>
+                        <td className={`px-3 py-2.5 text-right text-2xs font-semibold bg-primary-container/20 whitespace-nowrap ${+o.rcMarginPct >= 20 ? 'text-emerald-600' : +o.rcMarginPct >= 0 ? 'text-amber-600' : 'text-rose-600'}`}>
                           {toNum(o.rcMarginPct).toFixed(1)}%
                         </td>
                       </>
@@ -204,7 +204,7 @@ function BrandSalesSection({ data }) {
         <div className="flex gap-1.5">
           {['combined', 'by-mp'].map(v => (
             <button key={v} onClick={() => setView(v)}
-              className={`px-3 py-1.5 text-xs rounded-lg border font-medium transition-all ${view === v ? 'bg-primary border-primary text-white' : 'border-border text-secondary hover:bg-surface-container-low'}`}>
+              className={`px-3 py-1.5 text-xs rounded-lg border font-medium transition ${view === v ? 'bg-primary border-primary text-white' : 'border-border text-secondary hover:bg-surface-container-low'}`}>
               {v === 'combined' ? 'Combined' : 'By Marketplace'}
             </button>
           ))}
@@ -220,14 +220,14 @@ function BrandSalesSection({ data }) {
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-50">
+            <tbody className="divide-y divide-border">
               {combined.map(r => {
                 const bc = brandPalette(r.brand);
                 const barPct = (+r.revenue / maxRev) * 100;
                 return (
                   <tr key={r.brand} className="hover:bg-surface-container-low/60 transition-colors">
                     <td className="px-4 py-3">
-                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold ${bc.bg} ${bc.text}`}>
+                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-2xs font-semibold ${bc.bg} ${bc.text}`}>
                         <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${bc.dot}`} />
                         {r.brand}
                       </span>
@@ -246,7 +246,7 @@ function BrandSalesSection({ data }) {
                         <div className="flex-1 h-2 bg-surface-container rounded-full overflow-hidden">
                           <div className={`h-full rounded-full ${bc.bar}`} style={{ width: `${barPct}%` }} />
                         </div>
-                        <span className="text-outline text-[10px] w-8 text-right">{barPct.toFixed(0)}%</span>
+                        <span className="text-outline text-2xs w-8 text-right">{barPct.toFixed(0)}%</span>
                       </div>
                     </td>
                   </tr>
@@ -263,19 +263,19 @@ function BrandSalesSection({ data }) {
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-50">
+            <tbody className="divide-y divide-border">
               {byMp.map((r, idx) => {
                 const bc = brandPalette(r.brand);
                 return (
                   <tr key={`${r.brand}-${r.marketplace}`}
                     className="hover:bg-surface-container-low/60 transition-colors">
                     <td className="px-4 py-3">
-                      <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-medium capitalize ${MP_BADGE[r.marketplace?.toLowerCase()] || 'bg-surface-container text-secondary'}`}>
+                      <span className={`inline-block px-2 py-0.5 rounded-full text-2xs font-medium capitalize ${MP_BADGE[r.marketplace?.toLowerCase()] || 'bg-surface-container text-secondary'}`}>
                         {r.marketplace}
                       </span>
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold ${bc.bg} ${bc.text}`}>
+                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-2xs font-semibold ${bc.bg} ${bc.text}`}>
                         <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${bc.dot}`} />
                         {r.brand}
                       </span>
@@ -331,11 +331,11 @@ function BrandTopSkusSection({ data }) {
             const isActive = activeBrand === brand;
             return (
               <button key={brand} onClick={() => setActiveBrand(brand)}
-                className={`px-3 py-1.5 text-xs rounded-lg border font-medium transition-all ${
+                className={`px-3 py-1.5 text-xs rounded-lg border font-medium transition ${
                   isActive ? `${p.bg} ${p.text} border-transparent shadow-sm` : 'border-border text-secondary hover:bg-surface-container-low'
                 }`}>
                 {brand}
-                <span className={`ml-1.5 text-[10px] ${isActive ? 'opacity-70' : 'text-outline'}`}>
+                <span className={`ml-1.5 text-2xs ${isActive ? 'opacity-70' : 'text-outline'}`}>
                   ({data[brand]?.length ?? 0})
                 </span>
               </button>
@@ -355,14 +355,14 @@ function BrandTopSkusSection({ data }) {
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-50">
+            <tbody className="divide-y divide-border">
               {rows.map((r, i) => {
                 const barPct = (+r.revenue / maxRev) * 100;
                 const hasTitle = r.title && r.title !== r.sku && r.title !== 'Unknown';
                 return (
                   <tr key={r.sku} className="hover:bg-surface-container-low/60 transition-colors">
-                    <td className="px-4 py-2.5 text-outline font-mono text-[11px]">{i + 1}</td>
-                    <td className="px-4 py-2.5 font-mono text-ink text-[11px] whitespace-nowrap">{r.sku}</td>
+                    <td className="px-4 py-2.5 text-outline font-mono text-2xs">{i + 1}</td>
+                    <td className="px-4 py-2.5 font-mono text-ink text-2xs whitespace-nowrap">{r.sku}</td>
                     <td className="px-4 py-2.5 text-secondary max-w-xs">
                       {hasTitle
                         ? <span className="block truncate" title={r.title}>{r.title}</span>
@@ -412,7 +412,7 @@ function SectionSkeleton({ title }) {
 function CategoryBadge({ cat }) {
   if (!cat) return null;
   return (
-    <span className="inline-block bg-primary-container/40 text-primary border border-primary/20 px-2 py-0.5 rounded-full text-[10px] font-semibold capitalize whitespace-nowrap">
+    <span className="inline-block bg-primary-container/40 text-primary border border-primary/20 px-2 py-0.5 rounded-full text-2xs font-semibold capitalize whitespace-nowrap">
       {cat.replace(/_/g, ' ')}
     </span>
   );
@@ -422,7 +422,7 @@ function StatusBadge({ status }) {
   if (!status) return <span className="text-outline">—</span>;
   const colors = { completed: 'bg-emerald-50 text-emerald-700', cancelled: 'bg-rose-50 text-rose-700', init: 'bg-amber-50 text-amber-700' };
   const cls = colors[status?.toLowerCase()] || 'bg-surface-container text-secondary';
-  return <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-medium ${cls}`}>{status}</span>;
+  return <span className={`inline-block px-2 py-0.5 rounded-full text-2xs font-medium ${cls}`}>{status}</span>;
 }
 
 function ReturnTypeBadge({ type }) {
@@ -430,7 +430,7 @@ function ReturnTypeBadge({ type }) {
   const isCust = type.toLowerCase().includes('customer') || type === 'Return';
   const isRto = type.toLowerCase().includes('courier') || type.toUpperCase().includes('RTO');
   const cls = isCust ? 'bg-orange-50 text-orange-700' : isRto ? 'bg-purple-50 text-purple-700' : 'bg-surface-container text-secondary';
-  return <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-medium ${cls}`}>{type.replace(/_/g, ' ')}</span>;
+  return <span className={`inline-block px-2 py-0.5 rounded-full text-2xs font-medium ${cls}`}>{type.replace(/_/g, ' ')}</span>;
 }
 
 function TableSkeleton() {

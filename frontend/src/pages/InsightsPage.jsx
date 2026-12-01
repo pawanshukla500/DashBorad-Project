@@ -25,7 +25,7 @@ import {
 
 // ── Marketplace config ────────────────────────────────────────────────────────
 const MPs = [
-  { id: 'all',       label: 'All',         dot: '#6366f1', pill: 'bg-primary text-white',       soft: 'bg-primary-container text-primary border-primary' },
+  { id: 'all',       label: 'All',         dot: '#902A4A', pill: 'bg-primary text-white',       soft: 'bg-primary-container text-primary border-primary' },
   { id: 'flipkart',  label: 'Flipkart',    dot: '#f59e0b', pill: 'bg-amber-500 text-white',        soft: 'bg-amber-50 text-amber-700 border-amber-200' },
   { id: 'amazon',    label: 'Amazon',      dot: '#f97316', pill: 'bg-orange-500 text-white',       soft: 'bg-orange-50 text-orange-700 border-orange-200' },
   { id: 'myntra_vb', label: 'Myntra (VB)', dot: '#ec4899', pill: 'bg-pink-500 text-white',         soft: 'bg-pink-50 text-pink-700 border-pink-200' },
@@ -34,7 +34,7 @@ const MPs = [
 ];
 const mpById = Object.fromEntries(MPs.map(m => [m.id, m]));
 
-const MP_COLORS = { flipkart: '#f59e0b', amazon: '#f97316', myntra: '#ec4899', myntra_vb: '#ec4899', myntra_ej: '#be185d', meesho: '#a855f7', all: '#6366f1' };
+const MP_COLORS = { flipkart: '#f59e0b', amazon: '#f97316', myntra: '#ec4899', myntra_vb: '#ec4899', myntra_ej: '#be185d', meesho: '#a855f7', all: '#902A4A' };
 
 // ── Risk heat color ───────────────────────────────────────────────────────────
 function heatBg(rate) {
@@ -72,7 +72,7 @@ function KpiCard({ label, value, sub, color = 'slate', icon }) {
   return (
     <div className={`rounded-2xl border px-5 py-4 shadow-sm ${colorMap[color]}`}>
       <div className="flex items-start justify-between mb-1.5">
-        <p className="text-[10px] font-semibold uppercase tracking-widest text-outline">{label}</p>
+        <p className="text-2xs font-semibold uppercase tracking-widest text-outline">{label}</p>
         {icon && <span className="text-lg opacity-50">{icon}</span>}
       </div>
       <p className={`text-2xl font-bold leading-tight tabular-nums ${valColor[color]}`}>{animatedValue}</p>
@@ -107,7 +107,7 @@ function MpFilter({ value, onChange }) {
         <button
           key={mp.id}
           onClick={() => onChange(mp.id)}
-          className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+          className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
             value === mp.id ? mp.pill + ' shadow-sm' : 'text-secondary hover:text-ink hover:bg-white'
           }`}
         >
@@ -244,15 +244,15 @@ function ReturnIntelligence({ mp, filters }) {
                   <th className="w-24 py-2 font-medium text-right">Bar</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-50">
+              <tbody className="divide-y divide-border">
                 {byState.map((r, i) => (
                   <tr key={i} className="hover:bg-surface-container-low">
-                    <td className="py-2 text-outline text-[10px] w-6">{i + 1}</td>
+                    <td className="py-2 text-outline text-2xs w-6">{i + 1}</td>
                     <td className="py-2 text-ink font-medium">{r.state}</td>
                     <td className="py-2 text-right text-secondary">{fmt(r.orders)}</td>
                     <td className="py-2 text-right text-secondary">{fmt(r.returns)}</td>
                     <td className="py-2 text-right">
-                      <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${heatBg(r.return_rate)}`}>
+                      <span className={`inline-block px-2 py-0.5 rounded-full text-2xs font-bold ${heatBg(r.return_rate)}`}>
                         {pct(r.return_rate)}
                       </span>
                     </td>
@@ -279,7 +279,7 @@ function ReturnIntelligence({ mp, filters }) {
       <SectionCard title="Category × State Heatmap" sub="Return rate at intersection — red = critical, green = healthy">
         {cats.length === 0 ? <Empty /> : (
           <div className="overflow-x-auto">
-            <table className="text-[10px] border-collapse w-full">
+            <table className="text-2xs border-collapse w-full">
               <thead>
                 <tr>
                   <th className="text-left px-2 py-1.5 text-outline font-medium border border-border bg-surface-container-low min-w-[90px]">Category ↓ / State →</th>
@@ -378,21 +378,21 @@ function RtoRisk({ mp, filters }) {
                       <th className="text-center py-2 font-medium">Risk</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-50">
+                  <tbody className="divide-y divide-border">
                     {skus.map((r, i) => {
                       const rb = riskBadge(r.return_rate);
                       return (
                         <tr key={i} className="hover:bg-surface-container-low">
-                          <td className="py-2 font-mono text-[10px] text-secondary max-w-[120px] truncate">{r.sku}</td>
+                          <td className="py-2 font-mono text-2xs text-secondary max-w-[120px] truncate">{r.sku}</td>
                           <td className="py-2 text-secondary">{r.category}</td>
                           <td className="py-2 text-right text-secondary">{fmt(r.orders)}</td>
                           <td className="py-2 text-right text-rose-600 font-medium">{fmt(r.returns)}</td>
                           <td className="py-2 text-right">
-                            <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold ${heatBg(r.return_rate)}`}>{pct(r.return_rate)}</span>
+                            <span className={`inline-block px-1.5 py-0.5 rounded text-2xs font-bold ${heatBg(r.return_rate)}`}>{pct(r.return_rate)}</span>
                           </td>
                           <td className="py-2 text-right text-secondary">{fmtK(r.return_value)}</td>
                           <td className="py-2 text-center">
-                            <span className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-semibold border ${rb.cls}`}>{rb.label}</span>
+                            <span className={`inline-block px-2 py-0.5 rounded-full text-2xs font-semibold border ${rb.cls}`}>{rb.label}</span>
                           </td>
                         </tr>
                       );
@@ -413,7 +413,7 @@ function RtoRisk({ mp, filters }) {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between mb-0.5">
                       <span className="text-xs font-medium text-ink truncate">{r.state}</span>
-                      <span className={`text-[10px] font-bold ml-2 shrink-0 ${+r.return_rate >= 25 ? 'text-red-600' : +r.return_rate >= 15 ? 'text-orange-500' : 'text-amber-600'}`}>{pct(r.return_rate)}</span>
+                      <span className={`text-2xs font-bold ml-2 shrink-0 ${+r.return_rate >= 25 ? 'text-red-600' : +r.return_rate >= 15 ? 'text-orange-500' : 'text-amber-600'}`}>{pct(r.return_rate)}</span>
                     </div>
                     <div className="h-1.5 bg-surface-container rounded-full overflow-hidden">
                       <div
@@ -472,7 +472,7 @@ function FulfilmentPL({ mp, filters }) {
     name: r.ft, revenue: +r.revenue, fees: +r.total_fees, net: +r.net,
   }));
 
-  const FT_COLORS = { FBF: '#6366f1', FBA: '#f97316', Flex: '#10b981', 'Easy Ship': '#06b6d4', 'Self-Ship': '#8b5cf6', Unknown: '#94a3b8' };
+  const FT_COLORS = { FBF: '#902A4A', FBA: '#f97316', Flex: '#10b981', 'Easy Ship': '#06b6d4', 'Self-Ship': '#8b5cf6', Unknown: '#94a3b8' };
 
   if (loading) return <div className="py-16 text-center text-outline text-sm animate-pulse">Loading data…</div>;
 
@@ -485,7 +485,7 @@ function FulfilmentPL({ mp, filters }) {
             <div className="flex items-center gap-2 mb-3">
               <span className="h-3 w-3 rounded-full shrink-0" style={{ background: FT_COLORS[r.ft] || '#94a3b8' }} />
               <span className="text-xs font-bold text-ink">{r.ft}</span>
-              {mp === 'all' && <span className="ml-auto text-[9px] text-outline">{r.marketplace}</span>}
+              {mp === 'all' && <span className="ml-auto text-2xs text-outline">{r.marketplace}</span>}
             </div>
             <div className="space-y-1.5">
               <div className="flex justify-between text-xs"><span className="text-outline">Revenue</span><span className="font-semibold text-ink">{fmtK(r.revenue)}</span></div>
@@ -512,7 +512,7 @@ function FulfilmentPL({ mp, filters }) {
               <YAxis tickFormatter={v => `₹${(v/1000).toFixed(0)}K`} tick={{ fontSize: 10, fill: '#94a3b8' }} />
               <Tooltip formatter={(v, n) => [fmtK(v), n.charAt(0).toUpperCase() + n.slice(1)]} contentStyle={{ borderRadius: 8, fontSize: 12 }} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Bar dataKey="revenue" name="Revenue" fill="#6366f1" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="revenue" name="Revenue" fill="#902A4A" radius={[4, 4, 0, 0]} />
               <Bar dataKey="fees"    name="Fees"    fill="#f97316" radius={[4, 4, 0, 0]} />
               <Bar dataKey="net"     name="Net"     fill="#10b981" radius={[4, 4, 0, 0]} />
             </BarChart>
@@ -536,7 +536,7 @@ function FulfilmentPL({ mp, filters }) {
                   <th className="text-right py-2 font-medium">Returns</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-50">
+              <tbody className="divide-y divide-border">
                 {catData.slice(0, 30).map((r, i) => (
                   <tr key={i} className="hover:bg-surface-container-low">
                     <td className="py-2 font-medium text-ink">{r.category}</td>
@@ -574,7 +574,7 @@ function MarketplaceOverview({ filters }) {
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
       {rows.map(r => {
-        const color = MP_PALETTE[r.marketplace] || '#6366f1';
+        const color = MP_PALETTE[r.marketplace] || '#902A4A';
         const feeRate = +r.revenue ? +((+r.total_fees / +r.revenue) * 100).toFixed(1) : 0;
         return (
           <div key={r.marketplace} className="bg-surface rounded-2xl border border-border shadow-sm overflow-hidden">

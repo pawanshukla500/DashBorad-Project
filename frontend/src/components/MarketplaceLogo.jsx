@@ -86,8 +86,8 @@ export const MARKETPLACE_LOGOS = {
  * Standard sizes for MarketplaceLogo
  */
 const SIZE_CLASSES = {
-  xs: { container: 'w-5 h-5 min-w-[20px] rounded', text: 'text-[9px]', img: 'w-3.5 h-3.5' },
-  sm: { container: 'w-6 h-6 min-w-[24px] rounded-md', text: 'text-[10px]', img: 'w-4 h-4' },
+  xs: { container: 'w-5 h-5 min-w-[20px] rounded', text: 'text-2xs', img: 'w-3.5 h-3.5' },
+  sm: { container: 'w-6 h-6 min-w-[24px] rounded-md', text: 'text-2xs', img: 'w-4 h-4' },
   md: { container: 'w-8 h-8 min-w-[32px] rounded-lg', text: 'text-xs', img: 'w-5 h-5' },
   lg: { container: 'w-10 h-10 min-w-[40px] rounded-xl', text: 'text-sm', img: 'w-7 h-7' },
   xl: { container: 'w-12 h-12 min-w-[48px] rounded-xl', text: 'text-base', img: 'w-8 h-8' },
@@ -162,7 +162,7 @@ export default function MarketplaceLogo({
       )}
 
       {showAccountBadge && (
-        <span className="absolute -bottom-0.5 -right-0.5 rounded bg-ink px-0.5 text-[8px] font-mono text-white leading-none">
+        <span className="absolute -bottom-0.5 -right-0.5 rounded bg-ink px-0.5 text-2xs font-mono text-white leading-none">
           {effectiveKey.includes('ej') ? 'EJ' : effectiveKey.includes('vb') ? 'VB' : ''}
         </span>
       )}

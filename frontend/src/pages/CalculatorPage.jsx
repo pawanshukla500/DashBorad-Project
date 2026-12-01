@@ -117,7 +117,7 @@ export default function CalculatorPage() {
       {/* Header */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-xl font-bold text-ink">Fee Calculator</h1>
+          <h1 className="font-display text-headline-lg font-semibold text-ink">Fee Calculator</h1>
           <p className="text-sm text-outline mt-0.5">
             Real-time fee calculation from Flipkart Rate Card
           </p>
@@ -165,7 +165,7 @@ export default function CalculatorPage() {
             <div className="flex gap-2">
               {FULFILMENTS.map(f => (
                 <button key={f} onClick={() => set('fulfilmentType', f)}
-                  className={`flex-1 py-2 text-xs font-semibold rounded-lg border transition-all ${
+                  className={`flex-1 py-2 text-xs font-semibold rounded-lg border transition ${
                     form.fulfilmentType === f
                       ? 'bg-primary text-white border-primary'
                       : 'border-border text-secondary hover:bg-surface-container-low'
@@ -181,7 +181,7 @@ export default function CalculatorPage() {
             <div className="flex gap-2">
               {PAYMENTS.map(pt => (
                 <button key={pt} onClick={() => set('paymentType', pt)}
-                  className={`flex-1 py-2 text-xs font-semibold rounded-lg border capitalize transition-all ${
+                  className={`flex-1 py-2 text-xs font-semibold rounded-lg border capitalize transition ${
                     form.paymentType === pt
                       ? 'bg-primary text-white border-primary'
                       : 'border-border text-secondary hover:bg-surface-container-low'
@@ -197,7 +197,7 @@ export default function CalculatorPage() {
             <div className="flex gap-2">
               {ZONES.map(z => (
                 <button key={z} onClick={() => set('zone', z)}
-                  className={`flex-1 py-2 text-xs font-semibold rounded-lg border capitalize transition-all ${
+                  className={`flex-1 py-2 text-xs font-semibold rounded-lg border capitalize transition ${
                     form.zone === z
                       ? 'bg-primary text-white border-primary'
                       : 'border-border text-secondary hover:bg-surface-container-low'
@@ -315,7 +315,7 @@ function FeeResult({ result, loading, price, error }) {
         {/* Visual bar */}
         <div className="mt-4 h-3 bg-primary/40 rounded-full overflow-hidden flex">
           {fees.map(f => (
-            <div key={f.key} className="h-full transition-all duration-300"
+            <div key={f.key} className="h-full transition-[width] duration-300"
               style={{ width: `${price > 0 ? (Math.abs(f.value) / price * 100) : 0}%`, backgroundColor: FEE_COLORS[f.key]?.bar }} />
           ))}
           <div className="h-full flex-1 bg-emerald-400/80 rounded-r-full" />
@@ -354,13 +354,13 @@ function FeeResult({ result, loading, price, error }) {
 
         {/* TCS note */}
         {result.tcs > 0 && (
-          <p className="text-[11px] text-outline bg-surface-container-low rounded-lg px-3 py-2">
+          <p className="text-2xs text-outline bg-surface-container-low rounded-lg px-3 py-2">
             <span className="font-semibold">TCS â‚¹{result.tcs.toFixed(2)}</span> (1% e-commerce tax) â€” deducted from bank settlement but refunded when filing GST returns.
           </p>
         )}
 
         {result.commission === null && (
-          <p className="text-[11px] text-amber-600 bg-amber-50 rounded-lg px-3 py-2">
+          <p className="text-2xs text-amber-600 bg-amber-50 rounded-lg px-3 py-2">
             Commission rate not found in rate card for this category/price/date combination.
           </p>
         )}
@@ -425,7 +425,7 @@ function CompareResult({ result, loading, price, category, error }) {
           </span>
         </div>
       </div>
-      <div className="divide-y divide-slate-50">
+      <div className="divide-y divide-border">
         {rows.map((row, i) => (
           <div key={i} className={`grid grid-cols-3 ${row.highlight ? 'bg-emerald-50' : ''}`}>
             <div className={`px-5 py-3 text-sm ${row.bold ? 'font-bold text-ink' : 'text-secondary'}`}>{row.label}</div>
@@ -458,8 +458,8 @@ function CmpCell({ value, bold, isMarg, extra, color, price }) {
       }`}>
         {isMarg ? `${value.toFixed(1)}%` : currencyFull(value)}
       </span>
-      {pctVal && !bold && <div className="text-[10px] text-outline mt-0.5">{pctVal}</div>}
-      {extra && <div className="text-[10px] text-outline mt-0.5">{extra}</div>}
+      {pctVal && !bold && <div className="text-2xs text-outline mt-0.5">{pctVal}</div>}
+      {extra && <div className="text-2xs text-outline mt-0.5">{extra}</div>}
     </div>
   );
 }
@@ -492,19 +492,19 @@ function FeeRow({ label, value, price, colorKey, extra, meta }) {
         <div className="flex items-center justify-between text-sm mb-1">
           <div className="flex items-center gap-2">
             <span className={`font-medium ${col.text || 'text-ink'}`}>{label}</span>
-            {extra && <span className="text-[10px] text-outline bg-surface-container px-1.5 py-0.5 rounded">{extra}</span>}
+            {extra && <span className="text-2xs text-outline bg-surface-container px-1.5 py-0.5 rounded">{extra}</span>}
           </div>
           <div className="flex items-center gap-2">
             <span className="font-semibold text-ink">{currencyFull(Math.abs(value))}</span>
-            <span className="text-[10px] text-outline w-10 text-right">{price > 0 ? pct(Math.abs(value) / price * 100) : 'â€”'}</span>
+            <span className="text-2xs text-outline w-10 text-right">{price > 0 ? pct(Math.abs(value) / price * 100) : 'â€”'}</span>
           </div>
         </div>
         <div className="h-2 bg-surface-container rounded-full overflow-hidden">
-          <div className="h-full rounded-full transition-all duration-300"
+          <div className="h-full rounded-full transition-[width] duration-300"
             style={{ width: `${Math.max(barW, 0.5)}%`, backgroundColor: col.bar || '#94a3b8' }} />
         </div>
         {dateRange && (
-          <p className="text-[10px] text-outline mt-1">Rate valid: {dateRange}</p>
+          <p className="text-2xs text-outline mt-1">Rate valid: {dateRange}</p>
         )}
       </div>
     </div>

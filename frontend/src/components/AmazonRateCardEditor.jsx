@@ -4,7 +4,7 @@ import { currency as amount } from '../utils/format';
 import { useAuth } from '../context/AuthContext';
 
 const TABS = [
-  { id: 'commission', label: 'Commission', icon: 'currency_rupee', color: 'bg-indigo-600', text: 'text-indigo-600' },
+  { id: 'commission', label: 'Commission', icon: 'currency_rupee', color: 'bg-primary', text: 'text-primary' },
   { id: 'fixed_closing_fee', label: 'Fixed Closing Fee', icon: 'sell', color: 'bg-violet-600', text: 'text-violet-600' },
   { id: 'fba_pick_pack', label: 'Pick & Pack (FBA)', icon: 'inventory_2', color: 'bg-cyan-600', text: 'text-cyan-600' },
   { id: 'fba_weight_handling', label: 'Weight Handling', icon: 'scale', color: 'bg-rose-600', text: 'text-rose-600' },
@@ -142,7 +142,7 @@ function RuleTable({ rules, onEdit, onDelete, deleting }) {
               <td className="px-4 py-3 text-ink font-bold">{rule.program}</td>
               <td className="px-4 py-3">
                 <div className="text-ink uppercase">{rule.category}</div>
-                {rule.brand_name && <div className="text-[10px] text-secondary font-mono">{rule.brand_name}</div>}
+                {rule.brand_name && <div className="text-2xs text-secondary font-mono">{rule.brand_name}</div>}
               </td>
               <td className="px-4 py-3 text-secondary">
                 {rule.price_min > 0 || rule.price_max < 999999 ? `₹${rule.price_min} - ₹${rule.price_max}` : 'Any price'}
@@ -151,7 +151,7 @@ function RuleTable({ rules, onEdit, onDelete, deleting }) {
               <td className="px-4 py-3 text-secondary">{rule.calculation_basis}</td>
               <td className="px-4 py-3 text-right text-ink font-bold font-mono">
                 {rule.calculation_basis === 'percent_of_sale' ? `${(Number(rule.rate) * 100).toFixed(2)}%` : amount(rule.rate)}
-                <div className="text-[10px] text-secondary font-sans font-normal">+{(Number(rule.tax_rate) * 100).toFixed(0)}% GST</div>
+                <div className="text-2xs text-secondary font-sans font-normal">+{(Number(rule.tax_rate) * 100).toFixed(0)}% GST</div>
               </td>
               <td className="px-4 py-3 text-secondary">
                 {rule.start_date ? rule.start_date.slice(0,10) : 'Always'}
@@ -240,7 +240,7 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
             const gapCnt = (t.id === tab) ? missingCategories.length : 0; // Only calculate for active tab for perf, or could calculate all
             return (
               <button key={t.id} type="button" onClick={() => { setTab(t.id); setEditing(null); }}
-                className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold rounded-t-xl transition-all focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold rounded-t-xl transition focus-visible:ring-2 focus-visible:ring-primary/40 ${
                   isAct
                     ? `${t.color} text-white -mb-px border border-b-white border-border`
                     : 'text-secondary hover:text-ink hover:bg-surface-container-low'
@@ -275,7 +275,7 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
               
               {showMissing && (
                 <div className="px-4 pb-4 border-t border-orange-100/80">
-                  <p className="text-[11px] text-secondary py-2">
+                  <p className="text-2xs text-secondary py-2">
                     Missing {activeTabConfig.label.toLowerCase()} defaults to zero in reconciliation — configure each category or add an 'ALL' catch-all rule.
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
@@ -287,7 +287,7 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
                           className="group flex w-full items-center justify-between gap-2 text-left focus-visible:ring-2 focus-visible:ring-primary/40"
                         >
                           <span className="text-xs font-semibold text-ink truncate uppercase">{cat}</span>
-                          <span className="shrink-0 text-[10px] font-bold text-primary bg-primary-container px-2 py-0.5 rounded-md group-hover:bg-primary-container">
+                          <span className="shrink-0 text-2xs font-bold text-primary bg-primary-container px-2 py-0.5 rounded-md group-hover:bg-primary-container">
                             + Add
                           </span>
                         </button>

@@ -80,7 +80,7 @@ export default function ReturnReasonsChart({ data = [] }) {
             <text x="50%" y="48%" textAnchor="middle" className="fill-slate-800 text-lg font-bold">
               {total >= 1000 ? `${(total / 1000).toFixed(1)}k` : total}
             </text>
-            <text x="50%" y="58%" textAnchor="middle" className="fill-slate-400 text-[10px]">
+            <text x="50%" y="58%" textAnchor="middle" className="fill-slate-400 text-2xs">
               returns
             </text>
           </PieChart>
@@ -98,17 +98,17 @@ export default function ReturnReasonsChart({ data = [] }) {
                       className="w-2 h-2 rounded-full shrink-0"
                       style={{ background: CHART_PALETTE[i % CHART_PALETTE.length] }}
                     />
-                    <span className="text-[11px] font-medium text-ink truncate" title={r.label}>
+                    <span className="text-2xs font-medium text-ink truncate" title={r.label}>
                       {r.label}
                     </span>
                   </div>
-                  <span className="text-[11px] font-bold text-secondary shrink-0 tabular-nums">
+                  <span className="text-2xs font-bold text-secondary shrink-0 tabular-nums">
                     {pct.toFixed(1)}%
                   </span>
                 </div>
                 <div className="h-1.5 bg-surface-container rounded-full overflow-hidden ml-4">
                   <div
-                    className="h-full rounded-full transition-all duration-500"
+                    className="h-full rounded-full transition duration-500"
                     style={{
                       width: `${Math.max(pct, 1)}%`,
                       background: CHART_PALETTE[i % CHART_PALETTE.length],

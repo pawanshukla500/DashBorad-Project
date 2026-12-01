@@ -273,7 +273,7 @@ export function MyntraReconciliationPanel({ market, embedded = false }) {
                 className={`rounded px-2.5 py-1 font-medium transition ${
                   account === acc.id
                     ? 'bg-rose-600 text-white font-bold shadow-xs'
-                    : 'text-slate-600 hover:text-rose-900'
+                    : 'text-secondary hover:text-rose-900'
                 }`}
               >
                 {acc.label}
@@ -308,40 +308,40 @@ export function MyntraReconciliationPanel({ market, embedded = false }) {
       {/* Primary KPI Header Cards */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <div className="rounded-xl border border-border bg-surface p-3.5 shadow-xs">
-          <div className="text-[11px] font-medium text-secondary">Gross Sales</div>
+          <div className="text-2xs font-medium text-secondary">Gross Sales</div>
           <div className="mt-1 text-lg font-bold text-ink">{money(summary?.total_sale || monthlyTotals.gross_sales)}</div>
-          <div className="mt-0.5 text-[10px] text-secondary">{summary?.settled_items || monthlyTotals.order_count} settled items</div>
+          <div className="mt-0.5 text-2xs text-secondary">{summary?.settled_items || monthlyTotals.order_count} settled items</div>
         </div>
         <div className="rounded-xl border border-border bg-surface p-3.5 shadow-xs">
-          <div className="text-[11px] font-medium text-secondary">Order Net Payout</div>
+          <div className="text-2xs font-medium text-secondary">Order Net Payout</div>
           <div className="mt-1 text-lg font-bold text-emerald-600">{money(summary?.bank_received || monthlyTotals.order_bank_received)}</div>
-          <div className="mt-0.5 text-[10px] text-emerald-700 font-medium">Forward &amp; returns net</div>
+          <div className="mt-0.5 text-2xs text-emerald-700 font-medium">Forward &amp; returns net</div>
         </div>
         <div className="rounded-xl border border-border bg-surface p-3.5 shadow-xs">
-          <div className="text-[11px] font-medium text-secondary">Order Fee Deductions</div>
+          <div className="text-2xs font-medium text-secondary">Order Fee Deductions</div>
           <div className="mt-1 text-lg font-bold text-rose-600">{money(summary?.total_deductions || monthlyTotals.total_order_fees)}</div>
-          <div className="mt-0.5 text-[10px] text-secondary">Comm + Fixed + Shipping + GST</div>
+          <div className="mt-0.5 text-2xs text-secondary">Comm + Fixed + Shipping + GST</div>
         </div>
         <div className="rounded-xl border border-border bg-surface p-3.5 shadow-xs">
-          <div className="text-[11px] font-medium text-secondary">Marketing &amp; MFB</div>
+          <div className="text-2xs font-medium text-secondary">Marketing &amp; MFB</div>
           <div className="mt-1 text-lg font-bold text-purple-700">
             {money(monthlyTotals.marketing_mfb_deductions)}
           </div>
-          <div className="mt-0.5 text-[10px] text-purple-600 font-medium">Incentives &amp; Brand Fees</div>
+          <div className="mt-0.5 text-2xs text-purple-600 font-medium">Incentives &amp; Brand Fees</div>
         </div>
         <div className="rounded-xl border border-border bg-surface p-3.5 shadow-xs">
-          <div className="text-[11px] font-medium text-secondary">Net Non-Order (NOD)</div>
+          <div className="text-2xs font-medium text-secondary">Net Non-Order (NOD)</div>
           <div className={`mt-1 text-lg font-bold ${nodTotal < 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
             {money(nodTotal)}
           </div>
-          <div className="mt-0.5 text-[10px] text-secondary">{nonOrderData.myntraNod?.length || 0} entries reconciled</div>
+          <div className="mt-0.5 text-2xs text-secondary">{nonOrderData.myntraNod?.length || 0} entries reconciled</div>
         </div>
         <div className="rounded-xl border border-border bg-surface p-3.5 shadow-xs">
-          <div className="text-[11px] font-medium text-secondary">Total Realized Bank</div>
+          <div className="text-2xs font-medium text-secondary">Total Realized Bank</div>
           <div className="mt-1 text-lg font-bold text-blue-700">
             {money(monthlyTotals.total_bank_settled || (Number(summary?.bank_received || 0) + Number(nodTotal)))}
           </div>
-          <div className="mt-0.5 text-[10px] text-blue-600 font-medium">Orders Payout + Net NOD</div>
+          <div className="mt-0.5 text-2xs text-blue-600 font-medium">Orders Payout + Net NOD</div>
         </div>
       </div>
 
@@ -429,7 +429,7 @@ export function MyntraReconciliationPanel({ market, embedded = false }) {
                           {row.month}
                         </td>
                         <td className="px-3 py-2.5 font-medium text-secondary">
-                          <span className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                          <span className={`rounded-md px-2 py-0.5 text-2xs font-semibold ${
                             row.seller_account === 'myntra_ej'
                               ? 'bg-amber-100 text-amber-800'
                               : 'bg-rose-100 text-rose-800'
@@ -439,7 +439,7 @@ export function MyntraReconciliationPanel({ market, embedded = false }) {
                         </td>
                         <td className="px-3 py-2.5 text-center text-secondary">
                           <span className="font-semibold text-ink">{row.order_count}</span>
-                          <span className="text-[10px] text-secondary ml-1">
+                          <span className="text-2xs text-secondary ml-1">
                             ({row.forward_count} fwd / {row.return_count} ret)
                           </span>
                         </td>
@@ -538,7 +538,7 @@ export function MyntraReconciliationPanel({ market, embedded = false }) {
             <div>
               <span className="font-bold">🔗 Order Mapping Linkage:</span> Settlements are strictly mapped via Order Release ID &amp; Order Line ID (<code>orders.order_item_id = mp_invoices.order_line_id</code>).
             </div>
-            <span className="rounded-full bg-blue-200/80 px-2.5 py-0.5 text-[10px] font-bold text-blue-950">
+            <span className="rounded-full bg-blue-200/80 px-2.5 py-0.5 text-2xs font-bold text-blue-950">
               {total} Total Settlements
             </span>
           </div>
@@ -581,9 +581,9 @@ export function MyntraReconciliationPanel({ market, embedded = false }) {
                       <tr key={`${row.order_item_id}-${row.payment_date}`} className="hover:bg-surface-container-low/50">
                         <td className="px-3 py-2.5 font-semibold text-ink">
                           <div>{row.order_id || '—'}</div>
-                          <div className="text-[10px] text-secondary">{row.payment_date}</div>
+                          <div className="text-2xs text-secondary">{row.payment_date}</div>
                         </td>
-                        <td className="px-3 py-2.5 font-mono text-[11px] text-secondary">
+                        <td className="px-3 py-2.5 font-mono text-2xs text-secondary">
                           {row.order_item_id}
                         </td>
                         <td className="px-3 py-2.5 font-medium text-ink max-w-[150px] truncate" title={row.seller_sku}>
@@ -611,11 +611,11 @@ export function MyntraReconciliationPanel({ market, embedded = false }) {
                         </td>
                         <td className="px-3 py-2.5 text-center">
                           {isReturn ? (
-                            <span className="inline-flex items-center rounded-full bg-purple-100 px-2 py-0.5 text-[10px] font-bold text-purple-800">
+                            <span className="inline-flex items-center rounded-full bg-purple-100 px-2 py-0.5 text-2xs font-bold text-purple-800">
                               Reverse / Return
                             </span>
                           ) : (
-                            <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                            <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-2xs font-bold text-emerald-800">
                               Settled
                             </span>
                           )}
@@ -663,51 +663,51 @@ export function MyntraReconciliationPanel({ market, embedded = false }) {
           {/* NOD Structured Category KPIs */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             <div className="rounded-xl border border-border bg-surface p-3 shadow-xs">
-              <div className="text-[11px] font-medium text-purple-700">Marketing &amp; MFB Invoices</div>
+              <div className="text-2xs font-medium text-purple-700">Marketing &amp; MFB Invoices</div>
               <div className="mt-1 text-base font-bold text-purple-900">
                 {money((nodSummary.marketingTotal || 0) + (nodSummary.mfbTotal || 0) + (nodSummary.serviceInvoicesTotal || 0))}
               </div>
-              <div className="mt-0.5 text-[10px] text-secondary">
+              <div className="mt-0.5 text-2xs text-secondary">
                 {(nodSummary.marketingCount || 0) + (nodSummary.mfbCount || 0) + (nodSummary.serviceInvoicesCount || 0)} invoices/fees
               </div>
             </div>
 
             <div className="rounded-xl border border-border bg-surface p-3 shadow-xs">
-              <div className="text-[11px] font-medium text-rose-700">Split NOD Deductions</div>
+              <div className="text-2xs font-medium text-rose-700">Split NOD Deductions</div>
               <div className="mt-1 text-base font-bold text-rose-900">
                 {money(nodSummary.splitNodTotal || 0)}
               </div>
-              <div className="mt-0.5 text-[10px] text-secondary">
+              <div className="mt-0.5 text-2xs text-secondary">
                 {nodSummary.splitNodCount || 0} remittance splits
               </div>
             </div>
 
             <div className="rounded-xl border border-border bg-surface p-3 shadow-xs">
-              <div className="text-[11px] font-medium text-emerald-700">SPF Claim Reimbursements</div>
+              <div className="text-2xs font-medium text-emerald-700">SPF Claim Reimbursements</div>
               <div className="mt-1 text-base font-bold text-emerald-900">
                 +{money(nodSummary.spfTotal || 0)}
               </div>
-              <div className="mt-0.5 text-[10px] text-emerald-700">
+              <div className="mt-0.5 text-2xs text-emerald-700">
                 {nodSummary.spfCount || 0} approved claims
               </div>
             </div>
 
             <div className="rounded-xl border border-border bg-surface p-3 shadow-xs">
-              <div className="text-[11px] font-medium text-blue-700">Credit Notes (CN)</div>
+              <div className="text-2xs font-medium text-blue-700">Credit Notes (CN)</div>
               <div className="mt-1 text-base font-bold text-blue-900">
                 +{money(nodSummary.creditNotesTotal || 0)}
               </div>
-              <div className="mt-0.5 text-[10px] text-blue-700">
+              <div className="mt-0.5 text-2xs text-blue-700">
                 {nodSummary.creditNotesCount || 0} credit adjustments
               </div>
             </div>
 
             <div className="rounded-xl border border-border bg-surface p-3 shadow-xs">
-              <div className="text-[11px] font-medium text-ink">Net NOD Balance</div>
+              <div className="text-2xs font-medium text-ink">Net NOD Balance</div>
               <div className={`mt-1 text-base font-bold ${nodTotal < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
                 {money(nodTotal)}
               </div>
-              <div className="mt-0.5 text-[10px] text-secondary">
+              <div className="mt-0.5 text-2xs text-secondary">
                 {nonOrderData.myntraNod?.length || 0} total entries
               </div>
             </div>
@@ -763,17 +763,17 @@ export function MyntraReconciliationPanel({ market, embedded = false }) {
                     const isCredit = Number(row.settlement_value || 0) > 0;
                     return (
                       <tr key={`${row.neft_id}-${idx}`} className="hover:bg-surface-container-low/50">
-                        <td className="px-3 py-2.5 font-mono text-[11px] text-ink">{row.neft_id || '—'}</td>
+                        <td className="px-3 py-2.5 font-mono text-2xs text-ink">{row.neft_id || '—'}</td>
                         <td className="px-3 py-2.5 text-secondary">{row.payment_date || '—'}</td>
                         <td className="px-3 py-2.5 font-medium text-secondary">
-                          <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                          <span className={`rounded px-1.5 py-0.5 text-2xs font-semibold ${
                             row.seller_account === 'myntra_ej' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'
                           }`}>
                             {row.seller_account === 'myntra_ej' ? 'Myntra (EJ)' : 'Myntra (VB)'}
                           </span>
                         </td>
                         <td className="px-3 py-2.5">
-                          <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                          <span className={`rounded-md px-2 py-0.5 text-2xs font-bold ${
                             row.category === 'spf'
                               ? 'bg-emerald-100 text-emerald-800'
                               : row.category === 'credit_note'

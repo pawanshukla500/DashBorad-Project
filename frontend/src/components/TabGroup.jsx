@@ -14,7 +14,7 @@ export default function TabGroup({ tabs, value, onChange, className = '', label 
             role="tab"
             aria-selected={active}
             onClick={() => onChange(tab.id)}
-            className={`relative flex min-h-8 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all focus-visible:ring-2 focus-visible:ring-primary/40 ${
+            className={`relative flex min-h-8 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition focus-visible:ring-2 focus-visible:ring-primary/40 ${
               active
                 ? 'bg-surface text-primary shadow-sm ring-1 ring-primary/15'
                 : 'text-secondary hover:bg-surface hover:text-ink'

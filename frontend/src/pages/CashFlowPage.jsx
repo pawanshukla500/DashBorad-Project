@@ -21,14 +21,14 @@ import {
 
 // ── Marketplace config ────────────────────────────────────────────────────────
 const MPs = [
-  { id: 'all',       label: 'All',         pill: 'bg-primary text-white',    dot: '#6366f1' },
+  { id: 'all',       label: 'All',         pill: 'bg-primary text-white',    dot: '#902A4A' },
   { id: 'flipkart',  label: 'Flipkart',    pill: 'bg-amber-500 text-white',     dot: '#f59e0b' },
   { id: 'amazon',    label: 'Amazon',      pill: 'bg-orange-500 text-white',    dot: '#f97316' },
   { id: 'myntra_vb', label: 'Myntra (VB)', pill: 'bg-pink-500 text-white',      dot: '#ec4899' },
   { id: 'myntra_ej', label: 'Myntra (EJ)', pill: 'bg-rose-500 text-white',      dot: '#be185d' },
   { id: 'meesho',    label: 'Meesho',      pill: 'bg-purple-500 text-white',    dot: '#a855f7' },
 ];
-const MP_DOT = { flipkart: '#f59e0b', amazon: '#f97316', myntra: '#ec4899', myntra_vb: '#ec4899', myntra_ej: '#be185d', meesho: '#a855f7', all: '#6366f1' };
+const MP_DOT = { flipkart: '#f59e0b', amazon: '#f97316', myntra: '#ec4899', myntra_vb: '#ec4899', myntra_ej: '#be185d', meesho: '#a855f7', all: '#902A4A' };
 const MP_CYCLE = { flipkart: 7, amazon: 14, myntra: 21, myntra_vb: 21, myntra_ej: 21, meesho: 7, all: 10 };
 
 // ── Shared components ─────────────────────────────────────────────────────────
@@ -48,7 +48,7 @@ function KpiCard({ label, value, sub, color = 'slate', icon, alert }) {
     <div className={`rounded-xl border px-5 py-4 shadow-sm ${colorMap[color]} relative`}>
       {alert && <span className="absolute top-3 right-3 h-2 w-2 rounded-full bg-red-400 animate-ping" />}
       <div className="flex items-start justify-between mb-1.5">
-        <p className="text-[10px] font-semibold uppercase tracking-widest text-outline">{label}</p>
+        <p className="text-2xs font-semibold uppercase tracking-widest text-outline">{label}</p>
         {icon && <span className="text-lg opacity-50">{icon}</span>}
       </div>
       <p className={`text-financial-lg font-semibold leading-tight tabular-nums ${valColor[color]}`}>{animatedValue}</p>
@@ -135,7 +135,7 @@ function SettlementTimeline({ history, mp }) {
       <div className="flex items-center gap-2 mb-4">
         {['daily', 'weekly'].map(v => (
           <button key={v} onClick={() => setView(v)}
-            className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${view === v ? 'bg-primary text-white' : 'bg-surface-container text-secondary hover:bg-surface-container-high'}`}>
+            className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${view === v ? 'bg-primary text-white' : 'bg-surface-container text-secondary hover:bg-surface-container-high'}`}>
             {v.charAt(0).toUpperCase() + v.slice(1)}
           </button>
         ))}
@@ -153,7 +153,7 @@ function SettlementTimeline({ history, mp }) {
             <Legend wrapperStyle={{ fontSize: 11 }} />
             <Bar dataKey="inflow"  name="Inflow"  fill="#10b981" radius={[3, 3, 0, 0]} stackId="s" />
             <Bar dataKey="outflow" name="Outflow" fill="#f43f5e" radius={[3, 3, 0, 0]} />
-            <Line dataKey="net"    name="Net"     stroke="#6366f1" strokeWidth={2} dot={false} type="monotone" />
+            <Line dataKey="net"    name="Net"     stroke="#902A4A" strokeWidth={2} dot={false} type="monotone" />
           </ComposedChart>
         </ResponsiveContainer>
       )}
@@ -258,7 +258,7 @@ function SpfRecovery({ spfTotals, spfReasons, orderSpfSummary, orderSpfDetail, m
     return orderSpfDetail.filter(r => matchesMp(r.marketplace, mp));
   }, [orderSpfDetail, mp]);
 
-  const REASON_COLORS = ['#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f97316', '#f59e0b', '#10b981', '#06b6d4', '#3b82f6', '#64748b'];
+  const REASON_COLORS = ['#902A4A', '#8b5cf6', '#ec4899', '#f43f5e', '#f97316', '#f59e0b', '#10b981', '#06b6d4', '#3b82f6', '#64748b'];
 
   return (
     <SectionCard
@@ -269,13 +269,13 @@ function SpfRecovery({ spfTotals, spfReasons, orderSpfSummary, orderSpfDetail, m
       <div className="flex gap-1 mb-5 p-1 bg-surface-container rounded-xl w-fit">
         <button
           onClick={() => setTab('order')}
-          className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all ${tab === 'order' ? 'bg-primary text-white shadow-sm' : 'text-secondary hover:text-ink hover:bg-white'}`}
+          className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition ${tab === 'order' ? 'bg-primary text-white shadow-sm' : 'text-secondary hover:text-ink hover:bg-white'}`}
         >
           {mp === 'amazon' ? 'Order Reimbursements' : mp?.startsWith('myntra') ? 'Order Auto-SPF' : 'Order Claims / SPF'}
         </button>
         <button
           onClick={() => setTab('nonorder')}
-          className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all ${tab === 'nonorder' ? 'bg-emerald-600 text-white shadow-sm' : 'text-secondary hover:text-ink hover:bg-white'}`}
+          className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition ${tab === 'nonorder' ? 'bg-emerald-600 text-white shadow-sm' : 'text-secondary hover:text-ink hover:bg-white'}`}
         >
           {mp === 'amazon' ? 'FBA & Standalone Claims' : mp?.startsWith('myntra') ? 'Dispute Claims (RBNR)' : 'Non-Order / Standalone Claims'}
         </button>
@@ -286,14 +286,14 @@ function SpfRecovery({ spfTotals, spfReasons, orderSpfSummary, orderSpfDetail, m
         <>
           <div className="grid grid-cols-2 gap-4 mb-5">
             <div className="rounded-xl bg-primary-container border border-primary p-4">
-              <p className="text-[10px] font-semibold text-primary uppercase tracking-wider mb-1">
+              <p className="text-2xs font-semibold text-primary uppercase tracking-wider mb-1">
                 {mp === 'amazon' ? 'Total Order Reimbursements' : 'Total Recovered (Order SPF)'}
               </p>
               <p className="text-financial-lg font-semibold text-primary tabular-nums">{fmtK(orderSpfTotals.recovered)}</p>
-              <p className="text-xs text-indigo-400 mt-0.5">from {fmt(orderSpfTotals.orders)} orders / items</p>
+              <p className="text-xs text-primary/70 mt-0.5">from {fmt(orderSpfTotals.orders)} orders / items</p>
             </div>
             <div className="rounded-xl bg-surface-container-low border border-border p-4">
-              <p className="text-[10px] font-semibold text-outline uppercase tracking-wider mb-1">Avg Per Order</p>
+              <p className="text-2xs font-semibold text-outline uppercase tracking-wider mb-1">Avg Per Order</p>
               <p className="text-financial-lg font-semibold text-ink tabular-nums">
                 {orderSpfTotals.orders ? fmtK(orderSpfTotals.recovered / orderSpfTotals.orders) : '—'}
               </p>
@@ -319,14 +319,14 @@ function SpfRecovery({ spfTotals, spfReasons, orderSpfSummary, orderSpfDetail, m
                     <th className="text-right py-2 font-medium">Recovered</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-50">
+                <tbody className="divide-y divide-border">
                   {orderSpfRows.map((r, i) => (
                     <tr key={i} className="hover:bg-surface-container-low">
-                      <td className="py-2 font-mono text-[10px] text-secondary max-w-[120px] truncate" title={r.order_item_id || r.order_id}>
+                      <td className="py-2 font-mono text-2xs text-secondary max-w-[120px] truncate" title={r.order_item_id || r.order_id}>
                         {r.order_item_id || r.order_id}
                       </td>
                       {mp === 'all' && (
-                        <td className="py-2 text-[10px] uppercase font-semibold text-outline">
+                        <td className="py-2 text-2xs uppercase font-semibold text-outline">
                           {r.marketplace?.replace('_', ' ')}
                         </td>
                       )}
@@ -351,14 +351,14 @@ function SpfRecovery({ spfTotals, spfReasons, orderSpfSummary, orderSpfDetail, m
         <>
           <div className="grid grid-cols-2 gap-4 mb-5">
             <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4">
-              <p className="text-[10px] font-semibold text-emerald-500 uppercase tracking-wider mb-1">
+              <p className="text-2xs font-semibold text-emerald-500 uppercase tracking-wider mb-1">
                 {mp === 'amazon' ? 'Total FBA & Standalone Reimbursements' : 'Total Recovered (Non-Order / Standalone)'}
               </p>
               <p className="text-2xl font-bold text-emerald-700">{fmtK(nonOrderTotals.recovered)}</p>
               <p className="text-xs text-emerald-500 mt-0.5">{fmt(nonOrderTotals.claims)} claims & reimbursements</p>
             </div>
             <div className="rounded-xl bg-surface-container-low border border-border p-4">
-              <p className="text-[10px] font-semibold text-outline uppercase tracking-wider mb-1">Avg Per Claim</p>
+              <p className="text-2xs font-semibold text-outline uppercase tracking-wider mb-1">Avg Per Claim</p>
               <p className="text-financial-lg font-semibold text-ink tabular-nums">
                 {nonOrderTotals.claims ? fmtK(nonOrderTotals.recovered / nonOrderTotals.claims) : '—'}
               </p>
@@ -383,7 +383,7 @@ function SpfRecovery({ spfTotals, spfReasons, orderSpfSummary, orderSpfDetail, m
                         <div className="h-full rounded-full" style={{ width: `${(r.value / (nonOrderReasons[0]?.value || 1)) * 100}%`, background: REASON_COLORS[i % REASON_COLORS.length] }} />
                       </div>
                     </div>
-                    <span className="text-[10px] text-outline shrink-0">{fmt(r.count)} claims</span>
+                    <span className="text-2xs text-outline shrink-0">{fmt(r.count)} claims</span>
                   </div>
                 ))}
               </div>
@@ -417,17 +417,17 @@ function UnsettledOrders({ unsettled, mp }) {
         <>
           <div className="grid grid-cols-2 gap-3 mb-4">
             <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-center">
-              <p className="text-[10px] font-semibold text-amber-500 uppercase tracking-wider mb-1">Pending Value</p>
+              <p className="text-2xs font-semibold text-amber-500 uppercase tracking-wider mb-1">Pending Value</p>
               <p className="text-xl font-bold text-amber-700">{fmtK(totalVal)}</p>
             </div>
             <div className="rounded-xl bg-surface-container-low border border-border p-3 text-center">
-              <p className="text-[10px] font-semibold text-outline uppercase tracking-wider mb-1">Order Count</p>
+              <p className="text-2xs font-semibold text-outline uppercase tracking-wider mb-1">Order Count</p>
               <p className="text-financial-md font-semibold text-ink tabular-nums">{fmt(totalCnt)}</p>
             </div>
           </div>
           <div className="space-y-2">
             {rows.map((r, i) => {
-              const dot = MP_DOT[r.marketplace] || '#6366f1';
+              const dot = MP_DOT[r.marketplace] || '#902A4A';
               const cycledays = MP_CYCLE[r.marketplace] || 10;
               return (
                 <div key={i} className="flex items-center gap-3 p-3 rounded-xl border border-border bg-surface-container-low">
@@ -438,7 +438,7 @@ function UnsettledOrders({ unsettled, mp }) {
                       <span className="text-sm font-bold text-amber-700">{fmtK(r.value)}</span>
                     </div>
                     <p className="text-xs text-outline">{fmt(r.count)} orders · oldest: {fmtDateFull(r.oldest)}</p>
-                    <p className="text-[10px] text-primary mt-0.5">
+                    <p className="text-2xs text-primary mt-0.5">
                       Expected settlement cycle: {cycledays} days
                     </p>
                   </div>
@@ -512,7 +512,7 @@ function CashFlowForecast({ history, mp }) {
                 formatter={(v, n) => [fmtK(v), n === 'actual' ? 'Actual Inflow' : 'Forecast']}
                 contentStyle={{ borderRadius: 8, fontSize: 12 }}
               />
-              <Bar dataKey="actual"   name="actual"   fill="#6366f1" radius={[3, 3, 0, 0]} />
+              <Bar dataKey="actual"   name="actual"   fill="#902A4A" radius={[3, 3, 0, 0]} />
               <Bar dataKey="forecast" name="forecast" fill="#c7d2fe" radius={[3, 3, 0, 0]} />
             </ComposedChart>
           </ResponsiveContainer>
@@ -545,10 +545,10 @@ function RecentNefts({ nefts, mp }) {
                 <th className="text-right py-2 font-medium">Net</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-50">
+            <tbody className="divide-y divide-border">
               {rows.map((r, i) => (
                 <tr key={i} className="hover:bg-surface-container-low">
-                  <td className="py-2 font-mono text-[10px] text-secondary max-w-[100px] truncate">{r.neft_id}</td>
+                  <td className="py-2 font-mono text-2xs text-secondary max-w-[100px] truncate">{r.neft_id}</td>
                   <td className="py-2 text-secondary whitespace-nowrap">{fmtDateFull(r.date)}</td>
                   {mp === 'all' && <td className="py-2 text-outline capitalize">{r.marketplace}</td>}
                   <td className="py-2 text-right text-secondary">{fmt(r.items)}</td>

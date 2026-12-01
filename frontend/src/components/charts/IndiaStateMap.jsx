@@ -202,13 +202,13 @@ export default function IndiaStateMap({ data = [], title, sub }) {
               className="h-3.5 w-3.5 rounded-sm shrink-0 border border-border/60"
               style={{ background: fill }}
             />
-            <span className="text-[11px] text-secondary">{label}</span>
+            <span className="text-2xs text-secondary">{label}</span>
           </div>
         ))}
       </div>
 
       {/* Territory note */}
-      <p className="text-[10px] text-outline text-center mt-2.5 italic">
+      <p className="text-2xs text-outline text-center mt-2.5 italic">
         Map shows India's official territorial claim including Jammu & Kashmir (with POK), Ladakh (with Aksai Chin)
       </p>
     </div>

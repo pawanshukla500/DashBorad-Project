@@ -27,7 +27,7 @@ export default function KPICard({ title, label, value, sub, color = 'primary', i
   return (
     <div
       className={`bg-surface rounded-xl border border-border ${compact ? 'p-card-padding' : 'p-4'} flex min-w-0 flex-col gap-3 ${
-        onClick ? 'cursor-pointer hover:border-primary/40 hover:shadow-sm transition-all' : ''
+        onClick ? 'cursor-pointer hover:border-primary/40 hover:shadow-sm transition' : ''
       }`}
       role={onClick ? 'button' : 'group'}
       tabIndex={onClick ? 0 : undefined}

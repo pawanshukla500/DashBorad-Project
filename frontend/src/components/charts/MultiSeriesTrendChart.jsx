@@ -17,7 +17,7 @@ import { compactCurrency, normalizeTrendRows } from './chartTheme';
  * Better than stacked pillars when comparing trajectories over time.
  */
 const SERIES = {
-  revenue: { key: 'revenue', label: 'Gross Sales', color: '#4F46E5', format: 'money' },
+  revenue: { key: 'revenue', label: 'Gross Sales', color: '#902A4A', format: 'money' },
   bank: { key: 'myShare', label: 'Bank Received', color: '#3B82F6', format: 'money' },
   returns: { key: 'returns', label: 'Returns', color: '#EF4444', format: 'count', yAxis: 'right' },
   orders: { key: 'orders', label: 'Orders', color: '#10B981', format: 'count', yAxis: 'right' },

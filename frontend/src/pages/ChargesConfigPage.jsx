@@ -35,7 +35,7 @@ export default function ChargesConfigPage() {
   return (
     <div className="space-y-6 max-w-4xl">
       <div>
-        <h1 className="text-xl font-bold text-ink">Charges Configuration</h1>
+        <h1 className="font-display text-headline-lg font-semibold text-ink">Charges Configuration</h1>
         <p className="text-sm text-outline mt-0.5">
           Control which fees and deductions appear in your P&L and Statement analysis. Toggle off charges you want to exclude from calculations.
         </p>
@@ -89,7 +89,7 @@ function CategorySection({ cat, charges, onRefresh }) {
           {charges.filter(c => c.enabled).length}/{charges.length} enabled
         </span>
       </div>
-      <div className="divide-y divide-slate-50">
+      <div className="divide-y divide-border">
         {charges.map(charge => (
           <ChargeRow key={charge.key} charge={charge} onRefresh={onRefresh} />
         ))}
@@ -158,7 +158,7 @@ function ChargeRow({ charge, onRefresh }) {
         ) : (
           <p className="text-sm font-medium text-ink truncate">{charge.label}</p>
         )}
-        <p className="text-[11px] text-outline font-mono">{charge.key}</p>
+        <p className="text-2xs text-outline font-mono">{charge.key}</p>
       </div>
 
       {/* Custom charge fields */}
@@ -207,7 +207,7 @@ function ChargeRow({ charge, onRefresh }) {
 
       {/* Source tag for data charges */}
       {!isCustom && (
-        <span className="text-[10px] text-outline bg-surface-container px-2 py-0.5 rounded-full shrink-0">
+        <span className="text-2xs text-outline bg-surface-container px-2 py-0.5 rounded-full shrink-0">
           from data
         </span>
       )}
@@ -263,7 +263,7 @@ function AddCustomChargeForm({ onAdded }) {
       <h3 className="text-sm font-semibold text-ink">New Custom Charge</h3>
       <form onSubmit={submit} className="grid grid-cols-2 gap-3">
         <div>
-          <label className="text-[11px] text-secondary font-medium uppercase tracking-wide">Label *</label>
+          <label className="text-2xs text-secondary font-medium uppercase tracking-wide">Label *</label>
           <input
             value={label}
             onChange={e => { setLabel(e.target.value); setKey(e.target.value.toLowerCase().replace(/[^a-z0-9]/g,'_')); }}
@@ -272,7 +272,7 @@ function AddCustomChargeForm({ onAdded }) {
           />
         </div>
         <div>
-          <label className="text-[11px] text-secondary font-medium uppercase tracking-wide">Key (auto)</label>
+          <label className="text-2xs text-secondary font-medium uppercase tracking-wide">Key (auto)</label>
           <input
             value={key}
             onChange={e => setKey(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g,''))}
@@ -281,7 +281,7 @@ function AddCustomChargeForm({ onAdded }) {
           />
         </div>
         <div>
-          <label className="text-[11px] text-secondary font-medium uppercase tracking-wide">Calculation Type</label>
+          <label className="text-2xs text-secondary font-medium uppercase tracking-wide">Calculation Type</label>
           <select
             value={customType}
             onChange={e => setType(e.target.value)}
@@ -293,7 +293,7 @@ function AddCustomChargeForm({ onAdded }) {
           </select>
         </div>
         <div>
-          <label className="text-[11px] text-secondary font-medium uppercase tracking-wide">
+          <label className="text-2xs text-secondary font-medium uppercase tracking-wide">
             {customType === 'pct_revenue' ? 'Rate (%)' : 'Amount (₹)'}
           </label>
           <input
