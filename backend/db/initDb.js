@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { getPool, isDbConfigured } from './index.js';
-import { MP_ANALYSIS_SCHEMA_VERSION, applyMarketplaceAnalysisSchema } from '../services/marketplaceAnalysisStore.js';
+import { MP_ANALYSIS_FEATURE, MP_ANALYSIS_SCHEMA_VERSION, applyMarketplaceAnalysisSchema } from '../services/marketplaceAnalysisStore.js';
 import { AMAZON_BRAND, ensureAmazonSettlementRollups } from '../services/amazonSettlementRollups.js';
 import { amazonReportingRollupUnifiedSelect, ensureAmazonSettlementReportingRollups } from '../services/amazonSettlementReportingRollups.js';
 import { myntraInvoicesUnifiedSelect } from '../services/myntraSettlementReportingRollups.js';
@@ -8,7 +8,7 @@ import { meeshoSettlementUnifiedSelect } from '../services/meeshoSettlementRepor
 import { ensureOrderSettlementTotals } from '../services/orderSettlementTotals.js';
 import { AMAZON_SALE_ORDER_SHIPMENTS_DDL } from '../services/amazonSaleOrderShipments.js';
 import { MYNTRA_SYNTHESIZED_RETURN_REASONS } from '../services/myntraSettlementReportingRollups.js';
-import { setFeatureReadiness } from '../services/featureReadiness.js';
+import { featureUnavailable, setFeatureReadiness } from '../services/featureReadiness.js';
 import { rebuildAjioSorLedger } from '../services/sorMirror.js';
 import { reencryptMarketplaceCredentials } from '../utils/credentialCrypto.js';
 import { runRateCardDimensionalMigration } from './rateCardDimensionalMigration.js';
@@ -2206,7 +2206,28 @@ export async function finishSorSchema(pool, { retryMs = SOR_SCHEMA_RETRY_MS, max
  * CURRENT_SCHEMA_VERSION.
  */
 export async function ensureMarketplaceAnalysisSchema(pool) {
-  return runVersionedMigration(pool, MP_ANALYSIS_SCHEMA_VERSION, applyMarketplaceAnalysisSchema);
+  const ready = await runVersionedMigration(pool, MP_ANALYSIS_SCHEMA_VERSION, applyMarketplaceAnalysisSchema);
+  // Until the tables exist the routes answer a clear 503, not raw SQL errors.
+  setFeatureReadiness(MP_ANALYSIS_FEATURE, ready,
+    'Marketplace Analysis is being set up (a database migration is pending and retries automatically). Please try again in a minute.');
+  return ready;
+}
+
+/**
+ * After the API is ready: retry a Marketplace Analysis migration that failed
+ * at startup (e.g. a lock timeout on the shared server) every minute, so the
+ * page recovers without waiting for the next restart.
+ */
+export async function finishMarketplaceAnalysisSchema(pool, { retryMs = 60_000, maxRetries = 30 } = {}) {
+  for (let attempt = 1; featureUnavailable(MP_ANALYSIS_FEATURE) && attempt <= maxRetries; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, retryMs));
+    try {
+      await ensureMarketplaceAnalysisSchema(pool);
+    } catch (error) {
+      console.error('[db] Marketplace Analysis schema retry failed:', error.message);
+    }
+  }
+  return !featureUnavailable(MP_ANALYSIS_FEATURE);
 }
 
 /**

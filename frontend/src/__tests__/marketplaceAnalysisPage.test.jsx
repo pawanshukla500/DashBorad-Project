@@ -11,6 +11,8 @@ const api = vi.hoisted(() => ({
   fetchMpAnalysisRows: vi.fn(),
   importMpAnalysisReport: vi.fn(),
   deleteMpAnalysisReport: vi.fn(),
+  // useFetch's refetch clears the client read cache.
+  invalidateApiReadCache: vi.fn(),
 }));
 const auth = vi.hoisted(() => ({ role: 'operator' }));
 
@@ -100,6 +102,31 @@ describe('MarketplaceAnalysisPage', () => {
     renderAt('/marketplace-analysis?q=KURTA-L');
     await waitFor(() => expect(api.fetchMpAnalysisReports).toHaveBeenCalledWith(expect.objectContaining({ q: 'KURTA-L', page: 1 })));
     expect(await screen.findByText('No stored report matches "KURTA-L".')).toBeTruthy();
+  });
+
+  it('filters the library by period from the URL', async () => {
+    renderAt('/marketplace-analysis?from=2026-03-01&to=2026-03-31');
+    await waitFor(() => expect(api.fetchMpAnalysisReports).toHaveBeenCalledWith(expect.objectContaining({ from: '2026-03-01', to: '2026-03-31' })));
+    expect(screen.getByRole('button', { name: 'Clear period' })).toBeTruthy();
+  });
+
+  it('shows every stored column in the row viewer', async () => {
+    const headers = Array.from({ length: 55 }, (_, i) => `Col ${i + 1}`);
+    api.fetchMpAnalysisReport.mockResolvedValue({ ...REPORT, headers });
+    renderAt('/marketplace-analysis?report=7');
+    expect(await screen.findByRole('columnheader', { name: 'Col 55' })).toBeTruthy();
+    expect(screen.getByText(/55 columns/)).toBeTruthy();
+  });
+
+  it('refreshes the library after a successful import', async () => {
+    api.importMpAnalysisReport.mockResolvedValue({ id: 7, rows: 3, insights: 1 });
+    const { container } = renderAt();
+    await waitFor(() => expect(api.fetchMpAnalysisReports).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByRole('button', { name: /Import report/ }));
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['SKU\nA'], 'a.csv', { type: 'text/csv' })] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Import and analyse' }));
+    expect(await screen.findByText(/Imported 3 rows/)).toBeTruthy();
+    await waitFor(() => expect(api.fetchMpAnalysisReports).toHaveBeenCalledTimes(2));
   });
 
   it('offers to open the existing report when an import is a duplicate', async () => {

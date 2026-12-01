@@ -50,7 +50,9 @@ function numText(value) {
   return value == null ? '—' : Number(value).toLocaleString('en-IN');
 }
 
+// useFetch hands back errors as strings; axios rejections are objects.
 function errorText(err) {
+  if (typeof err === 'string') return err;
   return err?.response?.data?.error || err?.message || 'Something went wrong';
 }
 
@@ -198,14 +200,18 @@ function ImportPanel({ meta, onImported, onOpenExisting, onClose }) {
 }
 
 /* ── Library (search + list) ──────────────────────────────────────────────── */
-function Library({ meta, selectedId, onSelect, query, setQuery, marketplace, setMarketplace, reportType, setReportType, marketplaces }) {
+function Library({ meta, selectedId, onSelect, query, setQuery, marketplace, setMarketplace, reportType, setReportType, from, setFrom, to, setTo, marketplaces, refreshKey }) {
   const [page, setPage] = useState(1);
   const [draft, setDraft] = useState(query);
   useEffect(() => setDraft(query), [query]);
-  useEffect(() => setPage(1), [query, marketplace, reportType]);
+  useEffect(() => setPage(1), [query, marketplace, reportType, from, to]);
 
-  const params = { q: query || undefined, marketplace: marketplace || undefined, type: reportType || undefined, page, pageSize: 15 };
-  const { data, loading, error } = useFetch(() => fetchMpAnalysisReports(params), [query, marketplace, reportType, page]);
+  const params = {
+    q: query || undefined, marketplace: marketplace || undefined, type: reportType || undefined,
+    from: from || undefined, to: to || undefined, page, pageSize: 15,
+  };
+  // refreshKey changes after an import or delete so the list never goes stale.
+  const { data, loading, error } = useFetch(() => fetchMpAnalysisReports(params), [query, marketplace, reportType, from, to, page, refreshKey]);
   const reports = data?.reports || [];
   const pages = Math.max(1, Math.ceil((data?.total || 0) / 15));
 
@@ -239,7 +245,18 @@ function Library({ meta, selectedId, onSelect, query, setQuery, marketplace, set
             <option value="">All types</option>
             {(meta?.reportTypes || []).map(t => <option key={t.key} value={t.key}>{t.label}</option>)}
           </select>
+          <label className="block">
+            <span className="text-2xs font-medium uppercase tracking-wide text-outline">Period from</span>
+            <input type="date" value={from} max={to || undefined} onChange={e => setFrom(e.target.value)} className="mt-0.5 w-full rounded-lg border border-border bg-surface px-2 py-1 text-xs text-ink" />
+          </label>
+          <label className="block">
+            <span className="text-2xs font-medium uppercase tracking-wide text-outline">Period to</span>
+            <input type="date" value={to} min={from || undefined} onChange={e => setTo(e.target.value)} className="mt-0.5 w-full rounded-lg border border-border bg-surface px-2 py-1 text-xs text-ink" />
+          </label>
         </div>
+        {(from || to) && (
+          <button type="button" onClick={() => { setFrom(''); setTo(''); }} className="text-xs font-medium text-primary hover:underline">Clear period</button>
+        )}
       </div>
 
       <div className="min-h-[12rem] flex-1 overflow-y-auto lg:max-h-[calc(100vh-18rem)]">
@@ -378,7 +395,8 @@ function ReportRows({ id, headers }) {
   const { data, loading, error } = useFetch(() => fetchMpAnalysisRows(id, { q: q || undefined, page, pageSize: 50 }), [id, q, page]);
   const rows = data?.rows || [];
   const pages = Math.max(1, Math.ceil((data?.total || 0) / 50));
-  const columns = (headers || []).slice(0, 40);
+  // Every stored column is shown; wide reports scroll horizontally.
+  const columns = headers || [];
 
   return (
     <div className="rounded-xl border border-border bg-surface">
@@ -388,7 +406,7 @@ function ReportRows({ id, headers }) {
           <input id="mpa-row-search" value={draft} onChange={e => setDraft(e.target.value)} placeholder="Find rows: SKU, order ID, state…" className="min-w-0 flex-1 rounded-lg border border-border bg-surface-container-low px-3 py-1.5 text-sm focus:border-primary focus:bg-surface focus:outline-none" />
           <button type="submit" className="rounded-lg border border-border px-3 py-1.5 text-sm font-medium text-ink hover:bg-surface-container-low">Find</button>
         </form>
-        <span className="text-body-sm text-outline tabular-nums">{numText(data?.total)} rows{q ? ` matching "${q}"` : ''}</span>
+        <span className="text-body-sm text-outline tabular-nums">{numText(data?.total)} rows{q ? ` matching "${q}"` : ''} · {columns.length} columns</span>
       </div>
       {error && <p className="p-4 text-sm text-rose-700" role="alert">{errorText(error)}</p>}
       {loading ? <div className="p-3"><SkeletonTable rows={6} /></div> : (
@@ -424,13 +442,13 @@ function ReportRows({ id, headers }) {
 }
 
 function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
-  const { data: report, loading, error } = useFetch(() => fetchMpAnalysisReport(id), [id]);
+  const { data: report, loading, error, refetch } = useFetch(() => fetchMpAnalysisReport(id), [id]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState(null);
 
-  if (loading) return <div className="space-y-4"><SkeletonKpiGrid count={4} /><SkeletonTable rows={6} /></div>;
-  if (error || !report) {
+  if (loading && !report) return <div className="space-y-4"><SkeletonKpiGrid count={4} /><SkeletonTable rows={6} /></div>;
+  if (!report) {
     return (
       <div className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700" role="alert">
         {errorText(error) || 'Report not found.'}
@@ -474,6 +492,12 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
 
   return (
     <div className="space-y-6">
+      {error && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900" role="status">
+          <span>Could not refresh this report ({errorText(error)}). Showing the last loaded version.</span>
+          <button type="button" onClick={refetch} className="text-xs font-semibold underline hover:no-underline">Retry</button>
+        </div>
+      )}
       <div className="rounded-xl border border-border bg-surface p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
@@ -731,7 +755,10 @@ export default function MarketplaceAnalysisPage() {
   const query = searchParams.get('q') || '';
   const marketplace = searchParams.get('mp') || '';
   const reportType = searchParams.get('type') || '';
+  const from = searchParams.get('from') || '';
+  const to = searchParams.get('to') || '';
   const [showImport, setShowImport] = useState(false);
+  const [libraryVersion, setLibraryVersion] = useState(0);
   const [notice, setNotice] = useState(null);
 
   const { data: meta } = useFetch(() => fetchMpAnalysisMeta(), []);
@@ -780,6 +807,7 @@ export default function MarketplaceAnalysisPage() {
             setShowImport(false);
             setNotice(`Imported ${numText(res.rows)} rows and found ${res.insights} insight${res.insights === 1 ? '' : 's'}.`);
             refetchMarketplaces();
+            setLibraryVersion(v => v + 1);
             select(res.id);
           }}
         />
@@ -796,7 +824,12 @@ export default function MarketplaceAnalysisPage() {
           setMarketplace={v => setParam('mp', v)}
           reportType={reportType}
           setReportType={v => setParam('type', v)}
+          from={from}
+          setFrom={v => setParam('from', v)}
+          to={to}
+          setTo={v => setParam('to', v)}
           marketplaces={marketplaces}
+          refreshKey={libraryVersion}
         />
         <section className="min-w-0" aria-label="Report analysis">
           {selectedId ? (
@@ -806,7 +839,7 @@ export default function MarketplaceAnalysisPage() {
               meta={meta}
               canDelete={canDelete}
               onBack={() => select('')}
-              onDeleted={() => { setNotice('Report deleted.'); refetchMarketplaces(); select(''); }}
+              onDeleted={() => { setNotice('Report deleted.'); refetchMarketplaces(); setLibraryVersion(v => v + 1); select(''); }}
             />
           ) : (
             <Overview marketplace={marketplace} meta={meta} canImport={canImport} onImport={() => setShowImport(true)} />

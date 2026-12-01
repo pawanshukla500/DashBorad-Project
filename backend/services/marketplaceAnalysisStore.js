@@ -13,6 +13,8 @@ import { forEachDbBatch } from '../utils/dbBatch.js';
 import { REPORT_TYPES } from './marketplaceAnalysis.js';
 
 export const MP_ANALYSIS_SCHEMA_VERSION = '2026.12.mp-analysis-1';
+/** Feature key for services/featureReadiness.js (503 while the schema is pending). */
+export const MP_ANALYSIS_FEATURE = 'marketplace-analysis';
 
 const TYPE_LIST = Object.keys(REPORT_TYPES).map(t => `'${t}'`).join(', ');
 

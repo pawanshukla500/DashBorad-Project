@@ -30,6 +30,7 @@ import {
   prepareStoredRows,
 } from '../services/marketplaceAnalysis.js';
 import {
+  MP_ANALYSIS_FEATURE,
   deleteReport,
   distinctMarketplaces,
   getReport,
@@ -39,6 +40,7 @@ import {
   saveReport,
 } from '../services/marketplaceAnalysisStore.js';
 import { reportCacheMiddleware } from '../services/reportCache.js';
+import { requireFeatureReady } from '../services/featureReadiness.js';
 import { pagination } from '../utils/requestParams.js';
 import { sanitizeUploadFileName, spreadsheetFileFilter } from '../utils/uploadSecurity.js';
 
@@ -97,6 +99,10 @@ async function requireDb(res) {
   res.status(503).json({ error: 'Database not configured' });
   return false;
 }
+
+// While the schema migration is pending (it failed at startup and retries in
+// the background) every endpoint answers a clear 503 instead of SQL errors.
+router.use(requireFeatureReady(MP_ANALYSIS_FEATURE));
 
 // Library reads change only on import/delete (both invalidate the report
 // cache), so they share the version-validated cache and compute gate.

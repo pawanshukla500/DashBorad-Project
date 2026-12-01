@@ -33,6 +33,7 @@ vi.mock('../services/marketplaceAnalysisStore.js', async (importOriginal) => ({
 
 const XLSX = createRequire(import.meta.url)('xlsx');
 const { invalidateReportCache } = await import('../services/reportCache.js');
+const { setFeatureReadiness } = await import('../services/featureReadiness.js');
 const { default: router } = await import('../routes/marketplaceAnalysis.js');
 
 let server;
@@ -188,6 +189,25 @@ describe('library reads', () => {
     const body = await (await fetch(`${base}/meta`)).json();
     expect(body.reportTypes.map(t => t.key)).toContain('ads');
     expect(body.fields.find(f => f.key === 'sku').aliases).toContain('seller sku');
+  });
+});
+
+describe('pending schema migration', () => {
+  it('answers 503 with a clear message on every endpoint, then recovers', async () => {
+    setFeatureReadiness('marketplace-analysis', false, 'Marketplace Analysis is being set up.');
+    try {
+      for (const path of ['/meta', '/overview', '/reports', '/reports/1']) {
+        const res = await fetch(`${base}${path}`);
+        expect(res.status).toBe(503);
+        expect((await res.json()).error).toMatch(/being set up/);
+      }
+      const imported = await importReport({ marketplace: 'flipkart', reportType: 'sales' }, csvFile('SKU' + String.fromCharCode(10) + 'A'));
+      expect(imported.status).toBe(503);
+      expect(mocks.saveReport).not.toHaveBeenCalled();
+    } finally {
+      setFeatureReadiness('marketplace-analysis', true);
+    }
+    expect((await fetch(`${base}/meta`)).status).toBe(200);
   });
 });
 
