@@ -1178,7 +1178,12 @@ function RatePeriodDrawer({
 
   const [category, setCategory]         = useState(initialCategory || '');
   const [extraCategories, setExtraCats] = useState([]);  // multi-apply
-  const [effectiveFrom, setFrom]        = useState(initialFrom || getTomorrow());
+  // Editing a legacy period that has no start date must not default to
+  // tomorrow: saving would replace the active rate with a future-dated one
+  // and the current rate would vanish. The operator enters the real date.
+  const [effectiveFrom, setFrom]        = useState(
+    isEditPeriod ? (initialFrom || '') : (initialFrom || getTomorrow()),
+  );
   const [endDate, setEndDate]           = useState(initialTo   || '');
   const [autoClose, setAutoClose]       = useState(!isEditPeriod);
   const [slabs, setSlabs]               = useState(
@@ -1331,7 +1336,12 @@ function RatePeriodDrawer({
   async function handleSave() {
     setErr(null);
     if (!category.trim())        { setErr('Please select or enter a category'); return; }
-    if (!effectiveFrom)          { setErr('Effective From date is required'); return; }
+    if (!effectiveFrom) {
+      setErr(isEditPeriod && !initialFrom
+        ? 'This period has no start date on record. Enter the date this rate actually began.'
+        : 'Effective From date is required');
+      return;
+    }
     if (endDate && endDate <= effectiveFrom) { setErr('End Date must be after Effective From date'); return; }
     if (slabs.length === 0)      { setErr('Add at least one slab/row'); return; }
     setSaving(true); setSaveProgress('');

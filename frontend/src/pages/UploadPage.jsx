@@ -159,6 +159,8 @@ export default function UploadPage() {
   const [sellerAccount, setSellerAccount] = useState(urlSource.sellerAccount);
   const [dataType, setDataType]       = useState(() => firstDataTypeKey(urlSource.marketplace));
   const [step, setStep]               = useState('drop'); // 'drop' | 'map' | 'result'
+  // Settlement files pick their sheet/confirm on 'map' and keep that panel while uploading.
+  const isSettlementStep = step === 'map' || step === 'uploading';
   const [file, setFile]               = useState(null);
   const [uploading, setUploading]     = useState(false);
   const [progress, setProgress]       = useState(null);
@@ -514,14 +516,24 @@ export default function UploadPage() {
 
         {/* Step 3 — File / Map / Result */}
         {step === 'drop' && <DropZone onFile={handleFileDrop} error={error} lastUpload={lastUpload} />}
-        {step === 'map' && dataType === 'fk-settlement' && (
+        {/* Settlement uploads stay on their panel through the upload itself
+            (step 'uploading') so the progress bar and errors stay visible;
+            before, the panel unmounted and the card went blank mid-import. */}
+        {isSettlementStep && dataType === 'fk-settlement' && (
           <FkSettlementReady
             file={file} uploading={uploading} progress={progress} error={error} lastUpload={lastUpload}
             onUpload={handleUpload} onReset={resetFlow}
           />
         )}
-        {step === 'map' && dataType === 'amazon-settlement' && (
+        {isSettlementStep && dataType === 'amazon-settlement' && (
           <AmazonSettlementReady
+            file={file} uploading={uploading} progress={progress} error={error}
+            onUpload={handleUpload} onReset={resetFlow}
+          />
+        )}
+        {/* Meesho had no panel at all: the flow stopped on a blank card. */}
+        {isSettlementStep && dataType === 'meesho-settlement' && (
+          <MeeshoSettlementReady
             file={file} uploading={uploading} progress={progress} error={error}
             onUpload={handleUpload} onReset={resetFlow}
           />
