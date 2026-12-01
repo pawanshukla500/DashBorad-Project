@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { rateCardSelectionFromParams } from '../utils/rateCardLinks';
 import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/PageHeader';
 import Modal, { ConfirmDialog } from '../components/Modal';
@@ -3285,8 +3287,12 @@ function RateCardNotificationPanel() {
 export default function RateCardConfigPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
-  const [marketplace, setMarketplace] = useState('flipkart');
-  const [sellerAccount, setAccount] = useState('default');
+  const [searchParams] = useSearchParams();
+  // Deep links (Payment Check's "Configure … Rate Card") open the right
+  // marketplace and account instead of always starting on Flipkart.
+  const [initial] = useState(() => rateCardSelectionFromParams(searchParams, MARKETPLACES));
+  const [marketplace, setMarketplace] = useState(initial.marketplace);
+  const [sellerAccount, setAccount] = useState(initial.sellerAccount);
   const [tab, setTab] = useState(TABS[0]);
   const [coverage, setCoverage] = useState(undefined);
   const [coverageVer, setCoverageVer] = useState(0);

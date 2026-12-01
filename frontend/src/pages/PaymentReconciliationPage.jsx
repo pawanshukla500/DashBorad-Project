@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/PageHeader';
 import ExportButton from '../components/ExportButton';
 import { useAnimatedDisplayValue } from '../hooks/useAnimatedDisplayValue';
@@ -20,6 +21,14 @@ import { AmazonReconciliationPanel } from './AmazonReconciliationPage';
 import { FlipkartFeeAudit } from './RateAuditPage';
 import { MyntraReconciliationPanel } from './MyntraReconciliationPanel';
 import { MeeshoReconciliationPanel } from './MeeshoReconciliationPanel';
+
+// Rate Cards is an admin-only route; for anyone else the link would bounce to
+// the Dashboard, so it is not shown.
+function RateCardLink({ to, className, children }) {
+  const { user } = useAuth();
+  if (user?.role !== 'admin') return null;
+  return <Link to={to} className={className}>{children}</Link>;
+}
 
 const MONEY = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const money = value => MONEY.format(Number(value || 0));
@@ -257,13 +266,13 @@ function InvoicePaymentPanel({ market }) {
             </p>
           </div>
         </div>
-        <Link
+        <RateCardLink
           to={`/rate-card-config?marketplace=${market.marketplace}&account=${sellerAccount || 'default'}`}
           className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-primary transition"
         >
           <span>⚙️</span>
           <span>Configure {market.display_name} Rate Card</span>
-        </Link>
+        </RateCardLink>
       </div>
       {rateCardConfigured && rateOvercharges.length > 0 && (
         <div className="mt-3 flex items-center gap-2 rounded-lg bg-rose-100/80 px-3 py-2 text-xs font-semibold text-rose-800">
@@ -461,13 +470,13 @@ function SetupPanel({ market }) {
         <p className="mt-2 max-w-3xl text-sm leading-relaxed text-secondary">{isMeesho ? 'Meesho is included here so the finance team has one fixed payment workspace. Its settlement format and verified rate-card rules have not been supplied yet, so this app will not guess a fee leak or produce incorrect amounts.' : 'This marketplace needs its settlement format and verified rate-card rules before fee discrepancies can be calculated.'}</p>
         <p className="mt-3 text-xs text-secondary">After the payment file is mapped, this tab will show only supported payment exceptions and the download button will create a case-ready file from the imported evidence.</p>
       </div>
-      <Link
+      <RateCardLink
         to={`/rate-card-config?marketplace=${market.marketplace}`}
         className="inline-flex items-center gap-1.5 rounded-lg border border-primary bg-primary-container px-3 py-2 text-xs font-bold text-primary hover:bg-primary-container"
       >
         <span>⚙️</span>
         <span>Configure Rate Card</span>
-      </Link>
+      </RateCardLink>
     </div>
     <div className="mt-4 flex gap-2">
       <Link to="/upload" className="inline-flex rounded-lg bg-primary px-3 py-2 text-xs font-bold text-on-primary hover:bg-indigo-dark transition-colors">Open data upload</Link>
@@ -569,13 +578,13 @@ export default function PaymentReconciliationPage() {
   return <div className="space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-4">
       <PageHeader title="Payment Check" subtitle="One place to review marketplace payments, fee discrepancies, pending payouts, and downloadable case evidence." />
-      <Link
+      <RateCardLink
         to={`/rate-card-config?marketplace=${active?.marketplace || 'flipkart'}`}
         className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-bold text-on-primary shadow-sm hover:bg-indigo-dark transition"
       >
         <span>⚙️</span>
         <span>Configure Rate Cards</span>
-      </Link>
+      </RateCardLink>
     </div>
     <div className="rounded-xl border border-border bg-surface-container-low px-4 py-3 text-xs leading-relaxed text-secondary"><b>Safe discrepancy rule:</b> a fee is called a potential leak only when an imported payment charge exceeds a verified rate-card rule. Missing rate cards and return credits stay visible but are not labelled as an overcharge.</div>
     {configError && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">Marketplace configuration could not be refreshed. Showing the core payment tabs.</div>}
