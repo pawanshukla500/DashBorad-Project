@@ -351,6 +351,51 @@ SOR-specific invariants:
 
 Full design: [`docs/SOR_LEVEL_PAYMENT_RECO.md`](docs/SOR_LEVEL_PAYMENT_RECO.md).
 
+## Reliability, Performance & UI Gates (2026-12)
+
+Root-cause rules from the 2026-12-01 "colorBgMap is not defined" outage on
+Rate Cards (PR #58 deleted declarations the render still used; nothing
+failed until a user opened the page). Each rule closes a whole class of bug.
+
+1. **Undeclared identifiers fail the build.** `frontend/eslint.config.js` is
+   a correctness-only gate (`no-undef`, `react/jsx-no-undef`,
+   `react-hooks/rules-of-hooks`, `react/jsx-key`, …) and `npm run build` runs
+   `eslint . && vite build`, so CI, the Docker image build and local builds
+   all stop on it. Never disable these rules or bypass the gate; fix the code.
+   Frontend unit/render tests run with `npm test --prefix frontend` (Vitest;
+   a file opts into jsdom with `// @vitest-environment jsdom`) and run in CI.
+2. **Error boundaries recover.** The routed `ErrorBoundary` takes
+   `resetKey={pathname}` (navigating away clears an error) and also wraps the
+   lazy login page. "Try again" reloads when the retry reproduces the same
+   failure (React.lazy caches rejected imports).
+3. **Releases never strand open tabs.** `frontend/src/utils/chunkReload.js`
+   reloads once (30 s sessionStorage guard) when a lazy chunk from an older
+   release is gone (`vite:preloadError` / chunk-load errors).
+   `backend/utils/staticClient.js` serves `/assets/*` as immutable for a year,
+   `index.html` and deep links as `no-cache`, and answers a missing file with
+   404, never `index.html` served as JavaScript.
+4. **Heavy reports are cached and gated.** Every full-history aggregate GET
+   goes through `reportCacheMiddleware` (`backend/services/reportCache.js`):
+   version-validated against PostgreSQL write counters, invalidated on every
+   successful mutation, and computed under a concurrency gate
+   (`REPORT_MAX_CONCURRENCY`, default 3) so one page cannot start a dozen
+   aggregates that time each other out on the shared 2-vCPU server. A result
+   computed while the data version is unreadable (DB down / reconnecting) is
+   never stored. New aggregate endpoints must opt in; paginated row lists stay
+   uncached.
+5. **Type scale.** `text-2xs` (11px) is the smallest text size; do not add
+   `text-[8px]`–`text-[11px]` or other arbitrary sizes below it. Page titles
+   use `PageHeader` (or the identical `font-display text-headline-lg
+   font-semibold text-ink`). Tables and `[data-numeric]` use tabular numerals.
+   Do not use `transition-all`; name the properties (`transition`,
+   `transition-colors`, `transition-[width]` for progress bars).
+6. **Colour.** Neutral grays/slates use design tokens (`text-secondary`,
+   `text-ink`, `text-outline`, `border-border`, `divide-border`, surface
+   containers). The legacy-indigo tonal sweep is done: use brand tokens
+   (`text-primary`, `bg-primary-container/*`, `text-primary-fixed-dim` on dark
+   burgundy rows); charts lead with `#902A4A`. White text needs >= 4.5:1, so
+   cyan/amber action buttons use their 700 shades.
+
 ## Brand colour & contrast
 
 The palette is rooted on brand burgundy `#902A4A` and lives in
@@ -360,11 +405,10 @@ The palette is rooted on brand burgundy `#902A4A` and lives in
   `text-on-primary-container` (burgundy), never `text-on-primary`
   (white — unreadable). Dark surfaces (`bg-primary`, `indigo-dark`,
   the login hero, the calculator header) take `text-on-primary`.
-- **No old indigo** — do not add `#3525cd` or `*-indigo-<n>` utilities;
-  use brand tokens (`bg-primary`, `bg-primary-container/*`,
-  `text-primary`). Existing light-indigo row highlights on Sales,
-  Returns, Statement, Profit and a few other pages are a pending
-  tonal sweep, not a contrast bug.
+- **No old indigo** — do not add `#3525cd`, `#4F46E5`, `#6366F1` or
+  `*-indigo-<n>` utilities; use brand tokens (`bg-primary`,
+  `bg-primary-container/*`, `text-primary`). The light-indigo tonal sweep
+  was completed on 2026-12-01 (see "Reliability, Performance & UI Gates").
 - **Focus ring** — `:focus-visible` in `frontend/src/index.css` uses
   `#902A4A`.
 
