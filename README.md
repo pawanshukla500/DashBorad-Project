@@ -6,6 +6,11 @@ Includes the **SOR Level Payment Reco** workspace for invoice-grain reconciliati
 across Myntra Jabong India Pvt Ltd, Zepto Limited, Reliance Retail Ltd (AJIO),
 and Cocoblu Retails — see [`docs/SOR_LEVEL_PAYMENT_RECO.md`](docs/SOR_LEVEL_PAYMENT_RECO.md).
 
+**Marketplace Analysis** (Analytics) keeps a searchable library of imported
+marketplace reports (sales, returns, settlement, ads, inventory, traffic), each
+with key insights, recommendations and an action plan — see
+[`docs/MARKETPLACE_ANALYSIS.md`](docs/MARKETPLACE_ANALYSIS.md).
+
 ## Stack
 
 - **Frontend:** React 18 + Vite + Tailwind (`frontend/`)

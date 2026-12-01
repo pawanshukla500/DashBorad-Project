@@ -248,6 +248,26 @@ Whenever modifying, extending, or debugging data ingestion, orders, returns, set
    - Master Catalog Upload Template: Downloadable template format strictly has columns: `Marketplace SKU`, `VB EXPORT SKU's`, `VB Export Product Category`, `Weight Slab (kg)`, `COGS (₹)`, `Marketplace`.
    - UI Layout & Anti-Clutter Rule: Strictly maintain 6 clean top-level tabs on Profit Analysis (`Overview`, `By Category`, `By SKU`, `By Account`, `By Zone`, `COGS & Weight Slabs`). Do NOT create redundant top-level tabs; use in-tab toggles or sub-tabs instead.
 
+## Marketplace Analysis Workspace Page
+
+Analytics → **Marketplace Analysis** (`/marketplace-analysis`, API
+`/api/mp-analysis`) is a searchable library of imported marketplace reports
+with rule-based insights and an action plan. Full design:
+[`docs/MARKETPLACE_ANALYSIS.md`](docs/MARKETPLACE_ANALYSIS.md).
+
+- **Isolated** — imported reports live only in `mp_analysis_reports` /
+  `mp_analysis_report_rows`; never write them into `orders`, `returns` or
+  `settlements`.
+- **No guessed values** — columns map by the deterministic aliases in
+  `FIELD_ALIASES`; a metric whose column is missing is skipped and reported.
+- **Idempotent** — `UNIQUE (marketplace, seller_account, report_type,
+  file_sha256)`; a re-import answers 409 with the existing id.
+- **Batching** — rows (JSONB) insert through `forEachDbBatch` in one
+  transaction; migration `2026.12.mp-analysis-1` via `runVersionedMigration`
+  (no `CURRENT_SCHEMA_VERSION` bump).
+- **Roles** — reads: any signed-in role; import: operator/admin; delete: admin
+  (`protectMutations('/api/mp-analysis')`).
+
 ## Reliability, Performance & UI Gates (2026-12)
 
 Root-cause rules from the 2026-12-01 "colorBgMap is not defined" outage on
