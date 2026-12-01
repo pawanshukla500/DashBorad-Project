@@ -254,10 +254,14 @@ function AppContent() {
   if (loading) return <FullScreenLoader />;
 
   if (!user) {
+    // The login page is a lazy chunk too: a stale or failed chunk must land
+    // on the recoverable boundary, not crash the whole app.
     return (
-      <Suspense fallback={<FullScreenLoader />}>
-        <LoginPage />
-      </Suspense>
+      <ErrorBoundary>
+        <Suspense fallback={<FullScreenLoader />}>
+          <LoginPage />
+        </Suspense>
+      </ErrorBoundary>
     );
   }
 

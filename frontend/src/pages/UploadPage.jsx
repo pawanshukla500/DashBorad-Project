@@ -784,10 +784,16 @@ function MeeshoSettlementReady({ file, uploading, progress, error, onUpload, onR
           This file will be parsed and loaded directly. The backend automatically extracts Order Payments, Ads Cost, and Referrals. No manual column mapping required.
         </p>
       </div>
+      {/* A failed import returns here (uploading=false); keep the reason visible next to the retry. */}
+      {error && (
+        <div className="mb-4 flex items-center gap-2 px-4 py-3 bg-rose-50 border border-rose-200 rounded-xl text-sm text-rose-700" role="alert">
+          <span>{error}</span>
+        </div>
+      )}
       <div className="flex items-center justify-between mt-6 pt-5 border-t border-gray-100">
         <button onClick={onReset} className="px-4 py-2 text-sm font-medium text-secondary hover:text-ink transition-colors">Back</button>
         <button onClick={() => onUpload('')} className="px-5 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors shadow-sm">
-          Process Payment File
+          {error ? 'Retry Payment File' : 'Process Payment File'}
         </button>
       </div>
     </div>
