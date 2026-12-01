@@ -260,13 +260,15 @@ const FEE_CONFIGS = {
 
 // Primary-action background per fee type (FEE_CONFIGS[type].color).
 // Module-level so every component that renders fee actions shares one map.
+// Every shade keeps white button text at >= 4.5:1 contrast (WCAG AA), which
+// is why cyan and amber use 700: their 600 shades are ~3.7:1 and ~3.2:1.
 const FEE_BUTTON_BG = {
   indigo: 'bg-primary',
   violet: 'bg-violet-600',
   blue: 'bg-blue-600',
-  cyan: 'bg-cyan-600',
+  cyan: 'bg-cyan-700',
   rose: 'bg-rose-600',
-  amber: 'bg-amber-600',
+  amber: 'bg-amber-700',
 };
 
 const TABS = ['commission','fixed_fee', 'collection_fee', 'pick_pack', 'reverse_shipping', 'franchise_fee'];
