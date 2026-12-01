@@ -258,7 +258,20 @@ const FEE_CONFIGS = {
   },
 };
 
-const TABS = ['commission', 'fixed_fee', 'collection_fee', 'pick_pack', 'reverse_shipping', 'franchise_fee'];
+// Primary-action background per fee type (FEE_CONFIGS[type].color).
+// Module-level so every component that renders fee actions shares one map.
+// Every shade keeps white button text at >= 4.5:1 contrast (WCAG AA), which
+// is why cyan and amber use 700: their 600 shades are ~3.7:1 and ~3.2:1.
+const FEE_BUTTON_BG = {
+  indigo: 'bg-primary',
+  violet: 'bg-violet-600',
+  blue: 'bg-blue-600',
+  cyan: 'bg-cyan-700',
+  rose: 'bg-rose-600',
+  amber: 'bg-amber-700',
+};
+
+const TABS = ['commission','fixed_fee', 'collection_fee', 'pick_pack', 'reverse_shipping', 'franchise_fee'];
 const TAB_COLORS = {
   commission: 'indigo',
   fixed_fee: 'violet',
@@ -1165,7 +1178,12 @@ function RatePeriodDrawer({
 
   const [category, setCategory]         = useState(initialCategory || '');
   const [extraCategories, setExtraCats] = useState([]);  // multi-apply
-  const [effectiveFrom, setFrom]        = useState(initialFrom || getTomorrow());
+  // Editing a legacy period that has no start date must not default to
+  // tomorrow: saving would replace the active rate with a future-dated one
+  // and the current rate would vanish. The operator enters the real date.
+  const [effectiveFrom, setFrom]        = useState(
+    isEditPeriod ? (initialFrom || '') : (initialFrom || getTomorrow()),
+  );
   const [endDate, setEndDate]           = useState(initialTo   || '');
   const [autoClose, setAutoClose]       = useState(!isEditPeriod);
   const [slabs, setSlabs]               = useState(
@@ -1318,7 +1336,12 @@ function RatePeriodDrawer({
   async function handleSave() {
     setErr(null);
     if (!category.trim())        { setErr('Please select or enter a category'); return; }
-    if (!effectiveFrom)          { setErr('Effective From date is required'); return; }
+    if (!effectiveFrom) {
+      setErr(isEditPeriod && !initialFrom
+        ? 'This period has no start date on record. Enter the date this rate actually began.'
+        : 'Effective From date is required');
+      return;
+    }
     if (endDate && endDate <= effectiveFrom) { setErr('End Date must be after Effective From date'); return; }
     if (slabs.length === 0)      { setErr('Add at least one slab/row'); return; }
     setSaving(true); setSaveProgress('');
@@ -1374,8 +1397,7 @@ function RatePeriodDrawer({
     setSaving(false); setSaveProgress('');
   }
 
-  const colorMap = { indigo: 'bg-primary', violet: 'bg-violet-600', blue: 'bg-blue-600', cyan: 'bg-cyan-600', rose: 'bg-rose-600', amber: 'bg-amber-600' };
-  const btnColor = colorMap[config.color] || 'bg-primary';
+  const btnColor = FEE_BUTTON_BG[config.color] || 'bg-primary';
 
   const drawerTitle = isEditPeriod
     ? `Edit Period — ${initialCategory}`
@@ -1986,6 +2008,66 @@ function RatePeriodDrawer({
     }
   }
 
+  // PR #58 dropped this block while restructuring the view, which left every
+  // fee tab referencing undeclared names (colorBgMap, mpMeta, bannerPalette,
+  // handleEditPeriod, handleCopyPeriod) and crashing on render. The ESLint
+  // gate in frontend/eslint.config.js now fails the build on that class of bug.
+  function handleEditPeriod(category, pRows) {
+    setDrawer({
+      category,
+      rows: pRows,
+      editIds:     pRows.map(r => r.id),
+      initialFrom: toDateStr(pRows[0]?.start_date),
+      initialTo:   toDateStr(pRows[0]?.end_date),
+      isCopy:      false,
+      copyFromCat: null,
+    });
+  }
+
+  function handleCopyPeriod(sourceCategory, pRows) {
+    setDrawer({
+      category:    '',        // blank — user picks target category
+      rows:        pRows,     // slabs pre-filled from source period
+      editIds:     null,      // NOT edit mode
+      initialFrom: null,      // fresh dates
+      initialTo:   null,
+      isCopy:      true,
+      copyFromCat: sourceCategory,
+    });
+  }
+
+  const mpMeta = MARKETPLACES.find(m => m.id === marketplace) || MARKETPLACES[0];
+  const addButtonBg = FEE_BUTTON_BG[config?.color] || 'bg-primary';
+
+  // Auto-dismiss the toast banner after a few seconds. Warnings list rows the
+  // admin may need to fix, so they stay until dismissed.
+  const bannerTimerRef = useRef(null);
+  useEffect(() => {
+    if (!banner) return undefined;
+    if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+    if (banner.tone === 'warning') return undefined;
+    bannerTimerRef.current = setTimeout(() => setBanner(null), 4500);
+    return () => { if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current); };
+  }, [banner]);
+
+  if (loading) return (
+    <div className="animate-pulse space-y-4" aria-busy="true" aria-label="Loading rate card">
+      {[1, 2, 3].map(i => <div key={i} className="h-32 bg-surface-container rounded-xl" />)}
+    </div>
+  );
+  if (err) return (
+    <div className="bg-rose-50 border border-rose-200 rounded-xl p-5 text-rose-700 text-sm flex items-center justify-between gap-3" role="alert">
+      <span>Failed to load: {err}</span>
+      <button type="button" onClick={load} className="text-xs font-semibold underline hover:no-underline">Retry</button>
+    </div>
+  );
+
+  const bannerPalette = banner?.tone === 'success'
+    ? { ring: 'border-emerald-200', bg: 'bg-emerald-50', text: 'text-emerald-800', icon: 'text-emerald-600' }
+    : banner?.tone === 'warning'
+      ? { ring: 'border-amber-200', bg: 'bg-amber-50', text: 'text-amber-900', icon: 'text-amber-600' }
+      : { ring: 'border-rose-200',   bg: 'bg-rose-50',   text: 'text-rose-800',   icon: 'text-rose-600' };
+
     return (
       <div className="space-y-4">
         {banner && (
@@ -2078,7 +2160,7 @@ function RatePeriodDrawer({
             </div>
             <button
               onClick={() => setDrawer({ category: '', rows: [], editIds: null, isCopy: false, copyFromCat: null })}
-              className={`flex items-center gap-1.5 text-xs px-4 py-2 rounded-xl text-white font-semibold ${colorBgMap[config.color] || 'bg-primary'} hover:opacity-90 shadow-sm transition-all`}
+              className={`flex items-center gap-1.5 text-xs px-4 py-2 rounded-xl text-white font-semibold ${addButtonBg} hover:opacity-90 shadow-sm transition-all`}
             >
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />

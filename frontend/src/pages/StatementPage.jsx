@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { Fragment, useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
   fetchMonthlyStatement, fetchRecoStatement, fetchSaleStatement,
@@ -216,7 +216,7 @@ function SaleStatementView({ data }) {
               {rows.map(r => {
                 const isOpen = expanded === r.saleMonth;
                 return (
-                  <>
+                  <Fragment key={r.saleMonth}>
                     <tr
                       key={r.saleMonth}
                       onClick={() => setExpanded(isOpen ? null : r.saleMonth)}
@@ -259,7 +259,7 @@ function SaleStatementView({ data }) {
                         </td>
                       </tr>
                     )}
-                  </>
+                  </Fragment>
                 );
               })}
               <tr className="bg-primary text-white font-bold border-t-2 border-primary">

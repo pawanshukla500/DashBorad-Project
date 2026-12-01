@@ -2,7 +2,6 @@ import express from 'express';
 import cors from 'cors';
 import compression from 'compression';
 import crypto from 'crypto';
-import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { mountApiRoutes } from './routes/index.js';
@@ -20,6 +19,7 @@ import { syncFirebaseRoleClaims } from './services/firebaseRoleClaims.js';
 import { publicApiError } from './utils/apiError.js';
 import { activeBackgroundJobs, waitForBackgroundJobs } from './utils/backgroundJobs.js';
 import { loadEnvFiles } from './utils/loadEnv.js';
+import { mountClient } from './utils/staticClient.js';
 
 // ── Crash safety net ───────────────────────────────────────────────────────
 // If an unhandled rejection or exception escapes all try/catch blocks the
@@ -236,13 +236,8 @@ const clientDist = process.env.CLIENT_DIST_PATH
   ? path.resolve(process.env.CLIENT_DIST_PATH)
   : path.resolve(process.cwd(), '../frontend/dist');
 
-if (fs.existsSync(clientDist)) {
+if (mountClient(app, clientDist)) {
   console.log(`[server] Serving static frontend from ${clientDist}`);
-  app.use(express.static(clientDist));
-  app.get('*', (req, res, next) => {
-    if (req.path.startsWith('/api') || req.path === '/health') return next();
-    res.sendFile(path.join(clientDist, 'index.html'));
-  });
 }
 
 // Multer and Express's JSON parser can fail before a route handler gets the

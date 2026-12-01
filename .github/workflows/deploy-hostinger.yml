@@ -43,7 +43,12 @@ jobs:
         run: npm test --prefix backend
       - name: Install frontend dependencies
         run: npm ci --prefix frontend
-      - name: Build frontend
+      - name: Run frontend tests
+        run: npm test --prefix frontend
+      # `build` runs the ESLint correctness gate (undeclared identifiers,
+      # undefined components, hook-order bugs) before vite, so a page that
+      # would crash with "x is not defined" can no longer ship.
+      - name: Lint and build frontend
         run: npm run build --prefix frontend
       - name: Check deploy script
         run: |

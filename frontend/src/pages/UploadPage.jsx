@@ -159,6 +159,8 @@ export default function UploadPage() {
   const [sellerAccount, setSellerAccount] = useState(urlSource.sellerAccount);
   const [dataType, setDataType]       = useState(() => firstDataTypeKey(urlSource.marketplace));
   const [step, setStep]               = useState('drop'); // 'drop' | 'map' | 'result'
+  // Settlement files pick their sheet/confirm on 'map' and keep that panel while uploading.
+  const isSettlementStep = step === 'map' || step === 'uploading';
   const [file, setFile]               = useState(null);
   const [uploading, setUploading]     = useState(false);
   const [progress, setProgress]       = useState(null);
@@ -184,7 +186,14 @@ export default function UploadPage() {
 
   useEffect(() => { refreshStatus(); }, [refreshStatus]);
 
+  // Every upload run gets an id. Resetting retires the current run, so one
+  // still in flight (or polling a background import job) can never overwrite
+  // the screen or a newer upload when it finishes.
+  const uploadRunRef = useRef(0);
+
   const resetFlow = useCallback(() => {
+    uploadRunRef.current += 1;
+    setUploading(false);
     setStep('drop'); setFile(null); setResult(null); setResultContext(null); setError(null); setProgress(null);
   }, []);
 
@@ -265,6 +274,8 @@ export default function UploadPage() {
       setStep('uploading');
       return;
     }
+    const run = ++uploadRunRef.current;
+    const isCurrentRun = () => uploadRunRef.current === run;
     setStep('uploading');
     setUploading(true);
     setError(null);
@@ -284,6 +295,7 @@ export default function UploadPage() {
         do {
           await new Promise(r => setTimeout(r, 2000));
           poll = await pollFkProgress(jobId);
+          if (!isCurrentRun()) return;
           setProgress(poll);
           if (poll.status === 'error') throw new Error(poll.error || 'Upload failed');
           attempts += 1;
@@ -304,6 +316,7 @@ export default function UploadPage() {
             do {
               await new Promise(r => setTimeout(r, 2000));
               poll = await pollAmazonSettlementProgress(startRes.jobId);
+              if (!isCurrentRun()) return;
               setProgress(poll);
               if (poll.status === 'error') throw new Error(poll.error || 'Upload failed');
               attempts += 1;
@@ -340,11 +353,13 @@ export default function UploadPage() {
       // Settlement imports finish in a background job after the upload request
       // returned; reports fetched meanwhile may hold partial totals.
       invalidateApiReadCache();
+      if (!isCurrentRun()) return;
       setResult(res);
       setResultContext(uploadContext);
       setStep('result');
       refreshStatus();
     } catch (e) {
+      if (!isCurrentRun()) return;
       setError(e?.response?.data?.error || e.message || 'Upload failed');
     }
     setUploading(false);
@@ -514,14 +529,24 @@ export default function UploadPage() {
 
         {/* Step 3 — File / Map / Result */}
         {step === 'drop' && <DropZone onFile={handleFileDrop} error={error} lastUpload={lastUpload} />}
-        {step === 'map' && dataType === 'fk-settlement' && (
+        {/* Settlement uploads stay on their panel through the upload itself
+            (step 'uploading') so the progress bar and errors stay visible;
+            before, the panel unmounted and the card went blank mid-import. */}
+        {isSettlementStep && dataType === 'fk-settlement' && (
           <FkSettlementReady
             file={file} uploading={uploading} progress={progress} error={error} lastUpload={lastUpload}
             onUpload={handleUpload} onReset={resetFlow}
           />
         )}
-        {step === 'map' && dataType === 'amazon-settlement' && (
+        {isSettlementStep && dataType === 'amazon-settlement' && (
           <AmazonSettlementReady
+            file={file} uploading={uploading} progress={progress} error={error}
+            onUpload={handleUpload} onReset={resetFlow}
+          />
+        )}
+        {/* Meesho had no panel at all: the flow stopped on a blank card. */}
+        {isSettlementStep && dataType === 'meesho-settlement' && (
+          <MeeshoSettlementReady
             file={file} uploading={uploading} progress={progress} error={error}
             onUpload={handleUpload} onReset={resetFlow}
           />
@@ -722,8 +747,39 @@ function AmazonOrdersGuide() {
 }
 
 
+// Shared ingest progress bar for the direct-load settlement uploads.
+function UploadProgressBar({ progress, className = '' }) {
+  const pct = progress?.percent != null ? Math.max(0, Math.min(100, Number(progress.percent) || 0)) : null;
+  return (
+    <div className={`px-4 py-3 bg-primary-container border border-primary/30 rounded-xl ${className}`} role="status" aria-live="polite">
+      <div className="flex items-center justify-between mb-1.5">
+        <span className="text-xs font-semibold text-on-primary-container">{progress?.msg || 'Ingesting data…'}</span>
+        <span className="text-xs text-on-primary-container font-bold tabular-nums">{pct != null ? `${pct}%` : 'Working…'}</span>
+      </div>
+      <div className="w-full h-2 bg-surface rounded-full overflow-hidden">
+        <div className="h-2 bg-primary rounded-full transition-all duration-300" style={{ width: pct != null ? `${pct}%` : '15%' }} />
+      </div>
+    </div>
+  );
+}
+
+// Full-step view while a direct-load upload is running. It was referenced by
+// the Meesho settlement step but never defined, so starting a Meesho upload
+// crashed the Upload page with "UploadProgress is not defined".
+function UploadProgress({ label, progress, error }) {
+  return (
+    <div className="px-6 py-5 space-y-4">
+      <SectionLabel n={3} label={label} />
+      <UploadProgressBar progress={progress} />
+      {error && (
+        <div className="px-4 py-3 bg-rose-50 border border-rose-200 rounded-xl text-sm text-rose-700" role="alert">{error}</div>
+      )}
+    </div>
+  );
+}
+
 function MeeshoSettlementReady({ file, uploading, progress, error, onUpload, onReset }) {
-  if (uploading) return <UploadProgress label="Importing Meesho Settlement" progress={progress} error={error} onReset={onReset} />;
+  if (uploading) return <UploadProgress label="Importing Meesho Settlement" progress={progress} error={error} />;
   return (
     <div className="px-6 py-5">
       <div className="flex items-center justify-between mb-4">
@@ -738,10 +794,16 @@ function MeeshoSettlementReady({ file, uploading, progress, error, onUpload, onR
           This file will be parsed and loaded directly. The backend automatically extracts Order Payments, Ads Cost, and Referrals. No manual column mapping required.
         </p>
       </div>
+      {/* A failed import returns here (uploading=false); keep the reason visible next to the retry. */}
+      {error && (
+        <div className="mb-4 flex items-center gap-2 px-4 py-3 bg-rose-50 border border-rose-200 rounded-xl text-sm text-rose-700" role="alert">
+          <span>{error}</span>
+        </div>
+      )}
       <div className="flex items-center justify-between mt-6 pt-5 border-t border-gray-100">
-        <button onClick={onReset} className="px-4 py-2 text-sm font-medium text-secondary hover:text-ink transition-colors">Back</button>
+        <button onClick={onReset} disabled={uploading} className="px-4 py-2 text-sm font-medium text-secondary hover:text-ink transition-colors disabled:opacity-40">Back</button>
         <button onClick={() => onUpload('')} className="px-5 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors shadow-sm">
-          Process Payment File
+          {error ? 'Retry Payment File' : 'Process Payment File'}
         </button>
       </div>
     </div>
@@ -766,17 +828,7 @@ function AmazonSettlementReady({ file, uploading, progress, error, onUpload, onR
         </p>
       </div>
 
-      {uploading && progress && (
-        <div className="px-4 py-3 bg-primary-container border border-primary rounded-xl mt-4">
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-semibold text-primary">{progress.msg || 'Ingesting data...'}</span>
-            <span className="text-xs text-primary font-bold">{progress.percent != null ? `${progress.percent}%` : 'Working…'}</span>
-          </div>
-          <div className="w-full h-2 bg-primary-container rounded-full overflow-hidden">
-            <div className="h-2 bg-primary rounded-full transition-all duration-300" style={{ width: progress.percent != null ? `${progress.percent}%` : '15%' }} />
-          </div>
-        </div>
-      )}
+      {uploading && progress && <UploadProgressBar progress={progress} className="mt-4" />}
 
       {error && (
         <div className="mt-4 flex items-center gap-2 px-4 py-3 bg-rose-50 border border-rose-200 rounded-xl text-sm text-rose-700">
@@ -788,7 +840,7 @@ function AmazonSettlementReady({ file, uploading, progress, error, onUpload, onR
         <button onClick={onUpload} disabled={uploading} className="px-5 py-2.5 bg-primary hover:bg-primary disabled:opacity-60 text-white text-sm font-semibold rounded-xl">
           {uploading ? 'Uploading...' : 'Upload Data'}
         </button>
-        <button onClick={onReset} className="text-sm text-outline hover:text-secondary font-medium px-2">Cancel</button>
+        <button onClick={onReset} disabled={uploading} title={uploading ? 'The import is running on the server; wait for it to finish.' : undefined} className="text-sm text-outline hover:text-secondary font-medium px-2 disabled:opacity-40">Cancel</button>
       </div>
     </div>
   );
