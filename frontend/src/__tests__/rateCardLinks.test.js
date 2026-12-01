@@ -19,6 +19,8 @@ describe('rateCardSelectionFromParams', () => {
     expect(at('marketplace=myntra&account=myntra_ej')).toEqual({ marketplace: 'myntra_ej', sellerAccount: 'myntra_ej' });
     expect(at('marketplace=myntra&account=default')).toEqual({ marketplace: 'myntra_vb', sellerAccount: 'myntra_vb' });
     expect(at('marketplace=myntra_ej')).toEqual({ marketplace: 'myntra_ej', sellerAccount: 'myntra_ej' });
+    // An account picked on the page for a Myntra marketplace is kept.
+    expect(at('marketplace=myntra_vb&account=vb_outlet')).toEqual({ marketplace: 'myntra_vb', sellerAccount: 'vb_outlet' });
   });
 
   it('falls back to the first marketplace for unknown or malformed input', () => {

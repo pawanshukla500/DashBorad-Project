@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { rateCardSelectionFromParams } from '../utils/rateCardLinks';
 import { useAuth } from '../context/AuthContext';
@@ -3287,12 +3287,26 @@ function RateCardNotificationPanel() {
 export default function RateCardConfigPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
-  const [searchParams] = useSearchParams();
-  // Deep links (Payment Check's "Configure … Rate Card") open the right
-  // marketplace and account instead of always starting on Flipkart.
-  const [initial] = useState(() => rateCardSelectionFromParams(searchParams, MARKETPLACES));
-  const [marketplace, setMarketplace] = useState(initial.marketplace);
-  const [sellerAccount, setAccount] = useState(initial.sellerAccount);
+  const [searchParams, setSearchParams] = useSearchParams();
+  // The URL is the single source of truth for the selected marketplace and
+  // account: deep links (Payment Check's "Configure … Rate Card"), later
+  // query-only navigation, reload and back/forward all show the same card.
+  const { marketplace, sellerAccount } = useMemo(
+    () => rateCardSelectionFromParams(searchParams, MARKETPLACES),
+    [searchParams],
+  );
+  const selectRateCard = useCallback((nextMarketplace, nextAccount) => {
+    setSearchParams(previous => {
+      const next = new URLSearchParams(previous);
+      next.set('marketplace', nextMarketplace);
+      next.set('account', nextAccount || 'default');
+      return next;
+    }, { replace: true });
+  }, [setSearchParams]);
+  const setAccount = useCallback(
+    nextAccount => selectRateCard(marketplace, nextAccount),
+    [selectRateCard, marketplace],
+  );
   const [tab, setTab] = useState(TABS[0]);
   const [coverage, setCoverage] = useState(undefined);
   const [coverageVer, setCoverageVer] = useState(0);
@@ -3304,8 +3318,7 @@ export default function RateCardConfigPage() {
 
   const handleMarketplaceChange = (mp) => {
     const meta = MARKETPLACES.find(m => m.id === mp);
-    setMarketplace(mp);
-    setAccount(meta?.defaultAccount || 'default');
+    selectRateCard(mp, meta?.defaultAccount || 'default');
   };
 
   // Load coverage whenever marketplace, account, or coverageVer changes

@@ -11,7 +11,7 @@ import { exportXlsx } from '../utils/exportXlsx';
 const MONEY = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const money = value => MONEY.format(Number(value || 0));
 
-export function MyntraReconciliationPanel({ market, embedded = false }) {
+export function MyntraReconciliationPanel({ market, embedded = false, onAccountChange }) {
   const [account, setAccount] = useState('all');
   const [tab, setTab] = useState('monthly'); // 'monthly' | 'orders' | 'nod'
   const [nodCategoryFilter, setNodCategoryFilter] = useState('all');
@@ -269,7 +269,7 @@ export function MyntraReconciliationPanel({ market, embedded = false }) {
               <button
                 key={acc.id}
                 type="button"
-                onClick={() => { setAccount(acc.id); setPage(1); }}
+                onClick={() => { setAccount(acc.id); setPage(1); onAccountChange?.(acc.id); }}
                 className={`rounded px-2.5 py-1 font-medium transition ${
                   account === acc.id
                     ? 'bg-rose-600 text-white font-bold shadow-xs'

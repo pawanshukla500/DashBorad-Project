@@ -570,6 +570,12 @@ export default function PaymentReconciliationPage() {
   }, [config]);
   const [activeKey, setActiveKey] = useState('flipkart');
   const active = markets.find(market => market.marketplace === activeKey) || markets[0];
+  // The Myntra panel can be switched to one account (VB or EJ); the header's
+  // rate-card link then opens that account's card, not the default VB one.
+  const [myntraAccount, setMyntraAccount] = useState('all');
+  const rateCardHref = active?.marketplace === 'myntra' && myntraAccount !== 'all'
+    ? `/rate-card-config?marketplace=myntra&account=${myntraAccount}`
+    : `/rate-card-config?marketplace=${active?.marketplace || 'flipkart'}`;
 
   useEffect(() => {
     if (activeKey !== 'sku-benchmark' && markets.length && !markets.some(market => market.marketplace === activeKey)) setActiveKey(markets[0].marketplace);
@@ -579,7 +585,7 @@ export default function PaymentReconciliationPage() {
     <div className="flex flex-wrap items-center justify-between gap-4">
       <PageHeader title="Payment Check" subtitle="One place to review marketplace payments, fee discrepancies, pending payouts, and downloadable case evidence." />
       <RateCardLink
-        to={`/rate-card-config?marketplace=${active?.marketplace || 'flipkart'}`}
+        to={rateCardHref}
         className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-bold text-on-primary shadow-sm hover:bg-indigo-dark transition"
       >
         <span>⚙️</span>
@@ -592,6 +598,6 @@ export default function PaymentReconciliationPage() {
       <button type="button" onClick={() => setActiveKey('sku-benchmark')} role="tab" aria-selected={activeKey === 'sku-benchmark'} className={`shrink-0 rounded-lg px-4 py-2 text-sm font-bold transition ${activeKey === 'sku-benchmark' ? 'bg-primary text-on-primary shadow-sm' : 'text-secondary hover:bg-surface-container-low'}`}>SKU Benchmark</button>
       {markets.map(market => <button key={market.marketplace} type="button" onClick={() => setActiveKey(market.marketplace)} role="tab" aria-selected={activeKey === market.marketplace} className={`shrink-0 rounded-lg px-4 py-2 text-sm font-bold transition ${activeKey === market.marketplace ? 'bg-primary text-on-primary shadow-sm' : 'text-secondary hover:bg-surface-container-low'}`}>{market.display_name}{market.reco_type === 'setup' && <span className="ml-1.5 text-2xs font-medium opacity-70">Setup</span>}</button>)}
     </div>
-    {configLoading && !config ? <LoadingPanel label="marketplace configuration" /> : activeKey === 'sku-benchmark' ? <SettlementBenchmarkPanel /> : active?.marketplace === 'flipkart' ? <FlipkartFeeAudit embedded /> : active?.marketplace === 'amazon' ? <AmazonReconciliationPanel embedded /> : active?.marketplace === 'myntra' ? <MyntraReconciliationPanel market={active} embedded /> : active?.marketplace === 'meesho' ? <MeeshoReconciliationPanel market={active} embedded /> : active?.reco_type === 'invoice' ? <InvoicePaymentPanel market={active} /> : active?.reco_type === 'ledger' ? <LedgerPaymentPanel market={active} /> : <SetupPanel market={active || PRESET_MARKETS[0]} />}
+    {configLoading && !config ? <LoadingPanel label="marketplace configuration" /> : activeKey === 'sku-benchmark' ? <SettlementBenchmarkPanel /> : active?.marketplace === 'flipkart' ? <FlipkartFeeAudit embedded /> : active?.marketplace === 'amazon' ? <AmazonReconciliationPanel embedded /> : active?.marketplace === 'myntra' ? <MyntraReconciliationPanel market={active} embedded onAccountChange={setMyntraAccount} /> : active?.marketplace === 'meesho' ? <MeeshoReconciliationPanel market={active} embedded /> : active?.reco_type === 'invoice' ? <InvoicePaymentPanel market={active} /> : active?.reco_type === 'ledger' ? <LedgerPaymentPanel market={active} /> : <SetupPanel market={active || PRESET_MARKETS[0]} />}
   </div>;
 }

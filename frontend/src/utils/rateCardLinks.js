@@ -20,6 +20,8 @@ export function rateCardSelectionFromParams(params, marketplaces) {
     : rawMp;
   const meta = marketplaces.find(m => m.id === id);
   if (!meta) return { marketplace: marketplaces[0].id, sellerAccount: marketplaces[0].defaultAccount || 'default' };
-  const sellerAccount = meta.defaultAccount || (account && account !== 'default' ? account : 'default');
+  // An explicit account wins (the page writes the one the user picked into
+  // the URL); otherwise the marketplace's default account.
+  const sellerAccount = account && account !== 'default' ? account : (meta.defaultAccount || 'default');
   return { marketplace: meta.id, sellerAccount };
 }

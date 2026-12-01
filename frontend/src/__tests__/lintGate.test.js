@@ -13,7 +13,9 @@ async function ruleIds(code) {
   return result.messages.map(m => m.ruleId);
 }
 
-describe('frontend lint gate', () => {
+// The first lintText call loads ESLint, its plugins and the config; on a busy
+// machine that alone can exceed vitest's 5 s default.
+describe('frontend lint gate', { timeout: 30_000 }, () => {
   it('fails on an undeclared variable used inside JSX', async () => {
     const code = "export default function P({ c }) { return <button className={colorBgMap[c]} />; }\n";
     expect(await ruleIds(code)).toContain('no-undef');
