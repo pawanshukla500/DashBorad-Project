@@ -73,6 +73,12 @@ const LIST_COLUMNS = `
   (SELECT COUNT(*)::int FROM jsonb_array_elements(r.insights) i WHERE i->>'severity' = 'critical') AS critical_count,
   (SELECT COUNT(*)::int FROM jsonb_array_elements(r.insights) i WHERE i->>'severity' = 'warning') AS warning_count`;
 
+// node-postgres returns BIGINT (BIGSERIAL ids) as strings; ids stay far below
+// 2^53, so every API response carries them as numbers, like saveReport does.
+function withNumericId(row) {
+  return row ? { ...row, id: Number(row.id) } : row;
+}
+
 function escapeLike(text) {
   return text.replace(/[\\%_]/g, ch => `\\${ch}`);
 }
@@ -160,7 +166,7 @@ export async function listReports(pool, { q = '', marketplace = '', reportType =
                 ORDER BY r.uploaded_at DESC, r.id DESC LIMIT ${limitParam} OFFSET ${offsetParam}`, values),
     pool.query(`SELECT COUNT(*)::int AS total FROM mp_analysis_reports r ${whereSql}`, countValues),
   ]);
-  return { reports: list.rows, total: count.rows[0]?.total ?? 0 };
+  return { reports: list.rows.map(withNumericId), total: count.rows[0]?.total ?? 0 };
 }
 
 export async function getReport(pool, id) {
@@ -171,7 +177,7 @@ export async function getReport(pool, id) {
        FROM mp_analysis_reports WHERE id = $1`,
     [id],
   );
-  return rows[0] || null;
+  return withNumericId(rows[0]) || null;
 }
 
 export async function getReportRows(pool, id, { q = '', limit = 50, offset = 0 } = {}) {
@@ -204,7 +210,7 @@ export async function reportsForOverview(pool, { marketplace = '' } = {}) {
       ORDER BY uploaded_at DESC LIMIT 500`,
     values,
   );
-  return rows;
+  return rows.map(withNumericId);
 }
 
 export async function distinctMarketplaces(pool) {

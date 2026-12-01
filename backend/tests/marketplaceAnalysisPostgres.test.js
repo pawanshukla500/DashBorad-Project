@@ -85,6 +85,8 @@ describe.skipIf(!url)('Marketplace Analysis store on real PostgreSQL', () => {
     expect(saved.duplicateOf).toBeNull();
 
     const stored = await getReport(scoped, saved.id);
+    // BIGSERIAL ids come back from node-postgres as strings; the API uses numbers.
+    expect(stored.id).toBe(saved.id);
     expect(stored).toMatchObject({ marketplace: 'flipkart', row_count: 7000, period_start: '2026-03-01', period_end: '2026-03-28' });
     expect(stored.summary.totals.revenue).toBe(3_500_000);
     expect(Array.isArray(stored.insights)).toBe(true);
@@ -108,6 +110,7 @@ describe.skipIf(!url)('Marketplace Analysis store on real PostgreSQL', () => {
 
     const overview = await reportsForOverview(scoped);
     expect(overview).toHaveLength(1);
+    expect(overview[0].id).toBe(saved.id);
     expect(overview[0]).not.toHaveProperty('rows');
   });
 
