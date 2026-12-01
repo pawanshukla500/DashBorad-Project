@@ -722,6 +722,40 @@ function AmazonOrdersGuide() {
 }
 
 
+// Shared ingest progress bar for the direct-load settlement uploads.
+function UploadProgressBar({ progress, className = '' }) {
+  const pct = progress?.percent != null ? Math.max(0, Math.min(100, Number(progress.percent) || 0)) : null;
+  return (
+    <div className={`px-4 py-3 bg-primary-container border border-primary/30 rounded-xl ${className}`} role="status" aria-live="polite">
+      <div className="flex items-center justify-between mb-1.5">
+        <span className="text-xs font-semibold text-on-primary-container">{progress?.msg || 'Ingesting data…'}</span>
+        <span className="text-xs text-on-primary-container font-bold tabular-nums">{pct != null ? `${pct}%` : 'Working…'}</span>
+      </div>
+      <div className="w-full h-2 bg-surface rounded-full overflow-hidden">
+        <div className="h-2 bg-primary rounded-full transition-all duration-300" style={{ width: pct != null ? `${pct}%` : '15%' }} />
+      </div>
+    </div>
+  );
+}
+
+// Full-step view while a direct-load upload is running. It was referenced by
+// the Meesho settlement step but never defined, so starting a Meesho upload
+// crashed the Upload page with "UploadProgress is not defined".
+function UploadProgress({ label, progress, error, onReset }) {
+  return (
+    <div className="px-6 py-5 space-y-4">
+      <SectionLabel n={3} label={label} />
+      <UploadProgressBar progress={progress} />
+      {error && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 bg-rose-50 border border-rose-200 rounded-xl text-sm text-rose-700" role="alert">
+          <span>{error}</span>
+          <button type="button" onClick={onReset} className="text-xs font-semibold underline hover:no-underline">Start over</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function MeeshoSettlementReady({ file, uploading, progress, error, onUpload, onReset }) {
   if (uploading) return <UploadProgress label="Importing Meesho Settlement" progress={progress} error={error} onReset={onReset} />;
   return (
@@ -766,17 +800,7 @@ function AmazonSettlementReady({ file, uploading, progress, error, onUpload, onR
         </p>
       </div>
 
-      {uploading && progress && (
-        <div className="px-4 py-3 bg-primary-container border border-primary rounded-xl mt-4">
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-semibold text-primary">{progress.msg || 'Ingesting data...'}</span>
-            <span className="text-xs text-primary font-bold">{progress.percent != null ? `${progress.percent}%` : 'Working…'}</span>
-          </div>
-          <div className="w-full h-2 bg-primary-container rounded-full overflow-hidden">
-            <div className="h-2 bg-primary rounded-full transition-all duration-300" style={{ width: progress.percent != null ? `${progress.percent}%` : '15%' }} />
-          </div>
-        </div>
-      )}
+      {uploading && progress && <UploadProgressBar progress={progress} className="mt-4" />}
 
       {error && (
         <div className="mt-4 flex items-center gap-2 px-4 py-3 bg-rose-50 border border-rose-200 rounded-xl text-sm text-rose-700">

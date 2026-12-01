@@ -247,6 +247,7 @@ function AppRoutes({ user }) {
 
 function AppContent() {
   const { user, loading, logout } = useAuth();
+  const { pathname } = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const closeSidebar = useCallback(() => setSidebarOpen(false), []);
 
@@ -280,7 +281,7 @@ function AppContent() {
         <FeeAlertBanner />
 
         <main id="main-content" className="flex-1 pt-5 px-4 md:px-6 lg:px-container-padding pb-container-padding bg-transparent overflow-y-auto" tabIndex={-1}>
-          <ErrorBoundary>
+          <ErrorBoundary resetKey={pathname}>
             <Suspense fallback={<PageLoader />}>
               <AppRoutes user={user} />
             </Suspense>
