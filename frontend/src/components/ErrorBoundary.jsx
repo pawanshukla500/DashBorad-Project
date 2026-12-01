@@ -1,6 +1,10 @@
 import { Component } from 'react';
 import { isChunkLoadError, reloadOnceForNewRelease } from '../utils/chunkReload';
 
+// A failure this soon after "Try again", with the same message, is the retry
+// reproducing a cached failure rather than a new problem.
+const RETRY_REPEAT_WINDOW_MS = 2_000;
+
 // Catches render errors for the routed page.
 //
 // `resetKey` (the current pathname) clears the error when the user navigates,
@@ -11,6 +15,8 @@ export default class ErrorBoundary extends Component {
   constructor(props) {
     super(props);
     this.state = { error: null, staleRelease: false };
+    this.retriedAt = 0;
+    this.retriedMessage = null;
     this.retry = this.retry.bind(this);
   }
 
@@ -23,7 +29,18 @@ export default class ErrorBoundary extends Component {
 
   componentDidCatch(error, info) {
     console.error('Dashboard error:', error, info?.componentStack);
-    if (isChunkLoadError(error)) reloadOnceForNewRelease();
+    if (isChunkLoadError(error)) {
+      reloadOnceForNewRelease();
+      return;
+    }
+    // React.lazy keeps a rejected import, so re-rendering after "Try again"
+    // can only reproduce the same failure. If the retry fails the same way
+    // straight away, reload the page so the import really runs again.
+    const message = error?.message || String(error);
+    if (this.retriedAt && Date.now() - this.retriedAt < RETRY_REPEAT_WINDOW_MS && message === this.retriedMessage) {
+      this.retriedAt = 0;
+      window.location.reload();
+    }
   }
 
   componentDidUpdate(prevProps) {
@@ -33,6 +50,8 @@ export default class ErrorBoundary extends Component {
   }
 
   retry() {
+    this.retriedAt = Date.now();
+    this.retriedMessage = this.state.error;
     this.setState({ error: null, staleRelease: false });
   }
 
