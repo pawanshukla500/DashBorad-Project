@@ -3,6 +3,7 @@ import { getPool, isDbConfigured } from '../db/index.js';
 import { SETT_CTE } from '../services/settlementSql.js';
 import { ORDER_SETTLEMENT_TOTALS_TABLE } from '../services/orderSettlementTotals.js';
 import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL } from '../services/categorySql.js';
+import { reportCacheMiddleware } from '../services/reportCache.js';
 
 // Category breakdowns group by the master category (services/categorySql.js),
 // never the raw marketplace taxonomy in orders.category: "Women Kurtas",
@@ -11,6 +12,10 @@ import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL } from '../services/category
 const CATEGORY = MASTER_CATEGORY_SQL;
 
 const router = express.Router();
+
+// Every insights endpoint is a read-only, full-history aggregate that depends
+// only on its query string, so all GETs share the report cache and gate.
+router.use(reportCacheMiddleware(() => true));
 
 function buildWhere(q, alias = 'o') {
   const conds = [];

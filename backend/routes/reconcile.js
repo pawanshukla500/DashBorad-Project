@@ -9,8 +9,23 @@ import {
   getOutstandingConfig,
   updateOutstandingConfig,
 } from '../services/outstandingPaymentsService.js';
+import { reportCacheMiddleware } from '../services/reportCache.js';
 
 const router = express.Router();
+
+// Aggregate reads share the version-validated report cache and its compute
+// gate (services/reportCache.js). The Outstanding matrix alone ran ~5 s per
+// view with no cache. Row-detail endpoints (/items, /unsettled,
+// /outstanding/orders, /outstanding/invoices, /by-order) stay uncached.
+const RECONCILE_CACHE_PATHS = new Set([
+  '/summary',
+  '/unified-linkup',
+  '/outstanding/summary',
+  '/outstanding/config',
+  '/non-order',
+  '/rate-audit',
+]);
+router.use(reportCacheMiddleware(req => RECONCILE_CACHE_PATHS.has(req.path)));
 
 // ── GET /api/reconcile/unified-linkup ───────────────────────────────────────────────
 router.get('/unified-linkup', async (req, res) => {

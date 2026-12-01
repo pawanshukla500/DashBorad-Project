@@ -28,8 +28,14 @@ import {
   parseRateNumber
 } from '../services/rateCardDailyValidation.js';
 import { sendAdminRateCardAlert } from '../services/rateCardNotifications.js';
+import { reportCacheMiddleware } from '../services/reportCache.js';
 
 const router = express.Router();
+
+// The fee summary scans every settlement source (~1 M Amazon lines included)
+// and timed out under load; cache it with the other reports. Rate-card writes
+// invalidate the cache through the mutation hook in routes/index.js.
+router.use(reportCacheMiddleware(req => req.path === '/fee-summary'));
 const RATE_CARD_PUBLISH_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext('rate_card_publish_lock'))";
 
 async function withRateCardPublishLock(pool, work) {
