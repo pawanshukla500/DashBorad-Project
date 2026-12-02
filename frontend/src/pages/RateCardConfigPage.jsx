@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { rateCardSelectionFromParams, withRateCardSelection } from '../utils/rateCardLinks';
+import { RATE_CARD_MARKETPLACES, rateCardSelectionFromParams, withRateCardSelection } from '../utils/rateCardLinks';
 import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/PageHeader';
 import Modal, { ConfirmDialog } from '../components/Modal';
@@ -124,15 +124,9 @@ function rowStatus(row, date = TODAY) {
 /* ─── Marketplace definitions ─────────────────────────────────── */
 // Shopsy is a sub-channel of Flipkart — its categories appear under Flipkart
 // as "shopsy_kurta", "shopsy_ethnic_set" etc. (prefixed, not a separate marketplace).
-const MARKETPLACES = [
-  { id: 'flipkart', label: 'Flipkart',  emoji: '🛒', note: 'Flipkart Marketplace fee cards' },
-  { id: 'shopsy',   label: 'Shopsy',    emoji: '🛍️', note: 'Shopsy (0% Commission, Tiered Closing Fee & Return Shipping)' },
-  { id: 'amazon',   label: 'Amazon',    emoji: '📦' },
-  { id: 'meesho',   label: 'Meesho',    emoji: '🎀' },
-  { id: 'myntra_vb', label: 'Myntra (VB)', emoji: '👗', defaultAccount: 'myntra_vb', note: 'VB Exports (Seller ID: 10708)' },
-  { id: 'myntra_ej', label: 'Myntra (EJ)', emoji: '👗', defaultAccount: 'myntra_ej', note: 'EJ Account (Seller ID: 45833)' },
-  { id: 'jiomart',  label: 'JioMart',   emoji: '🏪' },
-];
+// Defined with the link helpers so Payment Check can tell which marketplaces
+// actually have a Rate Cards page (one list, never two that drift).
+const MARKETPLACES = RATE_CARD_MARKETPLACES;
 
 /* ─── Fee type configuration ──────────────────────────────────── */
 const FEE_CONFIGS = {
@@ -2283,7 +2277,12 @@ function AccountStrip({ marketplace, value, onChange }) {
   // Only the newest request may apply its result: a slow response for the
   // marketplace the user just left must not replace the new selection.
   const loadSeq = useRef(0);
+  const currentMarketplace = useRef(marketplace);
+  currentMarketplace.current = marketplace;
   const load = useCallback(async () => {
+    // A load from an old render's closure (handleAdd / handleRemove finishing
+    // after a marketplace switch) is stale: it must not claim the newest slot.
+    if (marketplace !== currentMarketplace.current) return;
     const seq = ++loadSeq.current;
     setLoading(true);
     try {

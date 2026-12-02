@@ -10,6 +10,22 @@
 // Both account APIs refuse ids over 128 characters; keep this limit at or above
 // theirs, or a saved account can never be selected.
 const MAX_ACCOUNT_LENGTH = 256;
+
+/**
+ * Marketplaces that have a Rate Cards page, in display order (the first is the
+ * page's default). Payment Check's "myntra" channel maps to the two Myntra
+ * accounts. Used by RateCardConfigPage and by every link into it.
+ */
+export const RATE_CARD_MARKETPLACES = [
+  { id: 'flipkart', label: 'Flipkart',  emoji: '🛒', note: 'Flipkart Marketplace fee cards' },
+  { id: 'shopsy',   label: 'Shopsy',    emoji: '🛍️', note: 'Shopsy (0% Commission, Tiered Closing Fee & Return Shipping)' },
+  { id: 'amazon',   label: 'Amazon',    emoji: '📦' },
+  { id: 'meesho',   label: 'Meesho',    emoji: '🎀' },
+  { id: 'myntra_vb', label: 'Myntra (VB)', emoji: '👗', defaultAccount: 'myntra_vb', note: 'VB Exports (Seller ID: 10708)' },
+  { id: 'myntra_ej', label: 'Myntra (EJ)', emoji: '👗', defaultAccount: 'myntra_ej', note: 'EJ Account (Seller ID: 45833)' },
+  { id: 'jiomart',  label: 'JioMart',   emoji: '🏪' },
+];
+
 const CONTROL_CHARS = /\p{Cc}/u;
 
 function accountFromParam(raw) {
@@ -61,7 +77,13 @@ export function withRateCardSelection(params, marketplace, account) {
  * intact instead of truncating or splitting the query.
  */
 export function rateCardConfigHref(marketplace, account) {
-  const params = new URLSearchParams({ marketplace: marketplace || 'flipkart' });
+  // No marketplace: the Rate Cards page itself (its own default).
+  if (!marketplace) return '/rate-card-config';
+  const id = String(marketplace).trim().toLowerCase();
+  // A marketplace without a Rate Cards page gets no link: the page would
+  // silently show Flipkart's card instead.
+  if (id !== 'myntra' && !RATE_CARD_MARKETPLACES.some(m => m.id === id)) return null;
+  const params = new URLSearchParams({ marketplace: id });
   if (account) params.set('account', account);
   return `/rate-card-config?${params}`;
 }

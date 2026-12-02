@@ -77,7 +77,16 @@ describe('rateCardConfigHref', () => {
   it('leaves the account out when none is chosen', () => {
     expect(rateCardConfigHref('myntra')).toBe('/rate-card-config?marketplace=myntra');
     expect(rateCardConfigHref('myntra', 'myntra_ej')).toBe('/rate-card-config?marketplace=myntra&account=myntra_ej');
-    expect(rateCardConfigHref('')).toBe('/rate-card-config?marketplace=flipkart');
+    // No marketplace: the Rate Cards page itself.
+    expect(rateCardConfigHref('')).toBe('/rate-card-config');
+    expect(rateCardConfigHref()).toBe('/rate-card-config');
+  });
+
+  it('gives no link for a marketplace without a Rate Cards page', () => {
+    expect(rateCardConfigHref('zepto')).toBeNull();
+    expect(rateCardConfigHref('cocoblu', 'main')).toBeNull();
+    expect(rateCardConfigHref('Amazon')).toBe('/rate-card-config?marketplace=amazon');
+    expect(rateCardConfigHref('shopsy')).toBe('/rate-card-config?marketplace=shopsy');
   });
 });
 

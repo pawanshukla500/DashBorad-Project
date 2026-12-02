@@ -27,7 +27,8 @@ import { rateCardConfigHref } from '../utils/rateCardLinks';
 // the Dashboard, so it is not shown.
 function RateCardLink({ to, className, children }) {
   const { user } = useAuth();
-  if (user?.role !== 'admin') return null;
+  // `to` is null for a marketplace that has no Rate Cards page.
+  if (user?.role !== 'admin' || !to) return null;
   return <Link to={to} className={className}>{children}</Link>;
 }
 
@@ -577,10 +578,15 @@ export default function PaymentReconciliationPage() {
   // every tab switch: with the panel holding its own copy, coming back showed
   // 'All Accounts' while this link still opened the last account's card.
   const [myntraAccount, setMyntraAccount] = useState('all');
-  const rateCardHref = rateCardConfigHref(
-    active?.marketplace || 'flipkart',
-    active?.marketplace === 'myntra' && myntraAccount !== 'all' ? myntraAccount : '',
-  );
+  // The SKU Benchmark tab picks its own marketplace, and some configured
+  // marketplaces have no Rate Cards page: both open the Rate Cards page itself
+  // rather than a card for the wrong marketplace.
+  const rateCardHref = activeKey === 'sku-benchmark'
+    ? rateCardConfigHref()
+    : rateCardConfigHref(
+      active?.marketplace || 'flipkart',
+      active?.marketplace === 'myntra' && myntraAccount !== 'all' ? myntraAccount : '',
+    ) ?? rateCardConfigHref();
 
   useEffect(() => {
     if (activeKey !== 'sku-benchmark' && markets.length && !markets.some(market => market.marketplace === activeKey)) setActiveKey(markets[0].marketplace);
