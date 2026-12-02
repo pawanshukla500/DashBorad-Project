@@ -2280,10 +2280,15 @@ function AccountStrip({ marketplace, value, onChange }) {
   const isDedicatedMyntra = marketplace === 'myntra_vb' || marketplace === 'myntra_ej';
   const accountLabel = isMyntra ? 'Myntra account' : 'Account';
 
+  // Only the newest request may apply its result: a slow response for the
+  // marketplace the user just left must not replace the new selection.
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setLoading(true);
     try {
       const d = await fetchMarketplaceAccounts(marketplace);
+      if (seq !== loadSeq.current) return;
       setAccounts(d.accounts || []);
       // If current selection is gone or invalid, set to first available or default
       if (d.accounts?.length > 0 && !d.accounts.some(a => a.account_id === value)) {
@@ -2292,7 +2297,7 @@ function AccountStrip({ marketplace, value, onChange }) {
         onChange('default');
       }
     } catch {}
-    setLoading(false);
+    if (seq === loadSeq.current) setLoading(false);
   }, [marketplace, value, onChange]);
 
   useEffect(() => { load(); }, [load]);
@@ -3303,10 +3308,18 @@ export default function RateCardConfigPage() {
       { replace: true },
     );
   }, [setSearchParams]);
-  const setAccount = useCallback(
-    nextAccount => selectRateCard(marketplace, nextAccount),
-    [selectRateCard, marketplace],
-  );
+  // Reads the marketplace from the URL at write time, never from a captured
+  // render, so a late callback can change only the account.
+  const setAccount = useCallback(nextAccount => {
+    setSearchParams(
+      previous => withRateCardSelection(
+        previous,
+        rateCardSelectionFromParams(previous, MARKETPLACES).marketplace,
+        nextAccount,
+      ),
+      { replace: true },
+    );
+  }, [setSearchParams]);
   const [tab, setTab] = useState(TABS[0]);
   const [coverage, setCoverage] = useState(undefined);
   const [coverageVer, setCoverageVer] = useState(0);
