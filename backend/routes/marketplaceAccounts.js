@@ -6,6 +6,12 @@ import { writeAudit } from '../services/auditLog.js';
 
 const router = express.Router();
 
+// Account ids are free text, but Rate Cards carries them in its URL and that
+// parser (frontend/src/utils/rateCardLinks.js) drops control characters and
+// anything over 256 characters. POST /api/rate-card/accounts applies the same rule.
+const MAX_ACCOUNT_ID_LENGTH = 128;
+const CONTROL_CHARS = /\p{Cc}/u;
+
 /**
  * Standard Brandfetch logos and portal URLs fallback map
  */
@@ -206,8 +212,18 @@ router.post('/', requireRole('operator', 'admin'), async (req, res) => {
     return res.status(400).json({ error: 'Marketplace key is required' });
   }
 
+  if (account_id != null && typeof account_id !== 'string') {
+    return res.status(400).json({ error: 'Account id must be text' });
+  }
+  const cleanAccountId = account_id?.trim() || 'default';
+  if (cleanAccountId.length > MAX_ACCOUNT_ID_LENGTH) {
+    return res.status(400).json({ error: `Account id must be ${MAX_ACCOUNT_ID_LENGTH} characters or fewer` });
+  }
+  if (CONTROL_CHARS.test(cleanAccountId)) {
+    return res.status(400).json({ error: 'Account id must not contain control characters' });
+  }
+
   const cleanMarketplace = marketplace.trim().toLowerCase();
-  const cleanAccountId = (account_id || 'default').trim();
   const cleanDisplayName = display_name ? display_name.trim() : (DEFAULT_MARKETPLACE_METADATA[cleanMarketplace]?.display_name || cleanMarketplace);
 
   // Enforce Myntra dual-account separation invariant

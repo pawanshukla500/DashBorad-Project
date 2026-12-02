@@ -1138,10 +1138,16 @@ router.get('/accounts', async (req, res) => {
 // POST /api/rate-card/accounts
 router.post('/accounts', async (req, res) => {
   if (!(await isDbConfigured())) return res.status(503).json({ error: 'DB not configured' });
+  const { marketplace, account_id, display_name } = req.body || {};
+  // Same rule as POST /api/marketplace-accounts: the Rate Cards URL parser
+  // (frontend/src/utils/rateCardLinks.js) must be able to carry the id back.
+  const accountId = typeof account_id === 'string' ? account_id.trim() : '';
+  if (!accountId) return res.status(400).json({ error: 'Account id is required' });
+  if (accountId.length > 128) return res.status(400).json({ error: 'Account id must be 128 characters or fewer' });
+  if (/\p{Cc}/u.test(accountId)) return res.status(400).json({ error: 'Account id must not contain control characters' });
   try {
-    const { marketplace, account_id, display_name } = req.body;
     const pool = getPool();
-    await pool.query('INSERT INTO marketplace_accounts (marketplace, account_id, display_name) VALUES ($1, $2, $3) ON CONFLICT (marketplace, account_id) DO UPDATE SET display_name = $3', [marketplace, account_id, display_name]);
+    await pool.query('INSERT INTO marketplace_accounts (marketplace, account_id, display_name) VALUES ($1, $2, $3) ON CONFLICT (marketplace, account_id) DO UPDATE SET display_name = $3', [marketplace, accountId, display_name]);
     res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ error: e.message });

@@ -7,6 +7,8 @@
 // control characters and absurd lengths. Whether the id actually exists is
 // checked by the Rate Cards account strip against the marketplace's account
 // list, which moves to the first account when it does not.
+// Both account APIs refuse ids over 128 characters; keep this limit at or above
+// theirs, or a saved account can never be selected.
 const MAX_ACCOUNT_LENGTH = 256;
 const CONTROL_CHARS = /\p{Cc}/u;
 

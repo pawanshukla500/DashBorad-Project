@@ -20,7 +20,7 @@ const FREE_TEXT_ACCOUNTS = [
   'A&B (North) / West #2',
   'a=b+c?d%20e',
   'इंडो एरा',
-  'x'.repeat(100),
+  'x'.repeat(128), // the longest id the account APIs accept
 ];
 
 describe('rateCardSelectionFromParams', () => {
