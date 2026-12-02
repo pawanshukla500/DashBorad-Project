@@ -21,6 +21,7 @@ import { AmazonReconciliationPanel } from './AmazonReconciliationPage';
 import { FlipkartFeeAudit } from './RateAuditPage';
 import { MyntraReconciliationPanel } from './MyntraReconciliationPanel';
 import { MeeshoReconciliationPanel } from './MeeshoReconciliationPanel';
+import { rateCardConfigHref } from '../utils/rateCardLinks';
 
 // Rate Cards is an admin-only route; for anyone else the link would bounce to
 // the Dashboard, so it is not shown.
@@ -267,7 +268,7 @@ function InvoicePaymentPanel({ market }) {
           </div>
         </div>
         <RateCardLink
-          to={`/rate-card-config?marketplace=${market.marketplace}&account=${sellerAccount || 'default'}`}
+          to={rateCardConfigHref(market.marketplace, sellerAccount)}
           className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-primary transition"
         >
           <span>⚙️</span>
@@ -471,7 +472,7 @@ function SetupPanel({ market }) {
         <p className="mt-3 text-xs text-secondary">After the payment file is mapped, this tab will show only supported payment exceptions and the download button will create a case-ready file from the imported evidence.</p>
       </div>
       <RateCardLink
-        to={`/rate-card-config?marketplace=${market.marketplace}`}
+        to={rateCardConfigHref(market.marketplace)}
         className="inline-flex items-center gap-1.5 rounded-lg border border-primary bg-primary-container px-3 py-2 text-xs font-bold text-primary hover:bg-primary-container"
       >
         <span>⚙️</span>
@@ -572,10 +573,14 @@ export default function PaymentReconciliationPage() {
   const active = markets.find(market => market.marketplace === activeKey) || markets[0];
   // The Myntra panel can be switched to one account (VB or EJ); the header's
   // rate-card link then opens that account's card, not the default VB one.
+  // This page owns the account and passes it to the panel, which unmounts on
+  // every tab switch: with the panel holding its own copy, coming back showed
+  // 'All Accounts' while this link still opened the last account's card.
   const [myntraAccount, setMyntraAccount] = useState('all');
-  const rateCardHref = active?.marketplace === 'myntra' && myntraAccount !== 'all'
-    ? `/rate-card-config?marketplace=myntra&account=${myntraAccount}`
-    : `/rate-card-config?marketplace=${active?.marketplace || 'flipkart'}`;
+  const rateCardHref = rateCardConfigHref(
+    active?.marketplace || 'flipkart',
+    active?.marketplace === 'myntra' && myntraAccount !== 'all' ? myntraAccount : '',
+  );
 
   useEffect(() => {
     if (activeKey !== 'sku-benchmark' && markets.length && !markets.some(market => market.marketplace === activeKey)) setActiveKey(markets[0].marketplace);
@@ -598,6 +603,6 @@ export default function PaymentReconciliationPage() {
       <button type="button" onClick={() => setActiveKey('sku-benchmark')} role="tab" aria-selected={activeKey === 'sku-benchmark'} className={`shrink-0 rounded-lg px-4 py-2 text-sm font-bold transition ${activeKey === 'sku-benchmark' ? 'bg-primary text-on-primary shadow-sm' : 'text-secondary hover:bg-surface-container-low'}`}>SKU Benchmark</button>
       {markets.map(market => <button key={market.marketplace} type="button" onClick={() => setActiveKey(market.marketplace)} role="tab" aria-selected={activeKey === market.marketplace} className={`shrink-0 rounded-lg px-4 py-2 text-sm font-bold transition ${activeKey === market.marketplace ? 'bg-primary text-on-primary shadow-sm' : 'text-secondary hover:bg-surface-container-low'}`}>{market.display_name}{market.reco_type === 'setup' && <span className="ml-1.5 text-2xs font-medium opacity-70">Setup</span>}</button>)}
     </div>
-    {configLoading && !config ? <LoadingPanel label="marketplace configuration" /> : activeKey === 'sku-benchmark' ? <SettlementBenchmarkPanel /> : active?.marketplace === 'flipkart' ? <FlipkartFeeAudit embedded /> : active?.marketplace === 'amazon' ? <AmazonReconciliationPanel embedded /> : active?.marketplace === 'myntra' ? <MyntraReconciliationPanel market={active} embedded onAccountChange={setMyntraAccount} /> : active?.marketplace === 'meesho' ? <MeeshoReconciliationPanel market={active} embedded /> : active?.reco_type === 'invoice' ? <InvoicePaymentPanel market={active} /> : active?.reco_type === 'ledger' ? <LedgerPaymentPanel market={active} /> : <SetupPanel market={active || PRESET_MARKETS[0]} />}
+    {configLoading && !config ? <LoadingPanel label="marketplace configuration" /> : activeKey === 'sku-benchmark' ? <SettlementBenchmarkPanel /> : active?.marketplace === 'flipkart' ? <FlipkartFeeAudit embedded /> : active?.marketplace === 'amazon' ? <AmazonReconciliationPanel embedded /> : active?.marketplace === 'myntra' ? <MyntraReconciliationPanel market={active} embedded account={myntraAccount} onAccountChange={setMyntraAccount} /> : active?.marketplace === 'meesho' ? <MeeshoReconciliationPanel market={active} embedded /> : active?.reco_type === 'invoice' ? <InvoicePaymentPanel market={active} /> : active?.reco_type === 'ledger' ? <LedgerPaymentPanel market={active} /> : <SetupPanel market={active || PRESET_MARKETS[0]} />}
   </div>;
 }

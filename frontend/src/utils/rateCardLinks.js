@@ -1,4 +1,20 @@
-const ACCOUNT_PARAM = /^[A-Za-z0-9_.-]{1,64}$/;
+// Account ids are free text. Rate Cards' "Add Account" and the Marketplace
+// Accounts centre store whatever the admin typed (trimmed), so real ids look
+// like "VB Exports", "A&B (North)" or a name in Hindi. URLSearchParams encodes and
+// decodes every one of them, so the URL may carry any id the account strip can
+// write; a character whitelist here made such accounts unselectable (the click
+// fell back to "default"). Only values no real account can have are rejected:
+// control characters and absurd lengths. Whether the id actually exists is
+// checked by the Rate Cards account strip against the marketplace's account
+// list, which moves to the first account when it does not.
+const MAX_ACCOUNT_LENGTH = 256;
+const CONTROL_CHARS = /\p{Cc}/u;
+
+function accountFromParam(raw) {
+  const account = String(raw ?? '').trim();
+  if (!account || account.length > MAX_ACCOUNT_LENGTH || CONTROL_CHARS.test(account)) return '';
+  return account;
+}
 
 /**
  * Starting marketplace and seller account for the Rate Cards page from a deep
@@ -13,8 +29,7 @@ const ACCOUNT_PARAM = /^[A-Za-z0-9_.-]{1,64}$/;
  */
 export function rateCardSelectionFromParams(params, marketplaces) {
   const rawMp = String(params?.get?.('marketplace') || '').trim().toLowerCase();
-  const rawAccount = String(params?.get?.('account') || '').trim();
-  const account = ACCOUNT_PARAM.test(rawAccount) ? rawAccount : '';
+  const account = accountFromParam(params?.get?.('account'));
   const id = rawMp === 'myntra'
     ? (account === 'myntra_ej' ? 'myntra_ej' : 'myntra_vb')
     : rawMp;
@@ -24,4 +39,27 @@ export function rateCardSelectionFromParams(params, marketplaces) {
   // the URL); otherwise the marketplace's default account.
   const sellerAccount = account && account !== 'default' ? account : (meta.defaultAccount || 'default');
   return { marketplace: meta.id, sellerAccount };
+}
+
+/**
+ * The Rate Cards page's own write: `params` with the picked marketplace and
+ * account. Anything else in the query is kept. rateCardSelectionFromParams
+ * reads back exactly what this writes.
+ */
+export function withRateCardSelection(params, marketplace, account) {
+  const next = new URLSearchParams(params);
+  next.set('marketplace', marketplace);
+  next.set('account', account || 'default');
+  return next;
+}
+
+/**
+ * Link to the Rate Cards page for a marketplace and, optionally, one account.
+ * Built with URLSearchParams so an id with a space, '&', '#' or '/' arrives
+ * intact instead of truncating or splitting the query.
+ */
+export function rateCardConfigHref(marketplace, account) {
+  const params = new URLSearchParams({ marketplace: marketplace || 'flipkart' });
+  if (account) params.set('account', account);
+  return `/rate-card-config?${params}`;
 }

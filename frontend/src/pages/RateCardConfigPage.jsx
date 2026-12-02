@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { rateCardSelectionFromParams } from '../utils/rateCardLinks';
+import { rateCardSelectionFromParams, withRateCardSelection } from '../utils/rateCardLinks';
 import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/PageHeader';
 import Modal, { ConfirmDialog } from '../components/Modal';
@@ -3295,13 +3295,13 @@ export default function RateCardConfigPage() {
     () => rateCardSelectionFromParams(searchParams, MARKETPLACES),
     [searchParams],
   );
+  // Written by the same helper the parser is tested against, so any account id
+  // the account strip offers (spaces, '&', non-Latin text) reads back intact.
   const selectRateCard = useCallback((nextMarketplace, nextAccount) => {
-    setSearchParams(previous => {
-      const next = new URLSearchParams(previous);
-      next.set('marketplace', nextMarketplace);
-      next.set('account', nextAccount || 'default');
-      return next;
-    }, { replace: true });
+    setSearchParams(
+      previous => withRateCardSelection(previous, nextMarketplace, nextAccount),
+      { replace: true },
+    );
   }, [setSearchParams]);
   const setAccount = useCallback(
     nextAccount => selectRateCard(marketplace, nextAccount),
