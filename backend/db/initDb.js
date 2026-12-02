@@ -1,6 +1,12 @@
 import bcrypt from 'bcryptjs';
 import { getPool, isDbConfigured } from './index.js';
-import { MP_ANALYSIS_FEATURE, MP_ANALYSIS_SCHEMA_VERSION, applyMarketplaceAnalysisSchema } from '../services/marketplaceAnalysisStore.js';
+import {
+  MP_ANALYSIS_FEATURE,
+  MP_ANALYSIS_SCHEMA_VERSION,
+  MP_ANALYSIS_TRGM_VERSION,
+  applyMarketplaceAnalysisSchema,
+  buildMarketplaceAnalysisSearchIndex,
+} from '../services/marketplaceAnalysisStore.js';
 import { AMAZON_BRAND, ensureAmazonSettlementRollups } from '../services/amazonSettlementRollups.js';
 import { amazonReportingRollupUnifiedSelect, ensureAmazonSettlementReportingRollups } from '../services/amazonSettlementReportingRollups.js';
 import { myntraInvoicesUnifiedSelect } from '../services/myntraSettlementReportingRollups.js';
@@ -2231,6 +2237,40 @@ export async function finishMarketplaceAnalysisSchema(pool, { retryMs = 60_000, 
 }
 
 /**
+ * Row-search trigram index for the Marketplace Analysis library, in the
+ * background index build right after pg_trgm is created. The table
+ * migration (2026.12.mp-analysis-1) only adds the index when pg_trgm already
+ * exists and records its version either way, so on a fresh or restored
+ * database — where the background build creates pg_trgm moments later — the
+ * index was never built. This step has its own version, recorded only once a
+ * valid index exists, so it keeps retrying on each start until it does. (A
+ * table migration that only succeeds on a later retry runs after pg_trgm
+ * exists and creates the index itself; this step records it next start.)
+ */
+export async function ensureMarketplaceAnalysisSearchIndex(pool) {
+  try {
+    const { rowCount } = await pool.query(
+      `SELECT 1 FROM schema_version WHERE version = $1 LIMIT 1`,
+      [MP_ANALYSIS_TRGM_VERSION],
+    );
+    if (rowCount) return true;
+    if (!(await buildMarketplaceAnalysisSearchIndex(pool))) {
+      console.warn('[db] Non-critical: Marketplace Analysis row-search index is pending (pg_trgm or its tables are missing); retried on the next start.');
+      return false;
+    }
+    await pool.query(
+      `INSERT INTO schema_version (version) VALUES ($1) ON CONFLICT (version) DO NOTHING`,
+      [MP_ANALYSIS_TRGM_VERSION],
+    );
+    console.log(`[db] Schema ${MP_ANALYSIS_TRGM_VERSION} applied.`);
+    return true;
+  } catch (error) {
+    console.warn('[db] Non-critical: Marketplace Analysis row-search index build failed:', error.message);
+    return false;
+  }
+}
+
+/**
  * Run a versioned migration as one transaction on one client. A failing step
  * rolls the whole migration back and leaves its version unrecorded, so the
  * next boot retries it instead of silently skipping a half-applied change.
@@ -3315,6 +3355,8 @@ export function scheduleBackgroundIndexBuilds(pool) {
       try {
         await ensureLookupIndexes(pool);
         await ensureSearchTrigramIndexes(pool);
+        // After the step above, which creates pg_trgm when it can.
+        await ensureMarketplaceAnalysisSearchIndex(pool);
       } finally {
         await owner.query('SELECT pg_advisory_unlock($1)', [INDEX_BUILD_LOCK_KEY]).catch(() => {});
       }

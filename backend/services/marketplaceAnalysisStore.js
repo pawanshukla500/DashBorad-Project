@@ -57,12 +57,54 @@ export const MP_ANALYSIS_DDL = [
 // (production has it). The table is new, so a plain CREATE INDEX is instant.
 export const MP_ANALYSIS_TRGM_INDEX = `CREATE INDEX IF NOT EXISTS ix_mp_analysis_rows_search_trgm
   ON mp_analysis_report_rows USING gin (search_text gin_trgm_ops)`;
+export const MP_ANALYSIS_TRGM_INDEX_NAME = 'ix_mp_analysis_rows_search_trgm';
+/** Own version key for the background trigram build (not the table migration). */
+export const MP_ANALYSIS_TRGM_VERSION = '2026.12.mp-analysis-trgm-1';
 
 /** Apply the schema on one client (inside the caller's transaction). */
 export async function applyMarketplaceAnalysisSchema(client) {
   for (const statement of MP_ANALYSIS_DDL) await client.query(statement);
+  // Version 2026.12.mp-analysis-1 is recorded with or without this index, so
+  // a database that gains pg_trgm later gets it from
+  // buildMarketplaceAnalysisSearchIndex (background index builds) instead.
   const { rowCount } = await client.query(`SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm'`);
   if (rowCount) await client.query(MP_ANALYSIS_TRGM_INDEX);
+}
+
+async function searchIndexState(pool) {
+  const { rows } = await pool.query(`
+    SELECT i.indisvalid AS valid
+      FROM pg_class c
+      JOIN pg_index i ON i.indexrelid = c.oid
+     WHERE c.relname = $1 AND c.relnamespace = current_schema()::regnamespace`,
+  [MP_ANALYSIS_TRGM_INDEX_NAME]);
+  return rows.length ? (rows[0].valid ? 'valid' : 'invalid') : 'missing';
+}
+
+/**
+ * Make sure the row-search trigram index exists and is valid. Returns true
+ * when it does afterwards, false while pg_trgm or the tables are missing (the
+ * caller then leaves its version unrecorded and retries on the next start).
+ * Built CONCURRENTLY on a dedicated client (no statement timeout) because the
+ * rows table may already hold millions of rows; an INVALID leftover from an
+ * interrupted build is dropped and rebuilt. It does not create pg_trgm: the
+ * background index build creates it first (ensureSearchTrigramIndexes).
+ */
+export async function buildMarketplaceAnalysisSearchIndex(pool) {
+  const { rowCount: hasTrgm } = await pool.query(`SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm'`);
+  if (!hasTrgm) return false;
+  const { rows: table } = await pool.query(`SELECT to_regclass('mp_analysis_report_rows') IS NOT NULL AS present`);
+  if (!table[0]?.present) return false;
+  const state = await searchIndexState(pool);
+  if (state === 'valid') return true;
+  const builder = await pool.connect();
+  try {
+    if (state === 'invalid') await builder.query(`DROP INDEX CONCURRENTLY IF EXISTS ${MP_ANALYSIS_TRGM_INDEX_NAME}`);
+    await builder.query(MP_ANALYSIS_TRGM_INDEX.replace('CREATE INDEX IF NOT EXISTS', 'CREATE INDEX CONCURRENTLY IF NOT EXISTS'));
+  } finally {
+    builder.release();
+  }
+  return (await searchIndexState(pool)) === 'valid';
 }
 
 const LIST_COLUMNS = `
@@ -87,36 +129,55 @@ function escapeLike(text) {
  * Insert a report and all its rows in one transaction. Returns
  * { id, duplicateOf } — duplicateOf is set (and nothing written) when the same
  * file was already imported for this marketplace/account/type.
+ *
+ * The duplicate check is the INSERT itself (ON CONFLICT DO NOTHING on
+ * uq_mp_analysis_file), not a SELECT first: two concurrent imports of one
+ * file (a double submit, a retry after the client timeout) both passed a
+ * SELECT, and the second then failed with a raw unique violation (500) once
+ * the first committed. Now the second waits for the first, inserts nothing,
+ * and answers with the committed report's id.
  */
 export async function saveReport(pool, report) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const existing = await client.query(
-      `SELECT id FROM mp_analysis_reports
-        WHERE marketplace = $1 AND seller_account = $2 AND report_type = $3 AND file_sha256 = $4`,
-      [report.marketplace, report.sellerAccount, report.reportType, report.fileSha256],
-    );
-    if (existing.rowCount) {
-      await client.query('ROLLBACK');
-      return { id: Number(existing.rows[0].id), duplicateOf: Number(existing.rows[0].id) };
+    const header = [
+      report.marketplace, report.sellerAccount, report.reportType, report.title, report.sourceFilename,
+      report.fileSha256, JSON.stringify(report.headers), JSON.stringify(report.mapping),
+      JSON.stringify(report.summary), JSON.stringify(report.insights), JSON.stringify(report.actionPlan),
+      report.rows.length, report.summary?.periodStart || null, report.summary?.periodEnd || null,
+      report.notes || null, report.uploadedBy || null,
+    ];
+    let id = null;
+    // Two tries: the conflicting report can be deleted between the INSERT
+    // and the lookup, and then this file is no longer a duplicate.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const inserted = await client.query(
+        `INSERT INTO mp_analysis_reports
+           (marketplace, seller_account, report_type, title, source_filename, file_sha256,
+            headers, mapping, summary, insights, action_plan, row_count, period_start, period_end,
+            notes, uploaded_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,$10::jsonb,$11::jsonb,$12,$13::date,$14::date,$15,$16)
+         ON CONFLICT (marketplace, seller_account, report_type, file_sha256) DO NOTHING
+         RETURNING id`,
+        header,
+      );
+      if (inserted.rowCount) {
+        id = Number(inserted.rows[0].id);
+        break;
+      }
+      const existing = await client.query(
+        `SELECT id FROM mp_analysis_reports
+          WHERE marketplace = $1 AND seller_account = $2 AND report_type = $3 AND file_sha256 = $4`,
+        [report.marketplace, report.sellerAccount, report.reportType, report.fileSha256],
+      );
+      if (existing.rowCount) {
+        await client.query('ROLLBACK');
+        const duplicateOf = Number(existing.rows[0].id);
+        return { id: duplicateOf, duplicateOf };
+      }
     }
-    const { rows } = await client.query(
-      `INSERT INTO mp_analysis_reports
-         (marketplace, seller_account, report_type, title, source_filename, file_sha256,
-          headers, mapping, summary, insights, action_plan, row_count, period_start, period_end,
-          notes, uploaded_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,$10::jsonb,$11::jsonb,$12,$13::date,$14::date,$15,$16)
-       RETURNING id`,
-      [
-        report.marketplace, report.sellerAccount, report.reportType, report.title, report.sourceFilename,
-        report.fileSha256, JSON.stringify(report.headers), JSON.stringify(report.mapping),
-        JSON.stringify(report.summary), JSON.stringify(report.insights), JSON.stringify(report.actionPlan),
-        report.rows.length, report.summary?.periodStart || null, report.summary?.periodEnd || null,
-        report.notes || null, report.uploadedBy || null,
-      ],
-    );
-    const id = Number(rows[0].id);
+    if (id == null) throw new Error('The report could not be stored: its duplicate check kept changing. Please retry.');
     // JSONB rows go through forEachDbBatch (65,535 bind-parameter limit).
     await forEachDbBatch(report.rows, 4, async batch => {
       const values = [];
@@ -140,9 +201,23 @@ export async function saveReport(pool, report) {
   }
 }
 
+// A LIKE '%term%' can use the row-text trigram index only when pg_trgm can
+// take a real trigram from the term, i.e. it holds 3 letters/digits in a row.
+// 'xl' or '42' give none (the index then reads every entry) and 'a-1' only a
+// space-padded one that matches most rows. Such terms search report metadata
+// only, so a short search never scans every stored row of the library.
+export const MIN_ROW_SEARCH_RUN = 3;
+const ROW_SEARCHABLE = new RegExp(`[\\p{L}\\p{N}]{${MIN_ROW_SEARCH_RUN}}`, 'u');
+
+/** True when `q` is specific enough to search inside stored rows. */
+export function canSearchRows(q) {
+  return ROW_SEARCHABLE.test(String(q ?? ''));
+}
+
 /**
- * Search the library. `q` matches title, file name, notes, marketplace and
- * the text of any row (so an order id or SKU finds the reports holding it).
+ * Search the library. `q` matches title, file name, notes, marketplace and,
+ * when canSearchRows(q), the text of any row (so an order id or SKU finds the
+ * reports holding it). `rowSearch` in the result says which one ran.
  */
 export async function listReports(pool, { q = '', marketplace = '', reportType = '', from = '', to = '', limit = 25, offset = 0 } = {}) {
   const where = [];
@@ -151,11 +226,14 @@ export async function listReports(pool, { q = '', marketplace = '', reportType =
   if (reportType) where.push(`r.report_type = $${values.push(reportType)}`);
   if (from) where.push(`COALESCE(r.period_end, r.uploaded_at::date) >= $${values.push(from)}::date`);
   if (to) where.push(`COALESCE(r.period_start, r.uploaded_at::date) <= $${values.push(to)}::date`);
+  const rowSearch = Boolean(q) && canSearchRows(q);
   if (q) {
     const p = `$${values.push(`%${escapeLike(q.toLowerCase())}%`)}`;
+    const rowMatch = rowSearch
+      ? `\n      OR EXISTS (SELECT 1 FROM mp_analysis_report_rows x WHERE x.report_id = r.id AND x.search_text LIKE ${p})`
+      : '';
     where.push(`(LOWER(r.title) LIKE ${p} OR LOWER(COALESCE(r.source_filename, '')) LIKE ${p}
-      OR LOWER(COALESCE(r.notes, '')) LIKE ${p} OR r.marketplace LIKE ${p}
-      OR EXISTS (SELECT 1 FROM mp_analysis_report_rows x WHERE x.report_id = r.id AND x.search_text LIKE ${p}))`);
+      OR LOWER(COALESCE(r.notes, '')) LIKE ${p} OR r.marketplace LIKE ${p}${rowMatch})`);
   }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const countValues = [...values];
@@ -166,7 +244,7 @@ export async function listReports(pool, { q = '', marketplace = '', reportType =
                 ORDER BY r.uploaded_at DESC, r.id DESC LIMIT ${limitParam} OFFSET ${offsetParam}`, values),
     pool.query(`SELECT COUNT(*)::int AS total FROM mp_analysis_reports r ${whereSql}`, countValues),
   ]);
-  return { reports: list.rows.map(withNumericId), total: count.rows[0]?.total ?? 0 };
+  return { reports: list.rows.map(withNumericId), total: count.rows[0]?.total ?? 0, rowSearch };
 }
 
 export async function getReport(pool, id) {
@@ -200,14 +278,21 @@ export async function deleteReport(pool, id) {
   return rowCount > 0;
 }
 
-/** Everything the portfolio overview needs, without the stored rows. */
+/**
+ * The latest report of each marketplace × seller account × report type —
+ * what the portfolio overview compares — without the stored rows. DISTINCT ON
+ * returns one row per group however large the library grows, so a channel
+ * whose latest import is old is never cut off by a row cap. The total for
+ * "Reports on file" is a separate COUNT(*) (distinctMarketplaces).
+ */
 export async function reportsForOverview(pool, { marketplace = '' } = {}) {
   const values = [];
   const where = marketplace ? `WHERE marketplace = $${values.push(marketplace)}` : '';
   const { rows } = await pool.query(
-    `SELECT id, marketplace, report_type, title, summary, insights, uploaded_at
+    `SELECT DISTINCT ON (marketplace, seller_account, report_type)
+            id, marketplace, seller_account, report_type, title, summary, insights, uploaded_at
        FROM mp_analysis_reports ${where}
-      ORDER BY uploaded_at DESC LIMIT 500`,
+      ORDER BY marketplace, seller_account, report_type, uploaded_at DESC, id DESC`,
     values,
   );
   return rows.map(withNumericId);

@@ -1,4 +1,5 @@
 import express from 'express';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -13,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   deleteReport: vi.fn(),
   reportsForOverview: vi.fn(),
   distinctMarketplaces: vi.fn(),
+  // Records the overview call; the real engine still builds the response.
+  buildPortfolioOverview: vi.fn(),
 }));
 
 vi.mock('../db/index.js', async (importOriginal) => ({
@@ -30,8 +33,14 @@ vi.mock('../services/marketplaceAnalysisStore.js', async (importOriginal) => ({
   reportsForOverview: (...a) => mocks.reportsForOverview(...a),
   distinctMarketplaces: (...a) => mocks.distinctMarketplaces(...a),
 }));
+vi.mock('../services/marketplaceAnalysis.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  mocks.buildPortfolioOverview.mockImplementation(actual.buildPortfolioOverview);
+  return { ...actual, buildPortfolioOverview: (...a) => mocks.buildPortfolioOverview(...a) };
+});
 
 const XLSX = createRequire(import.meta.url)('xlsx');
+const { DatabaseUnavailableError } = await import('../db/index.js');
 const { invalidateReportCache } = await import('../services/reportCache.js');
 const { setFeatureReadiness } = await import('../services/featureReadiness.js');
 const { default: router } = await import('../routes/marketplaceAnalysis.js');
@@ -76,6 +85,20 @@ async function importReport(fields, file) {
 }
 
 describe('POST /reports', () => {
+  it('stores header names PostgreSQL can accept when a header contains a NUL', async () => {
+    const nul = String.fromCharCode(0);
+    const csv = `Seller SKU,Qty${nul}Shipped,Sales
+A,1,100
+`;
+    const { status } = await importReport({ marketplace: 'flipkart', reportType: 'sales' }, csvFile(csv));
+    expect(status).toBe(201);
+    const saved = mocks.saveReport.mock.calls[0][1];
+    expect(JSON.stringify(saved.headers)).not.toContain('\u0000');
+    expect(saved.headers.some(h => h.includes(nul))).toBe(false);
+    // The stored row keys are the same cleaned names.
+    expect(Object.keys(saved.rows[0].data)).toEqual(saved.headers);
+  });
+
   it('parses, analyses and stores a report with every row', async () => {
     const csv = [
       'Order Date,Order Item ID,Seller SKU,Quantity,Final Invoice Amount,Returned Units,Return Reason',
@@ -142,6 +165,37 @@ describe('POST /reports', () => {
     expect(status).toBe(500);
     expect(body.error).not.toMatch(/relation/);
   });
+
+  it('stores the SHA-256 of the uploaded bytes, not of the buffer the parse worker emptied', async () => {
+    // Over 64 KB, so multer's buffer owns its whole ArrayBuffer and the parse
+    // really transfers (detaches) it; tiny files are copied and hid the bug.
+    const bigCsv = month => ['Order Date,Order Item ID,Seller SKU,Quantity,Final Invoice Amount',
+      ...Array.from({ length: 3_000 }, (_, i) => `2026-${month}-01,OI-${month}-${i},KURTA-L,1,799`)].join('\n');
+    const march = bigCsv('03');
+    const april = bigCsv('04');
+    expect(Buffer.byteLength(march)).toBeGreaterThan(64 * 1024);
+
+    expect((await importReport({ marketplace: 'flipkart', reportType: 'sales' }, csvFile(march, 'march.csv'))).status).toBe(201);
+    expect((await importReport({ marketplace: 'flipkart', reportType: 'sales' }, csvFile(april, 'april.csv'))).status).toBe(201);
+
+    const [marchHash, aprilHash] = mocks.saveReport.mock.calls.map(call => call[1].fileSha256);
+    const sha256 = text => createHash('sha256').update(Buffer.from(text, 'utf8')).digest('hex');
+    expect(marchHash).toBe(sha256(march));
+    expect(aprilHash).toBe(sha256(april));
+    expect(marchHash).not.toBe(aprilHash);
+    expect(marchHash).not.toBe(sha256(''));
+    // The parse still saw every row.
+    expect(mocks.saveReport.mock.calls[0][1].rows).toHaveLength(3_000);
+  });
+
+  it('keeps a database outage a retryable 503 instead of a generic 500', async () => {
+    mocks.saveReport.mockRejectedValue(new DatabaseUnavailableError(new Error('Connection terminated unexpectedly')));
+    const { status, body } = await importReport({ marketplace: 'flipkart', reportType: 'sales' }, csvFile('SKU\nA'));
+    expect(status).toBe(503);
+    expect(body).toMatchObject({ code: 'DB_UNAVAILABLE' });
+    expect(body.error).toMatch(/database connection is temporarily unavailable/i);
+    expect(body.error).not.toMatch(/terminated/);
+  });
 });
 
 describe('library reads', () => {
@@ -183,6 +237,38 @@ describe('library reads', () => {
     const body = await res.json();
     expect(body.marketplaces[0]).toMatchObject({ marketplace: 'myntra', returnRate: 0.4 });
     expect(body.availableMarketplaces).toEqual([{ marketplace: 'myntra', reports: 1 }]);
+  });
+
+  it('counts every stored report for "Reports on file", not just the latest per marketplace and type', async () => {
+    // reportsForOverview returns only the latest report of each group; the
+    // library holds 640 reports, far past the old 500-row cap.
+    const latest = [
+      { id: 9, marketplace: 'myntra', seller_account: 'default', report_type: 'sales', uploaded_at: '2026-03-01', summary: { totals: { revenue: 1000, quantity: 10 } }, insights: [] },
+    ];
+    mocks.reportsForOverview.mockResolvedValue(latest);
+    mocks.distinctMarketplaces.mockResolvedValue([{ marketplace: 'ajio', reports: 140 }, { marketplace: 'myntra', reports: 500 }]);
+
+    expect((await fetch(`${base}/overview`)).status).toBe(200);
+    expect(mocks.reportsForOverview.mock.calls[0][1]).toEqual({ marketplace: '' });
+    expect(mocks.buildPortfolioOverview).toHaveBeenLastCalledWith(latest, { totalReports: 640 });
+
+    // A marketplace filter counts only that marketplace's reports.
+    expect((await fetch(`${base}/overview?marketplace=Myntra`)).status).toBe(200);
+    expect(mocks.reportsForOverview.mock.calls[1][1]).toEqual({ marketplace: 'myntra' });
+    expect(mocks.buildPortfolioOverview).toHaveBeenLastCalledWith(latest, { totalReports: 500 });
+  });
+
+  it('passes database outages through as 503 on reads so the client retries them', async () => {
+    mocks.getReport.mockRejectedValue(new DatabaseUnavailableError(new Error('ECONNRESET')));
+    const res = await fetch(`${base}/reports/5`);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: 'DB_UNAVAILABLE', error: expect.stringMatching(/temporarily unavailable/i) });
+
+    // Any other 503-class error keeps its status and message too.
+    mocks.listReports.mockRejectedValue(Object.assign(new Error('Too many searches; retry shortly.'), { status: 503, code: 'BUSY' }));
+    const list = await fetch(`${base}/reports?q=kurta`);
+    expect(list.status).toBe(503);
+    expect(await list.json()).toEqual({ error: 'Too many searches; retry shortly.', code: 'BUSY' });
   });
 
   it('describes report types and recognised columns', async () => {

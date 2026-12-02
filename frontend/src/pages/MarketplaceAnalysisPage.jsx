@@ -56,6 +56,19 @@ function errorText(err) {
   return err?.response?.data?.error || err?.message || 'Something went wrong';
 }
 
+// Report ids are positive integers. `?report=` comes from a URL anyone can
+// craft, and URLSearchParams decodes %2F, so a value such as
+// `..%2F..%2Fupload%2Fsku-master` would otherwise resolve to another API
+// endpoint and be sent (GET, then DELETE) with the viewer's token. Anything
+// that is not a canonical positive integer is ignored.
+function parseReportId(value) {
+  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) return null;
+  const id = Number(value);
+  return Number.isSafeInteger(id) ? id : null;
+}
+
+const LIBRARY_PAGE_SIZE = 15;
+
 function readChecklist(id) {
   try {
     return JSON.parse(window.localStorage.getItem(`mpa-actions-${id}`) || '{}');
@@ -200,7 +213,7 @@ function ImportPanel({ meta, onImported, onOpenExisting, onClose }) {
 }
 
 /* ── Library (search + list) ──────────────────────────────────────────────── */
-function Library({ meta, selectedId, onSelect, query, setQuery, marketplace, setMarketplace, reportType, setReportType, from, setFrom, to, setTo, marketplaces, refreshKey }) {
+function Library({ meta, selectedId, onSelect, query, setQuery, marketplace, setMarketplace, reportType, setReportType, from, setFrom, to, setTo, onClearPeriod, onClearFilters, marketplaces, refreshKey }) {
   const [page, setPage] = useState(1);
   const [draft, setDraft] = useState(query);
   useEffect(() => setDraft(query), [query]);
@@ -208,12 +221,29 @@ function Library({ meta, selectedId, onSelect, query, setQuery, marketplace, set
 
   const params = {
     q: query || undefined, marketplace: marketplace || undefined, type: reportType || undefined,
-    from: from || undefined, to: to || undefined, page, pageSize: 15,
+    from: from || undefined, to: to || undefined, page, pageSize: LIBRARY_PAGE_SIZE,
   };
   // refreshKey changes after an import or delete so the list never goes stale.
   const { data, loading, error } = useFetch(() => fetchMpAnalysisReports(params), [query, marketplace, reportType, from, to, page, refreshKey]);
   const reports = data?.reports || [];
-  const pages = Math.max(1, Math.ceil((data?.total || 0) / 15));
+  const pages = Math.max(1, Math.ceil((data?.total || 0) / LIBRARY_PAGE_SIZE));
+  // A delete (here or by someone else, seen on a focus refetch) can shrink the
+  // library under the current page. Move back to the last page that exists
+  // instead of showing an empty list with no pager.
+  useEffect(() => {
+    if (data && page > pages) setPage(pages);
+  }, [data, page, pages]);
+
+  const hasFilters = Boolean(query || marketplace || reportType || from || to);
+  let emptyText = 'No reports imported yet.';
+  if (query && !marketplace && !reportType && !from && !to) emptyText = `No stored report matches "${query}".`;
+  else if (hasFilters) emptyText = 'No reports match these filters.';
+  // A filter from a deep link, or one whose last report was just deleted, has
+  // no option in the loaded list. Without its own option the select would show
+  // "All marketplaces" / "All types" while the filter is still applied, and
+  // choosing that option would fire no change event to clear it.
+  const marketplaceMissing = marketplace && !(marketplaces || []).some(m => m.marketplace === marketplace);
+  const reportTypeMissing = reportType && !(meta?.reportTypes || []).some(t => t.key === reportType);
 
   return (
     <aside className="flex min-w-0 flex-col rounded-xl border border-border bg-surface" aria-label="Report library">
@@ -239,10 +269,12 @@ function Library({ meta, selectedId, onSelect, query, setQuery, marketplace, set
         <div className="grid grid-cols-2 gap-2">
           <select aria-label="Filter by marketplace" value={marketplace} onChange={e => setMarketplace(e.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs text-ink">
             <option value="">All marketplaces</option>
+            {marketplaceMissing && <option value={marketplace}>{titleCase(marketplace)}</option>}
             {(marketplaces || []).map(m => <option key={m.marketplace} value={m.marketplace}>{titleCase(m.marketplace)} ({m.reports})</option>)}
           </select>
           <select aria-label="Filter by report type" value={reportType} onChange={e => setReportType(e.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs text-ink">
             <option value="">All types</option>
+            {reportTypeMissing && <option value={reportType}>{titleCase(reportType)}</option>}
             {(meta?.reportTypes || []).map(t => <option key={t.key} value={t.key}>{t.label}</option>)}
           </select>
           <label className="block">
@@ -255,7 +287,9 @@ function Library({ meta, selectedId, onSelect, query, setQuery, marketplace, set
           </label>
         </div>
         {(from || to) && (
-          <button type="button" onClick={() => { setFrom(''); setTo(''); }} className="text-xs font-medium text-primary hover:underline">Clear period</button>
+          // One URL update for both ends: two separate updates each start from
+          // the same render's params, so the second would put the first back.
+          <button type="button" onClick={onClearPeriod} className="text-xs font-medium text-primary hover:underline">Clear period</button>
         )}
       </div>
 
@@ -263,7 +297,12 @@ function Library({ meta, selectedId, onSelect, query, setQuery, marketplace, set
         {loading && <div className="p-3"><SkeletonTable rows={5} /></div>}
         {error && <p className="p-4 text-sm text-rose-700" role="alert">{errorText(error)}</p>}
         {!loading && !error && reports.length === 0 && (
-          <p className="p-6 text-center text-sm text-secondary">{query ? `No stored report matches "${query}".` : 'No reports imported yet.'}</p>
+          <div className="p-6 text-center">
+            <p className="text-sm text-secondary">{emptyText}</p>
+            {hasFilters && (
+              <button type="button" onClick={onClearFilters} className="mt-2 text-xs font-semibold text-primary hover:underline">Clear filters</button>
+            )}
+          </div>
         )}
         <ul className="divide-y divide-border">
           {reports.map(r => {
@@ -297,7 +336,7 @@ function Library({ meta, selectedId, onSelect, query, setQuery, marketplace, set
         </ul>
       </div>
 
-      {pages > 1 && (
+      {(pages > 1 || page > 1) && (
         <div className="flex items-center justify-between border-t border-border px-3 py-2 text-xs text-secondary">
           <button type="button" disabled={page <= 1} onClick={() => setPage(p => p - 1)} className="rounded px-2 py-1 hover:bg-surface-container-low disabled:opacity-40">Previous</button>
           <span className="tabular-nums">Page {page} of {pages}</span>
@@ -441,6 +480,47 @@ function ReportRows({ id, headers }) {
   );
 }
 
+/**
+ * What a report's counts measure (NO GUESSED VALUES):
+ *   units    true when Units figures are real units (a quantity column)
+ *   returns  'units' | 'lines' | null: what returns counts are, or none
+ *   rate     true when ratios.returnRate is a count-based return rate
+ * The engine says this in `summary.basis` (units: 'quantity' | null; returns:
+ * the source column; returnUnit: 'unit' | 'line'), and that is used whenever
+ * it is there. Summaries stored before `basis` existed are read from the
+ * column mapping, the way that engine counted: one unit per row without a
+ * quantity column, a returns file's quantity column (else rows), and a
+ * refund-over-revenue value ratio in returnRate when no returned-units or
+ * order-status column was mapped.
+ */
+function countBasis(report) {
+  const s = report.summary || {};
+  const t = s.totals || {};
+  const r = s.ratios || {};
+  const isReturnsFile = report.report_type === 'returns';
+  const basis = s.basis;
+  if (basis && typeof basis === 'object') {
+    const returns = basis.returns ? (basis.returnUnit === 'line' ? 'lines' : 'units') : null;
+    // The engine only fills returnRate (overall and per SKU) when returned
+    // and shipped are in the same measure, so a stored rate is honest.
+    return { units: Boolean(basis.units) && !isReturnsFile, returns, rate: returns != null && r.returnRate != null };
+  }
+
+  const mapped = report.mapping || {};
+  const has = key => mapped[key] != null;
+  const units = has('quantity');
+  let returns = null;
+  if (isReturnsFile) returns = units ? 'units' : 'lines';
+  else if (has('returns_qty')) returns = 'units';
+  // Order statuses count the quantity of each returned line, else the line;
+  // with no return status at all there was nothing counted.
+  else if (has('status') && Number(t.returnsQty) > 0) returns = units ? 'units' : 'lines';
+  // A returned-units column over a row count (no quantity column) is not a
+  // rate, and without a returns count returnRate held the refund value ratio.
+  const rate = !isReturnsFile && returns != null && (units || !has('returns_qty')) && r.returnRate != null;
+  return { units: units && !isReturnsFile, returns, rate };
+}
+
 function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
   const { data: report, loading, error, refetch } = useFetch(() => fetchMpAnalysisReport(id), [id]);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -464,12 +544,27 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
   const fieldLabel = key => meta?.fields?.find(f => f.key === key)?.label || key;
   const unmapped = (report.headers || []).filter(h => !Object.values(mapped).includes(h));
   const typeLabel = meta?.reportTypes?.find(x => x.key === report.report_type)?.label || report.report_type;
+  const isReturnsFile = report.report_type === 'returns';
+
+  // NO GUESSED VALUES: every Units figure (KPI, trend bars, Top-SKU column,
+  // category value) needs a quantity column, and a returns count is labelled
+  // by what it counts: returned units, or return lines (one per order line or
+  // row) when the file has no quantity. Without an honest count the figure is
+  // hidden rather than showing a row count under a units label.
+  const basis = countBasis(report);
+  const showUnits = basis.units;
+  const returnsBasis = basis.returns;
+  const returnsLabel = returnsBasis === 'lines' ? 'Return lines' : 'Returned units';
+  const returnsTotal = returnsBasis === 'lines' ? (t.returnsQty ?? s.rows ?? report.row_count) : t.returnsQty;
+  const returnedText = t.returnsQty != null && returnsBasis
+    ? `${numText(t.returnsQty)} ${returnsBasis === 'lines' ? 'order lines' : 'units'} returned`
+    : null;
 
   const kpis = [
     t.revenue ? { title: 'Revenue', value: currencyCompact(t.revenue), sub: t.orders ? `${numText(t.orders)} orders` : null } : null,
-    t.quantity ? { title: 'Units', value: numText(t.quantity), sub: t.skus ? `${numText(t.skus)} SKUs` : null } : null,
-    r.returnRate != null ? { title: 'Return rate', value: pctText(r.returnRate), sub: `${numText(t.returnsQty)} units returned`, color: r.returnRate >= (meta?.thresholds?.returnRateWarning ?? 0.2) ? 'danger' : 'success' } : null,
-    report.report_type === 'returns' ? { title: 'Returns', value: numText(t.returnsQty), sub: `${numText(t.skus)} SKUs` } : null,
+    showUnits && t.quantity ? { title: 'Units', value: numText(t.quantity), sub: t.skus ? `${numText(t.skus)} SKUs` : null } : null,
+    basis.rate ? { title: 'Return rate', value: pctText(r.returnRate), sub: returnedText, color: r.returnRate >= (meta?.thresholds?.returnRateWarning ?? 0.2) ? 'danger' : 'success' } : null,
+    isReturnsFile ? { title: returnsLabel, value: numText(returnsTotal), sub: [t.skus ? `${numText(t.skus)} SKUs` : null, returnsBasis === 'lines' ? 'one per row, no quantity column' : null].filter(Boolean).join(' · ') || null } : null,
     r.feeRate != null ? { title: 'Fee rate', value: pctText(r.feeRate), sub: currencyCompact(t.fees), color: r.feeRate >= (meta?.thresholds?.feeRateWarning ?? 0.3) ? 'danger' : 'primary' } : null,
     r.realisation != null ? { title: 'Realisation', value: pctText(r.realisation), sub: `${currencyCompact(t.settlement)} settled` } : null,
     r.acos != null ? { title: 'ACoS', value: pctText(r.acos), sub: `ROAS ${r.roas ?? '—'} · ${currencyCompact(t.adSpend)} spend`, color: r.acos >= (meta?.thresholds?.acosWarning ?? 0.3) ? 'danger' : 'success' } : null,
@@ -477,10 +572,31 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
     t.stock != null ? { title: 'Stock on hand', value: numText(t.stock), sub: 'units' } : null,
   ].filter(Boolean).slice(0, 6);
 
+  // Trend: the bar is the first metric the file really has; units only with a
+  // quantity column. The line is the returns count, when there is one.
+  let trendBar = null;
+  if (mapped.revenue) trendBar = { key: 'revenue', name: 'Revenue', money: true };
+  else if (showUnits) trendBar = { key: 'quantity', name: 'Units', money: false };
+  else if (mapped.settlement) trendBar = { key: 'settlement', name: 'Settlement', money: true };
+  else if (mapped.ad_spend) trendBar = { key: 'adSpend', name: 'Ad spend', money: true };
+  const trendLine = returnsBasis ? { key: 'returns', name: returnsLabel } : null;
+  const showTrend = (s.trend || []).length > 1 && Boolean(trendBar || trendLine);
+
+  // Per-SKU return % is in the same measure as the overall rate (units, or
+  // order lines when the file has no quantity column).
+  const skuReturnPct = basis.rate;
+  const showTopSkus = (s.topSkus || []).length > 0 && Boolean(mapped.revenue || showUnits || returnsBasis);
+
+  let categoryValue = null;
+  if (mapped.revenue) categoryValue = c => currencyCompact(c.revenue);
+  else if (showUnits) categoryValue = c => `${numText(c.quantity)} units`;
+  else if (returnsBasis) categoryValue = c => `${numText(c.returns)} ${returnsBasis === 'lines' ? 'return lines' : 'returned'}`;
+
   async function doDelete() {
     setDeleting(true); setDeleteError(null);
     try {
-      await deleteMpAnalysisReport(id);
+      // The id the server returned for the report on screen, never the URL text.
+      await deleteMpAnalysisReport(report.id);
       setConfirmDelete(false);
       onDeleted();
     } catch (err) {
@@ -541,7 +657,7 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
         <ActionPlan plan={report.action_plan} storageId={report.id} />
       </section>
 
-      {(s.trend || []).length > 1 && (
+      {showTrend && (
         <section className="rounded-xl border border-border bg-surface p-4">
           <SectionTitle aside={<span className="text-body-sm text-outline">By {s.granularity === 'day' ? 'day' : 'month'}</span>}>Trend</SectionTitle>
           <div className="h-64">
@@ -549,11 +665,11 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
               <ComposedChart data={s.trend} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
                 <CartesianGrid {...GRID_PROPS} />
                 <XAxis dataKey="period" tick={AXIS_TICK} tickLine={false} axisLine={false} minTickGap={16} />
-                <YAxis yAxisId="left" tick={AXIS_TICK} tickLine={false} axisLine={false} width={64} tickFormatter={v => (mapped.revenue ? currencyCompact(v) : numText(v))} />
-                <YAxis yAxisId="right" orientation="right" tick={AXIS_TICK} tickLine={false} axisLine={false} width={40} />
-                <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v, name) => (name === 'Revenue' ? currencyCompact(v) : numText(v))} />
-                <Bar yAxisId="left" dataKey={mapped.revenue ? 'revenue' : 'quantity'} name={mapped.revenue ? 'Revenue' : 'Units'} fill="#902A4A" radius={[3, 3, 0, 0]} maxBarSize={36} />
-                <Line yAxisId="right" type="monotone" dataKey="returns" name="Returned units" stroke="#D97706" strokeWidth={2} dot={false} />
+                <YAxis yAxisId="left" tick={AXIS_TICK} tickLine={false} axisLine={false} width={64} tickFormatter={v => (trendBar?.money ? currencyCompact(v) : numText(v))} />
+                {trendBar && trendLine && <YAxis yAxisId="right" orientation="right" tick={AXIS_TICK} tickLine={false} axisLine={false} width={40} />}
+                <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v, name) => (trendBar?.money && name === trendBar.name ? currencyCompact(v) : numText(v))} />
+                {trendBar && <Bar yAxisId="left" dataKey={trendBar.key} name={trendBar.name} fill="#902A4A" radius={[3, 3, 0, 0]} maxBarSize={36} />}
+                {trendLine && <Line yAxisId={trendBar ? 'right' : 'left'} type="monotone" dataKey={trendLine.key} name={trendLine.name} stroke="#D97706" strokeWidth={2} dot={false} />}
               </ComposedChart>
             </ResponsiveContainer>
           </div>
@@ -561,7 +677,7 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
       )}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        {(s.topSkus || []).length > 0 && (
+        {showTopSkus && (
           <section className="min-w-0 rounded-xl border border-border bg-surface">
             <div className="p-4 pb-0"><SectionTitle>Top SKUs</SectionTitle></div>
             <div className="max-h-[24rem] overflow-auto">
@@ -571,9 +687,9 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
                     <th scope="col">SKU</th>
                     {mapped.revenue && <th scope="col" className="text-right">Revenue</th>}
                     {mapped.revenue && <th scope="col" className="text-right">Share</th>}
-                    {report.report_type !== 'returns' && <th scope="col" className="text-right">Units</th>}
-                    <th scope="col" className="text-right">Returns</th>
-                    {r.returnRate != null && <th scope="col" className="text-right">Return %</th>}
+                    {showUnits && <th scope="col" className="text-right">Units</th>}
+                    {returnsBasis && <th scope="col" className="text-right">{returnsBasis === 'lines' ? 'Return lines' : 'Returns'}</th>}
+                    {skuReturnPct && <th scope="col" className="text-right" title={returnsBasis === 'lines' ? 'Share of order lines returned (no quantity column)' : 'Share of units returned'}>Return %</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -585,9 +701,9 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
                       </td>
                       {mapped.revenue && <td className="cell-amount">{currencyCompact(k.revenue)}</td>}
                       {mapped.revenue && <td className="cell-amount text-secondary">{pctText(k.share)}</td>}
-                      {report.report_type !== 'returns' && <td className="cell-amount">{numText(k.quantity)}</td>}
-                      <td className="cell-amount">{numText(k.returns)}</td>
-                      {r.returnRate != null && (
+                      {showUnits && <td className="cell-amount">{numText(k.quantity)}</td>}
+                      {returnsBasis && <td className="cell-amount">{numText(k.returns)}</td>}
+                      {skuReturnPct && (
                         <td className={`cell-amount ${k.returnRate >= (meta?.thresholds?.skuReturnRate ?? 0.35) ? 'font-semibold text-rose-700' : ''}`}>{pctText(k.returnRate)}</td>
                       )}
                     </tr>
@@ -614,14 +730,14 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
               </ul>
             </section>
           )}
-          {(s.categories || []).length > 0 && (
+          {(s.categories || []).length > 0 && categoryValue && (
             <section className="rounded-xl border border-border bg-surface p-4">
               <SectionTitle>Categories</SectionTitle>
               <ul className="divide-y divide-border">
                 {s.categories.slice(0, 8).map(c => (
                   <li key={c.category} className="flex justify-between gap-2 py-1.5 text-sm">
                     <span className="min-w-0 truncate text-ink" title={c.category}>{c.category}</span>
-                    <span className="tabular-nums text-secondary">{mapped.revenue ? currencyCompact(c.revenue) : numText(c.quantity)}</span>
+                    <span className="tabular-nums text-secondary">{categoryValue(c)}</span>
                   </li>
                 ))}
               </ul>
@@ -664,10 +780,23 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
 }
 
 /* ── Portfolio overview ───────────────────────────────────────────────────── */
-function Overview({ marketplace, onImport, canImport, meta }) {
+function Overview({ marketplace, onImport, onClearFilters, canImport, meta }) {
   const { data, loading, error } = useFetch(() => fetchMpAnalysisOverview(marketplace), [marketplace]);
   if (loading) return <div className="space-y-4"><SkeletonKpiGrid count={3} /><SkeletonTable rows={5} /></div>;
   if (error) return <p className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700" role="alert">{errorText(error)}</p>;
+
+  // A marketplace filter with nothing on file is not an empty library: say so
+  // and offer the way out, and keep the first-run screen for a real empty one.
+  if (!data?.reportCount && marketplace) {
+    return (
+      <div className="rounded-xl border border-dashed border-border bg-surface p-8 text-center">
+        <span className="material-symbols-outlined text-[32px] text-outline" aria-hidden="true">filter_alt_off</span>
+        <h2 className="mt-2 font-display text-headline-md text-ink">No reports match these filters.</h2>
+        <p className="mx-auto mt-1 max-w-xl text-sm text-secondary">No stored report is from {titleCase(marketplace)}.</p>
+        <button type="button" onClick={onClearFilters} className="mt-5 rounded-lg border border-border px-4 py-2 text-sm font-semibold text-ink hover:bg-surface-container-low">Clear filters</button>
+      </div>
+    );
+  }
 
   if (!data?.reportCount) {
     return (
@@ -751,7 +880,7 @@ export default function MarketplaceAnalysisPage() {
   const canImport = hasRole(user?.role, OPS_ROLES);
   const canDelete = user?.role === 'admin';
   const [searchParams, setSearchParams] = useSearchParams();
-  const selectedId = searchParams.get('report') || '';
+  const selectedId = parseReportId(searchParams.get('report'));
   const query = searchParams.get('q') || '';
   const marketplace = searchParams.get('mp') || '';
   const reportType = searchParams.get('type') || '';
@@ -764,15 +893,45 @@ export default function MarketplaceAnalysisPage() {
   const { data: meta } = useFetch(() => fetchMpAnalysisMeta(), []);
   const { data: overviewMeta, refetch: refetchMarketplaces } = useFetch(() => fetchMpAnalysisOverview(''), []);
 
-  const setParam = useCallback((key, value) => {
-    setSearchParams(prev => {
-      const next = new URLSearchParams(prev);
-      if (value) next.set(key, String(value)); else next.delete(key);
+  // react-router 6 hands a functional updater the params of the render that
+  // created that `setSearchParams`, not the live URL. A callback that outlives
+  // its render (an import resolving 40 s later) or two updates in one handler
+  // would rebuild the URL from a stale snapshot and drop the user's newer
+  // changes. So the newest params and setter live in refs, every change is
+  // applied on top of the newest params, and the ref is advanced at once so a
+  // second update in the same tick builds on the first.
+  const paramsRef = useRef(searchParams);
+  const seenParamsRef = useRef(searchParams);
+  if (seenParamsRef.current !== searchParams) {
+    // The URL changed (navigation committed, or Back/Forward): adopt it.
+    seenParamsRef.current = searchParams;
+    paramsRef.current = searchParams;
+  }
+  const setSearchParamsRef = useRef(setSearchParams);
+  setSearchParamsRef.current = setSearchParams;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  const setParams = useCallback(changes => {
+    // An import that finishes after the user left the page must not pull them back.
+    if (!mountedRef.current) return;
+    setSearchParamsRef.current(() => {
+      const next = new URLSearchParams(paramsRef.current);
+      for (const [key, value] of Object.entries(changes)) {
+        if (value) next.set(key, String(value)); else next.delete(key);
+      }
+      paramsRef.current = next;
       return next;
-    }, { replace: key !== 'report' });
-  }, [setSearchParams]);
+    }, { replace: !('report' in changes) });
+  }, []);
+  const setParam = useCallback((key, value) => setParams({ [key]: value }), [setParams]);
 
   const select = useCallback(id => setParam('report', id), [setParam]);
+  const clearPeriod = useCallback(() => setParams({ from: '', to: '' }), [setParams]);
+  const clearFilters = useCallback(() => setParams({ q: '', mp: '', type: '', from: '', to: '' }), [setParams]);
   const marketplaces = useMemo(() => overviewMeta?.availableMarketplaces || [], [overviewMeta]);
 
   return (
@@ -828,6 +987,8 @@ export default function MarketplaceAnalysisPage() {
           setFrom={v => setParam('from', v)}
           to={to}
           setTo={v => setParam('to', v)}
+          onClearPeriod={clearPeriod}
+          onClearFilters={clearFilters}
           marketplaces={marketplaces}
           refreshKey={libraryVersion}
         />
@@ -842,7 +1003,7 @@ export default function MarketplaceAnalysisPage() {
               onDeleted={() => { setNotice('Report deleted.'); refetchMarketplaces(); setLibraryVersion(v => v + 1); select(''); }}
             />
           ) : (
-            <Overview marketplace={marketplace} meta={meta} canImport={canImport} onImport={() => setShowImport(true)} />
+            <Overview marketplace={marketplace} meta={meta} canImport={canImport} onImport={() => setShowImport(true)} onClearFilters={clearFilters} />
           )}
         </section>
       </div>

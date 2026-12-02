@@ -28,6 +28,7 @@ import {
   buildPortfolioOverview,
   detectMapping,
   prepareStoredRows,
+  storedHeaders,
 } from '../services/marketplaceAnalysis.js';
 import {
   MP_ANALYSIS_FEATURE,
@@ -41,6 +42,7 @@ import {
 } from '../services/marketplaceAnalysisStore.js';
 import { reportCacheMiddleware } from '../services/reportCache.js';
 import { requireFeatureReady } from '../services/featureReadiness.js';
+import { publicApiError } from '../utils/apiError.js';
 import { pagination } from '../utils/requestParams.js';
 import { sanitizeUploadFileName, spreadsheetFileFilter } from '../utils/uploadSecurity.js';
 
@@ -53,7 +55,9 @@ const upload = multer({
 });
 // `raw: true` keeps CSV cells as exact text (dates are then read day-first by
 // utils/dateNormalizer.js instead of SheetJS guessing month-first). XLSX date
-// cells still arrive as Date objects.
+// cells still arrive as Date objects. `transfer: true` moves the upload's
+// memory into the parse worker: req.file.buffer is empty (detached) once
+// parseSpreadsheet starts, so anything that needs the bytes reads them first.
 const SHEET_OPTIONS = { read: { cellDates: true, raw: true }, sheets: 0, json: { defval: '' }, transfer: true };
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -62,6 +66,16 @@ function badRequest(message) {
 }
 
 function sendError(res, err, label) {
+  // A dropped database connection / pool timeout keeps its 503 and
+  // DB_UNAVAILABLE code: frontend/src/api/client.js retries safe reads on
+  // exactly that signal, as it does for every other page.
+  if (err?.code === 'DB_UNAVAILABLE') {
+    const { status, body } = publicApiError(err);
+    return res.status(status).json(body);
+  }
+  if (err?.status === 503) {
+    return res.status(503).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
   const status = [400, 404, 409, 413].includes(err.status) ? err.status : 500;
   if (status === 500) console.error(`[mp-analysis] ${label} failed:`, err.message);
   return res.status(status).json({ error: status === 500 ? 'The request could not be completed. Please retry.' : err.message });
@@ -126,7 +140,13 @@ router.get('/overview', async (req, res) => {
       reportsForOverview(pool, { marketplace }),
       distinctMarketplaces(pool),
     ]);
-    return res.json({ ...buildPortfolioOverview(reports), availableMarketplaces: marketplaces });
+    // reportsForOverview holds only the latest report of each marketplace ×
+    // account × type, so "Reports on file" comes from distinctMarketplaces'
+    // COUNT(*) over the whole library (scoped like the reports themselves).
+    const totalReports = marketplaces
+      .filter(m => !marketplace || m.marketplace === marketplace)
+      .reduce((sum, m) => sum + Number(m.reports || 0), 0);
+    return res.json({ ...buildPortfolioOverview(reports, { totalReports }), availableMarketplaces: marketplaces });
   } catch (err) {
     return sendError(res, err, 'overview');
   }
@@ -192,6 +212,10 @@ router.post('/reports', upload.single('file'), async (req, res) => {
     const title = cleanText(req.body?.title, 160) || sourceFilename || `${marketplace} ${REPORT_TYPES[reportType]}`;
     const notes = cleanText(req.body?.notes, 1000);
 
+    // Hash before parsing: the parse transfers (empties) req.file.buffer, and
+    // a hash taken afterwards is sha256('') for every file, so each later
+    // import of the same marketplace/account/type was refused as a duplicate.
+    const fileSha256 = crypto.createHash('sha256').update(req.file.buffer).digest('hex');
     const workbook = await parseSpreadsheet(req.file.buffer, SHEET_OPTIONS);
     const rows = workbook.Sheets[workbook.SheetNames[0]] ?? [];
     if (!rows.length) throw badRequest('The first sheet has no data rows.');
@@ -202,10 +226,11 @@ router.post('/reports', upload.single('file'), async (req, res) => {
 
     const mapping = detectMapping(headers);
     const { summary, insights, actionPlan } = analyzeReport({ rows, mapping, reportType, marketplace });
-    const fileSha256 = crypto.createHash('sha256').update(req.file.buffer).digest('hex');
     const saved = await saveReport(getPool(), {
       marketplace, sellerAccount, reportType, title, sourceFilename, fileSha256, notes,
-      headers, mapping, summary, insights, actionPlan,
+      // Cleaned names (no NUL / lone surrogates): the headers JSONB must match
+      // the keys of every stored row, and one bad header would fail the insert.
+      headers: storedHeaders(headers), mapping, summary, insights, actionPlan,
       rows: prepareStoredRows(rows, headers),
       uploadedBy: req.user?.email || null,
     });

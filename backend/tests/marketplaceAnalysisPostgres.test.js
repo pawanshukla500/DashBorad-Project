@@ -3,7 +3,9 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { analyzeReport, detectMapping, prepareStoredRows } from '../services/marketplaceAnalysis.js';
 import {
+  MP_ANALYSIS_TRGM_INDEX_NAME,
   applyMarketplaceAnalysisSchema,
+  buildMarketplaceAnalysisSearchIndex,
   deleteReport,
   getReport,
   getReportRows,
@@ -99,6 +101,11 @@ describe.skipIf(!url)('Marketplace Analysis store on real PostgreSQL', () => {
     // LIKE wildcards in the query are literal.
     expect((await listReports(scoped, { q: '100%' })).total).toBe(0);
     expect((await listReports(scoped, { q: 'monsoon' })).total).toBe(1);
+    // A term too short for the trigram index ('99' is only in row text, as
+    // OI-99…) searches metadata only instead of scanning every stored row.
+    const short = await listReports(scoped, { q: '99' });
+    expect(short).toMatchObject({ total: 0, rowSearch: false });
+    expect((await listReports(scoped, { q: 'sa' })).total).toBe(1); // "March sales"
     expect((await listReports(scoped, { marketplace: 'myntra' })).total).toBe(0);
     expect((await listReports(scoped, { from: '2026-04-01' })).total).toBe(0);
     expect((await listReports(scoped, { from: '2026-03-15', to: '2026-03-20' })).total).toBe(1);
@@ -111,6 +118,7 @@ describe.skipIf(!url)('Marketplace Analysis store on real PostgreSQL', () => {
     const overview = await reportsForOverview(scoped);
     expect(overview).toHaveLength(1);
     expect(overview[0].id).toBe(saved.id);
+    expect(overview[0].seller_account).toBe('default');
     expect(overview[0]).not.toHaveProperty('rows');
   });
 
@@ -132,5 +140,84 @@ describe.skipIf(!url)('Marketplace Analysis store on real PostgreSQL', () => {
 
   it('rejects an unknown report type at the database', async () => {
     await expect(saveReport(scoped, report({ reportType: 'bogus', fileSha256: 'c'.repeat(64) }))).rejects.toThrow(/check constraint/i);
+  });
+
+  it('answers a concurrent import of the same file with the committed report id', async () => {
+    const sha = 'd'.repeat(64);
+    const pending = report({ marketplace: 'meesho', fileSha256: sha });
+    // A first import of the file is still open (uncommitted) ...
+    const first = await scoped.connect();
+    let firstId;
+    let second;
+    let committed = false;
+    try {
+      await first.query('BEGIN');
+      const { rows } = await first.query(
+        `INSERT INTO mp_analysis_reports (marketplace, seller_account, report_type, title, file_sha256)
+         VALUES ('meesho', 'default', 'sales', 'First import', $1) RETURNING id`,
+        [sha],
+      );
+      firstId = Number(rows[0].id);
+      // ... when the same file is imported again: it waits on the unique index.
+      second = saveReport(scoped, pending);
+      second.catch(() => {}); // asserted below; never an unhandled rejection
+      for (let i = 0; i < 50; i++) {
+        const { rowCount } = await pool.query(
+          `SELECT 1 FROM pg_stat_activity
+            WHERE wait_event_type = 'Lock' AND query LIKE '%INSERT INTO mp_analysis_reports%'`,
+        );
+        if (rowCount) break;
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      await first.query('COMMIT');
+      committed = true;
+    } finally {
+      if (!committed) await first.query('ROLLBACK').catch(() => {});
+      first.release();
+    }
+    // Not a unique-violation error: a 409 with the committed report's id.
+    expect(await second).toEqual({ id: firstId, duplicateOf: firstId });
+    const { rows } = await scoped.query(
+      'SELECT COUNT(*)::int AS n FROM mp_analysis_reports WHERE file_sha256 = $1', [sha],
+    );
+    expect(rows[0].n).toBe(1);
+  });
+
+  it('gives the overview the latest report of each marketplace, account and type', async () => {
+    const march = await saveReport(scoped, report({ marketplace: 'ajio', title: 'AJIO March', fileSha256: 'e'.repeat(64), rows: [] }));
+    const april = await saveReport(scoped, report({ marketplace: 'ajio', title: 'AJIO April', fileSha256: 'f'.repeat(64), rows: [] }));
+    const ej = await saveReport(scoped, report({ marketplace: 'ajio', sellerAccount: 'ej', fileSha256: 'e'.repeat(64), rows: [] }));
+    expect(march.duplicateOf).toBeNull();
+
+    const latest = await reportsForOverview(scoped, { marketplace: 'ajio' });
+    expect(latest.map(r => [r.seller_account, r.report_type, r.id])).toEqual([
+      ['default', 'sales', april.id],
+      ['ej', 'sales', ej.id],
+    ]);
+  });
+
+  it('builds the row-search trigram index when pg_trgm appears after the table migration', async ({ skip }) => {
+    const indexState = async () => (await scoped.query(
+      `SELECT i.indisvalid AS valid FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid
+        WHERE c.relname = $1 AND c.relnamespace = current_schema()::regnamespace`,
+      [MP_ANALYSIS_TRGM_INDEX_NAME],
+    )).rows;
+    const { rowCount: hadTrgm } = await pool.query(`SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm'`);
+    if (!hadTrgm) {
+      // The migration in beforeAll ran without pg_trgm and skipped the index.
+      expect(await indexState()).toEqual([]);
+      // pg_trgm arrives later; installed into this test's schema so its
+      // operator classes resolve here and DROP SCHEMA ... CASCADE removes it.
+      try {
+        await pool.query(`CREATE EXTENSION pg_trgm SCHEMA ${schema}`);
+      } catch {
+        skip();
+        return;
+      }
+    }
+    expect(await buildMarketplaceAnalysisSearchIndex(scoped)).toBe(true);
+    expect(await indexState()).toEqual([{ valid: true }]);
+    // Idempotent: a valid index is left alone.
+    expect(await buildMarketplaceAnalysisSearchIndex(scoped)).toBe(true);
   });
 });
