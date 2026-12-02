@@ -61,7 +61,10 @@ store its `headers` list through the same function.
 Columns are recognised by exact header aliases after lower-casing and stripping
 punctuation (`FIELD_ALIASES`; the page lists them under **Recognised columns**).
 A metric whose column is missing is not computed. In that case the report shows
-a "Some analysis was skipped" note instead of a guessed value.
+a "Some analysis was skipped" note instead of a guessed value. When every
+column is recognised, the notes on rows or figures the rules leave out
+(withdrawn returns, placeholder dates, a month with no rows, line-level IDs)
+come under "How this file was read", with no advice to rename a column.
 
 - **Units** come only from a quantity column (`units sold`, `units ordered`,
   `quantity purchased`, `qty`, …). Without one, `totals.quantity` is `null`,
@@ -72,19 +75,34 @@ a "Some analysis was skipped" note instead of a guessed value.
   cancelled/rejected" counts as a sale. Without a quantity column, status
   returns are counted in order lines and the insight says so. A returns file
   counts its returned-units column, then its quantity column, then one per row
-  (`basis.returns = 'rows'`).
+  (`basis.returns = 'rows'`). It reads its return status before the order
+  status: a row whose return was cancelled or rejected, or whose pick-up was
+  cancelled, never came back, so it is left out of every figure and counted in
+  `totals.withdrawnReturns` (the note says how many). A plain "Cancelled" is a
+  withdrawn return only in a return-status column: in an order, item or plain
+  status column it is an RTO or a cancelled order whose goods came back, so it
+  still counts.
+- **Orders** (`totals.orders`, `ratios.avgOrderValue`) count distinct
+  order-level IDs. "Order Item ID", "Order Line ID" and "Sub Order No" number
+  lines: a file with both uses its Order ID, and a file with only a line ID
+  gets no order count (the note says why).
 - **Refund rate** (`ratios.refundRate`) is refunded value ÷ sales value. It is
-  reported in its own words, never as a unit return rate.
+  reported in its own words, never as a unit return rate, and the note says
+  why there is no unit rate: no returned-units or status column, a status
+  column with no return status, or returned units without units sold.
 - **Fees and refunds** are summed with their signs, so a fee reversal on an RTO
   nets off. The total is then oriented by its sign. They are never `abs()`-ed
   per row.
 - **Dates.** The date column follows the report type: Return Date for returns
   and Settlement/Payment Date for settlement, before the generic Order Date.
   A text d/m/y column is settled once: a value whose day or month part is above
-  12 fixes the order for the whole column. When no value settles it, or when
-  values disagree, those dates are left unread and the note says why. "Mar 2026"
+  12 fixes the order for the whole column (also with a time after a comma, as
+  in "3/4/2026, 10:00:00 AM"). When no value settles it, or when values
+  disagree, those dates are left unread and the note says why. "Mar 2026"
   / "2026-03" cells are whole months. Bare numbers in a "Month"/"Day" column are
-  not dates.
+  not dates. A date up to 1970-01-05 is Myntra's placeholder for no date (the
+  rule in `myntraUpload.js`): the row is left out of the period and trend, and
+  the note counts it.
 - **Stock** is each SKU's latest dated snapshot, not the sum of snapshots.
 
 | Insight | Fires when | Recommendation |
@@ -94,7 +112,7 @@ a "Some analysis was skipped" note instead of a guessed value.
 | Return hotspots | a SKU with ≥ 5 shipped units returns ≥ 35% | per-SKU listing and QC review |
 | Dominant reason | one reason ≥ 30% of ≥ 10 returns | size / quality / image fix chosen from the reason text |
 | Concentration | top 5 SKUs ≥ 60% of revenue | protect hero stock, grow the next tier |
-| Trend | two latest complete periods: ≤ −15% / ≥ +20%. Monthly: the latest month is never compared, and the first counts only if the file starts on the 1st. Short files (≤ 62 days): the 7 days before the latest day vs the 7 before those | investigate drops / feed growth |
+| Trend | two latest complete periods: ≤ −15% / ≥ +20%. Monthly: the two calendar months before the latest one. The latest month is never compared, the first counts only if the file starts on the 1st, and a month with no rows is not compared (it may be missing from the export; the note names it). Short files (≤ 62 days): the 7 days before the latest day vs the 7 before those | investigate drops / feed growth |
 | Returns trend | returns files: returned units up ≥ 20% between complete periods | find the SKUs/reasons that grew |
 | Fee burden | fees ≥ 30% of revenue (critical ≥ 40%) | rate audit, re-price low-margin SKUs |
 | Realisation | settled < 65% of sales value | chase outstanding, dispute clawbacks |

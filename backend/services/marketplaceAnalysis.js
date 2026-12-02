@@ -110,8 +110,8 @@ export const FIELD_ALIASES = {
   date: ['order date', 'order created date', 'order created on', 'ordered on', 'purchase date', 'invoice date',
     'transaction date', 'posted date', 'payment date', 'settlement date', 'return date', 'return created date',
     'created on', 'created at', 'date', 'day', 'month'],
-  order_id: ['order item id', 'order line id', 'sub order no', 'suborder no', 'order id', 'amazon order id',
-    'order number', 'order no', 'store order id'],
+  order_id: ['order id', 'amazon order id', 'order number', 'order no', 'store order id', 'order item id',
+    'order line id', 'sub order no', 'suborder no'],
   sku: ['vb export sku', 'seller sku code', 'seller sku', 'merchant sku', 'msku', 'sku code', 'sku id', 'sku',
     'style id', 'fsn', 'asin', 'product id', 'item id'],
   product: ['product title', 'product name', 'item name', 'style name', 'title', 'product', 'description'],
@@ -148,6 +148,10 @@ export const DATE_PREFERENCE = {
   settlement: ['settlement date', 'payment date', 'deposit date', 'posted date', 'transaction date'],
 };
 
+// Order ID aliases that number order lines, not orders. A file with one of
+// these and no order-level ID has no order count (see analyzeReport).
+const ORDER_LINE_ALIASES = new Set(['order item id', 'order line id', 'sub order no', 'suborder no']);
+
 export const FIELD_LABELS = {
   date: 'Date', order_id: 'Order ID', sku: 'SKU', product: 'Product', category: 'Category',
   quantity: 'Units', revenue: 'Revenue', returns_qty: 'Returned units', refund: 'Refund',
@@ -163,8 +167,11 @@ const FIELD_ORDER = ['order_id', 'sku', 'product', 'category', 'ad_sales', 'ad_s
   'state', 'date'];
 
 function aliasesFor(field, reportType) {
-  const preferred = field === 'date' ? DATE_PREFERENCE[reportType] : null;
-  return preferred ? [...preferred, ...FIELD_ALIASES.date] : FIELD_ALIASES[field];
+  const preferred = field === 'date' ? DATE_PREFERENCE[reportType]
+    // A returns file's return status says whether the goods came back; the
+    // original order status does not.
+    : field === 'status' && reportType === 'returns' ? ['return status'] : null;
+  return preferred ? [...preferred, ...FIELD_ALIASES[field]] : FIELD_ALIASES[field];
 }
 
 /**
@@ -298,14 +305,19 @@ export function prepareStoredRows(rows, headers, mapping = detectMapping(headers
 
 // ---------------------------------------------------------------- dates
 
-// d/m/y or m/d/y text such as "03/04/2026" or "3-4-26", optionally with a time.
-const NUMERIC_DATE = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})(?:[\sT].*)?$/;
+// d/m/y or m/d/y text such as "03/04/2026" or "3-4-26", optionally with a time
+// (also after a comma: "3/4/2026, 10:00:00 AM" is how en-US writes it).
+const NUMERIC_DATE = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})(?:,?[\sT].*)?$/;
 // A whole calendar month: "Mar 2026", "March-2026", "2026-03", "03/2026".
 const MONTH_NAME_YEAR = /^([A-Za-z]{3,9})\.?[\s\-'/,]+(\d{4})$/;
 const YEAR_MONTH = /^(\d{4})-(\d{1,2})$/;
 const MONTH_YEAR = /^(\d{1,2})[-/](\d{4})$/;
 const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september',
   'october', 'november', 'december'];
+// Myntra fills a missing date with the 1-Jan-1970 epoch: a date up to
+// 1970-01-05 means "no date" (the rule in routes/myntraUpload.js).
+const PLACEHOLDER_DATE_MAX = '1970-01-05';
+const PLACEHOLDER = { date: null, placeholder: true };
 
 function monthIndex(token) {
   const t = token.toLowerCase();
@@ -346,6 +358,7 @@ function safeDate(value, hint) {
  * value (or with both orders) has its d/m/y values left unread and reported,
  * because either order would be a guess. Month-level cells ("Mar 2026") are
  * the 1st of that month; bare numbers in a "Month"/"Day" column are not dates.
+ * A 1970 placeholder reads as PLACEHOLDER (no date, counted by the caller).
  *
  * Cells are read as the text that is stored (cleanStoredText), so a date with
  * a stray NUL reads the same as the row the library shows. Issue samples go
@@ -382,8 +395,9 @@ function dateReader(rows, key, header) {
   if (dayFirst && monthFirst) issue = { kind: 'mixed', samples: [sample(dayFirst), sample(monthFirst)] };
   else if (!order && ambiguous) issue = { kind: 'ambiguous', samples: [sample(ambiguous)] };
 
-  const day = date => (date ? { date, month: false } : null);
-  const month = date => (date ? { date, month: true } : null);
+  const found = (date, isMonth) => (!date ? null : date <= PLACEHOLDER_DATE_MAX ? PLACEHOLDER : { date, month: isMonth });
+  const day = date => found(date, false);
+  const month = date => found(date, true);
   const read = row => {
     const value = row[key];
     if (value == null || value === '') return null;
@@ -407,15 +421,16 @@ function dateReader(rows, key, header) {
 // ---------------------------------------------------------------- statuses
 
 // A cancelled order never shipped: it is neither a return nor part of the
-// return-rate base. "Return Cancelled" / "Return Rejected" means the customer
-// kept the item, so the row stays a sale.
+// return-rate base. "Return Cancelled" / "Return Rejected" ('undone') means
+// the customer kept the item: a sale in a sales file, and in a returns file
+// (with a cancelled pick-up) a request whose goods never came back.
 const RETURN_WORD = /return|(?:^|[^a-z])rto(?:[^a-z]|$)|refund/i;
 const RETURN_UNDONE = /(?:return|rto|refund)[a-z]*[\s_-]*(?:request[a-z]*[\s_-]*)?(?:cancel|reject|declin|denied|withdrawn)|(?:cancel|reject|declin|withdrawn)[a-z]*[\s_-]*(?:the[\s_-]*)?(?:return|rto|refund)/i;
 const CANCEL_WORD = /cancel/i;
 
 function classifyStatus(status) {
   if (!status) return null;
-  if (RETURN_UNDONE.test(status)) return 'sale';
+  if (RETURN_UNDONE.test(status)) return 'undone';
   if (RETURN_WORD.test(status)) return 'return';
   if (CANCEL_WORD.test(status)) return 'cancel';
   return 'sale';
@@ -448,23 +463,30 @@ function daysBetween(a, b) {
 
 /**
  * The two most recent complete periods of `metric`, or null.
- * Monthly: the latest month is never compared (it may still be filling) and
- * the first month counts only when the file starts on its 1st, so a partial
- * first month does not read as growth. Daily (short files): the 7 days before
- * the latest day against the 7 before those, because single days swing with
- * the weekday.
+ * Monthly: the two calendar months before the latest one. The latest month is
+ * never compared (it may still be filling) and the first month counts only
+ * when the file starts on its 1st, so a partial first month does not read as
+ * growth. A compared month with no rows is unknown, not zero (the export may
+ * lack it), so it returns { gaps } instead of a comparison. Daily (short
+ * files): the 7 days before the latest day against the 7 before those,
+ * because single days swing with the weekday.
  */
 function comparePeriods({ trend, byDay, granularity, minDate, maxDate, monthLevel, metric }) {
   if (!minDate || !maxDate) return null;
   if (granularity === 'month') {
-    let periods = trend.slice(0, -1);
-    if (periods.length && !monthLevel && !minDate.endsWith('-01')) periods = periods.slice(1);
-    if (periods.length < 2) return null;
-    const [prev, last] = periods.slice(-2);
+    const latest = trend[trend.length - 1].period;
+    const monthBefore = period => addDays(`${period}-01`, -1).slice(0, 7);
+    const last = monthBefore(latest);
+    const prev = monthBefore(last);
+    const firstMonth = minDate.slice(0, 7);
+    if (prev < firstMonth || (prev === firstMonth && !monthLevel && !minDate.endsWith('-01'))) return null;
+    const byPeriod = new Map(trend.map(p => [p.period, p]));
+    const gaps = [prev, last].filter(period => !byPeriod.has(period));
+    if (gaps.length) return { gaps };
     return {
-      prev: { period: prev.period, value: prev[metric] ?? 0 },
-      last: { period: last.period, value: last[metric] ?? 0 },
-      latestNote: `The latest period (${trend[trend.length - 1].period}) may still be incomplete and is not compared.`,
+      prev: { period: prev, value: byPeriod.get(prev)[metric] ?? 0 },
+      last: { period: last, value: byPeriod.get(last)[metric] ?? 0 },
+      latestNote: `The latest period (${latest}) may still be incomplete and is not compared.`,
     };
   }
   const lastEnd = addDays(maxDate, -1);
@@ -500,6 +522,13 @@ export function analyzeReport({ rows = [], mapping = {}, reportType = 'other', m
   const revenueReport = REVENUE_REPORT_TYPES.has(reportType);
   const unitsKnown = has('quantity');
   const statusKnown = has('status');
+  // In a returns file a plain "Cancelled" is a withdrawn return only in a
+  // return-status column: as an order status it is an RTO or a cancelled
+  // order whose goods did come back.
+  const returnStatusColumn = statusKnown && normalizeHeader(mapping.status).includes('return');
+  // An order count needs an order-level ID; "Order Item ID" numbers lines.
+  const orderLines = has('order_id') && ORDER_LINE_ALIASES.has(normalizeHeader(mapping.order_id));
+  const ordersKnown = has('order_id') && !orderLines;
 
   const rawKey = rawKeyResolver(rows);
   const dateColumn = typedDateHeader(mapping, reportType, rows[0] ? Object.keys(rows[0]) : []);
@@ -529,15 +558,23 @@ export function analyzeReport({ rows = [], mapping = {}, reportType = 'other', m
   let statusReturnRows = 0;
   let dated = 0;
   let monthDated = 0;
+  let placeholderDates = 0;
+  let withdrawnReturns = 0;
 
   for (const row of rows) {
+    const statusClass = statusKnown ? classifyStatus(text(row, 'status')) : null;
+    // In a returns file a cancelled or rejected return request never came
+    // back: it is no return at all, so the row is left out (and counted).
+    if (isReturnsFile && (statusClass === 'undone' || (statusClass === 'cancel' && returnStatusColumn))) {
+      withdrawnReturns += 1;
+      continue;
+    }
     const revenue = num(row, 'revenue') ?? 0;
     const quantityRaw = num(row, 'quantity');
     const units = unitsKnown ? (quantityRaw ?? 0) : 0;
     // What a status-derived return or a cancellation counts: units when the
     // file has a quantity column, otherwise the order line itself.
     const measure = unitsKnown ? units : 1;
-    const statusClass = statusKnown ? classifyStatus(text(row, 'status')) : null;
     const cancelled = !isReturnsFile && statusClass === 'cancel' ? measure : 0;
     let returned = 0;
     if (isReturnsFile) {
@@ -561,6 +598,7 @@ export function analyzeReport({ rows = [], mapping = {}, reportType = 'other', m
     const adSales = num(row, 'ad_sales') ?? 0;
     const when = dates.read(row);
     const date = when?.date ?? null;
+    if (when?.placeholder) placeholderDates += 1;
 
     sums.revenue += revenue;
     sums.units += isReturnsFile ? 0 : units;
@@ -576,7 +614,7 @@ export function analyzeReport({ rows = [], mapping = {}, reportType = 'other', m
     sums.impressions += num(row, 'impressions') ?? 0;
     sums.clicks += num(row, 'clicks') ?? 0;
 
-    const orderId = text(row, 'order_id');
+    const orderId = ordersKnown ? text(row, 'order_id') : '';
     if (orderId) orderIds.add(orderId);
 
     const sku = text(row, 'sku');
@@ -741,6 +779,8 @@ export function analyzeReport({ rows = [], mapping = {}, reportType = 'other', m
       quantity: unitsOut ? round(sums.units, 0) : null,
       orders: orderIds.size || null,
       returnsQty: returnsBasis ? round(sums.returned, 0) : null,
+      // Returns-file rows whose return request was cancelled or rejected (left out).
+      withdrawnReturns: isReturnsFile && statusKnown ? withdrawnReturns : null,
       // The units (or order lines) the return rate is measured on: sold minus cancelled.
       returnBase: rateBasis ? round(sums.shipped, 0) : null,
       cancelledQty: statusKnown && !isReturnsFile ? round(sums.cancelled, 0) : null,
@@ -771,7 +811,7 @@ export function analyzeReport({ rows = [], mapping = {}, reportType = 'other', m
 
   const insights = buildInsights(summary, {
     has, skus, spanDays, revenueReport, isReturnsFile, statusKnown, rateBasis, returnUnit, comparisons,
-    dateIssue: dates.issue, dateColumn,
+    dateIssue: dates.issue, dateColumn, placeholderDates, orderLineColumn: orderLines ? mapping.order_id : null,
   });
   // All three are stored as JSONB. Cells and header names are already clean
   // at their source; this guard also covers a caller-built mapping and any
@@ -824,12 +864,20 @@ function buildInsights(summary, ctx) {
       actions: returnActions,
     });
   } else if (ratios.returnRate == null && ratios.refundRate != null && ratios.refundRate >= t.returnRateWarning) {
-    // No unit count of returns: say what the value ratio is, in its own words.
+    // No unit return rate: say what the value ratio is, in its own words, and
+    // why the file gives no unit rate.
+    const why = summary.basis.returns == null
+      ? statusKnown
+        ? 'no row of the status column has a return status, so there are no returned units to count'
+        : 'the file has no returned-units or order-status column to count returned units'
+      : has('quantity')
+        ? 'no units shipped, so returned units have no base to measure against'
+        : 'the file has returned units but no units-sold column to measure them against';
     out.push({
       id: 'refund-rate',
       severity: ratios.refundRate >= t.returnRateCritical ? 'critical' : 'warning',
       title: `Refunds are ${pct(ratios.refundRate)} of sales value`,
-      detail: `${inr(totals.refund)} refunded on ${inr(totals.revenue)} of sales. This is a value ratio: the file has no returned-units or order-status column to count returned units.`,
+      detail: `${inr(totals.refund)} refunded on ${inr(totals.revenue)} of sales. This is a value ratio: ${why}.`,
       metric: { label: 'Refund rate', value: ratios.refundRate, format: 'percent' },
       recommendation: 'Find the SKUs and reasons behind the refunds and fix the listing, size chart or quality issue behind them.',
       actions: returnActions.slice(0, 2),
@@ -901,7 +949,7 @@ function buildInsights(summary, ctx) {
 
   // Trend: the two latest complete periods (see comparePeriods).
   const revenueTrend = comparisons.revenue;
-  const revenueChange = revenueTrend && revenueTrend.prev.value > 0
+  const revenueChange = revenueTrend?.prev && revenueTrend.prev.value > 0
     ? (revenueTrend.last.value - revenueTrend.prev.value) / revenueTrend.prev.value : null;
   if (revenueChange != null && revenueChange <= t.trendDecline) {
     const { prev, last } = revenueTrend;
@@ -935,7 +983,7 @@ function buildInsights(summary, ctx) {
 
   // Returns trend (returns files): more goods coming back is a warning.
   const returnsTrend = comparisons.returns;
-  const returnsChange = returnsTrend && returnsTrend.prev.value > 0
+  const returnsChange = returnsTrend?.prev && returnsTrend.prev.value > 0
     ? (returnsTrend.last.value - returnsTrend.prev.value) / returnsTrend.prev.value : null;
   if (returnsChange != null && returnsChange >= t.trendGrowth) {
     const { prev, last } = returnsTrend;
@@ -1102,14 +1150,32 @@ function buildInsights(summary, ctx) {
   } else if (issue?.kind === 'mixed') {
     notes.push(`Dates in "${ctx.dateColumn}" mix day-first and month-first values (${issue.samples.join(' and ')}), so d/m/y dates were not read. Export dates as YYYY-MM-DD or DD-MMM-YYYY.`);
   }
+  if (ctx.placeholderDates) {
+    notes.push(`${count(ctx.placeholderDates)} rows have the 1-Jan-1970 placeholder in "${ctx.dateColumn}", which means no date, so they are left out of the trend and period.`);
+  }
+  const gaps = comparisons.revenue?.gaps ?? comparisons.returns?.gaps;
+  if (gaps) {
+    notes.push(`No rows are dated in ${gaps.join(' or ')}, so the two latest complete months were not compared: a month with no rows may be missing from the export rather than zero.`);
+  }
+  if (totals.withdrawnReturns) {
+    notes.push(`${count(totals.withdrawnReturns)} rows are cancelled or rejected return requests (the goods never came back), so they are left out of returns, reasons and the trend.`);
+  }
+  if (ctx.orderLineColumn) {
+    const aov = revenueReport && has('revenue') ? ' and average order value were' : ' was';
+    notes.push(`"${ctx.orderLineColumn}" numbers order lines, not orders, so the order count${aov} not computed.`);
+  }
   if (missing.length || notes.length) {
+    // Renaming a column only helps a missing one; with every column
+    // recognised the notes just say what the rules left out.
     out.push({
       id: 'data-coverage',
       severity: 'info',
-      title: 'Some analysis was skipped',
+      title: missing.length ? 'Some analysis was skipped' : 'How this file was read',
       detail: [missing.length ? `The file has no recognised ${missing.join(', ')}.` : '', ...notes].filter(Boolean).join(' '),
       metric: null,
-      recommendation: 'Rename the column to one of the accepted names (see "Recognised columns") and re-import for the full analysis.',
+      recommendation: missing.length
+        ? 'Rename the column to one of the accepted names (see "Recognised columns") and re-import for the full analysis.'
+        : 'No column needs renaming: the notes say which rows or figures were left out and why.',
       actions: [],
     });
   }

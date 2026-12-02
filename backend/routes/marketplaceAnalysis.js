@@ -105,6 +105,11 @@ function optionalDate(value, label) {
   const text = String(value ?? '').trim();
   if (!text) return '';
   if (!DATE_PATTERN.test(text)) throw badRequest(`${label} must be YYYY-MM-DD`);
+  // The shape alone lets 2026-02-30 (or year 0000) reach PostgreSQL's ::date cast, a 500 on every retry.
+  const date = new Date(`${text}T00:00:00Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== text || date.getUTCFullYear() < 1) {
+    throw badRequest(`${label} must be a real calendar date (YYYY-MM-DD)`);
+  }
   return text;
 }
 
@@ -157,7 +162,8 @@ router.get('/reports', async (req, res) => {
     if (!(await requireDb(res))) return undefined;
     const { page, pageSize, offset } = pagination(req.query, { defaultPageSize: 20, maxPageSize: 100 });
     const reportType = String(req.query.type ?? '').trim();
-    if (reportType && !REPORT_TYPES[reportType]) throw badRequest('Unknown report type');
+    // Own keys only: a plain REPORT_TYPES[type] read lets 'constructor' or '__proto__' through.
+    if (reportType && !Object.hasOwn(REPORT_TYPES, reportType)) throw badRequest('Unknown report type');
     const result = await listReports(getPool(), {
       q: cleanText(req.query.q, 120),
       marketplace: cleanMarketplace(req.query.marketplace),
@@ -205,7 +211,8 @@ router.post('/reports', upload.single('file'), async (req, res) => {
     if (!(await requireDb(res))) return undefined;
     const marketplace = cleanMarketplace(req.body?.marketplace, { required: true });
     const reportType = String(req.body?.reportType ?? '').trim();
-    if (!REPORT_TYPES[reportType]) throw badRequest('Choose a report type.');
+    // Own keys only, checked before the file is parsed (see GET /reports).
+    if (!Object.hasOwn(REPORT_TYPES, reportType)) throw badRequest('Choose a report type.');
     const sellerAccount = String(req.body?.sellerAccount ?? '').trim() || 'default';
     if (!ACCOUNT_PATTERN.test(sellerAccount)) throw badRequest('Account may only contain letters, digits, dot, dash and underscore.');
     const sourceFilename = sanitizeUploadFileName(req.file.originalname);
@@ -224,14 +231,16 @@ router.post('/reports', upload.single('file'), async (req, res) => {
     if (!headers.length) throw badRequest('No column headers found in the first row.');
     if (headers.length > MAX_REPORT_COLUMNS) throw badRequest(`The file has ${headers.length} columns; the limit is ${MAX_REPORT_COLUMNS}.`);
 
-    const mapping = detectMapping(headers);
+    // Typed detection: the stored mapping names the date column the analysis
+    // dated the report by (e.g. Return Date, not Order Date, for returns).
+    const mapping = detectMapping(headers, reportType);
     const { summary, insights, actionPlan } = analyzeReport({ rows, mapping, reportType, marketplace });
     const saved = await saveReport(getPool(), {
       marketplace, sellerAccount, reportType, title, sourceFilename, fileSha256, notes,
       // Cleaned names (no NUL / lone surrogates): the headers JSONB must match
       // the keys of every stored row, and one bad header would fail the insert.
       headers: storedHeaders(headers), mapping, summary, insights, actionPlan,
-      rows: prepareStoredRows(rows, headers),
+      rows: prepareStoredRows(rows, headers, mapping),
       uploadedBy: req.user?.email || null,
     });
     if (saved.duplicateOf) {

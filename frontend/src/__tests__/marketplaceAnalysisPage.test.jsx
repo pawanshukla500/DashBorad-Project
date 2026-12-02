@@ -164,6 +164,30 @@ describe('MarketplaceAnalysisPage', () => {
     expect(await screen.findByText('No stored report matches "KURTA-L".')).toBeTruthy();
   });
 
+  // The server only searches inside rows for 3+ letters or digits in a row.
+  it('says only titles, notes and file names were searched when the server skipped row search', async () => {
+    api.fetchMpAnalysisReports.mockResolvedValue({ reports: [], total: 0, rowSearch: false });
+    renderAt('/marketplace-analysis?q=KR-01-M');
+    expect(await screen.findByText(/Searched titles, notes and file names only/)).toBeTruthy();
+    expect(screen.getByText(/enter at least 3 letters or digits in a row/)).toBeTruthy();
+    expect(screen.getByText('No report title, note or file name matches "KR-01-M".')).toBeTruthy();
+    expect(screen.queryByText('No stored report matches "KR-01-M".')).toBeNull();
+  });
+
+  it('keeps the titles-only note beside results found by title', async () => {
+    api.fetchMpAnalysisReports.mockResolvedValue({ reports: [listItem(3, { title: 'XL kurtas' })], total: 1, rowSearch: false });
+    renderAt('/marketplace-analysis?q=XL');
+    expect(await screen.findByRole('button', { name: /^XL kurtas/ })).toBeTruthy();
+    expect(screen.getByText(/Searched titles, notes and file names only/)).toBeTruthy();
+  });
+
+  it('shows no titles-only note when the rows were searched', async () => {
+    api.fetchMpAnalysisReports.mockResolvedValue({ reports: [], total: 0, rowSearch: true });
+    renderAt('/marketplace-analysis?q=KURTA-L');
+    expect(await screen.findByText('No stored report matches "KURTA-L".')).toBeTruthy();
+    expect(screen.queryByText(/Searched titles, notes and file names only/)).toBeNull();
+  });
+
   it('filters the library by period from the URL', async () => {
     renderAt('/marketplace-analysis?from=2026-03-01&to=2026-03-31');
     await waitFor(() => expect(api.fetchMpAnalysisReports).toHaveBeenCalledWith(expect.objectContaining({ from: '2026-03-01', to: '2026-03-31' })));
@@ -229,6 +253,23 @@ describe('report id from the URL', () => {
     expect(await screen.findByText('Report deleted.')).toBeTruthy();
     expect(currentSearch().has('report')).toBe(false);
   });
+
+  it('shows a failed delete inside the open confirmation dialog', async () => {
+    auth.role = 'admin';
+    api.deleteMpAnalysisReport.mockRejectedValue({ response: { status: 404, data: { error: 'Report not found' } } });
+    renderAt('/marketplace-analysis?report=7');
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete report' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    const dialog = screen.getByRole('dialog');
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('Could not delete the report: Report not found');
+    // The report stays on screen and the error is not shown again on a new attempt.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete report' }));
+    expect(within(await screen.findByRole('dialog')).queryByRole('alert')).toBeNull();
+    expect(currentSearch().get('report')).toBe('7');
+  });
 });
 
 describe('period filter', () => {
@@ -276,6 +317,9 @@ describe('honest counts (no quantity column means no units)', () => {
     const topSkus = sectionOf('Top SKUs');
     expect(topSkus.queryByRole('columnheader', { name: 'Units' })).toBeNull();
     expect(topSkus.getByRole('columnheader', { name: 'Revenue' })).toBeTruthy();
+    expect(topSkus.getByRole('columnheader', { name: 'Share' })).toBeTruthy();
+    expect(sectionOf('Categories').getByText('₹90.0K')).toBeTruthy();
+    expect(sectionOf('Recognised columns').getByText('Revenue')).toBeTruthy();
   });
 
   it('charts settlement, not row counts labelled Units, for a settlement file', async () => {
@@ -423,13 +467,21 @@ describe('what returns counts measure (summary.basis)', () => {
         totals: { revenue: 25000, quantity: null, returnsQty: 30, skus: 1 },
         ratios: { returnRate: null },
         topSkus: [{ sku: 'KURTA-L', product: 'Kurta', revenue: 25000, quantity: null, returns: 30, share: 1, returnRate: null }],
+        categories: [{ category: 'Kurtas', revenue: 25000, quantity: null, returns: 30, share: 1 }],
       },
     }));
     renderAt('/marketplace-analysis?report=7');
     await screen.findByRole('heading', { name: 'April returns' });
     expect(screen.getByRole('group', { name: 'Returned value' })).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Revenue' })).toBeNull();
-    expect(screen.getByRole('columnheader', { name: 'Returned value' })).toBeTruthy();
+    const topSkus = sectionOf('Top SKUs');
+    expect(topSkus.getByRole('columnheader', { name: 'Returned value' })).toBeTruthy();
+    expect(topSkus.getByRole('columnheader', { name: 'Value share' })).toBeTruthy();
+    expect(topSkus.queryByRole('columnheader', { name: 'Share' })).toBeNull();
+    expect(sectionOf('Categories').getByText('₹25.0K returned')).toBeTruthy();
+    expect(sectionOf('Recognised columns').getByText('Returned value')).toBeTruthy();
+    // Nowhere on the report is the money column called revenue.
+    expect(screen.queryByText('Revenue')).toBeNull();
   });
 
   // Summaries stored before `basis` existed are read the way that engine counted.
@@ -569,6 +621,34 @@ describe('import completion', () => {
     expect(params.get('report')).toBe('7');
     expect(params.get('q')).toBe('KURTA');
     expect(params.get('mp')).toBe('amazon');
+  });
+
+  it('ignores an import that finishes after its form was closed, and says it may still finish', async () => {
+    let finishImport;
+    api.importMpAnalysisReport.mockReturnValue(new Promise(resolve => { finishImport = resolve; }));
+    const { container } = renderAt();
+    await waitFor(() => expect(api.fetchMpAnalysisReports).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByRole('button', { name: /Import report/ }));
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['SKU\nA'], 'a.csv', { type: 'text/csv' })] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Import and analyse' }));
+    expect(await screen.findByText('Importing and analysing…')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText('Import a marketplace report')).toBeNull();
+    expect(screen.getByText(/The import may still finish on the server/)).toBeTruthy();
+
+    // A fresh form, half filled in, when the first upload completes.
+    fireEvent.click(screen.getByRole('button', { name: /Import report/ }));
+    fireEvent.change(screen.getByRole('textbox', { name: /Title/ }), { target: { value: 'April sales' } });
+    await act(async () => { finishImport({ id: 7, rows: 3, insights: 1 }); });
+
+    expect(screen.getByText('Import a marketplace report')).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: /Title/ }).value).toBe('April sales');
+    expect(currentSearch().has('report')).toBe(false);
+    expect(screen.queryByText(/Imported 3 rows/)).toBeNull();
+    expect(api.fetchMpAnalysisReport).not.toHaveBeenCalled();
+    // The stored report still shows up in the library.
+    await waitFor(() => expect(api.fetchMpAnalysisReports).toHaveBeenCalledTimes(2));
   });
 });
 

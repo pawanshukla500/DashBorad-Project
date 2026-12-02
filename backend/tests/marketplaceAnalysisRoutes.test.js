@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   distinctMarketplaces: vi.fn(),
   // Records the overview call; the real engine still builds the response.
   buildPortfolioOverview: vi.fn(),
+  // Records whether the upload was parsed; the real worker still parses it.
+  parseSpreadsheet: vi.fn(),
 }));
 
 vi.mock('../db/index.js', async (importOriginal) => ({
@@ -37,6 +39,11 @@ vi.mock('../services/marketplaceAnalysis.js', async (importOriginal) => {
   const actual = await importOriginal();
   mocks.buildPortfolioOverview.mockImplementation(actual.buildPortfolioOverview);
   return { ...actual, buildPortfolioOverview: (...a) => mocks.buildPortfolioOverview(...a) };
+});
+vi.mock('../services/spreadsheetWorker.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  mocks.parseSpreadsheet.mockImplementation(actual.parseSpreadsheet);
+  return { ...actual, parseSpreadsheet: (...a) => mocks.parseSpreadsheet(...a) };
 });
 
 const XLSX = createRequire(import.meta.url)('xlsx');
@@ -146,6 +153,32 @@ A,1,100
     expect(mocks.saveReport).not.toHaveBeenCalled();
   });
 
+  it.each(['constructor', 'toString', '__proto__', 'hasOwnProperty'])('rejects the inherited key %s as a report type before parsing the file', async (reportType) => {
+    const { status, body } = await importReport({ marketplace: 'flipkart', reportType }, csvFile('SKU\nA'));
+    expect(status).toBe(400);
+    expect(body.error).toMatch(/report type/i);
+    expect(mocks.parseSpreadsheet).not.toHaveBeenCalled();
+    expect(mocks.saveReport).not.toHaveBeenCalled();
+  });
+
+  it('stores the mapping with the date column a returns report was dated by', async () => {
+    // The only date column is a returns-specific one, unknown to the generic aliases.
+    const only = await importReport({ marketplace: 'myntra', reportType: 'returns' },
+      csvFile('Return Request Date,SKU,Return Qty\n2026-03-04,A,1\n2026-03-09,B,2'));
+    expect(only.status).toBe(201);
+    expect(only.body.mappedFields).toContain('date');
+    const first = mocks.saveReport.mock.calls[0][1];
+    expect(first.mapping.date).toBe('Return Request Date');
+    expect(first.summary).toMatchObject({ dateColumn: 'Return Request Date', periodStart: '2026-03-04' });
+
+    // Order Date and Return Date: the stored mapping names the one the analysis used.
+    expect((await importReport({ marketplace: 'myntra', reportType: 'returns' },
+      csvFile('Order Date,Return Date,SKU\n2026-02-20,2026-03-04,A'))).status).toBe(201);
+    const both = mocks.saveReport.mock.calls[1][1];
+    expect(both.mapping.date).toBe('Return Date');
+    expect(both.summary.dateColumn).toBe('Return Date');
+  });
+
   it('rejects a missing file and a header-only sheet', async () => {
     expect((await importReport({ marketplace: 'flipkart', reportType: 'sales' })).status).toBe(400);
     const empty = await importReport({ marketplace: 'flipkart', reportType: 'sales' }, csvFile('SKU,Quantity\n'));
@@ -212,6 +245,28 @@ describe('library reads', () => {
   it('rejects malformed filters', async () => {
     expect((await fetch(`${base}/reports?from=01-01-2026`)).status).toBe(400);
     expect((await fetch(`${base}/reports?type=bogus`)).status).toBe(400);
+  });
+
+  it('rejects inherited keys as a report type filter', async () => {
+    for (const type of ['toString', 'constructor', '__proto__']) {
+      const res = await fetch(`${base}/reports?type=${type}`);
+      expect(res.status, type).toBe(400);
+      expect((await res.json()).error).toMatch(/report type/i);
+    }
+    expect(mocks.listReports).not.toHaveBeenCalled();
+  });
+
+  it('rejects from/to dates that are not on the calendar instead of failing in PostgreSQL', async () => {
+    for (const query of ['from=2026-02-30', 'to=2026-02-29', 'from=2026-13-01', 'to=2026-04-31', 'from=0000-01-01']) {
+      const res = await fetch(`${base}/reports?${query}`);
+      expect(res.status, query).toBe(400);
+      expect((await res.json()).error).toMatch(/real calendar date/);
+    }
+    expect(mocks.listReports).not.toHaveBeenCalled();
+    // A real leap day still passes through.
+    mocks.listReports.mockResolvedValue({ reports: [], total: 0 });
+    expect((await fetch(`${base}/reports?from=2028-02-29&to=2028-12-31`)).status).toBe(200);
+    expect(mocks.listReports.mock.calls[0][1]).toMatchObject({ from: '2028-02-29', to: '2028-12-31' });
   });
 
   it('returns 404 for unknown or malformed ids', async () => {

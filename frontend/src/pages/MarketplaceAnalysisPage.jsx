@@ -86,7 +86,7 @@ function writeChecklist(id, value) {
 }
 
 /* ── Import panel ─────────────────────────────────────────────────────────── */
-function ImportPanel({ meta, onImported, onOpenExisting, onClose }) {
+function ImportPanel({ meta, onImported, onStoredAfterClose, onOpenExisting, onClose }) {
   const [marketplace, setMarketplace] = useState('flipkart');
   const [customMarketplace, setCustomMarketplace] = useState('');
   const [sellerAccount, setSellerAccount] = useState('');
@@ -99,6 +99,15 @@ function ImportPanel({ meta, onImported, onOpenExisting, onClose }) {
   const [duplicateId, setDuplicateId] = useState(null);
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef(null);
+  // Closing the form does not stop an upload already sent (the server may
+  // still store it), so a completion that arrives after close must not close a
+  // re-opened form or move the user to the report.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+  const close = () => onClose(busy);
 
   const effectiveMarketplace = marketplace === '__other' ? customMarketplace.trim().toLowerCase() : marketplace;
 
@@ -116,7 +125,7 @@ function ImportPanel({ meta, onImported, onOpenExisting, onClose }) {
     fd.append('file', file);
     try {
       const res = await importMpAnalysisReport(fd);
-      onImported(res);
+      if (mountedRef.current) onImported(res); else onStoredAfterClose(res);
     } catch (err) {
       setError(errorText(err));
       if (err?.response?.status === 409) setDuplicateId(err.response.data?.reportId || null);
@@ -135,7 +144,7 @@ function ImportPanel({ meta, onImported, onOpenExisting, onClose }) {
           <h2 id="mpa-import-title" className="font-display text-headline-md text-ink">Import a marketplace report</h2>
           <p className="mt-0.5 text-body-sm text-secondary">CSV or Excel, first sheet, up to {meta?.limits?.maxRows?.toLocaleString('en-IN') || '100,000'} rows. The file is stored in full and analysed on import.</p>
         </div>
-        <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-outline hover:bg-surface-container-low hover:text-ink" aria-label="Close import panel">
+        <button type="button" onClick={close} className="rounded-lg p-1.5 text-outline hover:bg-surface-container-low hover:text-ink" aria-label="Close import panel">
           <span className="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
         </button>
       </div>
@@ -202,7 +211,7 @@ function ImportPanel({ meta, onImported, onOpenExisting, onClose }) {
       )}
 
       <div className="mt-4 flex items-center justify-end gap-2">
-        <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-secondary hover:text-ink">Cancel</button>
+        <button type="button" onClick={close} className="rounded-lg px-4 py-2 text-sm font-medium text-secondary hover:text-ink">Cancel</button>
         <button type="submit" disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-on-primary shadow-sm transition-colors hover:bg-indigo-dark disabled:opacity-60">
           {busy && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-on-primary/40 border-t-on-primary" aria-hidden="true" />}
           {busy ? 'Importing and analysing…' : 'Import and analyse'}
@@ -235,9 +244,14 @@ function Library({ meta, selectedId, onSelect, query, setQuery, marketplace, set
   }, [data, page, pages]);
 
   const hasFilters = Boolean(query || marketplace || reportType || from || to);
+  // The server looks inside stored rows only for a term with 3+ letters or
+  // digits in a row (rowSearch false otherwise), so a short or hyphen-split
+  // SKU was never searched for: say so instead of "no report matches".
+  const metadataOnly = Boolean(query) && data?.rowSearch === false;
   let emptyText = 'No reports imported yet.';
-  if (query && !marketplace && !reportType && !from && !to) emptyText = `No stored report matches "${query}".`;
-  else if (hasFilters) emptyText = 'No reports match these filters.';
+  if (query && !marketplace && !reportType && !from && !to) {
+    emptyText = metadataOnly ? `No report title, note or file name matches "${query}".` : `No stored report matches "${query}".`;
+  } else if (hasFilters) emptyText = 'No reports match these filters.';
   // A filter from a deep link, or one whose last report was just deleted, has
   // no option in the loaded list. Without its own option the select would show
   // "All marketplaces" / "All types" while the filter is still applied, and
@@ -296,6 +310,11 @@ function Library({ meta, selectedId, onSelect, query, setQuery, marketplace, set
       <div className="min-h-[12rem] flex-1 overflow-y-auto lg:max-h-[calc(100vh-18rem)]">
         {loading && <div className="p-3"><SkeletonTable rows={5} /></div>}
         {error && <p className="p-4 text-sm text-rose-700" role="alert">{errorText(error)}</p>}
+        {!loading && !error && metadataOnly && (
+          <p className="border-b border-border bg-surface-container-low px-3 py-2 text-xs text-secondary" role="status">
+            Searched titles, notes and file names only. To search inside reports for a SKU or order ID, enter at least 3 letters or digits in a row.
+          </p>
+        )}
         {!loading && !error && reports.length === 0 && (
           <div className="p-6 text-center">
             <p className="text-sm text-secondary">{emptyText}</p>
@@ -541,12 +560,12 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
   const t = s.totals || {};
   const r = s.ratios || {};
   const mapped = report.mapping || {};
-  const fieldLabel = key => meta?.fields?.find(f => f.key === key)?.label || key;
   const unmapped = (report.headers || []).filter(h => !Object.values(mapped).includes(h));
   const typeLabel = meta?.reportTypes?.find(x => x.key === report.report_type)?.label || report.report_type;
   const isReturnsFile = report.report_type === 'returns';
   // In a returns report the money column is the value of goods sent back.
   const revenueLabel = isReturnsFile ? 'Returned value' : 'Revenue';
+  const fieldLabel = key => (key === 'revenue' ? revenueLabel : meta?.fields?.find(f => f.key === key)?.label || key);
 
   // NO GUESSED VALUES: every Units figure (KPI, trend bars, Top-SKU column,
   // category value) needs a quantity column, and a returns count is labelled
@@ -590,7 +609,7 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
   const showTopSkus = (s.topSkus || []).length > 0 && Boolean(mapped.revenue || showUnits || returnsBasis);
 
   let categoryValue = null;
-  if (mapped.revenue) categoryValue = c => currencyCompact(c.revenue);
+  if (mapped.revenue) categoryValue = c => `${currencyCompact(c.revenue)}${isReturnsFile ? ' returned' : ''}`;
   else if (showUnits) categoryValue = c => `${numText(c.quantity)} units`;
   else if (returnsBasis) categoryValue = c => `${numText(c.returns)} ${returnsBasis === 'lines' ? 'return lines' : 'returned'}`;
 
@@ -633,10 +652,9 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
             {report.notes && <p className="mt-1 text-body-sm text-secondary">Notes: {report.notes}</p>}
           </div>
           {canDelete && (
-            <button type="button" onClick={() => setConfirmDelete(true)} className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50">Delete report</button>
+            <button type="button" onClick={() => { setDeleteError(null); setConfirmDelete(true); }} className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50">Delete report</button>
           )}
         </div>
-        {deleteError && <p className="mt-2 text-sm text-rose-700" role="alert">{deleteError}</p>}
       </div>
 
       {kpis.length > 0 && (
@@ -688,7 +706,7 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
                   <tr>
                     <th scope="col">SKU</th>
                     {mapped.revenue && <th scope="col" className="text-right">{revenueLabel}</th>}
-                    {mapped.revenue && <th scope="col" className="text-right">Share</th>}
+                    {mapped.revenue && <th scope="col" className="text-right" title={`Share of ${revenueLabel.toLowerCase()}`}>{isReturnsFile ? 'Value share' : 'Share'}</th>}
                     {showUnits && <th scope="col" className="text-right">Units</th>}
                     {returnsBasis && <th scope="col" className="text-right">{returnsBasis === 'lines' ? 'Return lines' : 'Returns'}</th>}
                     {skuReturnPct && <th scope="col" className="text-right" title={returnsBasis === 'lines' ? 'Share of order lines returned (no quantity column)' : 'Share of units returned'}>Return %</th>}
@@ -771,7 +789,14 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
         open={confirmDelete}
         busy={deleting}
         title="Delete this report?"
-        description={`"${report.title}" and its ${numText(report.row_count)} stored rows will be removed permanently.`}
+        // A failure is shown in the open dialog: the page behind it is covered
+        // by the backdrop and inert to assistive technology (aria-modal).
+        description={(
+          <>
+            {`"${report.title}" and its ${numText(report.row_count)} stored rows will be removed permanently.`}
+            {deleteError && <span className="mt-2 block font-medium text-rose-700" role="alert">Could not delete the report: {deleteError}</span>}
+          </>
+        )}
         confirmLabel="Delete"
         variant="danger"
         onClose={() => { if (!deleting) setConfirmDelete(false); }}
@@ -890,7 +915,7 @@ export default function MarketplaceAnalysisPage() {
   const to = searchParams.get('to') || '';
   const [showImport, setShowImport] = useState(false);
   const [libraryVersion, setLibraryVersion] = useState(0);
-  const [notice, setNotice] = useState(null);
+  const [notice, setNotice] = useState(null); // { text, warn }
 
   const { data: meta } = useFetch(() => fetchMpAnalysisMeta(), []);
   const { data: overviewMeta, refetch: refetchMarketplaces } = useFetch(() => fetchMpAnalysisOverview(''), []);
@@ -951,9 +976,9 @@ export default function MarketplaceAnalysisPage() {
       </PageHeader>
 
       {notice && (
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800" role="status">
-          <span>{notice}</span>
-          <button type="button" onClick={() => setNotice(null)} className="text-emerald-700 hover:text-emerald-900" aria-label="Dismiss">
+        <div className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-2.5 text-sm ${notice.warn ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`} role="status">
+          <span>{notice.text}</span>
+          <button type="button" onClick={() => setNotice(null)} className={notice.warn ? 'text-amber-800 hover:text-amber-950' : 'text-emerald-700 hover:text-emerald-900'} aria-label="Dismiss">
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
           </button>
         </div>
@@ -962,15 +987,20 @@ export default function MarketplaceAnalysisPage() {
       {showImport && (
         <ImportPanel
           meta={meta}
-          onClose={() => setShowImport(false)}
+          onClose={inFlight => {
+            setShowImport(false);
+            if (inFlight) setNotice({ warn: true, text: 'The form was closed while the file was uploading. The import may still finish on the server; if it does, the report appears in the library.' });
+          }}
           onOpenExisting={id => { setShowImport(false); select(id); }}
           onImported={res => {
             setShowImport(false);
-            setNotice(`Imported ${numText(res.rows)} rows and found ${res.insights} insight${res.insights === 1 ? '' : 's'}.`);
+            setNotice({ text: `Imported ${numText(res.rows)} rows and found ${res.insights} insight${res.insights === 1 ? '' : 's'}.` });
             refetchMarketplaces();
             setLibraryVersion(v => v + 1);
             select(res.id);
           }}
+          // An import whose form was closed: list it, but leave the screen alone.
+          onStoredAfterClose={() => { refetchMarketplaces(); setLibraryVersion(v => v + 1); }}
         />
       )}
 
@@ -1002,7 +1032,7 @@ export default function MarketplaceAnalysisPage() {
               meta={meta}
               canDelete={canDelete}
               onBack={() => select('')}
-              onDeleted={() => { setNotice('Report deleted.'); refetchMarketplaces(); setLibraryVersion(v => v + 1); select(''); }}
+              onDeleted={() => { setNotice({ text: 'Report deleted.' }); refetchMarketplaces(); setLibraryVersion(v => v + 1); select(''); }}
             />
           ) : (
             <Overview marketplace={marketplace} meta={meta} canImport={canImport} onImport={() => setShowImport(true)} onClearFilters={clearFilters} />

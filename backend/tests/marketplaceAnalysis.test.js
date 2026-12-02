@@ -788,3 +788,185 @@ describe('search text keeps the key fields of wide rows (#34)', () => {
     expect(row.data['Col 59']).toBeTruthy();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Round 3 engine findings (numbers in the describe titles).
+
+const coverageOf = insights => insights.find(i => i.id === 'data-coverage')?.detail ?? '';
+
+describe('Myntra 1970 placeholder dates mean no date (round 3 #1)', () => {
+  const headers = ['order_created_date', 'return_created_date', 'order_rto_date', 'sku_id', 'return_type', 'return_reason'];
+  const ret = (returnDate, extra = {}) => ({
+    order_created_date: '2026-02-20 10:00:00', return_created_date: returnDate, order_rto_date: '',
+    sku_id: 'A', return_type: 'Return', return_reason: 'Size', ...extra,
+  });
+
+  it('leaves placeholder rows out of the period and trend, and says so', () => {
+    const rows = [
+      ...daysFrom('2026-03-01', 31).map(date => ret(`${date} 10:00:00`)),
+      ...daysFrom('2026-04-01', 5).map(date => ret(`${date} 10:00:00`)),
+      ...Array.from({ length: 6 }, () => ret('1970-01-01 05:30:00', { sku_id: 'B', return_type: 'RTO', return_reason: '', order_rto_date: '2026-03-25 10:00:00' })),
+    ];
+    const { summary, insights } = analyzeReport({ rows, mapping: detectMapping(headers, 'returns'), reportType: 'returns' });
+    expect(summary.dateColumn).toBe('return_created_date');
+    expect(summary).toMatchObject({ periodStart: '2026-03-01', periodEnd: '2026-04-05', datedRows: 36 });
+    expect(summary.trend.some(p => p.period.startsWith('1970'))).toBe(false);
+    expect(insights.find(i => i.id === 'returns-trend')).toBeUndefined();
+    // Still returns: only their date is unknown.
+    expect(summary.totals.returnsQty).toBe(42);
+    expect(coverageOf(insights)).toMatch(/6 rows have the 1-Jan-1970 placeholder in "return_created_date"/);
+  });
+
+  it('treats an epoch Date cell and 1970-01-05 as placeholders, 1970-01-06 as a date', () => {
+    const m = detectMapping(['Order Date', 'SKU', 'Quantity', 'Sales']);
+    const row = date => ({ 'Order Date': date, SKU: 'A', Quantity: 1, Sales: 100 });
+    const { summary } = analyzeReport({ rows: [row(new Date(1970, 0, 1)), row('1970-01-05'), row('2026-03-01')], mapping: m, reportType: 'sales' });
+    expect(summary).toMatchObject({ periodStart: '2026-03-01', datedRows: 1 });
+    expect(analyzeReport({ rows: [row('1970-01-06')], mapping: m, reportType: 'sales' }).summary.periodStart).toBe('1970-01-06');
+  });
+});
+
+describe('cancelled or rejected return requests are not returns (round 3 #2)', () => {
+  const headers = ['Return Date', 'Order Item ID', 'SKU', 'Quantity', 'Return Status', 'Return Reason'];
+  // 20 Flipkart "return_cancelled", 5 Amazon Flex "Cancelled pick-up", 75 completed.
+  const returnRows = Array.from({ length: 100 }, (_, i) => ({
+    'Return Date': iso(2026, 3, (i % 28) + 1), 'Order Item ID': `OI-${i}`, SKU: `S${i % 4}`, Quantity: 1,
+    'Return Status': i < 20 ? 'return_cancelled' : i < 25 ? 'Cancelled pick-up' : 'completed',
+    'Return Reason': i < 25 ? 'Changed my mind' : `Reason ${i % 5}`,
+  }));
+
+  it('counts them out of returned units, SKUs and reasons, and records how many', () => {
+    const { summary, insights } = analyzeReport({ rows: returnRows, mapping: detectMapping(headers, 'returns'), reportType: 'returns' });
+    expect(summary.totals).toMatchObject({ returnsQty: 75, withdrawnReturns: 25 });
+    expect(summary.returnReasons.map(r => r.reason)).not.toContain('Changed my mind');
+    expect(summary.topSkus.reduce((sum, s) => sum + s.returns, 0)).toBe(75);
+    expect(coverageOf(insights)).toMatch(/25 rows are cancelled or rejected return requests/);
+  });
+
+  it('keeps them out of the portfolio return rate', () => {
+    const sales = storedReport(1, 'flipkart', 'sales', '2026-04-01',
+      ['Order Date', 'Order ID', 'SKU', 'Quantity', 'Final Invoice Amount', 'Order Status'],
+      Array.from({ length: 1000 }, (_, i) => ({ 'Order Date': iso(2026, 3, (i % 28) + 1), 'Order ID': `O-${i}`, SKU: `S${i % 4}`, Quantity: 1, 'Final Invoice Amount': 500, 'Order Status': 'Delivered' })));
+    const overview = buildPortfolioOverview([sales, storedReport(2, 'flipkart', 'returns', '2026-04-02', headers, returnRows)]);
+    expect(overview.marketplaces[0]).toMatchObject({ returnsQty: 75, returnBase: 1000, returnRate: 0.075 });
+  });
+
+  it('reads the return status, not the original order status, in a returns file', () => {
+    const both = ['Return Date', 'SKU', 'Quantity', 'Order Status', 'Return Status'];
+    expect(detectMapping(both, 'returns').status).toBe('Return Status');
+    expect(detectMapping(both, 'sales').status).toBe('Order Status');
+    // RTO rows: the order was cancelled, the goods did come back.
+    const rows = Array.from({ length: 4 }, () => ({ 'Return Date': '2026-03-01', SKU: 'A', Quantity: 1, 'Order Status': 'Cancelled', 'Return Status': 'Completed' }));
+    expect(analyzeReport({ rows, mapping: detectMapping(both, 'returns'), reportType: 'returns' }).summary.totals.returnsQty).toBe(4);
+  });
+
+  it('keeps a "Cancelled" order status as a return when the file has no return status (round 3 verify)', () => {
+    for (const statusHeader of ['Order Status', 'Item Status', 'Status']) {
+      const headers = ['Return Date', 'SKU', 'Quantity', statusHeader];
+      const row = status => ({ 'Return Date': '2026-03-01', SKU: 'A', Quantity: 1, [statusHeader]: status });
+      // RTO / cancelled before dispatch: the goods came back. "Return Cancelled" names the return itself.
+      const { totals } = analyzeReport({
+        rows: [row('Cancelled'), row('RTO Delivered'), row('Return Cancelled')],
+        mapping: detectMapping(headers, 'returns'), reportType: 'returns',
+      }).summary;
+      expect(totals).toMatchObject({ returnsQty: 2, withdrawnReturns: 1 });
+    }
+  });
+
+  it('does not tell a fully recognised file to rename a column (round 3 verify)', () => {
+    const coverage = analyzeReport({ rows: returnRows, mapping: detectMapping(headers, 'returns'), reportType: 'returns' })
+      .insights.find(i => i.id === 'data-coverage');
+    expect(coverage.title).toBe('How this file was read');
+    expect(coverage.recommendation).not.toMatch(/Rename/);
+    const missingSku = analyzeReport({ rows: [{ Foo: 1 }], mapping: {}, reportType: 'sales' }).insights.find(i => i.id === 'data-coverage');
+    expect(missingSku).toMatchObject({ title: 'Some analysis was skipped', recommendation: expect.stringMatching(/^Rename the column/) });
+  });
+});
+
+describe('"M/D/YYYY, h:mm:ss AM" dates are settled per column (round 3 #3)', () => {
+  const m = detectMapping(['Order Date', 'SKU', 'Quantity', 'Sales']);
+  const usTime = date => {
+    const [y, mo, d] = date.split('-').map(Number);
+    return `${mo}/${d}/${y}, 9:15:00 AM`;
+  };
+
+  it('reads a comma-time MM/DD column month-first, including days 1-12', () => {
+    const rows = [...daysFrom('2026-02-01', 28), ...daysFrom('2026-03-01', 31)].map(date => ({ 'Order Date': usTime(date), SKU: 'A', Quantity: 1, Sales: 100 }));
+    const { summary } = analyzeReport({ rows, mapping: m, reportType: 'sales' });
+    expect(summary).toMatchObject({ dateOrder: 'MDY', periodStart: '2026-02-01', periodEnd: '2026-03-31', granularity: 'day' });
+    expect(summary.trend).toHaveLength(59);
+    expect(summary.trend.every(p => p.revenue === 100)).toBe(true);
+  });
+
+  it('does not guess when every comma-time date is ambiguous, and says so', () => {
+    const rows = daysFrom('2026-03-01', 12).map(date => ({ 'Order Date': usTime(date), SKU: 'A', Quantity: 1, Sales: 100 }));
+    const { summary, insights } = analyzeReport({ rows, mapping: m, reportType: 'sales' });
+    expect(summary.periodStart).toBeNull();
+    expect(coverageOf(insights)).toMatch(/such as 3\/1\/2026, 9:15:00 AM could be day-first or month-first/);
+  });
+});
+
+describe('orders are counted on an order-level ID (round 3 #5)', () => {
+  const lines = (headers, row) => {
+    const rows = [];
+    for (let o = 0; o < 10; o++) for (let l = 0; l < 3; l++) rows.push(row(o, l));
+    return analyzeReport({ rows, mapping: detectMapping(headers, 'sales'), reportType: 'sales' });
+  };
+
+  it('uses "order_id" over "order_line_id" for the order count and order value', () => {
+    const headers = ['order_id', 'order_line_id', 'SKU', 'Sale Amount'];
+    expect(detectMapping(headers).order_id).toBe('order_id');
+    const { summary, insights } = lines(headers, (o, l) => ({ order_id: `O${o}`, order_line_id: `O${o}-${l}`, SKU: `S${l}`, 'Sale Amount': 100 }));
+    expect(summary.totals.orders).toBe(10);
+    expect(summary.ratios.avgOrderValue).toBe(300);
+    expect(coverageOf(insights)).not.toMatch(/order lines/);
+  });
+
+  it('gives no order count when the file has only a line ID, and says why', () => {
+    const { summary, insights } = lines(['Order Item ID', 'SKU', 'Sale Amount'], (o, l) => ({ 'Order Item ID': `O${o}-${l}`, SKU: `S${l}`, 'Sale Amount': 100 }));
+    expect(summary.mappedFields).toContain('order_id');
+    expect(summary.totals.orders).toBeNull();
+    expect(summary.ratios.avgOrderValue).toBeNull();
+    expect(coverageOf(insights)).toMatch(/"Order Item ID" numbers order lines, not orders, so the order count and average order value were not computed/);
+  });
+});
+
+describe('the monthly trend never skips a month with no rows (round 3 #6)', () => {
+  const m = detectMapping(['Order Date', 'SKU', 'Quantity', 'Sales']);
+  const rowsFor = (start, n, sales) => daysFrom(start, n).map(date => ({ 'Order Date': date, SKU: 'A', Quantity: 1, Sales: sales }));
+
+  it('does not compare the two months before an empty one, and says why', () => {
+    const rows = [...rowsFor('2026-01-01', 31, 100), ...rowsFor('2026-02-01', 28, 150), ...rowsFor('2026-04-01', 10, 100)];
+    const { summary, insights } = analyzeReport({ rows, mapping: m, reportType: 'sales' });
+    expect(summary.granularity).toBe('month');
+    expect(insights.some(i => i.id === 'trend-growth' || i.id === 'trend-decline')).toBe(false);
+    expect(coverageOf(insights)).toMatch(/No rows are dated in 2026-03, so the two latest complete months were not compared/);
+  });
+
+  it('still compares the two calendar months before the latest', () => {
+    const rows = [...rowsFor('2026-01-01', 31, 100), ...rowsFor('2026-02-01', 28, 100), ...rowsFor('2026-03-01', 31, 200), ...rowsFor('2026-04-01', 10, 100)];
+    const growth = analyzeReport({ rows, mapping: m, reportType: 'sales' }).insights.find(i => i.id === 'trend-growth');
+    expect(growth.title).toBe('Revenue grew 121% (2026-02 → 2026-03)');
+  });
+});
+
+describe('the refund-rate note names what the file lacks (round 3 #7)', () => {
+  const refundDetail = (headers, row) => {
+    const rows = Array.from({ length: 10 }, (_, i) => row(i));
+    return analyzeReport({ rows, mapping: detectMapping(headers), reportType: 'sales' }).insights.find(i => i.id === 'refund-rate').detail;
+  };
+
+  it('says there is no units-sold column when returned units exist', () => {
+    const detail = refundDetail(['SKU', 'Sale Amount', 'Refund Amount', 'Returned Units'],
+      i => ({ SKU: `S${i}`, 'Sale Amount': 100, 'Refund Amount': i < 3 ? 100 : 0, 'Returned Units': i < 3 ? 1 : 0 }));
+    expect(detail).toMatch(/returned units but no units-sold column/);
+    expect(detail).not.toMatch(/no returned-units or order-status column/);
+  });
+
+  it('says no return status was found when the status column has none', () => {
+    const detail = refundDetail(['SKU', 'Sale Amount', 'Refund Amount', 'Order Status'],
+      i => ({ SKU: `S${i}`, 'Sale Amount': 100, 'Refund Amount': i < 3 ? 100 : 0, 'Order Status': 'Delivered' }));
+    expect(detail).toMatch(/no row of the status column has a return status/);
+    expect(detail).not.toMatch(/no returned-units or order-status column/);
+  });
+});
