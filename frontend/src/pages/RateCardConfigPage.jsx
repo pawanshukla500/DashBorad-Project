@@ -1,4 +1,6 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { RATE_CARD_MARKETPLACES, rateCardSelectionFromParams, withRateCardSelection } from '../utils/rateCardLinks';
 import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/PageHeader';
 import Modal, { ConfirmDialog } from '../components/Modal';
@@ -122,15 +124,9 @@ function rowStatus(row, date = TODAY) {
 /* ─── Marketplace definitions ─────────────────────────────────── */
 // Shopsy is a sub-channel of Flipkart — its categories appear under Flipkart
 // as "shopsy_kurta", "shopsy_ethnic_set" etc. (prefixed, not a separate marketplace).
-const MARKETPLACES = [
-  { id: 'flipkart', label: 'Flipkart',  emoji: '🛒', note: 'Flipkart Marketplace fee cards' },
-  { id: 'shopsy',   label: 'Shopsy',    emoji: '🛍️', note: 'Shopsy (0% Commission, Tiered Closing Fee & Return Shipping)' },
-  { id: 'amazon',   label: 'Amazon',    emoji: '📦' },
-  { id: 'meesho',   label: 'Meesho',    emoji: '🎀' },
-  { id: 'myntra_vb', label: 'Myntra (VB)', emoji: '👗', defaultAccount: 'myntra_vb', note: 'VB Exports (Seller ID: 10708)' },
-  { id: 'myntra_ej', label: 'Myntra (EJ)', emoji: '👗', defaultAccount: 'myntra_ej', note: 'EJ Account (Seller ID: 45833)' },
-  { id: 'jiomart',  label: 'JioMart',   emoji: '🏪' },
-];
+// Defined with the link helpers so Payment Check can tell which marketplaces
+// actually have a Rate Cards page (one list, never two that drift).
+const MARKETPLACES = RATE_CARD_MARKETPLACES;
 
 /* ─── Fee type configuration ──────────────────────────────────── */
 const FEE_CONFIGS = {
@@ -2278,19 +2274,31 @@ function AccountStrip({ marketplace, value, onChange }) {
   const isDedicatedMyntra = marketplace === 'myntra_vb' || marketplace === 'myntra_ej';
   const accountLabel = isMyntra ? 'Myntra account' : 'Account';
 
+  // Only the newest request may apply its result: a slow response for the
+  // marketplace the user just left must not replace the new selection.
+  const loadSeq = useRef(0);
+  const currentMarketplace = useRef(marketplace);
+  currentMarketplace.current = marketplace;
   const load = useCallback(async () => {
+    // A load from an old render's closure (handleAdd / handleRemove finishing
+    // after a marketplace switch) is stale: it must not claim the newest slot.
+    if (marketplace !== currentMarketplace.current) return;
+    const seq = ++loadSeq.current;
     setLoading(true);
     try {
       const d = await fetchMarketplaceAccounts(marketplace);
+      // Also stale once the page has re-rendered for another marketplace,
+      // even before that render's effect has started its own request.
+      if (seq !== loadSeq.current || marketplace !== currentMarketplace.current) return;
       setAccounts(d.accounts || []);
       // If current selection is gone or invalid, set to first available or default
       if (d.accounts?.length > 0 && !d.accounts.some(a => a.account_id === value)) {
-        onChange(d.accounts[0].account_id);
+        onChange(d.accounts[0].account_id, marketplace);
       } else if (!value) {
-        onChange('default');
+        onChange('default', marketplace);
       }
     } catch {}
-    setLoading(false);
+    if (seq === loadSeq.current && marketplace === currentMarketplace.current) setLoading(false);
   }, [marketplace, value, onChange]);
 
   useEffect(() => { load(); }, [load]);
@@ -2325,7 +2333,7 @@ function AccountStrip({ marketplace, value, onChange }) {
           // server can scope the DELETE correctly when the user is on a
           // non-default marketplace.
           await deleteMarketplaceAccount(account.account_id, marketplace);
-          if (value === account.account_id) onChange('default');
+          if (value === account.account_id) onChange('default', marketplace);
           await load();
           setConfirm(null);
         } catch (e) {
@@ -2345,7 +2353,7 @@ function AccountStrip({ marketplace, value, onChange }) {
       {accounts.map(a => (
         <div key={a.account_id} className="relative group">
           <button
-            onClick={() => onChange(a.account_id)}
+            onClick={() => onChange(a.account_id, marketplace)}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
               value === a.account_id
                 ? 'bg-primary text-white border-primary shadow-sm'
@@ -3285,8 +3293,48 @@ function RateCardNotificationPanel() {
 export default function RateCardConfigPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
-  const [marketplace, setMarketplace] = useState('flipkart');
-  const [sellerAccount, setAccount] = useState('default');
+  const [searchParams, setSearchParams] = useSearchParams();
+  // The URL is the single source of truth for the selected marketplace and
+  // account: deep links (Payment Check's "Configure … Rate Card"), later
+  // query-only navigation, reload and back/forward all show the same card.
+  const { marketplace, sellerAccount } = useMemo(
+    () => rateCardSelectionFromParams(searchParams, MARKETPLACES),
+    [searchParams],
+  );
+  // Written by the same helper the parser is tested against, so any account id
+  // the account strip offers (spaces, '&', non-Latin text) reads back intact.
+  // react-router 6.30 hands a functional setSearchParams the params of the
+  // render that created it, so two writes in one tick both start from the same
+  // old URL and the later one silently undoes the earlier. Every write here
+  // builds on the newest params instead (synced from the router whenever its
+  // params actually change).
+  const latestParams = useRef(searchParams);
+  const routerParams = useRef(searchParams);
+  if (routerParams.current !== searchParams) {
+    routerParams.current = searchParams;
+    latestParams.current = searchParams;
+  }
+  const writeParams = useCallback(build => {
+    const next = build(new URLSearchParams(latestParams.current));
+    if (!next) return;
+    latestParams.current = next;
+    setSearchParams(next, { replace: true });
+  }, [setSearchParams]);
+  const selectRateCard = useCallback((nextMarketplace, nextAccount) => {
+    writeParams(previous => withRateCardSelection(previous, nextMarketplace, nextAccount));
+  }, [writeParams]);
+  // `forMarketplace` is the marketplace the account belongs to. The check runs
+  // against the newest params, after any marketplace switch written earlier in
+  // the same tick, so a late callback for the old marketplace (an account list that arrived
+  // just as the user switched) is dropped instead of writing its account into
+  // the new marketplace.
+  const setAccount = useCallback((nextAccount, forMarketplace) => {
+    writeParams(previous => {
+      const current = rateCardSelectionFromParams(previous, MARKETPLACES).marketplace;
+      if (forMarketplace && forMarketplace !== current) return null;
+      return withRateCardSelection(previous, current, nextAccount);
+    });
+  }, [writeParams]);
   const [tab, setTab] = useState(TABS[0]);
   const [coverage, setCoverage] = useState(undefined);
   const [coverageVer, setCoverageVer] = useState(0);
@@ -3298,8 +3346,7 @@ export default function RateCardConfigPage() {
 
   const handleMarketplaceChange = (mp) => {
     const meta = MARKETPLACES.find(m => m.id === mp);
-    setMarketplace(mp);
-    setAccount(meta?.defaultAccount || 'default');
+    selectRateCard(mp, meta?.defaultAccount || 'default');
   };
 
   // Load coverage whenever marketplace, account, or coverageVer changes

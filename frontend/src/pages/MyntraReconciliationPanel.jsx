@@ -11,8 +11,14 @@ import { exportXlsx } from '../utils/exportXlsx';
 const MONEY = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const money = value => MONEY.format(Number(value || 0));
 
-export function MyntraReconciliationPanel({ market, embedded = false }) {
-  const [account, setAccount] = useState('all');
+export function MyntraReconciliationPanel({ market, embedded = false, account: controlledAccount, onAccountChange }) {
+  // Payment Check passes `account` and owns it, so its header "Configure Rate
+  // Cards" link and this panel cannot disagree: the panel unmounts on every
+  // tab switch, and local state alone came back as 'all' while the parent
+  // still linked the last account. Without the prop the panel keeps its own.
+  const [ownAccount, setOwnAccount] = useState('all');
+  const isControlled = controlledAccount !== undefined;
+  const account = isControlled ? controlledAccount : ownAccount;
   const [tab, setTab] = useState('monthly'); // 'monthly' | 'orders' | 'nod'
   const [nodCategoryFilter, setNodCategoryFilter] = useState('all');
   const [summary, setSummary] = useState(null);
@@ -25,6 +31,11 @@ export function MyntraReconciliationPanel({ market, embedded = false }) {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const pageSize = 50;
+  const selectAccount = id => {
+    if (!isControlled) setOwnAccount(id);
+    setPage(1);
+    onAccountChange?.(id);
+  };
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -269,7 +280,8 @@ export function MyntraReconciliationPanel({ market, embedded = false }) {
               <button
                 key={acc.id}
                 type="button"
-                onClick={() => { setAccount(acc.id); setPage(1); }}
+                onClick={() => selectAccount(acc.id)}
+                aria-pressed={account === acc.id}
                 className={`rounded px-2.5 py-1 font-medium transition ${
                   account === acc.id
                     ? 'bg-rose-600 text-white font-bold shadow-xs'
