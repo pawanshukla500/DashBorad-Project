@@ -1411,7 +1411,8 @@ export function buildPortfolioOverview(reports = [], { totalReports } = {}) {
       }
     }
     m.returnRate = round(ratio(m.returnsQty, m.returnBase), 4);
-    m.feeRate = feeAmountWithBase > 0 ? round(ratio(feeAmountWithBase, feeBase), 4) : null;
+    // Known fees of zero on a positive base are a real 0%, not "unknown".
+    m.feeRate = feeBase > 0 ? round(ratio(feeAmountWithBase, feeBase), 4) : null;
     m.acos = spendWithSales > 0 && m.adSales > 0 ? round(spendWithSales / m.adSales, 4) : null;
     m.adsWithoutSales = noSalesSpend.has(marketplace);
     m.revenue = round(m.revenue);

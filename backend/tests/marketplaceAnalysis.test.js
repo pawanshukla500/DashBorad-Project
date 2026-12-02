@@ -970,3 +970,19 @@ describe('the refund-rate note names what the file lacks (round 3 #7)', () => {
     expect(detail).not.toMatch(/no returned-units or order-status column/);
   });
 });
+
+describe('portfolio fee rate when fees are known to be zero', () => {
+  it('reports 0%, not an unknown fee rate', () => {
+    const headers = ['Payment Date', 'Order ID', 'SKU', 'Sale Amount', 'Marketplace Fee', 'Bank Settlement'];
+    const mapping = detectMapping(headers, 'settlement');
+    const rows = [
+      { 'Payment Date': '2026-03-01', 'Order ID': 'O1', SKU: 'A', 'Sale Amount': 1000, 'Marketplace Fee': 0, 'Bank Settlement': 1000 },
+      { 'Payment Date': '2026-03-02', 'Order ID': 'O2', SKU: 'B', 'Sale Amount': 500, 'Marketplace Fee': 0, 'Bank Settlement': 500 },
+    ];
+    const { summary, insights } = analyzeReport({ rows, mapping, reportType: 'settlement', marketplace: 'shopsy' });
+    const overview = buildPortfolioOverview([
+      { id: 1, marketplace: 'shopsy', seller_account: 'default', report_type: 'settlement', uploaded_at: '2026-03-03', summary, insights },
+    ]);
+    expect(overview.marketplaces[0].feeRate).toBe(0);
+  });
+});
