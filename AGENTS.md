@@ -384,6 +384,11 @@ failed until a user opened the page). Each rule closes a whole class of bug.
    all stop on it. Never disable these rules or bypass the gate; fix the code.
    Frontend unit/render tests run with `npm test --prefix frontend` (Vitest;
    a file opts into jsdom with `// @vitest-environment jsdom`) and run in CI.
+   The root router is `<BrowserRouter useTransitions={false}>` (react-router 7):
+   v7's default startTransition navigation keeps the previous lazy page on
+   screen until the next chunk loads and wipes URL-backed input; keep the
+   opt-out (guarded by `routerConfig.test.js`) and use the same prop on test
+   `MemoryRouter`s.
 2. **Error boundaries recover.** The routed `ErrorBoundary` takes
    `resetKey={pathname}` (navigating away clears an error) and also wraps the
    lazy login page. "Try again" reloads when the retry reproduces the same
@@ -510,7 +515,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
   4. Merge with `gh pr merge <n> --squash` once all of these hold: every check passes, CodeAnt has reviewed the PR and rates it low risk or every finding is fixed or answered, no human review comment is unanswered, and the branch is mergeable. Stacked PRs merge bottom-up, each after the one below it.
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging is not deploying**: a push to `master` only runs CI. Production (Hostinger) deploys only through a manual `workflow_dispatch` of `.github/workflows/deploy-hostinger.yml`.
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-02 with #113/#114: 111 files, 999 tests, of which 2 files / 15 tests are skipped locally — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 5 files, 64 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-02 with #113/#114: 111 files, 999 tests, of which 2 files / 15 tests are skipped locally — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 6 files, 65 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 
