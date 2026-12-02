@@ -84,4 +84,25 @@ describe('Rate Cards account strip', () => {
     expect(pending.filter(p => p.marketplace === 'flipkart')).toHaveLength(flipkartLoadsBefore);
     expect(new URLSearchParams(location.search).get('marketplace')).toBe('amazon');
   });
+
+  it('ignores an old response that lands after the switch renders but before the new request starts', async () => {
+    render(
+      <MemoryRouter initialEntries={['/rate-card-config?marketplace=flipkart&account=default']}>
+        <RateCardConfigPage />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(pending.some(p => p.marketplace === 'flipkart')).toBe(true));
+    const slowFlipkart = pending.find(p => p.marketplace === 'flipkart');
+
+    // The click and the stale response settle in the same tick, so the
+    // response can arrive between the new render and its effect.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Amazon/ }));
+      slowFlipkart.resolve({ accounts: [{ account_id: 'fk_second', display_name: 'FK Second' }] });
+    });
+    const params = new URLSearchParams(location.search);
+    expect(params.get('marketplace')).toBe('amazon');
+    expect(params.get('account')).not.toBe('fk_second');
+  });
 });
