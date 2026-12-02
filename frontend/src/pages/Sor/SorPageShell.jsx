@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import PageHeader from '../../components/PageHeader';
 import EmptyState from '../../components/EmptyState';
 import Modal from '../../components/Modal';
+import UploadLink from '../../components/UploadLink';
 import {
   fetchSorOutstanding, fetchSorInvoiceDetail, fetchSorStatement,
   uploadSorFile, downloadSorTemplate, downloadSorLedgerReport,
-  uploadMpInvoices, downloadMpInvoiceTemplate,
+  downloadMpInvoiceTemplate,
 } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useFilters } from '../../context/FilterContext';
@@ -48,7 +49,9 @@ const FEE_LABELS = {
  * GET /api/sor/:portal/outstanding and renders:
  *   - KPI tiles + the sale − payment − return − deduction breakdown and aging
  *   - the upload streams (invoice, payment, payment advice, return,
- *     deduction): upload + template per stream, with per-row skip reasons
+ *     deduction): upload + template per stream, with per-row skip reasons.
+ *     A stream uploaded on Data & Setup → Uploads (`uploadMarketplace`, the
+ *     AJIO invoice file) links there instead and keeps its template download.
  *   - the Outstanding Ledger (server-side search, status filter, sort, paging;
  *     honours the global date filter and Refresh button)
  *   - the ledger statement (opening / running / closing balance) and the
@@ -71,6 +74,10 @@ export default function SorPageShell({
 }) {
   const { user } = useAuth();
   const canUpload = hasRole(user?.role, OPS_ROLES);
+  // Where the invoice file is uploaded when it is not uploaded on this page.
+  // shortcut: upper-cases the marketplace id (right for AJIO), give the stream a label when another portal links out.
+  const invoiceHomeName = uploadStreams.find(stream => stream.key === 'invoice')?.uploadMarketplace?.toUpperCase();
+  const invoiceHomeLabel = invoiceHomeName && `the ${invoiceHomeName} invoice file in Data & Setup → Uploads (${invoiceHomeName})`;
   const { filters, refreshKey } = useFilters();
   const [searchInput, setSearchInput] = useState('');
   const search = useDebouncedValue(searchInput.trim(), 300);
@@ -107,21 +114,7 @@ export default function SorPageShell({
     const form = new FormData();
     form.append('file', file);
     try {
-      let result;
-      if (stream.mode === 'ajio-invoice') {
-        // AJIO invoices go through the AJIO importer, which mirrors the SOR ledger.
-        const response = await uploadMpInvoices('ajio', form, 'ajio_main');
-        const sor = response.sor;
-        const sorProblem = sor && (sor.failed || Number(sor.errors) > 0);
-        result = {
-          ok: !sorProblem, inserted: response.inserted, updated: response.updated, skipped: response.skipped, skippedRows: [],
-          note: !sor ? null : sorProblem
-            ? `The invoices were saved, but the SOR ledger could not be refreshed for ${sor.failed ? 'this file' : `${sor.errors} invoice(s)`} — upload the file again to retry.`
-            : `SOR ledger refreshed for ${sor.mirrored} invoice(s).`,
-        };
-      } else {
-        result = await uploadSorFile(portalId, stream.key, form);
-      }
+      const result = await uploadSorFile(portalId, stream.key, form);
       // The API echoes `stream` as a key; keep the stream config object.
       setUploadResult({ ...result, stream, filename: file.name });
       setLedgerVersion(version => version + 1);
@@ -289,7 +282,11 @@ export default function SorPageShell({
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id={`${portalId}-uploads`} className="font-sans text-sm font-semibold text-ink">Upload data</h2>
           <p className="text-xs text-outline">
-            {canUpload ? 'Upload the invoice file first; the other files can follow in any order.' : 'Uploads are done by operators. Templates show the expected columns.'}
+            {!canUpload
+              ? 'Uploads are done by operators. Templates show the expected columns.'
+              : invoiceHomeLabel
+                ? `Upload ${invoiceHomeLabel} first; the other files can follow in any order.`
+                : 'Upload the invoice file first; the other files can follow in any order.'}
           </p>
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
@@ -426,9 +423,11 @@ export default function SorPageShell({
             ) : (
               <EmptyState
                 title="No invoices in the ledger yet"
-                message={canUpload
-                  ? `Upload the ${legalName} invoice file above to start the ledger.`
-                  : `Invoices for ${legalName} appear here once an operator uploads the invoice file.`}
+                message={!canUpload
+                  ? `Invoices for ${legalName} appear here once an operator uploads the invoice file.`
+                  : invoiceHomeLabel
+                    ? `Upload ${invoiceHomeLabel} to start the ledger.`
+                    : `Upload the ${legalName} invoice file above to start the ledger.`}
                 uploadHint={null}
                 actionTo={null}
               />
@@ -612,7 +611,19 @@ function UploadStream({ stream, canUpload, busy, disabled, onUpload, onTemplate 
         </div>
       </div>
       <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
-        {canUpload && (
+        {canUpload && stream.uploadMarketplace && (
+          <UploadLink
+            marketplace={stream.uploadMarketplace}
+            dataset={stream.uploadDataset}
+            aria-disabled={disabled ? 'true' : undefined}
+            onClick={disabled ? event => event.preventDefault() : undefined}
+            className={`inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-on-primary hover:bg-indigo-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40${disabled ? ' pointer-events-none opacity-60' : ''}`}
+          >
+            Upload in Uploads<span className="sr-only"> — {stream.label} file</span>
+            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">arrow_forward</span>
+          </UploadLink>
+        )}
+        {canUpload && !stream.uploadMarketplace && (
           <>
             <input
               ref={inputRef}
@@ -679,7 +690,6 @@ function UploadResult({ result, onClose }) {
               {Number(result.removed) > 0 ? `, ${formatCount(result.removed)} removed` : ''})
               {result.invoices != null ? ` across ${formatCount(result.invoices)} invoice${Number(result.invoices) === 1 ? '' : 's'}` : ''}
               {Number(result.skipped) > 0 ? ` · ${formatCount(result.skipped)} row${Number(result.skipped) === 1 ? '' : 's'} skipped` : ''}.
-              {result.note ? ` ${result.note}` : ''}
             </p>
           )}
         </div>

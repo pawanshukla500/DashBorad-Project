@@ -5,7 +5,7 @@ import {
   fetchNonOrderDeductions,
 } from '../api/client';
 import { exportXlsx } from '../utils/exportXlsx';
-import { Link } from 'react-router-dom';
+import UploadLink from '../components/UploadLink';
 
 const MONEY = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const money = value => MONEY.format(Number(value || 0));
@@ -91,12 +91,13 @@ export function MeeshoReconciliationPanel({ market, embedded = false }) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link
-            to="/upload?marketplace=meesho"
-            className="rounded-lg border border-emerald-400 bg-white px-3 py-1.5 text-xs font-bold text-emerald-800 shadow-sm hover:bg-emerald-100/50 transition"
+          <UploadLink
+            marketplace="meesho"
+            dataset="meesho-settlement"
+            className="rounded-lg border border-emerald-400 bg-surface px-3 py-1.5 text-xs font-bold text-emerald-800 shadow-sm hover:bg-emerald-100/50 transition"
           >
             📤 Upload Payment File
-          </Link>
+          </UploadLink>
           <button
             type="button"
             onClick={handleExport}

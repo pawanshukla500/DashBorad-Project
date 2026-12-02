@@ -289,13 +289,18 @@ JetBrains Mono, tabular-nums on financial values).
 As built (`frontend/src/pages/Sor/SorPageShell.jsx`): KPI tiles
 (outstanding, invoices, overdue > 60 days, invoices with variance, last
 upload), the sale − payment − return − deduction breakdown, open
-outstanding by age (0–30 / 31–60 / 61–90 / 90+ days), the four upload
+outstanding by age (0–30 / 31–60 / 61–90 / 90+ days), the five upload
 streams with their real status, the Outstanding Ledger (server-side
 invoice search, status filter, sortable columns, 50-row pages, honours the
 global date filter and Refresh), and the invoice drilldown (accessible
 `Modal`, lines grouped by type, fee type / payment reference labels).
 Upload links are shown to operators and admins only; analysts see who
-uploads instead of a link that would bounce them off `/upload`.
+uploads instead of a link that would bounce them off `/upload`. On
+Reliance Retail Ltd (AJIO) the Invoice card has no file picker: it links
+operators to Data & Setup → Uploads (AJIO)
+(`/upload?marketplace=ajio&dataset=mp-invoices`, built by
+`components/UploadLink.jsx`) and keeps the template download for every
+role.
 
 ---
 
@@ -331,8 +336,12 @@ any source remains.
 
 ### Reliance Retail Ltd (AJIO) — Phase 2 mapping
 
-AJIO invoices are imported through the existing Data Hub `mp_invoices`
-pipeline (`POST /api/mp-settlement/invoices/upload?marketplace=ajio`).
+AJIO invoices are imported only on Data & Setup → Uploads (AJIO), through
+the `mp_invoices` pipeline
+(`POST /api/mp-settlement/invoices/upload?marketplace=ajio`); the SOR AJIO
+Invoice card links there. Uploads announces a failed ledger refresh
+(`sor.failed` or `sor.errors > 0`) as an alert telling the operator to
+upload the file again.
 After every upload — and after `DELETE /invoices/:id` or a scoped AJIO
 clear — `backend/services/sorMirror.js` re-reads the **stored** AJIO rows
 of each touched invoice and rebuilds its ledger (`source =
@@ -361,9 +370,10 @@ the mirror's one-at-a-time queue with live uploads.
 
 ## 6b. Upload streams, statement and ledger report
 
-Every portal page has five uploads (operator / admin), each with a
+Every portal page has five upload streams (operator / admin), each with a
 downloadable XLSX template whose second sheet lists the accepted column
-names (`backend/services/sorUpload.js`):
+names (`backend/services/sorUpload.js`); on Reliance Retail Ltd (AJIO) the
+Invoice stream is a link to Uploads (AJIO):
 
 | Stream | Required columns | Ledger lines | Idempotency key |
 |---|---|---|---|
@@ -388,9 +398,10 @@ names (`backend/services/sorUpload.js`):
   upload's own line; empty cells are ignored).
 - Account: the portal default (`ajio_main` for AJIO — the AJIO importer's
   account — `default` elsewhere) unless the upload names one.
-- AJIO invoices keep coming through the AJIO `mp_invoices` importer (the
-  SOR page calls it directly); `POST …/reliance-ajio/upload/invoice` is
-  refused so sale lines have one source.
+- AJIO invoices keep coming through the AJIO `mp_invoices` importer
+  (uploaded in Data & Setup → Uploads → AJIO; the SOR page links there);
+  `POST …/reliance-ajio/upload/invoice` is refused so sale lines have one
+  source.
 - **AJIO component ownership:** the AJIO invoice file can also carry
   payments (Amount Received), returns and fees (commission, TDS, TCS, other
   deductions). Each money component of an invoice belongs to the source that

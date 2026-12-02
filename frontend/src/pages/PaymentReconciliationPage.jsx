@@ -3,11 +3,10 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/PageHeader';
 import ExportButton from '../components/ExportButton';
+import UploadLink from '../components/UploadLink';
 import { useAnimatedDisplayValue } from '../hooks/useAnimatedDisplayValue';
 import useFetch from '../hooks/useFetch';
 import {
-  downloadMpInvoiceTemplate,
-  fetchMarketplaceAccounts,
   fetchMpConfig,
   fetchMpInvoices,
   fetchRateCardConfigStatus,
@@ -15,7 +14,6 @@ import {
   fetchMpLedgerSummary,
   fetchSkuSettlementBenchmark,
   sendSkuSettlementBenchmarkNotification,
-  uploadMpInvoices,
 } from '../api/client';
 import { AmazonReconciliationPanel } from './AmazonReconciliationPage';
 import { FlipkartFeeAudit } from './RateAuditPage';
@@ -119,106 +117,15 @@ function LoadingPanel({ label }) {
   return <div className="rounded-xl border border-border bg-surface p-10 text-center text-sm text-secondary">Loading {label} payment data…</div>;
 }
 
-function MyntraAccountToolbar({ accounts, sellerAccount, onAccountChange, onUploaded }) {
-  const [uploading, setUploading] = useState(false);
-  const [message, setMessage] = useState('');
-  const selectedName = accounts.find(account => account.account_id === sellerAccount)?.display_name || 'an account';
-
-  const downloadTemplate = async () => {
-    try {
-      const blob = await downloadMpInvoiceTemplate('myntra');
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'myntra-payment-template.xlsx';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
-    } catch (error) {
-      setMessage(`Template download failed: ${error?.response?.data?.error || error.message}`);
-    }
-  };
-
-  const uploadFile = async event => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-    if (!sellerAccount) {
-      setMessage('Select Myntra (VB) or Myntra (EJ) before choosing a file.');
-      return;
-    }
-    if (file.size > 20 * 1024 * 1024) {
-      setMessage('This file is larger than the 20 MB invoice upload limit.');
-      return;
-    }
-
-    setUploading(true);
-    setMessage('Uploading and assigning every row to the selected account…');
-    try {
-      const formData = new FormData();
-      formData.append('file', file);
-      const result = await uploadMpInvoices('myntra', formData, sellerAccount);
-      setMessage(`${result.inserted || 0} rows imported to ${selectedName}${result.skipped ? `; ${result.skipped} skipped` : ''}.`);
-      onUploaded();
-    } catch (error) {
-      setMessage(error?.response?.data?.error || error.message || 'Myntra upload failed.');
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  return <div className="rounded-xl border border-border bg-primary-container/30 p-4">
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h2 className="text-sm font-bold text-ink">Myntra account and file</h2>
-        <p className="mt-1 text-xs leading-relaxed text-secondary">Choose the account first. The whole uploaded file is stored under that account, so VB and EJ payments, exceptions, and rate cards cannot mix.</p>
-      </div>
-      <button type="button" onClick={downloadTemplate} className="rounded-lg border border-border bg-surface px-3 py-2 text-xs font-bold text-primary hover:bg-primary-container">Download template</button>
-    </div>
-    <div className="mt-3 flex flex-wrap items-center gap-2">
-      <label className="text-xs font-bold text-secondary" htmlFor="myntra-account">View account</label>
-      <select id="myntra-account" value={sellerAccount} onChange={event => onAccountChange(event.target.value)} disabled={!accounts.length || uploading} className="rounded-lg border border-border bg-surface px-3 py-2 text-xs font-semibold text-ink outline-none focus:border-primary">
-        <option value="">All Myntra accounts</option>
-        {accounts.map(account => <option key={account.account_id} value={account.account_id}>{account.display_name}</option>)}
-      </select>
-      <label className={`cursor-pointer rounded-lg px-3 py-2 text-xs font-bold ${sellerAccount && !uploading ? 'bg-primary hover:bg-indigo-dark text-on-primary' : 'cursor-not-allowed bg-surface-container-highest text-secondary'}`}>
-        <input type="file" accept=".xlsx,.xls,.csv" className="sr-only" disabled={!sellerAccount || uploading} onChange={uploadFile} />
-        {uploading ? 'Uploading…' : `Upload for ${selectedName}`}
-      </label>
-    </div>
-    {message && <p className={`mt-3 text-xs ${message.includes('failed') || message.includes('Select ') || message.includes('larger') ? 'text-rose-700' : 'text-secondary'}`}>{message}</p>}
-  </div>;
-}
-
 function InvoicePaymentPanel({ market }) {
-  const isMyntra = market.marketplace === 'myntra';
-  const [sellerAccount, setSellerAccount] = useState('');
-  const [refreshKey, setRefreshKey] = useState(0);
   const [viewTab, setViewTab] = useState('exceptions'); // 'exceptions' | 'rate_audit' | 'all'
-  const { data: accountData } = useFetch(
-    () => isMyntra ? fetchMarketplaceAccounts('myntra') : Promise.resolve({ accounts: [] }),
-    [isMyntra]
-  );
-  const accounts = accountData?.accounts || [];
-
-  useEffect(() => {
-    if (!isMyntra) {
-      setSellerAccount('');
-      return;
-    }
-    if (accounts.length && !accounts.some(account => account.account_id === sellerAccount)) {
-      setSellerAccount(accounts[0].account_id);
-    }
-  }, [isMyntra, accountData, sellerAccount, accounts]);
-
   const { data, loading, error } = useFetch(
-    () => fetchMpInvoices(market.marketplace, '', 1, 500, sellerAccount, refreshKey),
-    [market.marketplace, sellerAccount, refreshKey]
+    () => fetchMpInvoices(market.marketplace, '', 1, 500),
+    [market.marketplace]
   );
   const { data: rateCardStatus } = useFetch(
-    () => fetchRateCardConfigStatus(market.marketplace, sellerAccount || 'default', refreshKey),
-    [market.marketplace, sellerAccount, refreshKey]
+    () => fetchRateCardConfigStatus(market.marketplace, 'default'),
+    [market.marketplace]
   );
 
   const summary = data?.summary?.[0] || {};
@@ -243,8 +150,6 @@ function InvoicePaymentPanel({ market }) {
   if (error) return <ProblemPanel message={error} />;
 
   return <section className="space-y-4">
-    {isMyntra && <MyntraAccountToolbar accounts={accounts} sellerAccount={sellerAccount} onAccountChange={setSellerAccount} onUploaded={() => setRefreshKey(value => Math.max(Date.now(), value + 1))} />}
-
     {/* Rate Card Integration Status Banner */}
     <div className={`rounded-xl border p-4 transition ${!rateCardStatus ? 'border-border bg-surface-container-low/70' : rateCardConfigured ? 'border-primary/20 bg-primary-container/40' : 'border-amber-200 bg-amber-50/70'}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -263,13 +168,13 @@ function InvoicePaymentPanel({ market }) {
             </div>
             <p className="mt-0.5 text-xs text-secondary">
               {rateCardConfigured
-                ? `Auditing invoice commission deductions against verified commercial rate card for ${sellerAccount || market.display_name}.`
+                ? `Auditing invoice commission deductions against verified commercial rate card for ${market.display_name}.`
                 : rateCardStatus ? `Add commission percentage slabs in Rate Card Config to automatically detect and flag overcharged invoices.` : 'Verifying the active rate-card configuration.'}
             </p>
           </div>
         </div>
         <RateCardLink
-          to={rateCardConfigHref(market.marketplace, sellerAccount)}
+          to={rateCardConfigHref(market.marketplace)}
           className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-primary transition"
         >
           <span>⚙️</span>
@@ -456,7 +361,7 @@ function ExceptionTable({ rows = [], type }) {
 }
 
 function NoDataPanel({ market, source }) {
-  return <div className="rounded-xl border border-dashed border-border bg-surface p-8 text-center"><p className="font-semibold text-ink">No {market.display_name} {source} data has been imported.</p><p className="mt-1 text-sm text-secondary">Once the payment file is uploaded, exceptions and the downloadable case file will appear in this tab.</p><Link to="/upload" className="mt-4 inline-flex rounded-lg border border-primary bg-primary-container px-3 py-2 text-xs font-bold text-primary">Open data upload</Link></div>;
+  return <div className="rounded-xl border border-dashed border-border bg-surface p-8 text-center"><p className="font-semibold text-ink">No {market.display_name} {source} data has been imported.</p><p className="mt-1 text-sm text-secondary">Once the payment file is uploaded, exceptions and the downloadable case file will appear in this tab.</p><UploadLink marketplace={market.marketplace} className="mt-4 inline-flex rounded-lg border border-primary bg-primary-container px-3 py-2 text-xs font-bold text-primary">Open data upload</UploadLink></div>;
 }
 
 function ProblemPanel({ message }) {
@@ -480,9 +385,7 @@ function SetupPanel({ market }) {
         <span>Configure Rate Card</span>
       </RateCardLink>
     </div>
-    <div className="mt-4 flex gap-2">
-      <Link to="/upload" className="inline-flex rounded-lg bg-primary px-3 py-2 text-xs font-bold text-on-primary hover:bg-indigo-dark transition-colors">Open data upload</Link>
-    </div>
+    <UploadLink marketplace={market.marketplace} className="mt-4 inline-flex rounded-lg bg-primary px-3 py-2 text-xs font-bold text-on-primary hover:bg-indigo-dark transition-colors">Open data upload</UploadLink>
   </div>;
 }
 

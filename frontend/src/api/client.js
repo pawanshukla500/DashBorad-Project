@@ -567,10 +567,8 @@ export const backfillMyntraOrders   = (sellerAccount) =>
 export const fetchMpLedger          = (mp, type, page = 1, pageSize = 50) =>
   api.get('/mp-settlement/ledger', { params: { marketplace: mp, entry_type: type, page, pageSize } }).then(r => r.data);
 export const fetchMpLedgerSummary   = (mp)            => api.get('/mp-settlement/ledger/summary', { params: mp ? { marketplace: mp } : {} }).then(r => r.data);
-export const uploadMpLedger         = (mp, formData)  => api.post(`/mp-settlement/ledger/upload?marketplace=${mp}`, formData, { headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data);
 export const clearMpLedger          = (mp)            => api.delete('/mp-settlement/ledger', { params: { marketplace: mp } }).then(r => r.data);
 export const patchMpLedgerEntry     = (id, body)      => api.patch(`/mp-settlement/ledger/${id}`, body).then(r => r.data);
-export const downloadMpLedgerTemplate = (mp)         => api.get(`/mp-settlement/ledger/template`, { params: { marketplace: mp }, responseType: 'blob' }).then(r => r.data);
 
 // Export helpers intentionally walk every page instead of assuming that one
 // very large response contains the full report. The previous 99,999-row
@@ -632,7 +630,6 @@ export const fetchReturnTracking  = (f = {})     => api.get('/returns/tracking',
   params: { ...p(f), page: f.page || 1, limit: f.limit || 50 },
 }).then(r => r.data);
 export const updateReturnTracking = (body)       => api.post('/returns/tracking', body).then(r => r.data);
-export const uploadReturnTrackingBulk = (marketplace, formData) => api.post(`/returns/tracking/upload?marketplace=${marketplace}`, formData, { headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data);
 export const downloadReturnTrackingData = (marketplace) => api.get(`/returns/tracking/download?marketplace=${marketplace}`, { responseType: 'blob' }).then(r => r.data);
 
 // ── User Authentication & Management APIs ────────────────────────────────────
@@ -655,8 +652,6 @@ export const fetchCatalogCogs = (marketplace, search, page = 1) =>
   api.get('/upload/catalog-cogs', { params: { marketplace, search, page } }).then(r => r.data);
 export const fetchUnmappedCatalogs = (marketplace) =>
   api.get('/upload/catalog-cogs/unmapped', { params: marketplace ? { marketplace } : {} }).then(r => r.data);
-export const uploadCatalogCogsFile = (formData) =>
-  api.post('/upload/catalog-cogs', formData, { headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data);
 export const addCatalogCogsRow = (body) => api.post('/upload/catalog-cogs/row', body).then(r => r.data);
 export const updateCatalogCogsRow = (id, body) => api.put(`/upload/catalog-cogs/${id}`, body).then(r => r.data);
 export const deleteCatalogCogsRow = (id) => api.delete(`/upload/catalog-cogs/${id}`).then(r => r.data);

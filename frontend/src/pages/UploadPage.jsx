@@ -2,71 +2,9 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import DataHealthPanel from '../components/DataHealthPanel';
 import { fetchUploadStatus, fetchUploadHistory, downloadTemplate, uploadDataFile, uploadFkSettlement, pollFkProgress, saveUploadRemark, clearUploadData, fetchSkippedRows, pushSettlementReport, uploadAmazonSettlement, pollAmazonSettlementProgress, uploadMeeshoSettlement, fetchLinkageHealth, downloadMpInvoiceTemplate, uploadMpInvoices, downloadMyntraTemplate, uploadMyntraData, invalidateApiReadCache } from '../api/client';
+import { DATA_TYPE_KEYS_BY_MARKETPLACE } from '../utils/uploadLinks';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
-const MARKETPLACES = [
-  { id: 'flipkart', label: 'Flipkart',
-    cls:    'bg-primary-container border-primary text-primary',
-    active: 'bg-primary border-primary text-white shadow-sm',
-    logo: (
-      <svg viewBox="0 0 32 32" className="w-5 h-5 shrink-0" fill="none">
-        <rect width="32" height="32" rx="6" fill="#2874F0"/>
-        <text x="16" y="22" textAnchor="middle" fontSize="13" fontWeight="bold" fill="white" fontFamily="Arial">FK</text>
-      </svg>
-    ),
-  },
-  { id: 'amazon', label: 'Amazon',
-    cls:    'bg-amber-50 border-amber-200 text-amber-800',
-    active: 'bg-amber-500 border-amber-500 text-white shadow-sm',
-    logo: (
-      <svg viewBox="0 0 32 32" className="w-5 h-5 shrink-0" fill="none">
-        <rect width="32" height="32" rx="6" fill="#FF9900"/>
-        <text x="16" y="22" textAnchor="middle" fontSize="11" fontWeight="bold" fill="white" fontFamily="Arial">AM</text>
-      </svg>
-    ),
-  },
-  { id: 'myntra', label: 'Myntra',
-    cls:    'bg-pink-50 border-pink-200 text-pink-700',
-    active: 'bg-pink-600 border-pink-600 text-white shadow-sm',
-    logo: (
-      <svg viewBox="0 0 32 32" className="w-5 h-5 shrink-0" fill="none">
-        <rect width="32" height="32" rx="6" fill="#FF3F6C"/>
-        <text x="16" y="22" textAnchor="middle" fontSize="11" fontWeight="bold" fill="white" fontFamily="Arial">MY</text>
-      </svg>
-    ),
-  },
-  { id: 'ajio', label: 'AJIO',
-    cls:    'bg-rose-50 border-rose-200 text-rose-700',
-    active: 'bg-rose-600 border-rose-600 text-white shadow-sm',
-    logo: (
-      <svg viewBox="0 0 32 32" className="w-5 h-5 shrink-0" fill="none">
-        <rect width="32" height="32" rx="6" fill="#E91E63"/>
-        <text x="16" y="22" textAnchor="middle" fontSize="11" fontWeight="bold" fill="white" fontFamily="Arial">AJ</text>
-      </svg>
-    ),
-  },
-  { id: 'meesho', label: 'Meesho',
-    cls:    'bg-purple-50 border-purple-200 text-purple-700',
-    active: 'bg-purple-600 border-purple-600 text-white shadow-sm',
-    logo: (
-      <svg viewBox="0 0 32 32" className="w-5 h-5 shrink-0" fill="none">
-        <rect width="32" height="32" rx="6" fill="#9C27B0"/>
-        <text x="16" y="22" textAnchor="middle" fontSize="11" fontWeight="bold" fill="white" fontFamily="Arial">ME</text>
-      </svg>
-    ),
-  },
-  { id: 'custom', label: 'Custom',
-    cls:    'bg-surface-container-low border-border text-secondary',
-    active: 'bg-primary border-primary text-white shadow-sm',
-    logo: (
-      <svg viewBox="0 0 32 32" className="w-5 h-5 shrink-0" fill="none">
-        <rect width="32" height="32" rx="6" fill="#475569"/>
-        <text x="16" y="22" textAnchor="middle" fontSize="13" fontWeight="bold" fill="white" fontFamily="Arial">···</text>
-      </svg>
-    ),
-  },
-];
-
 const DATA_TYPES = [
   { key: 'orders',        label: 'Sales / Orders',       icon: '📦', uniqueKey: 'Order Item ID' },
   { key: 'returns',       label: 'Returns',              icon: '↩️', uniqueKey: 'return_id' },
@@ -90,9 +28,9 @@ const DATA_TYPES = [
   { key: 'myntra-returns', label: 'Returns', icon: '↩️', uniqueKey: 'Order Line ID',
     blurb: 'Myntra Return Layout only. Return Order ID and Order Line ID link to the uploaded order for the same selected Myntra account.' },
   { key: 'myntra-invoices', label: 'Invoice / Payment', icon: '🧾', uniqueKey: 'Invoice Number',
-    blurb: 'Myntra invoice/payment file. The selected Data Center account is stored on every row and can never mix with the other Myntra account.' },
+    blurb: 'Myntra invoice/payment file. The selected Data Center account is stored on every row and can never mix with the other Myntra account. This is the only place Myntra payment files are uploaded; Payment Check → Myntra reads them.' },
   { key: 'mp-invoices', label: 'AJIO Invoices', icon: '🧾', uniqueKey: 'Invoice Number',
-    blurb: 'AJIO invoice file (Reliance Retail Ltd — AJIO seller portal export). Every upload refreshes the SOR ledger under SOR Level Payment Reco → Reliance Retail Ltd (AJIO).' },
+    blurb: 'This is the only place AJIO invoices are uploaded. Every upload refreshes the SOR ledger under SOR Level Payment Reco → Reliance Retail Ltd (AJIO), where its payment advices, payments, returns and deductions are uploaded.' },
   { key: 'settlements', label: 'Settlement (Payment)', icon: '📊', uniqueKey: 'settlement_id',
     blurb: 'Generic settlement / payment file upload.' },
 ];
@@ -103,15 +41,6 @@ const MYNTRA_ACCOUNT_TABS = [
 ];
 
 const MYNTRA_DATA_TYPES = new Set(['myntra-orders', 'myntra-returns', 'myntra-invoices']);
-const DATA_TYPE_KEYS_BY_MARKETPLACE = Object.freeze({
-  flipkart: ['orders', 'returns', 'fk-settlement'],
-  amazon: ['amazon-sale-orders', 'amazon-fba-returns', 'amazon-flex-returns', 'amazon-settlement'],
-  meesho: ['orders', 'returns', 'meesho-settlement'],
-  // Myntra follows the same three-stage order → return → payment flow as
-  // Flipkart, but payment is its account-scoped invoice/payment importer.
-  myntra: ['myntra-orders', 'myntra-returns', 'myntra-invoices'],
-  ajio: ['mp-invoices'],
-});
 const dataTypesForMarketplace = marketplace => {
   const allowed = new Set(DATA_TYPE_KEYS_BY_MARKETPLACE[marketplace] || []);
   return DATA_TYPES.filter(type => allowed.has(type.key));
@@ -132,8 +61,13 @@ function sourceFromSearchParams(searchParams) {
   const marketplace = (searchParams.get('marketplace') || '').toLowerCase();
   const account = (searchParams.get('account') || '').toLowerCase();
   const source = UPLOAD_SOURCES.find(item => item.marketplace === marketplace
-    && (item.marketplace !== 'myntra' || item.sellerAccount === account));
-  return source || DEFAULT_UPLOAD_SOURCE;
+    && (item.marketplace !== 'myntra' || item.sellerAccount === account)) || DEFAULT_UPLOAD_SOURCE;
+  // ?dataset= preselects a dataset only when it belongs to that marketplace.
+  const dataset = searchParams.get('dataset') || '';
+  const dataType = dataTypesForMarketplace(source.marketplace).some(type => type.key === dataset)
+    ? dataset
+    : firstDataTypeKey(source.marketplace);
+  return { ...source, dataType };
 }
 const myntraLogType = (sellerAccount, dataType) => {
   const suffix = {
@@ -150,14 +84,15 @@ export default function UploadPage() {
   const [linkage, setLinkage]   = useState(null);
 
   // Read ?marketplace= from the URL so deep links like
-  // /upload?marketplace=ajio open the right uploader with its first dataset
-  // selected. Myntra is account-scoped, so a Myntra link only applies with an
-  // explicit &account=myntra_ej|myntra_vb. Default to Flipkart otherwise.
+  // /upload?marketplace=ajio open the right uploader, with ?dataset= (or the
+  // first dataset) selected. Myntra is account-scoped, so a Myntra link only
+  // applies with an explicit &account=myntra_ej|myntra_vb. Default to Flipkart
+  // otherwise. Other pages build these links with utils/uploadLinks.js.
   const [searchParams, setSearchParams] = useSearchParams();
   const urlSource = sourceFromSearchParams(searchParams);
   const [marketplace, setMarketplace] = useState(urlSource.marketplace);
   const [sellerAccount, setSellerAccount] = useState(urlSource.sellerAccount);
-  const [dataType, setDataType]       = useState(() => firstDataTypeKey(urlSource.marketplace));
+  const [dataType, setDataType]       = useState(urlSource.dataType);
   const [step, setStep]               = useState('drop'); // 'drop' | 'map' | 'result'
   // Settlement files pick their sheet/confirm on 'map' and keep that panel while uploading.
   const isSettlementStep = step === 'map' || step === 'uploading';
@@ -206,24 +141,26 @@ export default function UploadPage() {
   const selectSource = useCallback((source, { syncUrl = true } = {}) => {
     setMarketplace(source.marketplace);
     setSellerAccount(source.sellerAccount);
-    setDataType(firstDataTypeKey(source.marketplace));
+    setDataType(source.dataType || firstDataTypeKey(source.marketplace));
     resetFlow();
     if (syncUrl) {
+      // A source button drops ?dataset=: it opens the marketplace's first dataset.
       const params = { marketplace: source.marketplace };
       if (source.sellerAccount) params.account = source.sellerAccount;
       setSearchParams(params, { replace: true });
     }
   }, [resetFlow, setSearchParams]);
 
-  // Follow later deep links to this same page (e.g. a SOR "Upload invoices"
+  // Follow later deep links to this same page (e.g. a SOR "Upload in Uploads"
   // link clicked while /upload is already open) without fighting the buttons,
   // which keep the URL in sync themselves.
   useEffect(() => {
     if (uploading || !searchParams.get('marketplace')) return;
-    if (urlSource.marketplace === marketplace && urlSource.sellerAccount === sellerAccount) return;
+    if (urlSource.marketplace === marketplace && urlSource.sellerAccount === sellerAccount
+      && urlSource.dataType === dataType) return;
     selectSource(urlSource, { syncUrl: false });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [urlSource.marketplace, urlSource.sellerAccount]);
+  }, [urlSource.marketplace, urlSource.sellerAccount, urlSource.dataType]);
 
   const handleFileDrop = useCallback(async (f) => {
     if (!f) return;
@@ -589,42 +526,6 @@ export default function UploadPage() {
         <UploadHistory logs={dbStatus.logs} counts={dbStatus.counts} onRemarkSaved={refreshStatus} activeTab={dataType} marketplace={marketplace} sellerAccount={sellerAccount} />
       )}
 
-    </div>
-  );
-}
-
-function PreflightSummary({ preflight, file }) {
-  const ready = preflight.errors.length === 0;
-  return (
-    <div className="px-6 py-4">
-      <SectionLabel n={3} label="Validate File" />
-      <div className={`mt-3 rounded-xl border p-4 ${
-        ready ? 'border-emerald-200 bg-emerald-50/60' : 'border-rose-200 bg-rose-50'
-      }`}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className={`text-sm font-bold ${ready ? 'text-emerald-800' : 'text-rose-800'}`}>
-              {ready ? 'Preflight checks passed' : 'File needs attention'}
-            </p>
-            <p className="mt-0.5 text-xs text-secondary">
-              {file?.name} · {preflight.rowCount.toLocaleString()} rows
-              {preflight.sheetName ? ` · ${preflight.sheetName}` : ''}
-              {preflight.required != null ? ` · ${preflight.mapped}/${preflight.required} columns mapped` : ''}
-            </p>
-          </div>
-          <span className={`rounded-full px-2.5 py-1 text-2xs font-bold uppercase ${
-            ready ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
-          }`}>
-            {ready ? 'Ready' : `${preflight.errors.length} error${preflight.errors.length === 1 ? '' : 's'}`}
-          </span>
-        </div>
-        {preflight.errors.map(message => (
-          <p key={message} className="mt-2 text-xs font-semibold text-rose-700">• {message}</p>
-        ))}
-        {preflight.warnings.map(message => (
-          <p key={message} className="mt-2 text-xs text-amber-700">• {message}</p>
-        ))}
-      </div>
     </div>
   );
 }
@@ -1128,6 +1029,8 @@ function ResultPanel({ result, dataType, marketplace, sellerAccount, onReset, on
   const marketplaceLabel = marketplace === 'myntra' && sellerAccount
     ? `Myntra (${sellerAccount === 'myntra_ej' ? 'EJ' : 'VB'}) — `
     : (marketplace ? `${marketplace[0].toUpperCase()}${marketplace.slice(1)} — ` : '');
+  // AJIO uploads refresh the SOR ledger; a failed refresh is announced.
+  const sorProblem = Boolean(result.sor?.failed) || Number(result.sor?.errors) > 0;
 
   return (
     <div className="px-6 py-10 flex flex-col items-center gap-5">
@@ -1167,10 +1070,12 @@ function ResultPanel({ result, dataType, marketplace, sellerAccount, onReset, on
       {dataType === 'mp-invoices' && marketplace === 'ajio' && (
         <div className="flex flex-col items-center gap-2">
           {result.sor && (
-            <p className={`text-xs ${result.sor.errors ? 'text-amber-700' : 'text-secondary'}`}>
-              {result.sor.errors
-                ? `SOR ledger refreshed for ${result.sor.mirrored} invoice(s); ${result.sor.errors} could not be refreshed — re-upload the file to retry.`
-                : `SOR ledger refreshed for ${result.sor.mirrored} invoice(s).`}
+            <p role={sorProblem ? 'alert' : undefined} className={`text-xs ${sorProblem ? 'text-amber-700' : 'text-secondary'}`}>
+              {result.sor.failed
+                ? 'The invoices were saved, but the SOR ledger could not be refreshed for this file — upload the file again to retry.'
+                : result.sor.errors
+                  ? `SOR ledger refreshed for ${result.sor.mirrored} invoice(s); ${result.sor.errors} could not be refreshed — re-upload the file to retry.`
+                  : `SOR ledger refreshed for ${result.sor.mirrored} invoice(s).`}
             </p>
           )}
           <Link to="/sor/reliance-ajio" className="rounded-lg bg-primary px-4 py-2.5 text-xs font-bold text-on-primary hover:bg-indigo-dark">
@@ -1322,126 +1227,6 @@ function ResultStat({ label, value, color }) {
     <div className="text-center">
       <p className={`text-2xl font-bold ${color}`}>{(value || 0).toLocaleString()}</p>
       <p className="text-xs text-outline font-medium mt-0.5">{label}</p>
-    </div>
-  );
-}
-
-// ── DB Banner ──────────────────────────────────────────────────────────────────
-function DbBanner({ configured, counts, lastUploads, fkSettlementPeriod }) {
-  const fmtDate = (v) => {
-    if (!v) return null;
-    return new Date(v).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-  };
-  const fmtMon = (v) => {
-    if (!v) return null;
-    return new Date(v).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
-  };
-
-  if (!configured) return (
-    <div className="flex items-center gap-3 bg-amber-50 border border-amber-200 rounded-xl px-5 py-4">
-      <span className="text-xl">⚠️</span>
-      <div>
-        <p className="text-sm font-semibold text-amber-800">Database not connected</p>
-        <p className="text-xs text-amber-600 mt-0.5">Add the Hostinger PostgreSQL DATABASE_URL to backend/.env and restart.</p>
-      </div>
-    </div>
-  );
-
-  // `logKey` matches the data_type written into upload_log.data_type so we can
-  // look up lastUploads[logKey]. `key` is the frontend dataType (hyphenated).
-  const types = [
-    { key: 'orders',             logKey: 'orders',                label: 'Orders (FK)',        count: counts?.orders },
-    { key: 'returns',            logKey: 'returns',               label: 'Returns (FK)',       count: counts?.returns },
-    { key: 'fk-settlement',      logKey: 'fk_settlement_orders',  label: 'FK Settlement',      count: counts?.fk_settlement_orders },
-    // Amazon multi-source pipeline
-
-    { key: 'amazon-fba-returns',   logKey: 'amazon_fba_returns',   label: 'Amazon FBA Ret.',    count: counts?.amazon_fba_returns },
-    { key: 'amazon-flex-returns',  logKey: 'amazon_flex_returns',  label: 'Amazon Flex Ret.',   count: counts?.amazon_flex_returns },
-    { key: 'amazon-settlement',    logKey: 'amazon_settlement',    label: 'Amazon Settlement',  count: counts?.amazon_settlement_lines },
-  ];
-
-  return (
-    <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-5 py-4">
-      <div className="flex items-center gap-2 mb-3">
-        <span className="text-sm font-semibold text-emerald-800">PostgreSQL connected</span>
-      </div>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {types.map(({ key, logKey, label, count }) => {
-          // upload_log writes data_type with underscores (e.g. amazon_settlement,
-          // fk_settlement_orders) so use logKey, not the hyphenated tab key.
-          const lastUp = lastUploads?.[logKey] || lastUploads?.[key];
-          const isFK   = key === 'fk-settlement';
-          const fkPeriodStr = isFK && fkSettlementPeriod?.period_start
-            ? `${fmtMon(fkSettlementPeriod.period_start)} → ${fmtMon(fkSettlementPeriod.period_end)}`
-            : null;
-          return (
-            <div key={key} className="bg-surface rounded-xl border border-emerald-100 px-3 py-2.5">
-              <p className="text-2xs font-semibold text-secondary uppercase tracking-widest">{label}</p>
-              <p className="text-lg font-bold text-ink mt-0.5">{(count || 0).toLocaleString()}</p>
-              {fkPeriodStr && (
-                <p className="text-2xs text-primary font-semibold mt-0.5">{fkPeriodStr}</p>
-              )}
-              {lastUp
-                ? <p className="text-2xs text-outline mt-0.5">Last upload: {fmtDate(lastUp)}</p>
-                : <p className="text-2xs text-outline mt-0.5">Not uploaded yet</p>
-              }
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-// ── Setup Guide ────────────────────────────────────────────────────────────────
-function SetupGuide() {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="bg-surface-container-low border border-border rounded-xl overflow-hidden">
-      <button className="w-full flex items-center justify-between px-5 py-4 text-left" onClick={() => setOpen(o => !o)}>
-        <div className="flex items-center gap-3">
-          <span className="text-lg">📘</span>
-          <div>
-            <p className="text-sm font-semibold text-ink">PostgreSQL Setup Guide</p>
-            <p className="text-xs text-outline">Click to expand — step-by-step instructions</p>
-          </div>
-        </div>
-        <svg className={`w-4 h-4 text-outline transition-transform ${open ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-        </svg>
-      </button>
-      {open && (
-        <div className="px-5 pb-5 pt-4 border-t border-border space-y-4">
-          <GuideStep n={1} title="Use the Hostinger PostgreSQL database">
-            Keep PostgreSQL running in Docker on the Hostinger VPS. Use one permanent application database and do not switch back to previous databases.
-          </GuideStep>
-          <GuideStep n={2} title="Keep the database private">
-            On the VPS, let the API reach PostgreSQL through the Docker network. Do not open PostgreSQL to the public internet for production traffic.
-          </GuideStep>
-          <GuideStep n={3} title="Add credentials to backend/.env">
-            <div className="mt-1.5 bg-primary rounded-lg p-3 font-mono text-2xs text-green-400 space-y-0.5">
-              <p>DATABASE_URL=<span className="text-yellow-300">postgresql://user:password@postgres:5432/paymentapp</span></p>
-              <p>DATABASE_ENGINE=<span className="text-yellow-300">postgresql</span></p>
-              <p>PG_SSL=<span className="text-yellow-300">false</span></p>
-            </div>
-          </GuideStep>
-          <GuideStep n={4} title="Restart backend server">
-            Database tables are created automatically on first startup. Then upload your data files above.
-          </GuideStep>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function GuideStep({ n, title, children }) {
-  return (
-    <div className="flex gap-3">
-      <span className="w-6 h-6 rounded-full bg-primary-container text-primary text-2xs font-bold flex items-center justify-center shrink-0 mt-0.5">{n}</span>
-      <div>
-        <p className="text-sm font-semibold text-ink">{title}</p>
-        <div className="text-xs text-secondary mt-0.5 leading-relaxed">{children}</div>
-      </div>
     </div>
   );
 }

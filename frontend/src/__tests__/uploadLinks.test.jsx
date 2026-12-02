@@ -1,0 +1,94 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import uploadPageSource from '../pages/UploadPage.jsx?raw';
+import { DATA_TYPE_KEYS_BY_MARKETPLACE, uploadHref } from '../utils/uploadLinks';
+
+const auth = vi.hoisted(() => ({ role: 'operator' }));
+vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: auth.role, email: 'u@example.test' } }) }));
+
+const { default: UploadLink } = await import('../components/UploadLink');
+const { default: EmptyState } = await import('../components/EmptyState');
+
+afterEach(cleanup);
+
+describe('uploadHref', () => {
+  it('opens Uploads for marketplaces that have an importer', () => {
+    expect(uploadHref('ajio')).toBe('/upload?marketplace=ajio');
+    expect(uploadHref('Meesho')).toBe('/upload?marketplace=meesho');
+    expect(uploadHref('')).toBe('/upload');
+  });
+
+  it('sends Shopsy to the Flipkart uploader', () => {
+    expect(uploadHref('shopsy')).toBe('/upload?marketplace=flipkart');
+  });
+
+  it('needs an explicit Myntra account and keeps the dataset', () => {
+    expect(uploadHref('myntra', 'myntra_ej', 'myntra-invoices'))
+      .toBe('/upload?marketplace=myntra&account=myntra_ej&dataset=myntra-invoices');
+    expect(uploadHref('myntra', 'all')).toBeNull();
+    expect(uploadHref('myntra')).toBeNull();
+  });
+
+  it('maps the FilterBar Myntra account ids to Myntra plus that account', () => {
+    expect(uploadHref('myntra_vb')).toBe('/upload?marketplace=myntra&account=myntra_vb');
+    expect(uploadHref('Myntra_EJ', undefined, 'myntra-invoices'))
+      .toBe('/upload?marketplace=myntra&account=myntra_ej&dataset=myntra-invoices');
+  });
+
+  it('adds only datasets the marketplace allows and hides unknown marketplaces', () => {
+    expect(uploadHref('meesho', undefined, 'bogus')).toBe('/upload?marketplace=meesho');
+    expect(uploadHref('meesho', undefined, 'myntra-invoices')).toBe('/upload?marketplace=meesho');
+    expect(uploadHref('jiomart')).toBeNull();
+  });
+
+  it('is the one allow-list the Uploads page uses', () => {
+    expect(Object.isFrozen(DATA_TYPE_KEYS_BY_MARKETPLACE)).toBe(true);
+    expect(uploadPageSource).toContain("import { DATA_TYPE_KEYS_BY_MARKETPLACE } from '../utils/uploadLinks';");
+    expect(uploadPageSource).not.toMatch(/const DATA_TYPE_KEYS_BY_MARKETPLACE\s*=/);
+  });
+});
+
+describe('UploadLink', () => {
+  const renderLink = () => render(
+    <MemoryRouter useTransitions={false}>
+      <UploadLink marketplace="ajio" className="link">Open Uploads</UploadLink>
+    </MemoryRouter>,
+  );
+
+  it.each(['viewer', 'analyst'])('is hidden from %s, who cannot open Uploads', role => {
+    auth.role = role;
+    renderLink();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it.each(['operator', 'admin'])('links %s to the marketplace uploader', role => {
+    auth.role = role;
+    renderLink();
+    const link = screen.getByRole('link', { name: 'Open Uploads' });
+    expect(link.getAttribute('href')).toBe('/upload?marketplace=ajio');
+    expect(link.getAttribute('class')).toBe('link');
+  });
+
+  it('keeps the Statements empty-state link for a Myntra account filter', () => {
+    auth.role = 'operator';
+    render(
+      <MemoryRouter useTransitions={false}>
+        <EmptyState marketplace="myntra_vb" message="No settlement data." />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('link', { name: /Open Data Hub/ }).getAttribute('href'))
+      .toBe('/upload?marketplace=myntra&account=myntra_vb');
+  });
+
+  it('renders nothing when Uploads has no importer for the marketplace', () => {
+    auth.role = 'admin';
+    render(
+      <MemoryRouter useTransitions={false}>
+        <UploadLink marketplace="jiomart">Open Uploads</UploadLink>
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+});

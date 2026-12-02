@@ -1,5 +1,7 @@
 // Upload streams of a SOR portal page. `key` is the backend stream
-// (POST /api/sor/:portal/upload/:key); AJIO invoices use the AJIO importer.
+// (POST /api/sor/:portal/upload/:key). A stream with `uploadMarketplace` is
+// uploaded on Data & Setup → Uploads instead (AJIO invoices: the AJIO
+// importer), so its card links there; `mode` still picks its template.
 const COMMON_STREAMS = [
   { key: 'payment', label: 'Payment', icon: 'payments', note: 'Bank receipts per invoice (UTR, date, amount)' },
   { key: 'payment_advice', label: 'Payment advice', icon: 'receipt_long', note: 'Remittance advice: amount paid, TDS and other deductions per invoice' },
@@ -18,9 +20,11 @@ export const AJIO_UPLOAD_STREAMS = [
   {
     key: 'invoice',
     mode: 'ajio-invoice',
+    uploadMarketplace: 'ajio',
+    uploadDataset: 'mp-invoices',
     label: 'Invoice',
     icon: 'request_quote',
-    note: 'AJIO invoice file — its Amount Received and reverse rows also post payments and returns',
+    note: 'AJIO invoice file — uploaded in Data & Setup → Uploads (AJIO); its Amount Received and reverse rows also post payments and returns',
   },
   ...COMMON_STREAMS,
 ];

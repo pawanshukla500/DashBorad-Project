@@ -1,15 +1,20 @@
 import { Link } from 'react-router-dom';
+import UploadLink from './UploadLink';
+
+const UPLOADS_PATH = '/upload';
 
 /**
  * Marketplace-aware empty state with optional deep-link to Data Hub.
  * Pass `actionTo={null}` to omit the link (e.g. for roles that cannot upload).
+ * The default link opens Uploads for `marketplace` and is shown only to the
+ * roles that can open Uploads (UploadLink).
  */
 export default function EmptyState({
   title = 'No data yet',
   message,
   marketplace,
   uploadHint,
-  actionTo = '/upload',
+  actionTo = UPLOADS_PATH,
   actionLabel = 'Open Data Hub',
 }) {
   const mp = (marketplace || '').toLowerCase();
@@ -20,6 +25,13 @@ export default function EmptyState({
         ? 'Upload Flipkart Sales/Orders → Returns → FK Settlement Report in Data Hub.'
         : 'Upload marketplace order and settlement files in Data Hub to populate this view.'
   );
+  const actionClass = 'mt-4 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-bold text-on-primary transition-colors hover:bg-indigo-dark focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2';
+  const actionContent = (
+    <>
+      {actionLabel}
+      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_forward</span>
+    </>
+  );
 
   return (
     <div className="rounded-xl border border-dashed border-border bg-surface-container-low/80 px-6 py-12 text-center" role="status" aria-live="polite">
@@ -28,14 +40,10 @@ export default function EmptyState({
       </div>
       <h3 className="text-sm font-semibold text-ink">{title}</h3>
       <p className="mt-1.5 text-xs text-secondary max-w-md mx-auto">{message || hint}</p>
-      {actionTo && (
-      <Link
-        to={actionTo}
-        className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-bold text-on-primary transition-colors hover:bg-indigo-dark focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
-      >
-        {actionLabel}
-        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_forward</span>
-      </Link>
+      {actionTo === UPLOADS_PATH ? (
+        <UploadLink marketplace={marketplace ?? ''} className={actionClass}>{actionContent}</UploadLink>
+      ) : actionTo && (
+        <Link to={actionTo} className={actionClass}>{actionContent}</Link>
       )}
     </div>
   );
