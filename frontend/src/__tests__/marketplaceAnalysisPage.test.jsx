@@ -414,6 +414,24 @@ describe('what returns counts measure (summary.basis)', () => {
     expect(screen.queryByRole('group', { name: 'Return lines' })).toBeNull();
   });
 
+  it('calls the money column of a returns report "Returned value", never "Revenue"', async () => {
+    api.fetchMpAnalysisReport.mockResolvedValue(reportWith({
+      report_type: 'returns', title: 'April returns',
+      headers: ['SKU', 'Returned Units', 'Item Price'], mapping: { sku: 'SKU', returns_qty: 'Returned Units', revenue: 'Item Price' },
+      summary: {
+        basis: { units: null, returns: 'returns_qty', returnUnit: 'unit' },
+        totals: { revenue: 25000, quantity: null, returnsQty: 30, skus: 1 },
+        ratios: { returnRate: null },
+        topSkus: [{ sku: 'KURTA-L', product: 'Kurta', revenue: 25000, quantity: null, returns: 30, share: 1, returnRate: null }],
+      },
+    }));
+    renderAt('/marketplace-analysis?report=7');
+    await screen.findByRole('heading', { name: 'April returns' });
+    expect(screen.getByRole('group', { name: 'Returned value' })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Revenue' })).toBeNull();
+    expect(screen.getByRole('columnheader', { name: 'Returned value' })).toBeTruthy();
+  });
+
   // Summaries stored before `basis` existed are read the way that engine counted.
   describe('summaries stored before basis', () => {
     it('counts order lines for a status file without quantity (one per row)', async () => {

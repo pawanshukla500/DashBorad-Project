@@ -56,7 +56,15 @@ describe('Marketplace Analysis schema readiness', () => {
     expect(pool.attempts()).toBe(2);
   });
 
-  it('stops retrying after maxRetries and stays unavailable', async () => {
+  it('keeps retrying past the fast phase at the slow interval until the migration applies', async () => {
+    const pool = flakyPool(5);
+    await ensureMarketplaceAnalysisSchema(pool);
+    expect(await finishMarketplaceAnalysisSchema(pool, { retryMs: 1, fastRetries: 2, slowRetryMs: 1 })).toBe(true);
+    expect(pool.attempts()).toBe(6);
+    expect(featureUnavailable(MP_ANALYSIS_FEATURE)).toBeNull();
+  });
+
+  it('stops retrying after an explicit maxRetries and stays unavailable', async () => {
     const pool = flakyPool(10);
     await ensureMarketplaceAnalysisSchema(pool);
     expect(await finishMarketplaceAnalysisSchema(pool, { retryMs: 1, maxRetries: 2 })).toBe(false);
@@ -137,10 +145,16 @@ describe('Marketplace Analysis row-search trigram index', () => {
     expect(pool.statements.some(sql => /CREATE INDEX|DROP INDEX/.test(sql))).toBe(false);
     expect(pool.applied.has(MP_ANALYSIS_TRGM_VERSION)).toBe(true);
 
-    // Once recorded, later starts skip it entirely.
+    // Once recorded, later starts only re-check it (catalog reads, no DDL).
     pool.statements.length = 0;
     expect(await ensureMarketplaceAnalysisSearchIndex(pool)).toBe(true);
-    expect(pool.statements).toHaveLength(1);
+    expect(pool.statements.some(sql => /CREATE INDEX|DROP INDEX|INSERT INTO schema_version/.test(sql))).toBe(false);
+  });
+
+  it('rebuilds the index on a later start when it was dropped after being recorded', async () => {
+    const pool = indexPool({ index: 'missing', recorded: [MP_ANALYSIS_TRGM_VERSION] });
+    expect(await ensureMarketplaceAnalysisSearchIndex(pool)).toBe(true);
+    expect(pool.statements.some(sql => /CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_mp_analysis_rows_search_trgm/.test(sql))).toBe(true);
   });
 });
 

@@ -545,6 +545,8 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
   const unmapped = (report.headers || []).filter(h => !Object.values(mapped).includes(h));
   const typeLabel = meta?.reportTypes?.find(x => x.key === report.report_type)?.label || report.report_type;
   const isReturnsFile = report.report_type === 'returns';
+  // In a returns report the money column is the value of goods sent back.
+  const revenueLabel = isReturnsFile ? 'Returned value' : 'Revenue';
 
   // NO GUESSED VALUES: every Units figure (KPI, trend bars, Top-SKU column,
   // category value) needs a quantity column, and a returns count is labelled
@@ -561,7 +563,7 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
     : null;
 
   const kpis = [
-    t.revenue ? { title: 'Revenue', value: currencyCompact(t.revenue), sub: t.orders ? `${numText(t.orders)} orders` : null } : null,
+    t.revenue ? { title: revenueLabel, value: currencyCompact(t.revenue), sub: t.orders ? `${numText(t.orders)} orders` : null } : null,
     showUnits && t.quantity ? { title: 'Units', value: numText(t.quantity), sub: t.skus ? `${numText(t.skus)} SKUs` : null } : null,
     basis.rate ? { title: 'Return rate', value: pctText(r.returnRate), sub: returnedText, color: r.returnRate >= (meta?.thresholds?.returnRateWarning ?? 0.2) ? 'danger' : 'success' } : null,
     isReturnsFile ? { title: returnsLabel, value: numText(returnsTotal), sub: [t.skus ? `${numText(t.skus)} SKUs` : null, returnsBasis === 'lines' ? 'one per row, no quantity column' : null].filter(Boolean).join(' · ') || null } : null,
@@ -575,7 +577,7 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
   // Trend: the bar is the first metric the file really has; units only with a
   // quantity column. The line is the returns count, when there is one.
   let trendBar = null;
-  if (mapped.revenue) trendBar = { key: 'revenue', name: 'Revenue', money: true };
+  if (mapped.revenue) trendBar = { key: 'revenue', name: revenueLabel, money: true };
   else if (showUnits) trendBar = { key: 'quantity', name: 'Units', money: false };
   else if (mapped.settlement) trendBar = { key: 'settlement', name: 'Settlement', money: true };
   else if (mapped.ad_spend) trendBar = { key: 'adSpend', name: 'Ad spend', money: true };
@@ -685,7 +687,7 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
                 <thead>
                   <tr>
                     <th scope="col">SKU</th>
-                    {mapped.revenue && <th scope="col" className="text-right">Revenue</th>}
+                    {mapped.revenue && <th scope="col" className="text-right">{revenueLabel}</th>}
                     {mapped.revenue && <th scope="col" className="text-right">Share</th>}
                     {showUnits && <th scope="col" className="text-right">Units</th>}
                     {returnsBasis && <th scope="col" className="text-right">{returnsBasis === 'lines' ? 'Return lines' : 'Returns'}</th>}

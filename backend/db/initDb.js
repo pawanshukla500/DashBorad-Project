@@ -2221,12 +2221,17 @@ export async function ensureMarketplaceAnalysisSchema(pool) {
 
 /**
  * After the API is ready: retry a Marketplace Analysis migration that failed
- * at startup (e.g. a lock timeout on the shared server) every minute, so the
- * page recovers without waiting for the next restart.
+ * at startup (e.g. a lock timeout on the shared server) every minute for the
+ * first `fastRetries` attempts, then every `slowRetryMs`, until it applies, so
+ * the page recovers without waiting for a restart however long the outage.
  */
-export async function finishMarketplaceAnalysisSchema(pool, { retryMs = 60_000, maxRetries = 30 } = {}) {
+export async function finishMarketplaceAnalysisSchema(pool, {
+  retryMs = 60_000, fastRetries = 30, slowRetryMs = 10 * 60_000, maxRetries = Infinity,
+} = {}) {
   for (let attempt = 1; featureUnavailable(MP_ANALYSIS_FEATURE) && attempt <= maxRetries; attempt++) {
-    await new Promise(resolve => setTimeout(resolve, retryMs));
+    const delay = attempt <= fastRetries ? retryMs : slowRetryMs;
+    // unref: a pending retry never keeps a shutting-down process alive.
+    await new Promise(resolve => setTimeout(resolve, delay).unref?.());
     try {
       await ensureMarketplaceAnalysisSchema(pool);
     } catch (error) {
@@ -2249,15 +2254,18 @@ export async function finishMarketplaceAnalysisSchema(pool, { retryMs = 60_000, 
  */
 export async function ensureMarketplaceAnalysisSearchIndex(pool) {
   try {
+    // Checked on every start (two catalog reads when the index is valid), not
+    // only until the version is recorded: an index dropped or invalidated
+    // later would otherwise leave every row search scanning all stored rows.
     const { rowCount } = await pool.query(
       `SELECT 1 FROM schema_version WHERE version = $1 LIMIT 1`,
       [MP_ANALYSIS_TRGM_VERSION],
     );
-    if (rowCount) return true;
     if (!(await buildMarketplaceAnalysisSearchIndex(pool))) {
       console.warn('[db] Non-critical: Marketplace Analysis row-search index is pending (pg_trgm or its tables are missing); retried on the next start.');
       return false;
     }
+    if (rowCount) return true;
     await pool.query(
       `INSERT INTO schema_version (version) VALUES ($1) ON CONFLICT (version) DO NOTHING`,
       [MP_ANALYSIS_TRGM_VERSION],
