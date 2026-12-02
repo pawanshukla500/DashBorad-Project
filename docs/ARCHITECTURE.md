@@ -64,6 +64,10 @@ New mutation endpoints must be placed below an appropriate access guard.
    - Every full-history aggregate GET (data, reconcile, insights, rate-card fee summary, Marketplace Analysis overview) uses `reportCacheMiddleware`: entries are validated against PostgreSQL's per-table write counters, cleared after every successful mutation, and never stored when the data version could not be read (so a database blip cannot pin an empty answer for the TTL).
    - Cache misses run under a concurrency gate (`REPORT_MAX_CONCURRENCY`, default 3). On 2026-12-01 a page that started ~10 aggregates at once on the shared 2-vCPU server produced a burst of 45 s statement timeouts while each query takes ~2 s alone; queued misses now finish instead of starving each other.
 
+## Marketplace Analysis
+
+Report library at `/marketplace-analysis`: imported files are stored in `mp_analysis_reports` / `mp_analysis_report_rows`, analysed by the pure rules in `backend/services/marketplaceAnalysis.js`, and served by `backend/routes/marketplaceAnalysis.js` (`/api/mp-analysis`). It is isolated from the order-level tables. See [MARKETPLACE_ANALYSIS.md](MARKETPLACE_ANALYSIS.md).
+
 ## Frontend Reliability
 
 1. **Build-time correctness gate**: `npm run build` runs `eslint . && vite build`. `frontend/eslint.config.js` errors on undeclared identifiers/components, hook-order violations, missing keys and other definite runtime defects (the 2026-12-01 `colorBgMap is not defined` crash class). Unit and render tests run with `npm test` (Vitest, jsdom per file).

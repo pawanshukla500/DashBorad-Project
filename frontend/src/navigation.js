@@ -25,6 +25,8 @@ export const ROUTE_FILTERS = {
   '/profit-loss':      { marketplace: true, dates: true, groupBy: false, advanced: true },
   '/profit-analysis':  { marketplace: true, dates: true, groupBy: false, advanced: true },
   '/cash-flow':        { marketplace: true, dates: false, groupBy: false, advanced: false },
+  // Own marketplace/type/search filters; the global bar does not apply.
+  '/marketplace-analysis': { marketplace: false, dates: false, groupBy: false, advanced: false },
   '/calculator':       { marketplace: false, dates: false, groupBy: false, advanced: false },
   '/upload':           { marketplace: false, dates: false, groupBy: false, advanced: false },
   '/rate-card-config': { marketplace: false, dates: false, groupBy: false, advanced: false },
@@ -97,10 +99,11 @@ export const WORKSPACES = [
     description: 'Sales, margins, and cash analysis',
     job: 'Analyze profitability after reconciliation is complete',
     path: '/profit-loss',
-    paths: ['/profit-loss', '/profit-analysis', '/cash-flow', '/calculator'],
+    paths: ['/profit-loss', '/profit-analysis', '/marketplace-analysis', '/cash-flow', '/calculator'],
     tabs: [
       { path: '/profit-loss', label: 'P&L Summary' },
       { path: '/profit-analysis', label: 'SKU Profitability' },
+      { path: '/marketplace-analysis', label: 'Marketplace Analysis' },
       { path: '/cash-flow', label: 'Cash Flow' },
       { path: '/calculator', label: 'Fee Calculator' },
     ],

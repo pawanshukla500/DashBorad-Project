@@ -1,5 +1,12 @@
 import bcrypt from 'bcryptjs';
 import { getPool, isDbConfigured } from './index.js';
+import {
+  MP_ANALYSIS_FEATURE,
+  MP_ANALYSIS_SCHEMA_VERSION,
+  MP_ANALYSIS_TRGM_VERSION,
+  applyMarketplaceAnalysisSchema,
+  buildMarketplaceAnalysisSearchIndex,
+} from '../services/marketplaceAnalysisStore.js';
 import { AMAZON_BRAND, ensureAmazonSettlementRollups } from '../services/amazonSettlementRollups.js';
 import { amazonReportingRollupUnifiedSelect, ensureAmazonSettlementReportingRollups } from '../services/amazonSettlementReportingRollups.js';
 import { myntraInvoicesUnifiedSelect } from '../services/myntraSettlementReportingRollups.js';
@@ -7,7 +14,7 @@ import { meeshoSettlementUnifiedSelect } from '../services/meeshoSettlementRepor
 import { ensureOrderSettlementTotals } from '../services/orderSettlementTotals.js';
 import { AMAZON_SALE_ORDER_SHIPMENTS_DDL } from '../services/amazonSaleOrderShipments.js';
 import { MYNTRA_SYNTHESIZED_RETURN_REASONS } from '../services/myntraSettlementReportingRollups.js';
-import { setFeatureReadiness } from '../services/featureReadiness.js';
+import { featureUnavailable, setFeatureReadiness } from '../services/featureReadiness.js';
 import { rebuildAjioSorLedger } from '../services/sorMirror.js';
 import { reencryptMarketplaceCredentials } from '../utils/credentialCrypto.js';
 import { runRateCardDimensionalMigration } from './rateCardDimensionalMigration.js';
@@ -1113,6 +1120,7 @@ export async function initDb() {
       await ensureMyntraShippedSyntheticReturnsCleanup(pool);
       await ensureMyntraEjRateCardsSeed(db);
       await ensureSorSchema(pool);
+      await ensureMarketplaceAnalysisSchema(pool);
       await ensureDbConnectionOptimization(db);
       await ensureRedundantIndexCleanup(pool);
       scheduleBackgroundIndexBuilds(pool);
@@ -1815,6 +1823,7 @@ export async function initDb() {
     await ensureMyntraShippedSyntheticReturnsCleanup(pool);
     await ensureMyntraEjRateCardsSeed(db);
     await ensureSorSchema(pool);
+    await ensureMarketplaceAnalysisSchema(pool);
     await ensureDbConnectionOptimization(db);
     await ensureRedundantIndexCleanup(pool);
     scheduleBackgroundIndexBuilds(pool);
@@ -2194,6 +2203,79 @@ export async function finishSorSchema(pool, { retryMs = SOR_SCHEMA_RETRY_MS, max
   }
   await ensureSorAjioBackfill(pool);
   return true;
+}
+
+/**
+ * Marketplace Analysis report library (services/marketplaceAnalysisStore.js).
+ * Self-versioned and optional: a failure is logged and retried on the next
+ * boot without gating the rest of the API, and it never bumps
+ * CURRENT_SCHEMA_VERSION.
+ */
+export async function ensureMarketplaceAnalysisSchema(pool) {
+  const ready = await runVersionedMigration(pool, MP_ANALYSIS_SCHEMA_VERSION, applyMarketplaceAnalysisSchema);
+  // Until the tables exist the routes answer a clear 503, not raw SQL errors.
+  setFeatureReadiness(MP_ANALYSIS_FEATURE, ready,
+    'Marketplace Analysis is being set up (a database migration is pending and retries automatically). Please try again in a minute.');
+  return ready;
+}
+
+/**
+ * After the API is ready: retry a Marketplace Analysis migration that failed
+ * at startup (e.g. a lock timeout on the shared server) every minute for the
+ * first `fastRetries` attempts, then every `slowRetryMs`, until it applies, so
+ * the page recovers without waiting for a restart however long the outage.
+ */
+export async function finishMarketplaceAnalysisSchema(pool, {
+  retryMs = 60_000, fastRetries = 30, slowRetryMs = 10 * 60_000, maxRetries = Infinity,
+} = {}) {
+  for (let attempt = 1; featureUnavailable(MP_ANALYSIS_FEATURE) && attempt <= maxRetries; attempt++) {
+    const delay = attempt <= fastRetries ? retryMs : slowRetryMs;
+    // unref: a pending retry never keeps a shutting-down process alive.
+    await new Promise(resolve => setTimeout(resolve, delay).unref?.());
+    try {
+      await ensureMarketplaceAnalysisSchema(pool);
+    } catch (error) {
+      console.error('[db] Marketplace Analysis schema retry failed:', error.message);
+    }
+  }
+  return !featureUnavailable(MP_ANALYSIS_FEATURE);
+}
+
+/**
+ * Row-search trigram index for the Marketplace Analysis library, in the
+ * background index build right after pg_trgm is created. The table
+ * migration (2026.12.mp-analysis-1) only adds the index when pg_trgm already
+ * exists and records its version either way, so on a fresh or restored
+ * database — where the background build creates pg_trgm moments later — the
+ * index was never built. This step has its own version, recorded only once a
+ * valid index exists, so it keeps retrying on each start until it does. (A
+ * table migration that only succeeds on a later retry runs after pg_trgm
+ * exists and creates the index itself; this step records it next start.)
+ */
+export async function ensureMarketplaceAnalysisSearchIndex(pool) {
+  try {
+    // Checked on every start (two catalog reads when the index is valid), not
+    // only until the version is recorded: an index dropped or invalidated
+    // later would otherwise leave every row search scanning all stored rows.
+    const { rowCount } = await pool.query(
+      `SELECT 1 FROM schema_version WHERE version = $1 LIMIT 1`,
+      [MP_ANALYSIS_TRGM_VERSION],
+    );
+    if (!(await buildMarketplaceAnalysisSearchIndex(pool))) {
+      console.warn('[db] Non-critical: Marketplace Analysis row-search index is pending (pg_trgm or its tables are missing); retried on the next start.');
+      return false;
+    }
+    if (rowCount) return true;
+    await pool.query(
+      `INSERT INTO schema_version (version) VALUES ($1) ON CONFLICT (version) DO NOTHING`,
+      [MP_ANALYSIS_TRGM_VERSION],
+    );
+    console.log(`[db] Schema ${MP_ANALYSIS_TRGM_VERSION} applied.`);
+    return true;
+  } catch (error) {
+    console.warn('[db] Non-critical: Marketplace Analysis row-search index build failed:', error.message);
+    return false;
+  }
 }
 
 /**
@@ -3281,6 +3363,8 @@ export function scheduleBackgroundIndexBuilds(pool) {
       try {
         await ensureLookupIndexes(pool);
         await ensureSearchTrigramIndexes(pool);
+        // After the step above, which creates pg_trgm when it can.
+        await ensureMarketplaceAnalysisSearchIndex(pool);
       } finally {
         await owner.query('SELECT pg_advisory_unlock($1)', [INDEX_BUILD_LOCK_KEY]).catch(() => {});
       }

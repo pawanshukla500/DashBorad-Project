@@ -19,6 +19,7 @@ const ReturnsPage = lazy(() => import('./pages/ReturnsPage'));
 const ReturnTrackingPage = lazy(() => import('./pages/ReturnTrackingPage'));
 const ProfitLossPage = lazy(() => import('./pages/ProfitLossPage'));
 const ProfitAnalysisPage = lazy(() => import('./pages/ProfitAnalysisPage'));
+const MarketplaceAnalysisPage = lazy(() => import('./pages/MarketplaceAnalysisPage'));
 const CashFlowPage = lazy(() => import('./pages/CashFlowPage'));
 const CalculatorPage = lazy(() => import('./pages/CalculatorPage'));
 const StatementPage = lazy(() => import('./pages/StatementPage'));
@@ -196,6 +197,7 @@ function AppRoutes({ user }) {
       />
       <Route path="/profit-loss" element={<ProfitLossPage />} />
       <Route path="/profit-analysis" element={<ProfitAnalysisPage />} />
+      <Route path="/marketplace-analysis" element={<MarketplaceAnalysisPage />} />
       <Route path="/cash-flow" element={<CashFlowPage />} />
       <Route path="/calculator" element={<CalculatorPage />} />
       <Route path="/payments" element={<PaymentReconciliationPage />} />

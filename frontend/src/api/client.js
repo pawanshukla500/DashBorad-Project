@@ -784,3 +784,26 @@ export const deactivateMarketplaceAccount = (id) =>
   api.delete(`/marketplace-accounts/${id}`).then(r => r.data);
 
 
+
+// ── Marketplace Analysis (imported report library) ───────────────────────────
+// Report ids are positive integers. The page takes them from a URL anyone can
+// craft, so an id is refused (a rejected promise, no request) unless it is a
+// canonical positive integer, and is encoded as one path segment. Encoding
+// alone is not enough: '..' survives encodeURIComponent and the browser would
+// resolve it into another endpoint, sent with the user's bearer token.
+function mpAnalysisReportPath(id, suffix = '') {
+  const text = typeof id === 'number' ? String(id) : typeof id === 'string' ? id : '';
+  if (!/^[1-9]\d*$/.test(text) || !Number.isSafeInteger(Number(text))) {
+    throw new Error('Invalid report id.');
+  }
+  return `/mp-analysis/reports/${encodeURIComponent(text)}${suffix}`;
+}
+
+export const fetchMpAnalysisMeta     = ()                => api.get('/mp-analysis/meta').then(r => r.data);
+export const fetchMpAnalysisOverview = (marketplace = '') => api.get('/mp-analysis/overview', { params: marketplace ? { marketplace } : {} }).then(r => r.data);
+export const fetchMpAnalysisReports  = (params = {})     => api.get('/mp-analysis/reports', { params }).then(r => r.data);
+// async so an invalid id becomes a rejection the caller's .catch() sees.
+export const fetchMpAnalysisReport   = async (id)              => api.get(mpAnalysisReportPath(id)).then(r => r.data);
+export const fetchMpAnalysisRows     = async (id, params = {}) => api.get(mpAnalysisReportPath(id, '/rows'), { params }).then(r => r.data);
+export const importMpAnalysisReport  = (formData)        => api.post('/mp-analysis/reports', formData, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 300000 }).then(r => r.data);
+export const deleteMpAnalysisReport  = async (id)              => api.delete(mpAnalysisReportPath(id)).then(r => r.data);
