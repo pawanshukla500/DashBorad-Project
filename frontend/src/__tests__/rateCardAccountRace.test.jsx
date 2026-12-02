@@ -35,7 +35,7 @@ afterEach(() => { cleanup(); pending.length = 0; });
 describe('Rate Cards account strip', () => {
   it('ignores a slow account list for the marketplace the user already left', async () => {
     render(
-      <MemoryRouter initialEntries={['/rate-card-config?marketplace=flipkart&account=default']}>
+      <MemoryRouter useTransitions={false} initialEntries={['/rate-card-config?marketplace=flipkart&account=default']}>
         <RateCardConfigPage />
         <LocationProbe />
       </MemoryRouter>,
@@ -59,7 +59,7 @@ describe('Rate Cards account strip', () => {
 
   it('ignores the reload of an account added on the marketplace the user already left', async () => {
     render(
-      <MemoryRouter initialEntries={['/rate-card-config?marketplace=flipkart&account=default']}>
+      <MemoryRouter useTransitions={false} initialEntries={['/rate-card-config?marketplace=flipkart&account=default']}>
         <RateCardConfigPage />
         <LocationProbe />
       </MemoryRouter>,
@@ -87,7 +87,7 @@ describe('Rate Cards account strip', () => {
 
   it('ignores an old response that lands after the switch renders but before the new request starts', async () => {
     render(
-      <MemoryRouter initialEntries={['/rate-card-config?marketplace=flipkart&account=default']}>
+      <MemoryRouter useTransitions={false} initialEntries={['/rate-card-config?marketplace=flipkart&account=default']}>
         <RateCardConfigPage />
         <LocationProbe />
       </MemoryRouter>,

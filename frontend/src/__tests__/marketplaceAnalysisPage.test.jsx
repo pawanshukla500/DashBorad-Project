@@ -79,7 +79,7 @@ function currentSearch() {
 
 function renderAt(path = '/marketplace-analysis') {
   return render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter useTransitions={false} initialEntries={[path]}>
       <MarketplaceAnalysisPage />
       <LocationProbe />
     </MemoryRouter>,
