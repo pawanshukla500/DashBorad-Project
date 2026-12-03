@@ -532,14 +532,19 @@ bullet here.
   `frontend/src/pages/SalesPage.jsx`) owns the sales reports: the KPI cards,
   Sales Trend, Top Products, Brand Performance, the Top 25 SKUs, the Orders
   table and export, and the order drawer. Its KPIs show `SkeletonKpiCard`s
-  while `/api/summary` loads and `ReportError`
-  (`frontend/src/components/ReportError.jsx`, `role="alert"`, Retry) when it
-  fails, never ₹0 / 0 / 0.0 %; the subtitle comes from `marketplaceLabel()`
-  (`frontend/src/utils/marketplaceLabels.js`). The Dashboard (`/`) stays the
+  while `/api/summary` loads, and again after a filter change until the new
+  selection answers (`useFetch` `stale`), and `ReportError`
+  (`frontend/src/components/ReportError.jsx`, `role="alert"`, Retry, the
+  server's message; the connectivity hint only for a network error or a 5xx,
+  from `useFetch` `errorStatus`) when it fails, never ₹0 / 0 / 0.0 %; the
+  subtitle comes from `marketplaceLabel()`
+  (`frontend/src/utils/marketplaceLabels.js`). The Dashboard (`/`, h1
+  "Dashboard") stays the
   Control Center landing page and calls only `fetchSummary` and `searchOrder`:
   the header order search, a values-only "Sales snapshot" (Total Orders, Gross
-  Revenue, Bank Received as `KPICard compact`, the same `/api/summary` report
-  and formatters as Sales, with an "Open Sales Analysis" link to `/sales`), a
+  Revenue, Bank Received as `KPICard compact`, the same `/api/summary` report,
+  formatters and skeleton rules as Sales, with an "Open Sales Analysis" link to
+  `/sales`), a
   "Returns health" card (Return Rate and Recovery Rate; Return Rate is kept out
   of the snapshot so it is not shown twice) and an `outstandingHref()` link to
   Outstanding Payments. A failed `/summary` shows `ReportError` inside the
@@ -654,7 +659,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
   4. Merge with `gh pr merge <n> --squash` once all of these hold: every check passes, CodeAnt has reviewed the PR and rates it low risk or every finding is fixed or answered, no human review comment is unanswered, and the branch is mergeable. Stacked PRs merge bottom-up, each after the one below it.
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging is not deploying**: a push to `master` only runs CI. Production (Hostinger) deploys only through a manual `workflow_dispatch` of `.github/workflows/deploy-hostinger.yml`.
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-03 with the single-sales-report-home PR: 113 files, 1055 tests, of which 2 files / 15 tests are skipped locally (111 files / 1040 tests pass) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 16 files, 180 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-03 with the single-sales-report-home PR: 113 files, 1055 tests, of which 2 files / 15 tests are skipped locally (111 files / 1040 tests pass) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 16 files, 190 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 

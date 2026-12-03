@@ -23,7 +23,9 @@ export default function SalesPage() {
   const [selectedId, setSelectedId] = useState(null);
   const [showRc, setShowRc] = useState(false);
 
-  const { data: summary, loading: summaryLoading, error: summaryError, refetch: refetchSummary } = useFetch(() => fetchSummary(reportFilters), dep);
+  const { data: summary, loading: summaryFirstLoad, stale: summaryStale, error: summaryError, errorStatus: summaryErrorStatus, refetch: refetchSummary } = useFetch(() => fetchSummary(reportFilters), dep);
+  // After a filter change the old KPIs belong to the previous selection.
+  const summaryLoading = summaryFirstLoad || summaryStale;
   const { data: trend }      = useFetch(() => fetchSalesTrend(reportFilters), dep);
   const { data: products }   = useFetch(() => fetchTopProducts(reportFilters, 10), dep);
   const { data: brandSales } = useFetch(() => fetchBrandSales(reportFilters), dep);
@@ -40,7 +42,7 @@ export default function SalesPage() {
           The region stays mounted so ReportError's Retry can keep focus here. */}
       <section ref={kpiRegionRef} tabIndex={-1} aria-label="Sales KPIs">
         {summaryError ? (
-          <ReportError msg={summaryError} onRetry={refetchSummary} focusRef={kpiRegionRef} />
+          <ReportError msg={summaryError} status={summaryErrorStatus} onRetry={refetchSummary} focusRef={kpiRegionRef} />
         ) : (
           <div className="grid grid-cols-2 xl:grid-cols-4 gap-4" aria-busy={summaryLoading || undefined}>
             {summaryLoading ? (

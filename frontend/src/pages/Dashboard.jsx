@@ -227,7 +227,9 @@ export default function Dashboard() {
   const reportFilters = { ...filters, _refresh: refreshKey || undefined };
 
   // Sales Analysis owns the sales charts; this page reads only the shared /summary.
-  const { data: summary, loading, error, refetch } = useFetch(() => fetchSummary(reportFilters), dep);
+  const { data: summary, loading: firstLoad, stale, error, errorStatus, refetch } = useFetch(() => fetchSummary(reportFilters), dep);
+  // After a filter change the old totals belong to the previous selection.
+  const loading = firstLoad || stale;
   const snapshotTitleRef = useRef(null);
 
   const resolvedReturns = (+summary?.goodReturns || 0) + (+summary?.badReturns || 0);
@@ -237,7 +239,7 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-6 max-w-[1600px]">
-      <PageHeader subtitle={marketplaceLabel(filters.marketplace)}>
+      <PageHeader title="Dashboard" subtitle={marketplaceLabel(filters.marketplace)}>
         <OrderSearch />
       </PageHeader>
 
@@ -248,7 +250,7 @@ export default function Dashboard() {
             <Link to="/sales" className="text-xs font-semibold text-primary hover:underline">Open Sales Analysis</Link>
           </div>
           {error ? (
-            <ReportError msg={error} onRetry={refetch} focusRef={snapshotTitleRef} />
+            <ReportError msg={error} status={errorStatus} onRetry={refetch} focusRef={snapshotTitleRef} />
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4" aria-busy={loading || undefined}>
               {loading ? (

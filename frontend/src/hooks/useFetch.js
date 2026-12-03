@@ -26,7 +26,13 @@ export default function useFetch(fetchFn, deps, options = {}) {
   //                Pages keep showing the existing data and may overlay a
   //                global "Refreshing…" pill instead of unmounting the table.
   //                This removes the empty-table flash on every tab navigation.
-  const [state, setState] = useState({ data: null, loading: true, refreshing: false, error: null });
+  // `stale`      — derived at the end: `data` was fetched for other deps (the
+  //                filters changed) and the current deps have no answer yet.
+  //                Figures labelled with the current selection show their
+  //                skeleton instead of the previous selection's numbers.
+  // `errorStatus` — HTTP status of the failed request, 0 when no response
+  //                arrived (network), undefined for a non-HTTP error.
+  const [state, setState] = useState({ data: null, dataDeps: null, loading: true, refreshing: false, error: null });
   const [extra, setExtra] = useState(0);          // bumped to force a manual / focus re-fetch
   const lastFetchAt = useRef(0);
 
@@ -49,10 +55,11 @@ export default function useFetch(fetchFn, deps, options = {}) {
     // Only the stale-while-revalidate phase surfaces the global banner; first
     // paint already has the route-level skeleton fallback covering the gap.
     const releaseBanner = previousDataAvailable ? notifyRefreshingStarted() : undefined;
+    const requestDeps = deps || [];
     fetchFn()
       .then(data => {
         if (cancelled) { releaseBanner?.(); return; }
-        setState({ data, loading: false, refreshing: false, error: null });
+        setState({ data, dataDeps: requestDeps, loading: false, refreshing: false, error: null });
         releaseBanner?.();
       })
       .catch(err => {
@@ -65,6 +72,7 @@ export default function useFetch(fetchFn, deps, options = {}) {
           loading: false,
           refreshing: false,
           error: err.response?.data?.error || err.message,
+          errorStatus: err.response?.status ?? (err.request ? 0 : undefined),
         }));
         releaseBanner?.();
       });
@@ -96,5 +104,10 @@ export default function useFetch(fetchFn, deps, options = {}) {
     setExtra(n => n + 1);
   }, []);
 
-  return { ...state, refetch };
+  const { dataDeps, ...result } = state;
+  const currentDeps = deps || [];
+  const stale = result.data != null && !(
+    dataDeps?.length === currentDeps.length && dataDeps.every((value, i) => Object.is(value, currentDeps[i]))
+  );
+  return { ...result, stale, refetch };
 }

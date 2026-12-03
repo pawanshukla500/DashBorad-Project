@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -38,6 +38,7 @@ vi.mock('recharts', async () => {
 
 const { default: Dashboard } = await import('../pages/Dashboard');
 const { default: SalesPage } = await import('../pages/SalesPage');
+const { default: ReportError } = await import('../components/ReportError');
 
 const SUMMARY = {
   totalOrders: 1234, totalRevenue: 456789, bankReceived: 321000, myShare: 321000, avgOrderValue: 370,
@@ -87,6 +88,7 @@ describe('Test 1: the Dashboard keeps a values-only sales snapshot and returns h
     renderAt('/', <Dashboard />);
     const snapshot = await screen.findByRole('region', { name: 'Sales snapshot' });
     await within(snapshot).findByRole('group', { name: 'Total Orders' });
+    expect(screen.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeTruthy();
 
     expect(api.fetchSummary).toHaveBeenCalledTimes(1);
     expect(api.fetchSalesTrend).not.toHaveBeenCalled();
@@ -196,6 +198,61 @@ describe('Test 2: Sales Analysis owns the KPIs, with loading and error states', 
     renderAt('/sales', <SalesPage />);
     expect(await screen.findByText('Showing data for Flipkart')).toBeTruthy();
     expect(screen.queryByText('Order details · all marketplaces')).toBeNull();
+  });
+});
+
+describe('Test 3: a filter change never shows the previous selection\'s totals', () => {
+  it.each([
+    ['Dashboard snapshot', '/', () => <Dashboard />],
+    ['Sales Analysis KPIs', '/sales', () => <SalesPage />],
+  ])('%s: skeleton while the new selection loads, then its values', async (_name, url, page) => {
+    const view = renderAt(url, page());
+    await screen.findByRole('group', { name: 'Total Orders' });
+    expect(kpiValue('Total Orders')).toBe('1,234');
+
+    let resolveNext;
+    api.fetchSummary.mockReturnValueOnce(new Promise(resolve => { resolveNext = resolve; }));
+    session.filters = { marketplace: 'flipkart' };
+    view.rerender(<MemoryRouter useTransitions={false} initialEntries={[url]}>{page()}</MemoryRouter>);
+
+    expect(await screen.findByText('Showing data for Flipkart')).toBeTruthy();
+    expect(api.fetchSummary).toHaveBeenLastCalledWith(expect.objectContaining({ marketplace: 'flipkart' }));
+    expect(screen.queryByRole('group', { name: 'Total Orders' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Return Rate' })).toBeNull();
+    expect(screen.queryByText('1,234')).toBeNull();
+    expect(document.querySelector('[aria-busy="true"]')).toBeTruthy();
+
+    await act(async () => { resolveNext({ ...SUMMARY, totalOrders: 42 }); });
+    await waitFor(() => expect(kpiValue('Total Orders')).toBe('42'));
+  });
+});
+
+describe('Test 3b: ReportError blames connectivity only for network and server failures', () => {
+  it.each([
+    [403, false], [401, false], [404, false], [undefined, false], [0, true], [500, true], [503, true],
+  ])('status %s: connectivity hint %s', (status, hint) => {
+    render(<ReportError msg="Request failed" status={status} />);
+    const alert = screen.getByRole('alert');
+    expect(within(alert).getByText('Could not load this report.')).toBeTruthy();
+    expect(within(alert).getByText('Request failed')).toBeTruthy();
+    expect(/database is reachable/i.test(alert.textContent)).toBe(hint);
+  });
+
+  it('shows the server message for a 403 and the hint for a network error on the Dashboard', async () => {
+    api.fetchSummary.mockRejectedValueOnce(Object.assign(new Error('Request failed with status code 403'), {
+      response: { status: 403, data: { error: 'Insufficient role' } },
+    }));
+    renderAt('/', <Dashboard />);
+    const denied = await screen.findByRole('alert');
+    expect(within(denied).getByText('Insufficient role')).toBeTruthy();
+    expect(denied.textContent).not.toMatch(/database|connection/i);
+    cleanup();
+
+    api.fetchSummary.mockRejectedValueOnce(Object.assign(new Error('Network Error'), { request: {} }));
+    renderAt('/', <Dashboard />);
+    const offline = await screen.findByRole('alert');
+    expect(within(offline).getByText('Network Error')).toBeTruthy();
+    expect(offline.textContent).toMatch(/database is reachable/i);
   });
 });
 
