@@ -1,7 +1,7 @@
 import express  from 'express';
 import multer   from 'multer';
 import { createRequire } from 'module';
-import { getPool, isDbConfigured, isDbOffline } from '../db/index.js';
+import { getPool, isDbConfigured } from '../db/index.js';
 import { buildDateFormatMap, normalizeSqlDate, summarizeDateFormats } from '../utils/dateNormalizer.js';
 import { normalizeDeliveryState } from '../utils/geoNormalization.js';
 import { forEachDbBatch } from '../utils/dbBatch.js';
@@ -22,8 +22,12 @@ import { ORDER_SETTLEMENT_TOTALS_TABLE, refreshOrderSettlementTotals } from '../
 import { parseSpreadsheet } from '../services/spreadsheetWorker.js';
 import { spreadsheetFileFilter } from '../utils/uploadSecurity.js';
 import { syncVbExportCatalog } from '../scripts/sync-vb-export-catalog.js';
+import { reportCacheMiddleware } from '../services/reportCache.js';
 
 const router = express.Router();
+// /status aggregates every upload table; upload_log and the data tables are
+// version-tracked, so background imports and the SOR mirror still invalidate it.
+router.use(reportCacheMiddleware(req => req.method === 'GET' && req.path === '/status'));
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 50 * 1024 * 1024, files: 1, fields: 10, parts: 20 },
@@ -1015,66 +1019,91 @@ router.get('/template/:type', (req, res) => {
 });
 
 // ── GET /api/upload/status ─────────────────────────────────────────────────────
+// The only alias table between stored data and upload_log: each key is one
+// coverage tile, and logTypes are the upload_log.data_type values (for that
+// marketplace) that load it. The frontend keeps no copy of this mapping.
+export const COVERAGE_SOURCES = Object.freeze({
+  orders:               { marketplace: 'flipkart', logTypes: ['orders'] },
+  returns:              { marketplace: 'flipkart', logTypes: ['returns'] },
+  fk_settlement_orders: { marketplace: 'flipkart', logTypes: ['fk_settlement_orders', 'fk_settlement'] },
+  amazon_sale_orders:   { marketplace: 'amazon', logTypes: ['amazon_sale_orders', 'amazon_order_summary', 'amazon_order_reports'] },
+  amazon_fba_returns:   { marketplace: 'amazon', logTypes: ['amazon_fba_returns'] },
+  amazon_flex_returns:  { marketplace: 'amazon', logTypes: ['amazon_flex_returns'] },
+  amazon_settlement:    { marketplace: 'amazon', logTypes: ['amazon_settlement'] },
+  myntra_ej_orders:     { marketplace: 'myntra', logTypes: ['myntra_ej_orders'] },
+  myntra_ej_returns:    { marketplace: 'myntra', logTypes: ['myntra_ej_returns'] },
+  myntra_ej_invoices:   { marketplace: 'myntra', logTypes: ['myntra_ej_invoices'] },
+  myntra_vb_orders:     { marketplace: 'myntra', logTypes: ['myntra_vb_orders'] },
+  myntra_vb_returns:    { marketplace: 'myntra', logTypes: ['myntra_vb_returns'] },
+  myntra_vb_invoices:   { marketplace: 'myntra', logTypes: ['myntra_vb_invoices'] },
+  meesho_orders:        { marketplace: 'meesho', logTypes: ['orders'] },
+  meesho_returns:       { marketplace: 'meesho', logTypes: ['returns'] },
+  meesho_settlement:    { marketplace: 'meesho', logTypes: ['meesho_settlements'] },
+  ajio_invoices:        { marketplace: 'ajio', logTypes: ['ajio_invoices', 'ajio_ledger'] },
+});
+
+// One scoped calculation for rows, range and last upload, so tiles, chips and the checklist cannot disagree.
+export function buildDataCoverage(coverageRows = [], lastUploadRows = []) {
+  const coverageByKey = new Map(coverageRows.map(row => [row.key, row]));
+  return Object.fromEntries(Object.entries(COVERAGE_SOURCES).map(([key, { marketplace, logTypes }]) => {
+    const row = coverageByKey.get(key) || {};
+    let lastUploadedAt = null;
+    for (const log of lastUploadRows) {
+      if (log.marketplace !== marketplace || !logTypes.includes(log.data_type) || !log.last_uploaded) continue;
+      if (!lastUploadedAt || new Date(log.last_uploaded) > new Date(lastUploadedAt)) lastUploadedAt = log.last_uploaded;
+    }
+    return [key, {
+      marketplace,
+      logTypes,
+      rows: Number(row.row_count || 0),
+      periodStart: row.period_start ?? null,
+      periodEnd: row.period_end ?? null,
+      lastUploadedAt,
+    }];
+  }));
+}
+
+// shortcut: legacy counts keys keep old open Uploads tabs from showing DB: 0 rows; remove after the 2026-12 release
+const LEGACY_COUNT_KEYS = [
+  ['orders', 'orders'], ['returns', 'returns'], ['fk_settlement_orders', 'fk_settlement_orders'],
+  ['amazon_orders', 'amazon_sale_orders'], ['amazon_fba_returns', 'amazon_fba_returns'],
+  ['amazon_flex_returns', 'amazon_flex_returns'], ['amazon_settlement_lines', 'amazon_settlement'],
+  ['myntra_ej_orders', 'myntra_ej_orders'], ['myntra_ej_returns', 'myntra_ej_returns'],
+  ['myntra_ej_invoices', 'myntra_ej_invoices'], ['myntra_vb_orders', 'myntra_vb_orders'],
+  ['myntra_vb_returns', 'myntra_vb_returns'], ['myntra_vb_invoices', 'myntra_vb_invoices'],
+];
+
 router.get('/status', async (req, res) => {
   if (!(await isDbConfigured())) return res.json({ configured: false, logs: [], counts: {} });
   try {
     const pool = getPool();
-    const [logs, counts, lastUploads, fkPeriod, dataCoverage] = await Promise.all([
+    const [logs, counts, lastUploads, coverage] = await Promise.all([
       pool.query(`SELECT * FROM upload_log WHERE data_cleared_at IS NULL ORDER BY uploaded_at DESC LIMIT 50`),
+      // Tables no coverage tile owns; every other row count comes from the coverage query.
       pool.query(`
         SELECT
-          (SELECT COUNT(*) FROM orders)                  AS orders,
-          (SELECT COUNT(*) FROM returns)                 AS returns,
-          (SELECT COUNT(*) FROM settlements)             AS settlements,
-          (SELECT COUNT(*) FROM fk_settlement_orders)    AS fk_settlement_orders,
-          (SELECT COUNT(*) FROM fk_spf_claims)           AS fk_spf_claims,
-          (SELECT COUNT(*) FROM fk_storage_recall)       AS fk_storage_recall,
-          (SELECT COUNT(*) FROM fk_ads)                  AS fk_ads,
-          (SELECT COUNT(*) FROM amazon_settlement_items) AS amazon_settlement_items,
-          -- Amazon multi-source pipeline counts
-          (SELECT COUNT(*) FROM amazon_settlements)                                AS amazon_settlements,
-          (SELECT COUNT(*) FROM amazon_settlement_lines)                           AS amazon_settlement_lines,
-          (SELECT COUNT(*) FROM orders WHERE marketplace = 'amazon')               AS amazon_orders,
-          (SELECT COUNT(*) FROM returns WHERE marketplace = 'amazon'
-             AND fulfilment_type = 'FBA')                                          AS amazon_fba_returns,
-          (SELECT COUNT(*) FROM returns WHERE marketplace = 'amazon'
-             AND fulfilment_type = 'Flex')                                         AS amazon_flex_returns
-          ,(SELECT COUNT(*) FROM mp_invoices WHERE marketplace = 'myntra'
-             AND seller_account = 'myntra_ej')                                     AS myntra_ej_invoices
-          ,(SELECT COUNT(*) FROM mp_invoices WHERE marketplace = 'myntra'
-             AND seller_account = 'myntra_vb')                                     AS myntra_vb_invoices
-          ,(SELECT COUNT(*) FROM orders WHERE marketplace = 'myntra'
-             AND seller_account = 'myntra_ej')                                     AS myntra_ej_orders
-          ,(SELECT COUNT(*) FROM returns WHERE marketplace = 'myntra'
-             AND seller_account = 'myntra_ej')                                     AS myntra_ej_returns
-          ,(SELECT COUNT(*) FROM orders WHERE marketplace = 'myntra'
-             AND seller_account = 'myntra_vb')                                     AS myntra_vb_orders
-          ,(SELECT COUNT(*) FROM returns WHERE marketplace = 'myntra'
-             AND seller_account = 'myntra_vb')                                     AS myntra_vb_returns
+          (SELECT COUNT(*) FROM settlements)       AS settlements,
+          (SELECT COUNT(*) FROM fk_spf_claims)     AS fk_spf_claims,
+          (SELECT COUNT(*) FROM fk_storage_recall) AS fk_storage_recall,
+          (SELECT COUNT(*) FROM fk_ads)            AS fk_ads
       `),
       pool.query(`
-        SELECT data_type, MAX(uploaded_at) AS last_uploaded
+        SELECT LOWER(COALESCE(marketplace, 'flipkart')) AS marketplace, data_type, MAX(uploaded_at) AS last_uploaded
         FROM upload_log WHERE status = 'ok' AND data_cleared_at IS NULL
-        GROUP BY data_type
-      `),
-      pool.query(`
-        SELECT
-          MIN(payment_date) AS period_start,
-          MAX(payment_date) AS period_end,
-          COUNT(DISTINCT neft_id) AS neft_count
-        FROM fk_settlement_orders
+        GROUP BY 1, 2
       `),
       // This reports the currently stored business-data range, not just when
       // a file was uploaded. It lets operators see exactly which date each
-      // marketplace feed is up to after re-uploads and corrections.
+      // marketplace feed is up to after re-uploads and corrections. Rows with
+      // no business date still count towards row_count.
       pool.query(`
-        SELECT data_type, MIN(data_date) AS period_start, MAX(data_date) AS period_end
+        SELECT key, MIN(data_date) AS period_start, MAX(data_date) AS period_end, COUNT(*) AS row_count
         FROM (
-          SELECT 'orders' AS data_type, order_date AS data_date
-          FROM orders WHERE marketplace = 'flipkart'
+          SELECT 'orders' AS key, order_date AS data_date
+          FROM orders WHERE (marketplace = 'flipkart' OR marketplace IS NULL)
           UNION ALL
           SELECT 'returns', return_requested_date
-          FROM returns WHERE marketplace = 'flipkart'
+          FROM returns WHERE (marketplace = 'flipkart' OR marketplace IS NULL)
           UNION ALL
           SELECT 'fk_settlement_orders', payment_date
           FROM fk_settlement_orders
@@ -1108,28 +1137,31 @@ router.get('/status', async (req, res) => {
           UNION ALL
           SELECT 'myntra_vb_invoices', COALESCE(payment_date, invoice_date)
           FROM mp_invoices WHERE marketplace = 'myntra' AND seller_account = 'myntra_vb'
+          UNION ALL
+          SELECT 'meesho_orders', order_date
+          FROM orders WHERE marketplace = 'meesho'
+          UNION ALL
+          SELECT 'meesho_returns', return_requested_date
+          FROM returns WHERE marketplace = 'meesho'
+          UNION ALL
+          SELECT 'meesho_settlement', payment_date
+          FROM meesho_settlement_items
+          UNION ALL
+          SELECT 'ajio_invoices', COALESCE(payment_date, invoice_date)
+          FROM mp_invoices WHERE marketplace = 'ajio'
         ) coverage
-        WHERE data_date IS NOT NULL
-        GROUP BY data_type
+        GROUP BY key
       `),
     ]);
 
-    const lastMap = {};
-    lastUploads.rows.forEach(r => { lastMap[r.data_type] = r.last_uploaded; });
-    const coverageMap = {};
-    dataCoverage.rows.forEach(r => {
-      coverageMap[r.data_type] = { periodStart: r.period_start, periodEnd: r.period_end };
-    });
-
-    res.json({
+    const body = {
       configured: true,
-      dbConnected: !isDbOffline(),
-      counts: counts.rows[0] || {},
+      counts: { ...counts.rows[0] },
       logs: logs.rows || [],
-      lastUploads: lastMap,
-      fkSettlementPeriod: fkPeriod.rows[0],
-      dataCoverage: coverageMap,
-    });
+      dataCoverage: buildDataCoverage(coverage.rows, lastUploads.rows),
+    };
+    for (const [legacyKey, key] of LEGACY_COUNT_KEYS) body.counts[legacyKey] = body.dataCoverage[key].rows;
+    res.json(body);
   } catch (e) {
     res.status(500).json({ error: e.message });
   }

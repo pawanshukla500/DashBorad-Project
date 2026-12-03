@@ -3,8 +3,7 @@ import {
   fetchUsers, 
   createUser, 
   updateUserRole, 
-  deleteUser, 
-  fetchUploadStatus,
+  deleteUser,
   fetchMarketplaceCredentialAccounts,
   updateMarketplaceAccount,
   saveMarketplaceAccount,
@@ -12,80 +11,11 @@ import {
 } from '../api/client';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { uploadHref } from '../utils/uploadLinks';
 
-// ── DB Banner Component ────────────────────────────────────────────────────────
-function DbBanner({ configured, dbConnected, counts, lastUploads, fkSettlementPeriod }) {
-  const fmtDate = (v) => {
-    if (!v) return null;
-    return new Date(v).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-  };
-  const fmtMon = (v) => {
-    if (!v) return null;
-    return new Date(v).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
-  };
-
-  if (!configured) return (
-    <div className="flex items-center gap-3 bg-amber-50 border border-amber-200 rounded-xl px-5 py-4">
-      <span className="text-xl">⚠️</span>
-      <div>
-        <p className="text-sm font-semibold text-amber-800">Database not configured</p>
-        <p className="text-xs text-amber-600 mt-0.5">Add the Hostinger PostgreSQL DATABASE_URL to backend/.env and restart.</p>
-      </div>
-    </div>
-  );
-
-  if (dbConnected === false) return (
-    <div className="flex items-center gap-3 bg-red-50 border border-red-200 rounded-xl px-5 py-4">
-      <span className="text-xl">⚠️</span>
-      <div>
-        <p className="text-sm font-semibold text-red-800">Database offline (ECONNREFUSED)</p>
-        <p className="text-xs text-red-600 mt-0.5">The PostgreSQL server configured in .env is unreachable. Please check the connection.</p>
-      </div>
-    </div>
-  );
-
-  const types = [
-    { key: 'orders',             logKey: 'orders',                label: 'Orders (FK)',        count: counts?.orders },
-    { key: 'returns',            logKey: 'returns',               label: 'Returns (FK)',       count: counts?.returns },
-    { key: 'fk-settlement',      logKey: 'fk_settlement_orders',  label: 'FK Settlement',      count: counts?.fk_settlement_orders },
-    { key: 'amazon-sale-orders', logKey: 'amazon_sale_orders', label: 'Amazon Sale Orders', count: counts?.amazon_orders },
-    { key: 'amazon-fba-returns',   logKey: 'amazon_fba_returns',   label: 'Amazon FBA Ret.',    count: counts?.amazon_fba_returns },
-    { key: 'amazon-flex-returns',  logKey: 'amazon_flex_returns',  label: 'Amazon Flex Ret.',   count: counts?.amazon_flex_returns },
-    { key: 'amazon-settlement',    logKey: 'amazon_settlement',    label: 'Amazon Settlement',  count: counts?.amazon_settlement_lines },
-  ];
-
-  return (
-    <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-5 py-4 w-full">
-      <div className="flex items-center gap-2 mb-3">
-        <span className="text-sm font-semibold text-emerald-800">PostgreSQL connected</span>
-      </div>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {types.map(({ key, logKey, label, count }) => {
-          const lastUp = lastUploads?.[logKey] || lastUploads?.[key];
-          const isFK   = key === 'fk-settlement';
-          const fkPeriodStr = isFK && fkSettlementPeriod?.period_start
-            ? `${fmtMon(fkSettlementPeriod.period_start)} → ${fmtMon(fkSettlementPeriod.period_end)}`
-            : null;
-          return (
-            <div key={key} className="bg-surface rounded-xl border border-emerald-100 px-3 py-2.5">
-              <p className="text-2xs font-semibold text-secondary uppercase tracking-widest">{label}</p>
-              <p className="text-lg font-bold text-ink mt-0.5">{(count || 0).toLocaleString()}</p>
-              {fkPeriodStr && (
-                <p className="text-2xs text-primary font-semibold mt-0.5">{fkPeriodStr}</p>
-              )}
-              {lastUp
-                ? <p className="text-2xs text-outline mt-0.5">Last upload: {fmtDate(lastUp)}</p>
-                : <p className="text-2xs text-outline mt-0.5">Not uploaded yet</p>
-              }
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-// Default Marketplace Configurations with Brandfetch CDN official logos
+// Default Marketplace Configurations with Brandfetch CDN official logos.
+// uploadMarketplace / uploadAccount open that source on Data & Setup → Uploads
+// (uploadHref returns null where Uploads has no importer, e.g. Shopify).
 const DEFAULT_MARKETPLACE_CONFIGS = [
   {
     key: 'flipkart',
@@ -94,7 +24,7 @@ const DEFAULT_MARKETPLACE_CONFIGS = [
     label: 'Flipkart',
     portal_url: 'https://seller.flipkart.com/',
     logo_url: 'https://cdn.brandfetch.io/idWdImNSUt/w/128/h/128/fallback/lettermark/icon.webp?c=1ax1793177459816idZyD0yYjDWqQ88x6B',
-    matches: type => type.startsWith('fk_') || ['orders', 'returns', 'settlements'].includes(type),
+    uploadMarketplace: 'flipkart',
   },
   {
     key: 'amazon',
@@ -103,7 +33,7 @@ const DEFAULT_MARKETPLACE_CONFIGS = [
     label: 'Amazon IN',
     portal_url: 'https://sellercentral.amazon.in/',
     logo_url: 'https://cdn.brandfetch.io/idomDO5Jzv/w/128/h/128/fallback/lettermark/icon.webp?c=1ax1793177472711idZyD0yYjDdIjVoG73',
-    matches: type => type.startsWith('amazon_'),
+    uploadMarketplace: 'amazon',
   },
   {
     key: 'myntra_vb',
@@ -113,7 +43,8 @@ const DEFAULT_MARKETPLACE_CONFIGS = [
     seller_id: '10708',
     portal_url: 'https://partners.myntra.com/',
     logo_url: 'https://cdn.brandfetch.io/idDW82Qwj2/w/128/h/128/fallback/lettermark/icon.webp?c=1ax1793177484037idZyD0yYjDtAenWdeL',
-    matches: type => type === 'myntra_vb' || type.includes('10708') || (type.startsWith('myntra_') && !type.includes('ej') && !type.includes('45833')),
+    uploadMarketplace: 'myntra',
+    uploadAccount: 'myntra_vb',
   },
   {
     key: 'myntra_ej',
@@ -123,7 +54,8 @@ const DEFAULT_MARKETPLACE_CONFIGS = [
     seller_id: '45833',
     portal_url: 'https://partners.myntra.com/',
     logo_url: 'https://cdn.brandfetch.io/idDW82Qwj2/w/128/h/128/fallback/lettermark/icon.webp?c=1ax1793177484037idZyD0yYjDtAenWdeL',
-    matches: type => type === 'myntra_ej' || type.includes('45833') || type.includes('ej'),
+    uploadMarketplace: 'myntra',
+    uploadAccount: 'myntra_ej',
   },
   {
     key: 'ajio',
@@ -132,7 +64,7 @@ const DEFAULT_MARKETPLACE_CONFIGS = [
     label: 'Reliance Retail (AJIO)',
     portal_url: 'https://supplier.ajio.com/',
     logo_url: 'https://cdn.brandfetch.io/idr5xgDFc2/w/128/h/128/fallback/lettermark/icon.webp?c=1ax1793177490710idZyD0yYjDeHmQHVu1',
-    matches: type => type.startsWith('ajio_') || type.startsWith('mp_invoices'),
+    uploadMarketplace: 'ajio',
   },
   {
     key: 'meesho',
@@ -141,7 +73,7 @@ const DEFAULT_MARKETPLACE_CONFIGS = [
     label: 'Meesho',
     portal_url: 'https://supplier.meesho.com/',
     logo_url: 'https://cdn.brandfetch.io/idyeTDctmi/w/128/h/128/fallback/lettermark/icon.webp?c=1ax1793177498057idZyD0yYjDdWnJrl50',
-    matches: type => type.startsWith('meesho_'),
+    uploadMarketplace: 'meesho',
   },
   {
     key: 'cocoblu',
@@ -150,7 +82,8 @@ const DEFAULT_MARKETPLACE_CONFIGS = [
     label: 'Cocoblu Retails',
     portal_url: 'https://cocoblu.biz/',
     logo_url: 'https://cdn.brandfetch.io/iduQ6iAglk/w/128/h/128/fallback/lettermark/icon.webp?c=1ax1793177520125idZyD0yYjDnFplzDd_',
-    matches: type => type.startsWith('cocoblu_') || type.startsWith('sor_cocoblu'),
+    // Cocoblu files and its Last upload KPI live in the SOR workspace.
+    sorUploads: '/sor/cocoblu',
   },
   {
     key: 'shopify',
@@ -159,27 +92,9 @@ const DEFAULT_MARKETPLACE_CONFIGS = [
     label: 'Shopify',
     portal_url: 'https://admin.shopify.com/',
     logo_url: 'https://cdn.brandfetch.io/idAgPm7IvG/w/128/h/128/fallback/lettermark/icon.webp?c=1ax1793177511905idZyD0yYjDkUgFPWU1',
-    matches: type => type.startsWith('shopify_'),
+    uploadMarketplace: 'shopify',
   },
 ];
-
-function latestUploadFor(lastUploads, matches) {
-  let latest = null;
-  for (const [type, uploadedAt] of Object.entries(lastUploads || {})) {
-    if (!uploadedAt || !matches(type)) continue;
-    const time = new Date(uploadedAt);
-    if (!Number.isNaN(time.getTime()) && (!latest || time > latest)) latest = time;
-  }
-  return latest;
-}
-
-function formatUploadTime(date) {
-  const minutes = Math.round((Date.now() - date.getTime()) / 60000);
-  const ago = minutes < 60 ? `${Math.max(minutes, 0)} min ago`
-    : minutes < 48 * 60 ? `${Math.round(minutes / 60)} h ago`
-      : `${Math.round(minutes / 1440)} days ago`;
-  return `${date.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} (${ago})`;
-}
 
 export default function AdminCenterPage() {
   const { user: currentUser, changePassword } = useAuth();
@@ -198,9 +113,6 @@ export default function AdminCenterPage() {
   // Self password change state
   const [selfNewPassword, setSelfNewPassword] = useState('');
   const [passwordLoading, setPasswordLoading] = useState(false);
-
-  // System status state
-  const [dbStatus, setDbStatus] = useState(null);
 
   const [activeTab, setActiveTab] = useState('marketplace');
   const [showInviteModal, setShowInviteModal] = useState(false);
@@ -224,7 +136,6 @@ export default function AdminCenterPage() {
 
   useEffect(() => {
     loadUsers();
-    loadDbStatus();
     loadMarketplaceAccounts();
   }, []);
 
@@ -310,15 +221,6 @@ export default function AdminCenterPage() {
       setError(err?.response?.data?.error || err.message || 'Failed to update credentials');
     } finally {
       setSavingAccount(false);
-    }
-  };
-
-  const loadDbStatus = async () => {
-    try { 
-      const d = await fetchUploadStatus(); 
-      setDbStatus(d); 
-    } catch { 
-      setDbStatus({ configured: false, logs: [], counts: {} }); 
     }
   };
 
@@ -472,13 +374,6 @@ export default function AdminCenterPage() {
           <div>{success}</div>
         </div>
       )}
-      
-      {/* DB Warning if not configured */}
-      {dbStatus?.configured === false && (
-        <div className="mb-6">
-          <DbBanner configured={false} />
-        </div>
-      )}
 
       {/* TAB: USER MANAGEMENT */}
       {activeTab === 'user' && (
@@ -619,8 +514,9 @@ export default function AdminCenterPage() {
                 logo_url: live?.logo_url || def.logo_url,
               };
 
-              const lastUpload = latestUploadFor(dbStatus?.lastUploads, def.matches);
               const isConfigured = Boolean(card.login_id && card.has_password);
+              const uploadsTo = def.sorUploads || uploadHref(def.uploadMarketplace, def.uploadAccount);
+              const uploadsLabel = def.sorUploads ? 'SOR uploads' : 'Uploads';
 
               return (
                 <div 
@@ -653,11 +549,6 @@ export default function AdminCenterPage() {
                             <span className="material-symbols-outlined text-[12px]">key</span> Setup Needed
                           </span>
                         )}
-                        {lastUpload ? (
-                          <span className="px-1.5 py-0.5 rounded bg-surface-container-low text-secondary border border-border text-2xs font-semibold">
-                            Data loaded
-                          </span>
-                        ) : null}
                       </div>
                     </div>
 
@@ -690,10 +581,6 @@ export default function AdminCenterPage() {
                           {card.has_password ? '••••••••' : <span className="text-outline italic">Not set</span>}
                         </span>
                       </div>
-                      <div className="flex justify-between items-center pt-1 border-t border-border/50 text-2xs text-secondary">
-                        <span>Latest Upload:</span>
-                        <span>{lastUpload ? formatUploadTime(lastUpload) : 'None'}</span>
-                      </div>
                     </div>
                   </div>
 
@@ -716,13 +603,16 @@ export default function AdminCenterPage() {
                         <span className="material-symbols-outlined text-xs">open_in_new</span>
                         Portal
                       </a>
-                      <Link
-                        to="/upload"
-                        className="flex-1 py-1.5 border border-border rounded-lg text-xs font-medium text-secondary hover:text-ink hover:bg-surface-container text-center transition-colors flex items-center justify-center gap-1"
-                      >
-                        <span className="material-symbols-outlined text-xs">upload</span>
-                        Uploads
-                      </Link>
+                      {uploadsTo && (
+                        <Link
+                          to={uploadsTo}
+                          aria-label={`${uploadsLabel} for ${card.display_name}`}
+                          className="flex-1 py-1.5 border border-border rounded-lg text-xs font-medium text-secondary hover:text-ink hover:bg-surface-container text-center transition-colors flex items-center justify-center gap-1"
+                        >
+                          <span className="material-symbols-outlined text-xs" aria-hidden="true">upload</span>
+                          {uploadsLabel}
+                        </Link>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -824,15 +714,10 @@ export default function AdminCenterPage() {
                 </button>
               </form>
             </div>
-            
-            <h2 className="font-display text-headline-md font-bold text-ink mb-4">Database Health</h2>
-            <DbBanner 
-              configured={dbStatus?.configured} 
-              dbConnected={dbStatus?.dbConnected}
-              counts={dbStatus?.counts} 
-              lastUploads={dbStatus?.lastUploads}
-              fkSettlementPeriod={dbStatus?.fkSettlementPeriod}
-            />
+
+            <p className="text-xs text-secondary">
+              Data coverage, row counts and upload status: <Link to="/upload" className="font-semibold text-primary underline hover:no-underline">Data &amp; Setup → Uploads</Link>
+            </p>
           </section>
         </div>
       )}

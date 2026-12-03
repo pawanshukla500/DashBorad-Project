@@ -84,6 +84,12 @@ Payment Check and SOR link here; they do not upload these files themselves.
 The links (`/upload?marketplace=&account=&dataset=`) are shown only to
 operators and admins.
 
+Uploads is also the only data-health page. **Current data coverage** shows,
+for the selected source (Flipkart, Amazon, Myntra EJ / VB, Meesho or AJIO),
+each dataset's stored business-date range, row count and last successful
+upload, all from one scoped calculation in `GET /api/upload/status`. Admin
+Center links here instead of keeping its own counts.
+
 For Myntra, select the correct account before upload. Every Order and Return
 row validates its seller ID before any data is saved: EJ is `45833`; VB is
 `10708`. The third Myntra step is its account-scoped Invoice / Payment importer,
@@ -97,7 +103,8 @@ history views after refresh.
 Clearing a dataset requires an administrator-provided reason. It removes the
 imported business rows but retains the filename, counts, remark, clearing user,
 time, reason, and deleted-row counts in **All upload history** under **Cleared
-data**.
+data**. The Upload Status Board's clear button acts on the clicked card's
+marketplace, never on the source selected at the top of the page.
 
 See [docs/DATA_CENTER_UPLOADS.md](docs/DATA_CENTER_UPLOADS.md) for the UI,
 endpoint, and regression-test contract. Myntra parser and data-model details

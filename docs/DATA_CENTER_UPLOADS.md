@@ -88,7 +88,15 @@ themselves.
   in Uploads**, `dataset=mp-invoices`; it keeps its template download for every
   role), and `EmptyState` when its `actionTo` is left at the default `/upload`
   (the Outstanding Payments and Statements empty states; `actionTo={null}`
-  still hides the link).
+  still hides the link). Admin Center's marketplace cards (admin only) use
+  `uploadHref` too. An Exception Inbox *Upload failed* item opens
+  `failedUploadRoute()` (`backend/routes/exceptions.js`):
+  `/upload?marketplace=<mp>` (a missing marketplace is Flipkart), plus
+  `&account=myntra_ej|myntra_vb` for Myntra log types. Files whose importer
+  lives elsewhere open that page instead: SOR uploads (`sor_invoice`) open
+  `/sor/<portal>`, `statement_pdf` opens `/statement`, `return_tracking` and
+  `returns_received` open `/return-tracking`, and `sku_master` /
+  `catalog_cogs` open `/profit-analysis`.
 - **Not importers, so they keep their own upload:** the SOR payment / payment
   advice / return / deduction streams (and the invoice stream of MJIPL, Zepto
   and Cocoblu) through `uploadSorFile`, Marketplace Analysis
@@ -149,6 +157,12 @@ record with:
 - `clear_reason` — the supplied explanation;
 - `cleared_row_counts` — the number of rows removed from each physical table.
 
+The Upload Status Board lists cards from every marketplace, so its trash
+button clears the **card's** marketplace (`clearUploadData(type,
+<card marketplace>, reason)`), never the source selected on the page; the
+confirmation names that marketplace. Clearing a Meesho `orders` card while the
+Flipkart source is open deletes Meesho orders only.
+
 The original filename, upload time, processed/updated/skipped counts, skipped
 row details, and upload remark remain unchanged. The **Upload Status Board**
 only uses active (not-cleared) records; **All upload history** includes them and
@@ -157,7 +171,17 @@ the clearing user's email.
 
 ## Knowing whether data is up to date
 
-The Uploads page distinguishes two dates:
+Uploads is the only page that shows data health: stored row counts, the stored
+business-date range and the last successful upload. No other page computes
+them. Admin Center → Security & Audit links here (**Data & Setup → Uploads**),
+and each Admin Center marketplace card's **Uploads** button opens its own
+source through `uploadHref` (Myntra VB / EJ with their account). Cocoblu's
+button is **SOR uploads** (`/sor/cocoblu`, where its files and Last upload KPI
+live), and Shopify has none because Uploads has no Shopify importer. Whether
+PostgreSQL is reachable is shown by the global `ServiceStatusBanner` (`/health`
+503), not by a data-health panel.
+
+The page distinguishes two dates:
 
 1. **Uploaded at** in **All upload history** is the time the application
    received a specific file. Use it to trace the file, operator remark, and row
@@ -167,11 +191,89 @@ The Uploads page distinguishes two dates:
    value is the last business date available in that dataset after all active
    uploads and corrections.
 
-The coverage panel covers Flipkart Orders, Returns, and Settlement; Amazon Sale
-Orders, FBA Returns, Flex Returns, and Settlement; and the selected Myntra
-EJ/VB account's Orders, Returns, and Invoice/Payment. It deliberately excludes
-cleared data. Use **Refresh dates** to fetch the latest values; use **Refresh**
-in All upload history to fetch the latest file records.
+### One calculation: `COVERAGE_SOURCES` and `buildDataCoverage`
+
+`backend/routes/upload.js` exports the frozen `COVERAGE_SOURCES`, the only
+alias table between stored data and `upload_log`; the frontend keeps no copy.
+Each key is one coverage tile:
+
+| Key | Marketplace | `upload_log.data_type` values | Stored rows (business date) |
+|---|---|---|---|
+| `orders` | flipkart | `orders` | `orders` where `marketplace` is `flipkart` or NULL (`order_date`) |
+| `returns` | flipkart | `returns` | `returns` where `marketplace` is `flipkart` or NULL (`return_requested_date`) |
+| `fk_settlement_orders` | flipkart | `fk_settlement_orders`, `fk_settlement` | `fk_settlement_orders` (`payment_date`) |
+| `amazon_sale_orders` | amazon | `amazon_sale_orders`, `amazon_order_summary`, `amazon_order_reports` | Amazon `orders` (`order_date`) |
+| `amazon_fba_returns` | amazon | `amazon_fba_returns` | Amazon `returns`, `fulfilment_type = 'FBA'` (`return_approval_date`) |
+| `amazon_flex_returns` | amazon | `amazon_flex_returns` | Amazon `returns`, `fulfilment_type = 'Flex'` (`return_approval_date`) |
+| `amazon_settlement` | amazon | `amazon_settlement` | `amazon_settlement_lines` (`posted_date`) |
+| `myntra_ej_orders`, `myntra_vb_orders` | myntra | the key itself | Myntra `orders` of that `seller_account` (`order_date`) |
+| `myntra_ej_returns`, `myntra_vb_returns` | myntra | the key itself | Myntra `returns` of that account (`return_requested_date`) |
+| `myntra_ej_invoices`, `myntra_vb_invoices` | myntra | the key itself | Myntra `mp_invoices` of that account (`COALESCE(payment_date, invoice_date)`) |
+| `meesho_orders` | meesho | `orders` | `orders` where `marketplace = 'meesho'` (`order_date`) |
+| `meesho_returns` | meesho | `returns` | `returns` where `marketplace = 'meesho'` (`return_requested_date`) |
+| `meesho_settlement` | meesho | `meesho_settlements` | `meesho_settlement_items` (`payment_date`) |
+| `ajio_invoices` | ajio | `ajio_invoices`, `ajio_ledger` | `mp_invoices` where `marketplace = 'ajio'` (`COALESCE(payment_date, invoice_date)`) |
+
+When an importer starts writing a new `upload_log.data_type`, add it to the
+matching `logTypes` here; when a new source gets a tile, add a key, a coverage
+branch and a tile together.
+
+`GET /api/upload/status` runs one coverage `UNION ALL` (per key: `MIN` / `MAX`
+business date and `COUNT(*) AS row_count`; rows without a business date still
+count) and one last-upload query over `upload_log` (`status = 'ok'` and
+`data_cleared_at IS NULL`, grouped by `LOWER(COALESCE(marketplace,
+'flipkart'))` and `data_type`). `buildDataCoverage(coverageRows,
+lastUploadRows)` turns both into `dataCoverage`, one entry for every key:
+
+```text
+{ marketplace, logTypes, rows, periodStart, periodEnd, lastUploadedAt }
+```
+
+`lastUploadedAt` is the newest successful, not-cleared upload with the same
+marketplace whose `data_type` is in `logTypes`, so a Meesho `orders` upload
+never dates the Flipkart Orders tile.
+
+The response is `{ configured: true, counts, logs, dataCoverage }` (without a
+database it stays `{ configured: false, logs: [], counts: {} }`). The old
+`lastUploads`, `fkSettlementPeriod` and `dbConnected` fields are gone.
+`counts` holds only the four tables no tile owns (`settlements`,
+`fk_spf_claims`, `fk_storage_recall`, `fk_ads`). For the 2026-12 release only
+it also carries the legacy keys `orders`, `returns`, `fk_settlement_orders`,
+`amazon_orders`, `amazon_fba_returns`, `amazon_flex_returns`,
+`amazon_settlement_lines` and the six `myntra_*` keys, copied from the
+`dataCoverage` rows without extra SQL, so Uploads tabs opened before the
+release do not show `DB: 0 rows`. The endpoint goes through
+`reportCacheMiddleware`; `upload_log` and the data tables are version-tracked,
+so every import, clear, background job and SOR mirror write invalidates it.
+
+### What reads `dataCoverage`
+
+- **Current data coverage** shows the tiles of the selected source: Flipkart
+  Orders, Returns and FK Settlement Report; Amazon Sale Orders, FBA Returns,
+  Flex Returns and Settlement; the selected Myntra EJ or VB account's Orders,
+  Returns and Invoice / Payment; Meesho Orders, Returns and Settlement; AJIO
+  Invoices. Any other source says *Coverage is not tracked for this source*;
+  it never falls back to the Flipkart tiles. Each tile shows the date range,
+  *`<rows>` rows in database* and *Last successful upload dd Mon yyyy, hh:mm
+  (x h ago)* (`formatUploadTime` in `frontend/src/utils/format.js`), or *No
+  active successful upload (cleared uploads excluded)*. Until the first answer
+  the panel shows only *Loading coverage…*; without a database it says
+  *Database not configured: coverage is unavailable*. A failed refresh shows
+  the alert *Could not load data coverage: `<message>`* beside **Refresh
+  dates** and keeps the last good tiles.
+- **Upload Status Board**: a card's *DB: `<rows>` rows* chip is the coverage
+  entry whose marketplace and `logTypes` match the card. The four tables
+  without a tile use `counts`; any other card shows no chip.
+- **Recon health checklist** (Flipkart and Amazon): a step is done when its
+  coverage entry has a `lastUploadedAt` (`fk-settlement` reads
+  `fk_settlement_orders`; other step keys map `-` to `_`). It no longer scans
+  the latest 50 upload logs.
+
+Use **Refresh dates** to fetch the latest values; use **Refresh** in All upload
+history to fetch the latest file records.
+
+Flipkart Orders and Returns count Flipkart rows only. The former Admin Center
+tiles counted every marketplace, so the numbers are lower; no data was removed.
 
 The importer currently stores the source **filename and parsed/audit metadata**,
 not the original workbook binary. Therefore a file cleared before this change
@@ -182,24 +284,43 @@ or source-file forensic recovery is a business requirement.
 
 ## Regression checks
 
-The following tests protect the choices, the single upload home and the remark
-contract. `uploadDatasetChoices.test.js` checks the allow-list in
+The following tests protect the choices, the single upload home, data health
+and the remark contract. `uploadDatasetChoices.test.js` checks the allow-list in
 `utils/uploadLinks.js` and that UploadPage imports it rather than keeping a
 copy, and its **is the only page that runs marketplace importers** case walks
 `frontend/src/pages` and `frontend/src/components` and fails if any file other
 than `pages/UploadPage.jsx` calls one of the six importer helpers:
 
+`dataCoverage.test.js` protects data health: `buildDataCoverage` returns every
+`COVERAGE_SOURCES` key (empty inputs give 0 rows and null dates), turns
+`row_count` into a number, scopes `lastUploadedAt` by marketplace (a Meesho
+`orders` upload never dates Flipkart Orders; Myntra keys take only Myntra rows)
+and takes the newest of every log type of a source. Source guards keep the
+Flipkart `(marketplace = 'flipkart' OR marketplace IS NULL)` scope, `row_count`,
+the Meesho and AJIO branches and the `/status` cache predicate, and fail if
+`/status` brings back `fkSettlementPeriod`, `lastUploads:`, `dbConnected` or
+`neft_count`, or if `AdminCenterPage.jsx` calls `fetchUploadStatus` or shows
+*Database Health*. A mocked-pool `GET /status` test checks the response shape,
+the aux and legacy `counts`, and a cached repeat read, and the last cases check
+the Exception Inbox failed-upload link (Uploads sources, and the SOR,
+Statements, Return Tracking and Profit Analysis importers).
+
 ```powershell
 cd backend
-npx vitest run tests/uploadDatasetChoices.test.js tests/uploadClearAudit.test.js --pool=forks --maxWorkers=1 --no-file-parallelism
+npx vitest run tests/uploadDatasetChoices.test.js tests/uploadClearAudit.test.js tests/dataCoverage.test.js --pool=forks --maxWorkers=1 --no-file-parallelism
 ```
 
 Frontend tests cover `uploadHref`, the `UploadLink` role gate
 (`uploadLinks.test.jsx`), the role-aware Myntra empty states
 (`myntraUploadHint.test.jsx`), the SOR AJIO Invoice card link
-(`sorAjioUploadHome.test.jsx`) and the AJIO upload, SOR-refresh alert and
-`?dataset=` preselection on Uploads (`uploadPageAjio.test.jsx`). Run them and
-build the UI after any Uploads-page change:
+(`sorAjioUploadHome.test.jsx`), the AJIO upload, SOR-refresh alert and
+`?dataset=` preselection on Uploads (`uploadPageAjio.test.jsx`), and data
+health (`dataHealthHome.test.jsx`): coverage tiles with rows and last upload,
+the loading / failed / not-configured states, the Meesho and AJIO tiles,
+Status Board chips per card marketplace, the checklist read from coverage, the
+trash button clearing the card's marketplace, and Admin Center reading no
+upload status while linking each card to its own uploader. Run them and build
+the UI after any Uploads-page change:
 
 ```powershell
 cd frontend
