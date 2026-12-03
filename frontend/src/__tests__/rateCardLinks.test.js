@@ -13,14 +13,14 @@ const MARKETPLACES = [
 ];
 const at = query => rateCardSelectionFromParams(new URLSearchParams(query), MARKETPLACES);
 
-// Account ids are free text (Rate Cards "Add Account" stores what was typed).
+// Account ids are free text (Admin → Marketplace Accounts stores what was typed).
 const FREE_TEXT_ACCOUNTS = [
   'VB Exports',
   'Indo Era',
   'A&B (North) / West #2',
   'a=b+c?d%20e',
   'इंडो एरा',
-  'x'.repeat(128), // the longest id the account APIs accept
+  'x'.repeat(128), // the longest id the account API accepts
 ];
 
 describe('rateCardSelectionFromParams', () => {

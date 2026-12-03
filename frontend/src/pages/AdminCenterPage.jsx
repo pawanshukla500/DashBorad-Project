@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { 
   fetchUsers, 
   createUser, 
@@ -7,11 +7,24 @@ import {
   fetchMarketplaceCredentialAccounts,
   updateMarketplaceAccount,
   saveMarketplaceAccount,
-  revealMarketplacePassword
+  revealMarketplacePassword,
+  deactivateMarketplaceAccount
 } from '../api/client';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { ConfirmDialog } from '../components/Modal';
 import { uploadHref } from '../utils/uploadLinks';
+import { RATE_CARD_MARKETPLACES, rateCardConfigHref } from '../utils/rateCardLinks';
+
+const ADMIN_TABS = ['user', 'marketplace', 'org', 'security'];
+const MYNTRA_ACCOUNT_IDS = ['myntra_vb', 'myntra_ej'];
+// The API refuses to deactivate these: every marketplace keeps its default
+// account, and Myntra uploads need VB and EJ active.
+const PROTECTED_ACCOUNT_IDS = ['default', ...MYNTRA_ACCOUNT_IDS];
+// Same limits as POST /api/marketplace-accounts (Rate Cards carries the id in its URL).
+const MAX_ACCOUNT_ID_LENGTH = 128;
+const CONTROL_CHARS = /\p{Cc}/u;
+const DEACTIVATE_HELP = 'Hides the account from the Rate Cards account picker and the desktop RateCard Worker. Rate card rows, orders and stored credentials are kept; restore it from Deactivated accounts or add the same name again. A marketplace with no other active account, orders or invoices also leaves Outstanding Payments.';
 
 // Default Marketplace Configurations with Brandfetch CDN official logos.
 // uploadMarketplace / uploadAccount open that source on Data & Setup → Uploads
@@ -96,6 +109,11 @@ const DEFAULT_MARKETPLACE_CONFIGS = [
   },
 ];
 
+const marketplaceLabel = id =>
+  RATE_CARD_MARKETPLACES.find(m => m.id === id)?.label
+  || DEFAULT_MARKETPLACE_CONFIGS.find(c => c.marketplace === id)?.label
+  || id;
+
 export default function AdminCenterPage() {
   const { user: currentUser, changePassword } = useAuth();
   const [users, setUsers] = useState([]);
@@ -114,7 +132,11 @@ export default function AdminCenterPage() {
   const [selfNewPassword, setSelfNewPassword] = useState('');
   const [passwordLoading, setPasswordLoading] = useState(false);
 
-  const [activeTab, setActiveTab] = useState('marketplace');
+  // The tab lives in the URL (?tab=), so links such as Rate Cards' "Manage
+  // accounts" open the right one and reload keeps it.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const activeTab = ADMIN_TABS.includes(tabParam) ? tabParam : 'marketplace';
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [emailNotifs, setEmailNotifs] = useState(true);
   const [twoFactor, setTwoFactor] = useState(true);
@@ -134,15 +156,38 @@ export default function AdminCenterPage() {
   const [revealingPassword, setRevealingPassword] = useState(false);
   const [savingAccount, setSavingAccount] = useState(false);
 
+  // Add / deactivate / restore accounts (the single seller-account registry)
+  const [addOpen, setAddOpen] = useState(false);
+  const [addMarketplace, setAddMarketplace] = useState(() => searchParams.get('marketplace') || '');
+  const [addName, setAddName] = useState('');
+  const [addError, setAddError] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [deactivating, setDeactivating] = useState(null);
+  const [deactivateBusy, setDeactivateBusy] = useState(false);
+  const [showInactive, setShowInactive] = useState(false);
+  const [restoringId, setRestoringId] = useState(null);
+  const addButtonRef = useRef(null);
+  const accountsHeadingRef = useRef(null);
+  const [focusAccountsHeading, setFocusAccountsHeading] = useState(false);
+
   useEffect(() => {
     loadUsers();
     loadMarketplaceAccounts();
   }, []);
 
+  // Deactivate / Restore remove the button that was used, so focus moves to the
+  // section heading; as an effect it runs after the confirm dialog's own restore.
+  useEffect(() => {
+    if (!focusAccountsHeading) return;
+    accountsHeadingRef.current?.focus();
+    setFocusAccountsHeading(false);
+  }, [focusAccountsHeading]);
+
   const loadMarketplaceAccounts = async () => {
     setAccountsLoading(true);
     try {
-      const res = await fetchMarketplaceCredentialAccounts();
+      // One read for the cards and the Deactivated accounts list.
+      const res = await fetchMarketplaceCredentialAccounts({ includeInactive: true });
       if (res?.accounts) {
         setMarketplaceAccounts(res.accounts);
       }
@@ -150,6 +195,114 @@ export default function AdminCenterPage() {
       console.error('Failed to load marketplace accounts:', err);
     } finally {
       setAccountsLoading(false);
+    }
+  };
+
+  // Cards show what the plain GET lists (active rows plus Myntra VB / EJ);
+  // deactivated rows the API can restore go to their own list (Myntra takes
+  // no accounts besides VB / EJ).
+  const listedAccounts = marketplaceAccounts.filter(a => a.is_active || MYNTRA_ACCOUNT_IDS.includes(a.account_id));
+  const inactiveAccounts = marketplaceAccounts.filter(a => !a.is_active
+    && !PROTECTED_ACCOUNT_IDS.includes(a.account_id) && !a.marketplace.startsWith('myntra'));
+  const accountCards = [
+    ...DEFAULT_MARKETPLACE_CONFIGS.map(def => {
+      const live = listedAccounts.find(a => a.marketplace === def.marketplace && a.account_id === def.account_id);
+      return {
+        ...def,
+        ...(live || {}),
+        display_name: live?.display_name || def.label,
+        seller_id: live?.seller_id || def.seller_id || '',
+        portal_url: live?.portal_url || def.portal_url,
+        logo_url: live?.logo_url || def.logo_url,
+        uploadsTo: def.sorUploads || uploadHref(def.uploadMarketplace, def.uploadAccount),
+        uploadsLabel: def.sorUploads ? 'SOR uploads' : 'Uploads',
+      };
+    }),
+    // Any other active account (a second Flipkart brand, JioMart, …) gets its own card.
+    ...listedAccounts
+      .filter(a => a.is_active && !DEFAULT_MARKETPLACE_CONFIGS.some(def => def.marketplace === a.marketplace && def.account_id === a.account_id))
+      .map(a => ({ ...a, key: `account-${a.id}`, isExtra: true })),
+  ];
+  // Myntra is excluded: it has exactly the VB and EJ accounts, which already have cards.
+  const addMarketplaceOptions = [...new Set([
+    ...RATE_CARD_MARKETPLACES.map(m => m.id),
+    ...DEFAULT_MARKETPLACE_CONFIGS.map(c => c.marketplace),
+    ...marketplaceAccounts.map(a => a.marketplace),
+  ])].filter(id => !id.startsWith('myntra'));
+  const selectedAddMarketplace = addMarketplaceOptions.includes(addMarketplace) ? addMarketplace : addMarketplaceOptions[0];
+
+  // The form unmounts on close; hand focus back to the button that opened it.
+  const closeAddForm = () => {
+    setAddOpen(false);
+    setAddError('');
+    addButtonRef.current?.focus();
+  };
+
+  const handleAddAccount = async (e) => {
+    e.preventDefault();
+    const name = addName.trim();
+    const marketplace = selectedAddMarketplace;
+    let problem = '';
+    if (!name) problem = 'Enter an account name.';
+    else if (name.length > MAX_ACCOUNT_ID_LENGTH) problem = `Account name must be ${MAX_ACCOUNT_ID_LENGTH} characters or fewer.`;
+    else if (CONTROL_CHARS.test(name)) problem = 'Account name must not contain control characters.';
+    else if (PROTECTED_ACCOUNT_IDS.includes(name.toLowerCase())) problem = `"${name}" is a reserved account name. Choose another.`;
+    else if (listedAccounts.some(a => a.is_active && a.marketplace === marketplace && a.account_id === name)) {
+      problem = `${marketplaceLabel(marketplace)} already has an active account named "${name}".`;
+    }
+    if (problem) {
+      setAddError(problem);
+      return;
+    }
+    setAdding(true);
+    setAddError('');
+    setError('');
+    setSuccess('');
+    try {
+      await saveMarketplaceAccount({ marketplace, account_id: name, display_name: name });
+      setSuccess(`Account "${name}" added to ${marketplaceLabel(marketplace)}.`);
+      closeAddForm();
+      setAddName('');
+      await loadMarketplaceAccounts();
+    } catch (err) {
+      setAddError(err?.response?.data?.error || err.message || 'Failed to add account');
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const handleDeactivate = async () => {
+    const acc = deactivating;
+    if (!acc) return;
+    setDeactivateBusy(true);
+    setError('');
+    setSuccess('');
+    try {
+      await deactivateMarketplaceAccount(acc.id);
+      setSuccess(`${acc.display_name} deactivated.`);
+      await loadMarketplaceAccounts();
+      setFocusAccountsHeading(true);
+    } catch (err) {
+      setError(err?.response?.data?.error || err.message || 'Failed to deactivate account');
+    } finally {
+      setDeactivateBusy(false);
+      setDeactivating(null);
+    }
+  };
+
+  const handleRestore = async (acc) => {
+    setRestoringId(acc.id);
+    setError('');
+    setSuccess('');
+    try {
+      await saveMarketplaceAccount({ marketplace: acc.marketplace, account_id: acc.account_id, display_name: acc.display_name });
+      setSuccess(`${acc.display_name} restored.`);
+      await loadMarketplaceAccounts();
+      setFocusAccountsHeading(true);
+    } catch (err) {
+      setError(err?.response?.data?.error || err.message || 'Failed to restore account');
+    } finally {
+      setRestoringId(null);
     }
   };
 
@@ -201,7 +354,7 @@ export default function AdminCenterPage() {
       const payload = {
         marketplace: selectedAccount.marketplace,
         account_id: selectedAccount.account_id,
-        display_name: modalDisplayName,
+        display_name: modalDisplayName.trim(),
         seller_id: modalSellerId,
         login_id: modalLoginId,
         portal_url: modalPortalUrl,
@@ -335,7 +488,7 @@ export default function AdminCenterPage() {
     const active = activeTab === id;
     return (
       <button
-        onClick={() => setActiveTab(id)}
+        onClick={() => setSearchParams({ tab: id }, { replace: true })}
         className={`pb-3 border-b-2 font-sans font-medium shrink-0 transition-colors ${
           active ? 'border-primary text-primary font-bold' : 'border-transparent text-secondary hover:text-ink'
         }`}
@@ -356,21 +509,21 @@ export default function AdminCenterPage() {
       {/* Tabs */}
       <div className="flex border-b border-border mb-8 gap-8 overflow-x-auto hide-scrollbar">
         <TabButton id="user" label="User Management" />
-        <TabButton id="marketplace" label="Marketplace Data" />
+        <TabButton id="marketplace" label="Marketplace Accounts" />
         <TabButton id="org" label="Organization Profile" />
         <TabButton id="security" label="Security & Audit" />
       </div>
 
       {/* Notifications */}
       {error && (
-        <div className="flex gap-2.5 items-start bg-danger/10 border border-danger/20 text-danger text-sm rounded-xl p-4 mb-4">
-          <span className="material-symbols-outlined shrink-0">error</span>
+        <div role="alert" className="flex gap-2.5 items-start bg-danger/10 border border-danger/20 text-danger text-sm rounded-xl p-4 mb-4">
+          <span className="material-symbols-outlined shrink-0" aria-hidden="true">error</span>
           <div>{error}</div>
         </div>
       )}
       {success && (
-        <div className="flex gap-2.5 items-start bg-primary-fixed/20 border border-primary-fixed/40 text-primary font-medium text-sm rounded-xl p-4 mb-4">
-          <span className="material-symbols-outlined shrink-0">check_circle</span>
+        <div role="status" className="flex gap-2.5 items-start bg-primary-fixed/20 border border-primary-fixed/40 text-primary font-medium text-sm rounded-xl p-4 mb-4">
+          <span className="material-symbols-outlined shrink-0" aria-hidden="true">check_circle</span>
           <div>{success}</div>
         </div>
       )}
@@ -385,7 +538,7 @@ export default function AdminCenterPage() {
             </div>
             <button 
               onClick={() => setShowInviteModal(true)}
-              className="bg-primary hover:bg-primary-dark text-on-primary font-sans text-label-md py-2.5 px-4 rounded-DEFAULT transition-colors shadow-sm flex items-center gap-2 shrink-0"
+              className="bg-primary hover:bg-indigo-dark text-on-primary font-sans text-label-md py-2.5 px-4 rounded-DEFAULT transition-colors shadow-sm flex items-center gap-2 shrink-0"
             >
               <span className="material-symbols-outlined text-sm">add</span>
               Invite User
@@ -466,22 +619,102 @@ export default function AdminCenterPage() {
         <section className="mb-8 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h2 className="font-display text-headline-md font-bold text-ink mb-1">
-                Marketplace Credentials Center
+              <h2 ref={accountsHeadingRef} tabIndex={-1} className="font-display text-headline-md font-bold text-ink mb-1">
+                Marketplace Accounts &amp; Credentials
               </h2>
               <p className="text-body-sm text-secondary">
-                Configure official seller portals, merchant IDs, and encrypted credentials (AES-256-GCM) for automated scrapers, rate cards, and financial reconciliations.
+                The one list of seller accounts: the Rate Cards account picker and the desktop RateCard Worker read it, and Outstanding Payments lists its marketplaces. Configure official seller portals, merchant IDs, and encrypted credentials (AES-256-GCM) for automated scrapers, rate cards, and financial reconciliations.
               </p>
             </div>
-            <button
-              onClick={() => loadMarketplaceAccounts()}
-              disabled={accountsLoading}
-              className="self-start sm:self-auto px-3.5 py-2 border border-border bg-surface hover:bg-surface-container rounded-lg text-xs font-semibold text-secondary hover:text-ink flex items-center gap-1.5 transition-colors"
-            >
-              <span className={`material-symbols-outlined text-sm ${accountsLoading ? 'animate-spin' : ''}`}>refresh</span>
-              {accountsLoading ? 'Refreshing...' : 'Refresh Accounts'}
-            </button>
+            <div className="flex gap-2 self-start sm:self-auto shrink-0">
+              <button
+                ref={addButtonRef}
+                type="button"
+                onClick={() => {
+                  if (addOpen) closeAddForm();
+                  else { setAddOpen(true); setAddError(''); }
+                }}
+                aria-expanded={addOpen}
+                aria-controls="add-account-form"
+                className="px-3.5 py-2 bg-primary hover:bg-indigo-dark text-on-primary rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors"
+              >
+                <span className="material-symbols-outlined text-sm" aria-hidden="true">add</span>
+                Add account
+              </button>
+              <button
+                onClick={() => loadMarketplaceAccounts()}
+                disabled={accountsLoading}
+                className="px-3.5 py-2 border border-border bg-surface hover:bg-surface-container rounded-lg text-xs font-semibold text-secondary hover:text-ink flex items-center gap-1.5 transition-colors"
+              >
+                <span className={`material-symbols-outlined text-sm ${accountsLoading ? 'animate-spin' : ''}`}>refresh</span>
+                {accountsLoading ? 'Refreshing...' : 'Refresh Accounts'}
+              </button>
+            </div>
           </div>
+
+          {addOpen && (
+            <form
+              id="add-account-form"
+              onSubmit={handleAddAccount}
+              aria-label="Add marketplace account"
+              className="bg-surface border border-border rounded-xl p-4 shadow-sm flex flex-col sm:flex-row sm:flex-wrap sm:items-end gap-3"
+            >
+              <div>
+                <label htmlFor="add-account-marketplace" className="block text-xs font-semibold text-secondary uppercase mb-1.5">
+                  Marketplace
+                </label>
+                <select
+                  id="add-account-marketplace"
+                  value={selectedAddMarketplace}
+                  onChange={(e) => setAddMarketplace(e.target.value)}
+                  className="w-full sm:w-48 px-3 py-2 bg-surface-container-low border border-border rounded-xl text-ink focus:outline-none focus:border-primary text-sm"
+                >
+                  {addMarketplaceOptions.map(id => (
+                    <option key={id} value={id}>{marketplaceLabel(id)}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex-1 min-w-[12rem]">
+                <label htmlFor="add-account-name" className="block text-xs font-semibold text-secondary uppercase mb-1.5">
+                  Account name
+                </label>
+                <input
+                  id="add-account-name"
+                  type="text"
+                  value={addName}
+                  onChange={(e) => setAddName(e.target.value)}
+                  autoFocus
+                  aria-required="true"
+                  aria-invalid={addError ? 'true' : undefined}
+                  aria-describedby="add-account-hint"
+                  placeholder="e.g. VB Outlet"
+                  className="w-full px-3.5 py-2 bg-surface-container-low border border-border rounded-xl text-ink focus:outline-none focus:border-primary text-sm"
+                />
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={adding}
+                  className="py-2 px-4 bg-primary hover:bg-indigo-dark disabled:opacity-50 text-on-primary rounded-xl font-semibold text-sm transition-colors"
+                >
+                  {adding ? 'Adding...' : 'Add'}
+                </button>
+                <button
+                  type="button"
+                  onClick={closeAddForm}
+                  className="py-2 px-4 border border-border hover:bg-surface-container text-secondary rounded-xl font-semibold text-sm transition-colors"
+                >
+                  Cancel
+                </button>
+              </div>
+              <p id="add-account-hint" className="text-2xs text-secondary sm:basis-full">
+                The name is also the account key Rate Cards uses; at most {MAX_ACCOUNT_ID_LENGTH} characters.
+              </p>
+              {addError && (
+                <p role="alert" className="text-xs text-danger sm:basis-full">{addError}</p>
+              )}
+            </form>
+          )}
 
           {/* Core Invariant Banner */}
           <div className="bg-primary-container/40 border border-primary/20 rounded-xl p-4 flex items-start gap-3">
@@ -501,43 +734,38 @@ export default function AdminCenterPage() {
 
           {/* Cards Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {DEFAULT_MARKETPLACE_CONFIGS.map(def => {
-              const live = marketplaceAccounts.find(
-                a => a.marketplace === def.marketplace && a.account_id === def.account_id
-              );
-              const card = {
-                ...def,
-                ...(live || {}),
-                display_name: live?.display_name || def.label,
-                seller_id: live?.seller_id || def.seller_id || '',
-                portal_url: live?.portal_url || def.portal_url,
-                logo_url: live?.logo_url || def.logo_url,
-              };
-
+            {accountCards.map(card => {
               const isConfigured = Boolean(card.login_id && card.has_password);
-              const uploadsTo = def.sorUploads || uploadHref(def.uploadMarketplace, def.uploadAccount);
-              const uploadsLabel = def.sorUploads ? 'SOR uploads' : 'Uploads';
+              const { uploadsTo, uploadsLabel } = card;
+              const rateCardTo = rateCardConfigHref(card.marketplace, card.account_id);
+              const canDeactivate = Boolean(card.id) && !PROTECTED_ACCOUNT_IDS.includes(card.account_id);
 
               return (
-                <div 
-                  key={def.key} 
+                <div
+                  key={card.key}
                   className="bg-surface border border-border rounded-xl p-5 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between"
                 >
                   <div>
                     {/* Header: Logo + Status Badge */}
                     <div className="flex justify-between items-start mb-3">
                       <div className="w-12 h-12 rounded-xl bg-surface border border-border flex items-center justify-center p-2 shadow-xs">
-                        <img 
-                          src={card.logo_url} 
-                          alt={card.display_name} 
-                          className="w-full h-full object-contain"
-                          onError={(e) => {
-                            e.target.onerror = null;
-                            e.target.style.display = 'none';
-                            e.target.nextSibling.style.display = 'block';
-                          }}
-                        />
-                        <span className="material-symbols-outlined text-outline hidden text-2xl">storefront</span>
+                        {card.logo_url ? (
+                          <>
+                            <img
+                              src={card.logo_url}
+                              alt={card.display_name}
+                              className="w-full h-full object-contain"
+                              onError={(e) => {
+                                e.target.onerror = null;
+                                e.target.style.display = 'none';
+                                e.target.nextSibling.style.display = 'block';
+                              }}
+                            />
+                            <span className="material-symbols-outlined text-outline hidden text-2xl">storefront</span>
+                          </>
+                        ) : (
+                          <span className="material-symbols-outlined text-outline text-2xl" aria-hidden="true">storefront</span>
+                        )}
                       </div>
                       <div className="flex flex-col items-end gap-1">
                         {isConfigured ? (
@@ -557,6 +785,11 @@ export default function AdminCenterPage() {
                       <h3 className="font-bold text-ink text-base flex items-center gap-1.5">
                         {card.display_name}
                       </h3>
+                      {card.isExtra && (
+                        <p className="text-2xs text-secondary mt-1">
+                          {marketplaceLabel(card.marketplace)} · Account key: <span className="font-mono text-ink break-all">{card.account_id}</span>
+                        </p>
+                      )}
                       {card.seller_id ? (
                         <div className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-md bg-surface-container-low border border-border text-2xs font-mono text-secondary">
                           <span className="text-outline text-2xs font-sans">Seller ID:</span>
@@ -588,21 +821,23 @@ export default function AdminCenterPage() {
                   <div className="space-y-2 mt-auto pt-2 border-t border-border">
                     <button
                       onClick={() => handleOpenAccountModal(card)}
-                      className="w-full py-2 bg-primary hover:bg-primary-dark text-on-primary rounded-lg font-semibold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors"
+                      className="w-full py-2 bg-primary hover:bg-indigo-dark text-on-primary rounded-lg font-semibold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors"
                     >
                       <span className="material-symbols-outlined text-sm">tune</span>
                       Configure Credentials
                     </button>
-                    <div className="flex gap-2">
-                      <a
-                        href={card.portal_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex-1 py-1.5 border border-border rounded-lg text-xs font-medium text-secondary hover:text-ink hover:bg-surface-container text-center transition-colors flex items-center justify-center gap-1"
-                      >
-                        <span className="material-symbols-outlined text-xs">open_in_new</span>
-                        Portal
-                      </a>
+                    <div className="flex flex-wrap gap-2">
+                      {card.portal_url && (
+                        <a
+                          href={card.portal_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="flex-1 py-1.5 border border-border rounded-lg text-xs font-medium text-secondary hover:text-ink hover:bg-surface-container text-center transition-colors flex items-center justify-center gap-1"
+                        >
+                          <span className="material-symbols-outlined text-xs">open_in_new</span>
+                          Portal
+                        </a>
+                      )}
                       {uploadsTo && (
                         <Link
                           to={uploadsTo}
@@ -613,12 +848,83 @@ export default function AdminCenterPage() {
                           {uploadsLabel}
                         </Link>
                       )}
+                      {rateCardTo && (
+                        <Link
+                          to={rateCardTo}
+                          aria-label={`Rate card for ${card.display_name}`}
+                          className="flex-1 py-1.5 border border-border rounded-lg text-xs font-medium text-secondary hover:text-ink hover:bg-surface-container text-center transition-colors flex items-center justify-center gap-1"
+                        >
+                          <span className="material-symbols-outlined text-xs" aria-hidden="true">request_quote</span>
+                          Rate card
+                        </Link>
+                      )}
                     </div>
+                    {canDeactivate && (
+                      <button
+                        type="button"
+                        onClick={() => setDeactivating(card)}
+                        aria-label={`Deactivate ${card.display_name}`}
+                        className="w-full py-1.5 border border-danger/20 text-danger hover:bg-danger/10 rounded-lg text-xs font-medium flex items-center justify-center gap-1 transition-colors"
+                      >
+                        <span className="material-symbols-outlined text-xs" aria-hidden="true">block</span>
+                        Deactivate
+                      </button>
+                    )}
                   </div>
                 </div>
               );
             })}
           </div>
+
+          {inactiveAccounts.length > 0 && (
+            <div className="bg-surface border border-border rounded-xl shadow-sm">
+              <button
+                type="button"
+                onClick={() => setShowInactive(open => !open)}
+                aria-expanded={showInactive}
+                aria-controls="deactivated-accounts"
+                className="w-full px-4 py-3 flex items-center justify-between gap-2 text-sm font-semibold text-ink hover:bg-surface-container-lowest rounded-xl transition-colors"
+              >
+                <span>Deactivated accounts ({inactiveAccounts.length})</span>
+                <span className="material-symbols-outlined text-base text-secondary" aria-hidden="true">
+                  {showInactive ? 'expand_less' : 'expand_more'}
+                </span>
+              </button>
+              {showInactive && (
+                <ul id="deactivated-accounts" className="divide-y divide-border border-t border-border">
+                  {inactiveAccounts.map(acc => (
+                    <li key={acc.id} className="px-4 py-2.5 flex items-center justify-between gap-3">
+                      <div className="min-w-0 text-sm">
+                        <span className="font-semibold text-ink">{acc.display_name}</span>
+                        <span className="ml-2 text-2xs text-secondary">
+                          {marketplaceLabel(acc.marketplace)} · <span className="font-mono break-all">{acc.account_id}</span>
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRestore(acc)}
+                        disabled={restoringId === acc.id}
+                        aria-label={`Restore ${acc.display_name}`}
+                        className="shrink-0 py-1.5 px-3 border border-border rounded-lg text-xs font-semibold text-primary hover:bg-surface-container disabled:opacity-50 transition-colors"
+                      >
+                        {restoringId === acc.id ? 'Restoring...' : 'Restore'}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          <ConfirmDialog
+            open={Boolean(deactivating)}
+            busy={deactivateBusy}
+            title={`Deactivate ${deactivating?.display_name || 'account'}?`}
+            description={DEACTIVATE_HELP}
+            confirmLabel="Deactivate"
+            onClose={() => setDeactivating(null)}
+            onConfirm={handleDeactivate}
+          />
         </section>
       )}
 
@@ -812,12 +1118,16 @@ export default function AdminCenterPage() {
             <div className="flex items-center justify-between pb-4 border-b border-border">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-surface border border-border flex items-center justify-center p-1.5 shadow-xs">
-                  <img
-                    src={selectedAccount.logo_url}
-                    alt={selectedAccount.display_name}
-                    className="w-full h-full object-contain"
-                    onError={(e) => { e.target.style.display = 'none'; }}
-                  />
+                  {selectedAccount.logo_url ? (
+                    <img
+                      src={selectedAccount.logo_url}
+                      alt={selectedAccount.display_name}
+                      className="w-full h-full object-contain"
+                      onError={(e) => { e.target.style.display = 'none'; }}
+                    />
+                  ) : (
+                    <span className="material-symbols-outlined text-outline text-xl" aria-hidden="true">storefront</span>
+                  )}
                 </div>
                 <div>
                   <h3 className="font-display text-lg font-bold text-ink">
@@ -864,6 +1174,8 @@ export default function AdminCenterPage() {
                   onChange={(e) => setModalDisplayName(e.target.value)}
                   className="w-full px-3.5 py-2 bg-surface-container-low border border-border rounded-xl text-ink focus:outline-none focus:border-primary text-sm font-medium"
                   required
+                  pattern=".*\S.*"
+                  title="Enter a display name"
                 />
               </div>
 
@@ -956,7 +1268,7 @@ export default function AdminCenterPage() {
                 <button
                   type="submit"
                   disabled={savingAccount}
-                  className="py-2.5 px-5 bg-primary hover:bg-primary-dark disabled:opacity-50 text-on-primary rounded-xl font-semibold text-sm shadow-sm transition-colors flex items-center gap-2"
+                  className="py-2.5 px-5 bg-primary hover:bg-indigo-dark disabled:opacity-50 text-on-primary rounded-xl font-semibold text-sm shadow-sm transition-colors flex items-center gap-2"
                 >
                   <span className="material-symbols-outlined text-sm">lock</span>
                   {savingAccount ? 'Encrypting & Saving...' : 'Save Credentials'}

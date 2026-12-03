@@ -1,0 +1,251 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { rateCardConfigHref } from '../utils/rateCardLinks';
+
+const spies = vi.hoisted(() => ({
+  fetchUsers: vi.fn(),
+  fetchMarketplaceCredentialAccounts: vi.fn(),
+  saveMarketplaceAccount: vi.fn(),
+  deactivateMarketplaceAccount: vi.fn(),
+}));
+vi.mock('../api/client', () => new Proxy({}, {
+  get(_target, name) {
+    if (name === '__esModule') return true;
+    if (name === 'then') return undefined;
+    if (name in spies) return spies[name];
+    return () => Promise.resolve({});
+  },
+  has: () => true,
+}));
+vi.mock('../context/AuthContext', () => ({
+  useAuth: () => ({ user: { role: 'admin', email: 'admin@example.test' }, changePassword: vi.fn() }),
+}));
+
+const { default: AdminCenterPage } = await import('../pages/AdminCenterPage');
+
+// What GET /api/marketplace-accounts?include_inactive=1 returns.
+const account = (id, marketplace, account_id, display_name, extra = {}) => ({
+  id, marketplace, account_id, display_name, is_active: true, login_id: '', has_password: false,
+  seller_id: null, portal_url: '', logo_url: '', ...extra,
+});
+const ACCOUNTS = [
+  account(1, 'flipkart', 'default', 'Flipkart', { portal_url: 'https://seller.flipkart.com/', logo_url: 'https://cdn.example.test/fk.png' }),
+  account(2, 'myntra', 'myntra_vb', 'Myntra (VB)', { seller_id: '10708' }),
+  account(3, 'myntra', 'myntra_ej', 'Myntra (EJ)', { seller_id: '45833' }),
+  account(9, 'flipkart', 'FK Outlet', 'FK Outlet'),
+  account(10, 'jiomart', 'default', 'JioMart'),
+  account(11, 'amazon', 'AMZ Old', 'AMZ Old', { is_active: false }),
+  // Legacy Myntra default: protected, never offered for restore.
+  account(12, 'myntra', 'default', 'Myntra', { is_active: false }),
+];
+
+let location;
+function LocationProbe() {
+  location = useLocation();
+  return null;
+}
+const renderAt = url => render(
+  <MemoryRouter useTransitions={false} initialEntries={[url]}>
+    <AdminCenterPage />
+    <LocationProbe />
+  </MemoryRouter>,
+);
+const openAddForm = () => fireEvent.click(screen.getByRole('button', { name: 'Add account' }));
+function submitAdd(marketplace, name) {
+  fireEvent.change(screen.getByLabelText('Marketplace'), { target: { value: marketplace } });
+  fireEvent.change(screen.getByLabelText('Account name'), { target: { value: name } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+}
+
+beforeEach(() => {
+  spies.fetchUsers.mockResolvedValue([]);
+  spies.fetchMarketplaceCredentialAccounts.mockResolvedValue({ accounts: ACCOUNTS });
+  spies.saveMarketplaceAccount.mockResolvedValue({ success: true });
+  spies.deactivateMarketplaceAccount.mockResolvedValue({ success: true });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe('Admin → Marketplace Accounts cards', () => {
+  it('adds a card for every active account no default card covers', async () => {
+    renderAt('/admin-center');
+    expect(await screen.findByRole('heading', { name: 'FK Outlet' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'JioMart' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'AMZ Old' })).toBeNull();
+    expect(spies.fetchMarketplaceCredentialAccounts).toHaveBeenCalledWith({ includeInactive: true });
+    // No logo stored: a storefront icon, never an <img> with an empty src.
+    expect([...document.querySelectorAll('img')].every(img => img.getAttribute('src'))).toBe(true);
+  });
+
+  it('links each card with a Rate Cards page to its own rate card', async () => {
+    renderAt('/admin-center');
+    await screen.findByRole('heading', { name: 'FK Outlet' });
+    expect(screen.getByRole('link', { name: 'Rate card for FK Outlet' }).getAttribute('href'))
+      .toBe(rateCardConfigHref('flipkart', 'FK Outlet'));
+    expect(screen.getByRole('link', { name: 'Rate card for JioMart' }).getAttribute('href'))
+      .toBe(rateCardConfigHref('jiomart', 'default'));
+    expect(screen.getByRole('link', { name: 'Rate card for Myntra (EJ)' }).getAttribute('href'))
+      .toBe(rateCardConfigHref('myntra', 'myntra_ej'));
+    expect(screen.queryByRole('link', { name: 'Rate card for Reliance Retail (AJIO)' })).toBeNull();
+  });
+});
+
+describe('Add account', () => {
+  it('saves the trimmed name as both account key and display name, then reloads', async () => {
+    renderAt('/admin-center');
+    await screen.findByRole('heading', { name: 'FK Outlet' });
+    openAddForm();
+    submitAdd('shopsy', '  Indo Era  ');
+    await waitFor(() => expect(spies.saveMarketplaceAccount)
+      .toHaveBeenCalledWith({ marketplace: 'shopsy', account_id: 'Indo Era', display_name: 'Indo Era' }));
+    await waitFor(() => expect(spies.fetchMarketplaceCredentialAccounts).toHaveBeenCalledTimes(2));
+  });
+
+  it('offers no Myntra marketplace', async () => {
+    renderAt('/admin-center');
+    await screen.findByRole('heading', { name: 'FK Outlet' });
+    openAddForm();
+    const values = [...screen.getByLabelText('Marketplace').options].map(option => option.value);
+    expect(values).toEqual(expect.arrayContaining(['flipkart', 'shopsy', 'amazon', 'meesho', 'jiomart', 'ajio', 'cocoblu', 'shopify']));
+    expect(values.filter(value => value.startsWith('myntra'))).toEqual([]);
+  });
+
+  it('refuses blank, duplicate, reserved and malformed names without saving', async () => {
+    renderAt('/admin-center');
+    await screen.findByRole('heading', { name: 'FK Outlet' });
+    openAddForm();
+    for (const [marketplace, name, message] of [
+      ['shopsy', '   ', /Enter an account name/],
+      ['flipkart', 'FK Outlet', /already has an active account/],
+      ['amazon', 'Default', /reserved/],
+      ['shopsy', 'MYNTRA_VB', /reserved/],
+      ['amazon', 'x'.repeat(129), /128 characters/],
+      ['amazon', 'a\u0007b', /control characters/],
+    ]) {
+      submitAdd(marketplace, name);
+      expect(screen.getByRole('alert').textContent).toMatch(message);
+    }
+    expect(spies.saveMarketplaceAccount).not.toHaveBeenCalled();
+  });
+
+  it('preselects the marketplace a Rate Cards link names', async () => {
+    renderAt('/admin-center?tab=marketplace&marketplace=shopsy');
+    await screen.findByRole('heading', { name: 'FK Outlet' });
+    openAddForm();
+    expect(screen.getByLabelText('Marketplace').value).toBe('shopsy');
+  });
+});
+
+describe('Deactivate and restore', () => {
+  it('offers Deactivate only on accounts that are not protected, and confirms first', async () => {
+    renderAt('/admin-center');
+    await screen.findByRole('heading', { name: 'FK Outlet' });
+    // Default accounts, Myntra VB / EJ and cards without a stored row keep no button.
+    expect(screen.getAllByRole('button', { name: /^Deactivate / }).map(b => b.getAttribute('aria-label')))
+      .toEqual(['Deactivate FK Outlet']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Deactivate FK Outlet' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(/stored credentials are kept/)).toBeTruthy();
+    expect(spies.deactivateMarketplaceAccount).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Deactivate' }));
+    await waitFor(() => expect(spies.deactivateMarketplaceAccount).toHaveBeenCalledWith(9));
+    await waitFor(() => expect(spies.fetchMarketplaceCredentialAccounts).toHaveBeenCalledTimes(2));
+  });
+
+  it('lists deactivated accounts with Restore', async () => {
+    renderAt('/admin-center');
+    const toggle = await screen.findByRole('button', { name: 'Deactivated accounts (1)' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Restore AMZ Old' }));
+    await waitFor(() => expect(spies.saveMarketplaceAccount)
+      .toHaveBeenCalledWith({ marketplace: 'amazon', account_id: 'AMZ Old', display_name: 'AMZ Old' }));
+    await waitFor(() => expect(spies.fetchMarketplaceCredentialAccounts).toHaveBeenCalledTimes(2));
+  });
+});
+
+// Regression: closing the form or removing the clicked button dropped focus to
+// <body>, and the result showed only in a banner nothing announced.
+describe('focus and announcements', () => {
+  const heading = () => screen.getByRole('heading', { name: 'Marketplace Accounts & Credentials' });
+
+  it('Add account moves focus into the form and back to its button on close', async () => {
+    renderAt('/admin-center');
+    await screen.findByRole('heading', { name: 'FK Outlet' });
+    const toggle = screen.getByRole('button', { name: 'Add account' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    openAddForm();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(screen.getByLabelText('Account name'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('form', { name: 'Add marketplace account' })).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+
+    openAddForm();
+    submitAdd('shopsy', 'Indo Era');
+    expect((await screen.findByRole('status')).textContent).toMatch(/Account "Indo Era" added to/);
+    expect(screen.queryByRole('form', { name: 'Add marketplace account' })).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('Deactivate announces the result and leaves focus on the section heading', async () => {
+    renderAt('/admin-center');
+    await screen.findByRole('heading', { name: 'FK Outlet' });
+    spies.fetchMarketplaceCredentialAccounts.mockResolvedValue({
+      accounts: ACCOUNTS.map(a => (a.id === 9 ? { ...a, is_active: false } : a)),
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Deactivate FK Outlet' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Deactivate' }));
+    expect((await screen.findByRole('status')).textContent).toMatch('FK Outlet deactivated.');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(heading()));
+  });
+
+  it('Restore focuses the heading on success and announces a failure as an alert', async () => {
+    spies.saveMarketplaceAccount.mockRejectedValueOnce({ response: { data: { error: 'Failed to save marketplace credentials' } } });
+    renderAt('/admin-center');
+    fireEvent.click(await screen.findByRole('button', { name: 'Deactivated accounts (1)' }));
+    const restore = screen.getByRole('button', { name: 'Restore AMZ Old' });
+    fireEvent.click(restore);
+    expect((await screen.findByRole('alert')).textContent).toMatch('Failed to save marketplace credentials');
+    expect(screen.getByRole('button', { name: 'Restore AMZ Old' }).textContent).toBe('Restore');
+
+    spies.fetchMarketplaceCredentialAccounts.mockResolvedValue({
+      accounts: ACCOUNTS.map(a => (a.id === 11 ? { ...a, is_active: true } : a)),
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Restore AMZ Old' }));
+    expect((await screen.findByRole('status')).textContent).toMatch('AMZ Old restored.');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(heading()));
+  });
+});
+
+describe('Admin tabs follow ?tab=', () => {
+  it('opens the tab the URL names', async () => {
+    renderAt('/admin-center?tab=user');
+    expect(await screen.findByRole('heading', { name: 'Team Members' })).toBeTruthy();
+  });
+
+  it('falls back to Marketplace Accounts for an unknown tab', async () => {
+    renderAt('/admin-center?tab=bogus');
+    expect(await screen.findByRole('heading', { name: 'Marketplace Accounts & Credentials' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Marketplace Accounts' })).toBeTruthy();
+  });
+
+  it('writes the clicked tab into the URL', async () => {
+    renderAt('/admin-center');
+    await screen.findByRole('heading', { name: 'Marketplace Accounts & Credentials' });
+    fireEvent.click(screen.getByRole('button', { name: 'User Management' }));
+    expect(new URLSearchParams(location.search).get('tab')).toBe('user');
+    expect(await screen.findByRole('heading', { name: 'Team Members' })).toBeTruthy();
+  });
+});

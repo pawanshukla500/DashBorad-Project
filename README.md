@@ -129,7 +129,7 @@ For automated rate card scraping and live portal extraction without browser exte
 - **Installer:** Windows standalone setup executable located in [`released/ReconCentral-RateCard-Worker-Setup.exe`](released/ReconCentral-RateCard-Worker-Setup.exe) (portable build available in [`released/ReconCentral-RateCard-Worker-Portable.exe`](released/ReconCentral-RateCard-Worker-Portable.exe)).
 - **Documentation:** Complete setup and authorization guide in [`released/INSTALLATION_AND_AUTHORIZATION_GUIDE.md`](released/INSTALLATION_AND_AUTHORIZATION_GUIDE.md).
 - **Authentication:** Authenticates securely against Firebase Auth and PostgreSQL role claims. Zero administrative secrets or raw database credentials are stored in the client binary.
-- **Marketplace Accounts:** Configurable in Admin Center with AES-256-GCM encrypted portal credentials.
+- **Marketplace Accounts:** Administration → Marketplace Accounts (`/admin-center?tab=marketplace`) is the single seller-account registry: add, deactivate (soft, never deleted) and restore accounts there, with AES-256-GCM encrypted portal credentials. Rate Cards only picks an account and links back ("Manage accounts"). The desktop worker reads the list through `GET /api/marketplace-accounts`, which needs an analyst, operator or admin role.
 
 ## AI Agents & Contributor Tooling (mandatory)
 

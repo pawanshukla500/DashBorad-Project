@@ -13,9 +13,6 @@ vi.mock('../api/client', () => new Proxy({}, {
     if (name === 'fetchMarketplaceAccounts') {
       return marketplace => new Promise(resolve => pending.push({ marketplace, resolve }));
     }
-    if (name === 'createMarketplaceAccount') {
-      return body => new Promise(resolve => pending.push({ create: body, resolve }));
-    }
     return () => Promise.resolve({ rows: [], accounts: [], versions: [], categories: [], coverage: {} });
   },
   has: () => true,
@@ -57,7 +54,7 @@ describe('Rate Cards account strip', () => {
     expect(params.get('account')).toBe('default');
   });
 
-  it('ignores the reload of an account added on the marketplace the user already left', async () => {
+  it('only picks accounts and links to Admin → Marketplace Accounts to manage them', async () => {
     render(
       <MemoryRouter useTransitions={false} initialEntries={['/rate-card-config?marketplace=flipkart&account=default']}>
         <RateCardConfigPage />
@@ -65,24 +62,32 @@ describe('Rate Cards account strip', () => {
       </MemoryRouter>,
     );
     await waitFor(() => expect(pending.some(p => p.marketplace === 'flipkart')).toBe(true));
-    await act(async () => { pending.find(p => p.marketplace === 'flipkart').resolve({ accounts: [{ account_id: 'default', display_name: 'Default' }] }); });
+    await act(async () => {
+      pending.find(p => p.marketplace === 'flipkart').resolve({ accounts: [
+        { account_id: 'default', display_name: 'Default' },
+        { account_id: 'FK Outlet', display_name: 'FK Outlet' },
+      ] });
+    });
 
-    // Start adding an account on Flipkart; the create call stays in flight.
-    fireEvent.click(screen.getByRole('button', { name: /Add Account/ }));
-    fireEvent.change(screen.getByPlaceholderText(/Account name/), { target: { value: 'FK Outlet' } });
-    fireEvent.keyDown(screen.getByPlaceholderText(/Account name/), { key: 'Enter' });
-    await waitFor(() => expect(pending.some(p => p.create)).toBe(true));
-    const create = pending.find(p => p.create);
+    expect(screen.getByRole('button', { name: /FK Outlet/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Add (Account|Myntra account)/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^×$|Remove/ })).toBeNull();
+    expect(screen.queryByTitle(/Remove/)).toBeNull();
+    expect(screen.getByRole('link', { name: /Manage accounts/ }).getAttribute('href'))
+      .toBe('/admin-center?tab=marketplace&marketplace=flipkart');
+  });
 
-    fireEvent.click(screen.getByRole('button', { name: /Amazon/ }));
-    await waitFor(() => expect(pending.some(p => p.marketplace === 'amazon')).toBe(true));
-    await act(async () => { pending.find(p => p.marketplace === 'amazon').resolve({ accounts: [{ account_id: 'default', display_name: 'Default' }] }); });
-    const flipkartLoadsBefore = pending.filter(p => p.marketplace === 'flipkart').length;
-
-    // The Flipkart create finishes after the switch: its reload must not run.
-    await act(async () => { create.resolve({ ok: true }); });
-    expect(pending.filter(p => p.marketplace === 'flipkart')).toHaveLength(flipkartLoadsBefore);
-    expect(new URLSearchParams(location.search).get('marketplace')).toBe('amazon');
+  it('links a Myntra account to Marketplace Accounts without preselecting a marketplace', async () => {
+    render(
+      <MemoryRouter useTransitions={false} initialEntries={['/rate-card-config?marketplace=myntra_ej&account=myntra_ej']}>
+        <RateCardConfigPage />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(pending.some(p => p.marketplace === 'myntra_ej')).toBe(true));
+    await act(async () => {
+      pending.find(p => p.marketplace === 'myntra_ej').resolve({ accounts: [{ account_id: 'myntra_ej', display_name: 'Myntra (EJ)' }] });
+    });
+    expect(screen.getByRole('link', { name: /Manage accounts/ }).getAttribute('href')).toBe('/admin-center?tab=marketplace');
   });
 
   it('ignores an old response that lands after the switch renders but before the new request starts', async () => {

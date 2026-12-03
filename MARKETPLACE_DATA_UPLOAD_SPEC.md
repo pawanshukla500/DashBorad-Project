@@ -567,7 +567,11 @@ $$\text{Total Orders} - \text{Returns} - \text{Marketplace Fees} - \text{Payment
 ### 9.5 Adding a New Portal: Step-by-Step Guide
 To introduce a new marketplace (e.g. `ajio` or `meesho`):
 1. **Step 1 (Optional Configuration)**:
-   Add an entry to `mp_config` or `marketplace_accounts`:
+   Add the seller account in **Administration → Marketplace Accounts**
+   (`/admin-center?tab=marketplace`, "Add account"), the single seller-account
+   registry; never insert into `marketplace_accounts` by hand (contract in
+   §11.5). A reconciliation-type row, if the portal needs one, goes into
+   `mp_config`:
    ```sql
    INSERT INTO mp_config (marketplace, display_name, reco_type, is_active, color)
    VALUES ('ajio', 'Ajio', 'order', true, 'amber');
@@ -690,39 +694,55 @@ dedicated workbook uploader (`POST /api/flipkart-settlement`).
 
 ### 11.1 Supported Marketplaces & Legal Account Segregation
 
-| Marketplace Key | Channel Name | Legal Entity / Seller ID | Portal URL | Brandfetch CDN Logo |
+| `marketplace` / `account_id` | Channel Name | Legal Entity / Seller ID | Portal URL | Brandfetch CDN Logo |
 | :--- | :--- | :--- | :--- | :--- |
-| `amazon_in` | Amazon India | VB Exports (`amazon_in`) | `https://sellercentral.amazon.in` | `https://cdn.brandfetch.io/idomDO5Jzv/w/128/h/128/fallback/lettermark/icon.webp...` |
-| `cocoblu` | Cocoblu Retails | Cocoblu Vendor (`cocoblu`) | `https://vendor.cocoblu.biz` | `https://cdn.brandfetch.io/iduQ6iAglk/w/128/h/128/fallback/lettermark/icon.webp...` |
-| `myntra_vb` | Myntra (VB Exports) | **Seller ID: `10708`** | `https://partners.myntra.com` | `https://cdn.brandfetch.io/idDW82Qwj2/w/128/h/128/fallback/lettermark/icon.webp...` |
-| `myntra_ej` | Myntra (Ethnic Junction) | **Seller ID: `45833`** | `https://partners.myntra.com` | `https://cdn.brandfetch.io/idDW82Qwj2/w/128/h/128/fallback/lettermark/icon.webp...` |
-| `flipkart` | Flipkart Seller Hub | Ethnic Junction (`flipkart`) | `https://seller.flipkart.com` | `https://cdn.brandfetch.io/idWdImNSUt/w/128/h/128/fallback/lettermark/icon.webp...` |
-| `reliance_ajio` | Reliance Retail (AJIO) | Supplier Hub (`reliance_ajio`) | `https://supplier.ajio.com` | `https://cdn.brandfetch.io/idr5xgDFc2/w/128/h/128/fallback/lettermark/icon.webp...` |
-| `meesho` | Meesho Supplier Panel | Supplier Panel (`meesho`) | `https://supplier.meesho.com` | `https://cdn.brandfetch.io/idyeTDctmi/w/128/h/128/fallback/lettermark/icon.webp...` |
-| `shopify` | Shopify Store | D2C Admin (`shopify`) | `https://admin.shopify.com` | `https://cdn.brandfetch.io/idAgPm7IvG/w/128/h/128/fallback/lettermark/icon.webp...` |
+| `amazon` / `default` | Amazon India | VB Exports | `https://sellercentral.amazon.in` | `https://cdn.brandfetch.io/idomDO5Jzv/w/128/h/128/fallback/lettermark/icon.webp...` |
+| `cocoblu` / `default` | Cocoblu Retails | Cocoblu Vendor | `https://vendor.cocoblu.biz` | `https://cdn.brandfetch.io/iduQ6iAglk/w/128/h/128/fallback/lettermark/icon.webp...` |
+| `myntra` / `myntra_vb` | Myntra (VB Exports) | **Seller ID: `10708`** | `https://partners.myntra.com` | `https://cdn.brandfetch.io/idDW82Qwj2/w/128/h/128/fallback/lettermark/icon.webp...` |
+| `myntra` / `myntra_ej` | Myntra (Ethnic Junction) | **Seller ID: `45833`** | `https://partners.myntra.com` | `https://cdn.brandfetch.io/idDW82Qwj2/w/128/h/128/fallback/lettermark/icon.webp...` |
+| `flipkart` / `default` | Flipkart Seller Hub | Ethnic Junction | `https://seller.flipkart.com` | `https://cdn.brandfetch.io/idWdImNSUt/w/128/h/128/fallback/lettermark/icon.webp...` |
+| `ajio` / `default` | Reliance Retail (AJIO) | Supplier Hub | `https://supplier.ajio.com` | `https://cdn.brandfetch.io/idr5xgDFc2/w/128/h/128/fallback/lettermark/icon.webp...` |
+| `meesho` / `default` | Meesho Supplier Panel | Supplier Panel | `https://supplier.meesho.com` | `https://cdn.brandfetch.io/idyeTDctmi/w/128/h/128/fallback/lettermark/icon.webp...` |
+| `shopify` / `default` | Shopify Store | D2C Admin | `https://admin.shopify.com` | `https://cdn.brandfetch.io/idAgPm7IvG/w/128/h/128/fallback/lettermark/icon.webp...` |
+
+Myntra is one marketplace (`myntra`) with exactly two accounts; a
+`myntra_vb` / `myntra_ej` marketplace key does not exist and the API refuses it.
 
 ### 11.2 Database Schema: `marketplace_accounts`
 
+The base table is created in `initDb()` and `ensureMarketplaceCredentialsSchema()`
+adds the credential columns (`backend/db/initDb.js`). The effective shape:
+
 ```sql
 CREATE TABLE IF NOT EXISTS marketplace_accounts (
-    id SERIAL PRIMARY KEY,
-    marketplace VARCHAR(50) NOT NULL UNIQUE,
-    account_name VARCHAR(100) NOT NULL,
-    seller_id VARCHAR(100),
-    login_id VARCHAR(255),
-    password_encrypted TEXT,
-    portal_url VARCHAR(255),
-    logo_url TEXT,
-    auth_type VARCHAR(50) DEFAULT 'password_otp',
-    is_active BOOLEAN DEFAULT TRUE,
-    metadata JSONB DEFAULT '{}'::jsonb,
-    created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_by VARCHAR(100)
+    id                 SERIAL PRIMARY KEY,
+    marketplace        TEXT NOT NULL,          -- channel key, e.g. 'flipkart', 'myntra'
+    account_id         TEXT NOT NULL,          -- seller account key: 'default', 'myntra_vb', or free text
+    display_name       TEXT NOT NULL,
+    is_active          BOOLEAN DEFAULT true,   -- false = deactivated (soft delete)
+    created_at         TIMESTAMPTZ DEFAULT NOW(),
+    seller_id          TEXT,
+    login_id           TEXT,
+    password_encrypted TEXT,                   -- AES-256-GCM (§11.3), never returned by GET
+    portal_url         TEXT,
+    logo_url           TEXT,
+    auth_type          TEXT DEFAULT 'password',
+    metadata           JSONB DEFAULT '{}'::jsonb,
+    updated_at         TIMESTAMPTZ DEFAULT NOW(),
+    updated_by         TEXT,
+    UNIQUE (marketplace, account_id)
 );
 
-CREATE INDEX IF NOT EXISTS IX_marketplace_accounts_active ON marketplace_accounts (marketplace) WHERE is_active = TRUE;
+CREATE INDEX IF NOT EXISTS IX_marketplace_accounts_active ON marketplace_accounts (marketplace, is_active);
 ```
+
+- `account_id` is the `seller_account` key that `rc_*` rate cards, `orders` and
+  `mp_invoices` carry, so a row is never hard-deleted: deactivating it keeps
+  every rate card, order and credential tied to the key.
+- Seeds: a `default` account for Flipkart, Amazon, Meesho, JioMart, AJIO,
+  Cocoblu and Shopify, plus Myntra `myntra_vb` (seller ID `10708`) and
+  `myntra_ej` (seller ID `45833`). The legacy `myntra` / `default` row is kept
+  inactive for old data.
 
 ### 11.3 Cryptographic Security (AES-256-GCM)
 Marketplace passwords and session secrets are encrypted in PostgreSQL via AES-256-GCM (`backend/utils/credentialCrypto.js`):
@@ -731,14 +751,68 @@ Marketplace passwords and session secrets are encrypted in PostgreSQL via AES-25
 3. **Auth Tag**: 16 bytes GCM authentication tag for tamper resistance.
 4. **Ciphertext Storage Format**: `iv:authTag:encryptedContent` in base64 / hex.
 5. **Key Resolution**: Derived from `CREDENTIAL_ENCRYPTION_KEY` or derived securely from the system master key.
-6. **Masking**: Standard GET endpoints (`/api/marketplace-accounts`) strictly return `password_masked: '••••••••'`. Only authorized operators/admins can invoke `/api/marketplace-accounts/:id/reveal`, which writes an immediate immutable audit trail entry.
+6. **Masking**: Standard GET endpoints (`/api/marketplace-accounts`, analyst+) strictly return `password_masked: '••••••••'`. Only authorized operators/admins can invoke `/api/marketplace-accounts/:id/reveal`, which writes an immediate immutable audit trail entry.
 
 ### 11.4 Desktop Application & Scraper Integration
 The ReconCentral desktop rate card worker communicates directly with the local engine:
-1. Loads active marketplace configurations from `GET /api/desktop/marketplace-accounts`.
+1. Loads active marketplace configurations from `GET /api/desktop/marketplace-accounts`. The local engine (`desktop/desktopServer.mjs`, like the `get-marketplace-accounts` handler in `desktop/main.js`) proxies `GET /api/marketplace-accounts` with the signed-in user's token, so the user needs the analyst, operator or admin role; when no API server answers, `desktopServer.mjs` falls back to a direct database read behind `requireDesktopAuth`.
 2. Provides 1-click **Launch Interactive Login** for each account to open Puppeteer Chromium for manual 2FA/OTP login.
 3. Isolates browser sessions per marketplace in `.runtime/cookies.json` and `%APPDATA%\ReconCentral RateCard Worker\`.
 4. Executes headless rate card extraction, change detection, and multi-sheet Excel generation.
+
+### 11.5 Seller-Account Registry API (`/api/marketplace-accounts`)
+
+**Administration → Marketplace Accounts** (`/admin-center?tab=marketplace`,
+admin only) is the single seller-account registry, and
+`backend/routes/marketplaceAccounts.js` is the only code that writes
+`marketplace_accounts`. Rate Cards only reads the picker projection and links
+back with "Manage accounts" (`/admin-center?tab=marketplace&marketplace=<id>`,
+no `marketplace` for Myntra). The old `POST` / `DELETE /api/rate-card/accounts`
+writes were removed and answer 404; nothing in `backend/` or `desktop/` may run
+`DELETE FROM marketplace_accounts` (a source guard in
+`backend/tests/marketplaceAccountsRoute.test.js` fails the build).
+
+| Endpoint | Roles | Contract |
+| :--- | :--- | :--- |
+| `GET /api/marketplace-accounts` | analyst, operator, admin (viewer: 403) | Active rows plus Myntra VB / EJ; `?include_inactive=1` returns every row (Admin's Deactivated accounts list). Rows carry `seller_id` and `login_id`; passwords only as `has_password` / `password_masked`. |
+| `GET /api/marketplace-accounts/:id/reveal` | operator, admin | Decrypts the password and writes a `REVEAL_CREDENTIAL` audit row (unchanged). |
+| `POST /api/marketplace-accounts` | operator, admin (the UI that calls it is admin only) | Upsert on `(marketplace, account_id)`. Always writes `is_active = true` (adding the same account again restores it); an `is_active` in the body is ignored. See the rules below. |
+| `PUT /api/marketplace-accounts/:id` | operator, admin | Edits display name, seller / login ids, password, portal URL, logo, auth type, metadata. Does not accept `is_active`; a blank, whitespace-only or null `display_name` answers 400 `Display name is required`. |
+| `DELETE /api/marketplace-accounts/:id` | admin | Soft deactivate (`is_active = false`, `updated_at`, `updated_by`); the row, its credentials and its rate card / order data stay. Checked in order: 400 unless the id is a positive integer within the `SERIAL` range; 404 for an unknown id; 409 `Default and Myntra VB/EJ accounts cannot be deactivated` for `account_id = 'default'` or Myntra `myntra_vb` / `myntra_ej`. |
+| `GET /api/rate-card/accounts?marketplace=` | signed-in | Read-only Rate Cards picker: active `account_id` / `display_name` for the marketplace, with a synthetic `default` when none is stored; `myntra_vb` / `myntra_ej` return just that account. |
+
+`POST` rules:
+
+1. `marketplace` is trimmed and lower-cased, then must match `^[a-z0-9_]{1,32}$`.
+   This is a format check, not an allow-list, so a new portal stays addable
+   (§9 Automated Marketplace Discovery).
+2. Any key starting with `myntra` other than `myntra` itself is refused, and
+   marketplace `myntra` accepts only `myntra_vb` and `myntra_ej` (`default`
+   included in the refusal). The seller IDs stay locked: `myntra_vb` →
+   `10708`, `myntra_ej` → `45833`.
+3. `account_id` is trimmed, at most 128 characters and free of control
+   characters; blank becomes `default` (the Configure flow on default cards).
+4. On conflict, an omitted (or blank) `display_name`, `portal_url`,
+   `logo_url`, `auth_type` or `metadata` keeps the stored value, as an omitted
+   `seller_id`, `login_id` or `password` already did. The defaults (the
+   marketplace's display name and Brandfetch URLs from
+   `DEFAULT_MARKETPLACE_METADATA`, else the marketplace key as the name;
+   `auth_type = 'password'`; `metadata = '{}'`) only fill a new row, so
+   re-adding an account never wipes a custom name, portal URL or logo. A
+   `display_name` that is not text answers 400 `Display name must be text`.
+
+Admin UI rules (`frontend/src/pages/AdminCenterPage.jsx`): the tab is
+`?tab=user|marketplace|org|security` (anything else opens `marketplace`);
+`?marketplace=` preselects the Add account form. Every active account that no
+default card covers gets its own card (marketplace label, account key, no
+upload button), and every card with a Rate Cards page gets a `Rate card for
+{account name}` link (`rateCardConfigHref`). Add account offers every Rate Cards /
+default / listed marketplace except Myntra, and refuses a blank name, a name
+over 128 characters or with control characters, the reserved names `default`,
+`myntra_vb` and `myntra_ej` (any case) and a duplicate active account; the name
+is both `account_id` and `display_name`. Deactivate (behind a confirm dialog)
+is shown only for stored, non-protected accounts. Deactivated accounts lists
+inactive, non-protected, non-Myntra rows with a Restore action.
 
 
 

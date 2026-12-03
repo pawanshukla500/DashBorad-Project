@@ -357,11 +357,9 @@ export const fetchSkuSettlementBenchmark = (marketplace = 'flipkart', month = ''
 export const sendSkuSettlementBenchmarkNotification = (marketplace, month) =>
   api.post('/export/sku-settlement/notify', { marketplace, ...(month ? { month } : {}) }).then(r => r.data);
 
-// Marketplace account management
+// Rate Cards account picker (read-only); accounts are managed under
+// Administration → Marketplace Accounts (/marketplace-accounts below).
 export const fetchMarketplaceAccounts = (marketplace) => api.get('/rate-card/accounts', { params: { marketplace } }).then(r => r.data);
-export const createMarketplaceAccount = (body)        => api.post('/rate-card/accounts', body).then(r => r.data);
-export const deleteMarketplaceAccount = (accountId, marketplace) =>
-  api.delete(`/rate-card/accounts/${encodeURIComponent(accountId)}`, { params: { marketplace } }).then(r => r.data);
 
 // Rate Card Config CRUD (seller_account scoped)
 export const fetchRateCardConfig       = (type, marketplace = 'flipkart', sellerAccount = 'default') =>
@@ -763,8 +761,8 @@ export const downloadSorLedgerReport = (portal, params = {}) =>
   api.get(`/sor/${portal}/ledger-report`, { params, responseType: 'blob', timeout: 300000 }).then(r => r.data);
 
 // ── Marketplace Accounts & Credentials Center ──────────────────────────
-export const fetchMarketplaceCredentialAccounts = () =>
-  api.get('/marketplace-accounts', { cache: false }).then(r => r.data);
+export const fetchMarketplaceCredentialAccounts = ({ includeInactive = false } = {}) =>
+  api.get('/marketplace-accounts', { cache: false, params: includeInactive ? { include_inactive: 1 } : undefined }).then(r => r.data);
 
 export const saveMarketplaceAccount = (body) =>
   api.post('/marketplace-accounts', body).then(r => r.data);

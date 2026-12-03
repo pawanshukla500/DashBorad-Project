@@ -573,6 +573,12 @@ ReconCentral manages automated rate card scraping and ledger ingestion across 7 
 7. **Meesho** (`meesho`): Supplier Panel (`supplier.meesho.com`)
 8. **Shopify** (`shopify`): Direct-to-Consumer Admin Portal (`admin.shopify.com`)
 
+The labels above are channel names. Stored accounts are `marketplace` /
+`account_id` pairs in `marketplace_accounts` (for example `amazon` / `default`,
+`myntra` / `myntra_vb`), added, deactivated and restored only under
+Administration → Marketplace Accounts; see
+[`MARKETPLACE_DATA_UPLOAD_SPEC.md` §11.5](../MARKETPLACE_DATA_UPLOAD_SPEC.md).
+
 > [!IMPORTANT]
 > **Strict Myntra Invariant**: Myntra accounts must remain strictly segregated into `myntra_vb` (Seller ID 10708) and `myntra_ej` (Seller ID 45833). Files or credentials uploaded to one account must never bleed into the other.
 
@@ -580,7 +586,7 @@ ReconCentral manages automated rate card scraping and ledger ingestion across 7 
 Marketplace passwords and session secrets are encrypted in PostgreSQL via AES-256-GCM (`backend/utils/credentialCrypto.js`):
 - **Initialization Vector**: Cryptographically secure random 12-byte IV per encryption operation.
 - **Authentication Tag**: 16-byte GCM authentication tag for tamper resistance and integrity checking.
-- **Zero Plaintext Leaks**: Passwords are masked (`••••••••`) across all standard API endpoints (`GET /api/marketplace-accounts`). Decryption is strictly restricted to authorized operators/admins via `GET /api/marketplace-accounts/:id/reveal` with immediate audit trail recording (`audit_log`).
+- **Zero Plaintext Leaks**: Passwords are masked (`••••••••`) across all standard API endpoints (`GET /api/marketplace-accounts`, analyst, operator or admin only, since rows carry login and seller IDs). Decryption is strictly restricted to authorized operators/admins via `GET /api/marketplace-accounts/:id/reveal` with immediate audit trail recording (`audit_log`).
 
 ### 10.3 Brandfetch Official Marketplace Logos
 Official brand assets are resolved and cached via Brandfetch CDN:
@@ -593,7 +599,7 @@ Official brand assets are resolved and cached via Brandfetch CDN:
 - **Shopify**: `https://cdn.brandfetch.io/idAgPm7IvG/w/128/h/128/fallback/lettermark/icon.webp...`
 
 ### 10.4 Desktop Application Interactive Scraper Login
-The desktop rate card worker communicates directly with the local engine (`http://localhost:3737/api/desktop/marketplace-accounts`):
+The desktop rate card worker communicates directly with the local engine (`http://localhost:3737/api/desktop/marketplace-accounts`). That route (`desktop/desktopServer.mjs`, like the `get-marketplace-accounts` handler in `desktop/main.js`) proxies `GET /api/marketplace-accounts` with the signed-in user's token, so the user needs the analyst, operator or admin role; when no API server answers, `desktopServer.mjs` falls back to a direct database read behind `requireDesktopAuth`.
 1. **Channel Selection**: User selects the target marketplace account (e.g., `Flipkart`, `Myntra (VB)`, `Myntra (EJ)`).
 2. **Interactive Browser Spawn**: Clicking **"Launch Interactive Login"** triggers `POST /api/interactive-login`, spawning an isolated Puppeteer Chromium window directed to the marketplace seller portal.
 3. **Session Preservation**: Cookies and session state are persisted in `.runtime/cookies.json` and `%APPDATA%\ReconCentral RateCard Worker\`, enabling automated headless rate card verification without repeating 2FA on every scrape cycle.

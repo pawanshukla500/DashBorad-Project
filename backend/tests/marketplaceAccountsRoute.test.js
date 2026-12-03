@@ -1,50 +1,102 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encryptCredential } from '../utils/credentialCrypto.js';
+import { DEFAULT_MARKETPLACE_METADATA } from '../routes/marketplaceAccounts.js';
 
 let mockAccounts = [];
+let queries = [];
 let currentUserRole = 'admin';
+
+// The fake pool applies the route's real INSERT ... ON CONFLICT and UPDATE
+// text (column lists, VALUES and SET expressions), so a test fails when the
+// SQL itself would overwrite a stored value or flip is_active.
+function splitTopLevel(list) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < list.length; i += 1) {
+    if (list[i] === '(') depth += 1;
+    else if (list[i] === ')') depth -= 1;
+    else if (list[i] === ',' && depth === 0) {
+      parts.push(list.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  parts.push(list.slice(start).trim());
+  return parts;
+}
+
+function evaluate(expr, params, row = {}, excluded = {}) {
+  const ev = e => evaluate(e.trim(), params, row, excluded);
+  let m;
+  if ((m = expr.match(/^COALESCE\(([\s\S]*)\)$/i))) {
+    for (const part of splitTopLevel(m[1])) {
+      const value = ev(part);
+      if (value != null) return value;
+    }
+    return null;
+  }
+  if ((m = expr.match(/^CASE WHEN ([\s\S]+?) IS NOT NULL THEN ([\s\S]+?) ELSE ([\s\S]+) END$/i))) {
+    return ev(m[1]) != null ? ev(m[2]) : ev(m[3]);
+  }
+  if ((m = expr.match(/^\$(\d+)(::jsonb)?$/))) {
+    const value = params[Number(m[1]) - 1];
+    return m[2] && value != null ? JSON.parse(value) : value;
+  }
+  if ((m = expr.match(/^'([^']*)'(::jsonb)?$/))) return m[2] ? JSON.parse(m[1]) : m[1];
+  if ((m = expr.match(/^EXCLUDED\.(\w+)$/i))) return excluded[m[1]];
+  if ((m = expr.match(/^marketplace_accounts\.(\w+)$/i))) return row[m[1]];
+  if (/^true$/i.test(expr)) return true;
+  if (/^false$/i.test(expr)) return false;
+  if (/^NOW\(\)$/i.test(expr)) return new Date().toISOString();
+  throw new Error(`fake pool cannot evaluate: ${expr}`);
+}
+
+// SET expressions all see the row as it was before the statement.
+function applySet(setList, params, row, excluded) {
+  const before = { ...row };
+  for (const part of splitTopLevel(setList)) {
+    const [, column, expr] = part.match(/^(\w+)\s*=\s*([\s\S]+)$/);
+    row[column] = evaluate(expr.trim(), params, before, excluded);
+  }
+}
 
 vi.mock('../db/index.js', () => ({
   isDbConfigured: async () => true,
   getPool: () => ({
-    query: vi.fn(async (sql, params) => {
-      if (/WHERE id = \$1/i.test(sql)) {
-        const found = mockAccounts.filter(a => a.id === Number(params[0]) || a.id === params[0]);
-        return { rows: found };
-      }
-      if (/SELECT[\s\S]*FROM marketplace_accounts/i.test(sql)) {
-        return { rows: mockAccounts };
-      }
-      if (/INSERT INTO marketplace_accounts/i.test(sql)) {
-        const newAcc = {
-          id: mockAccounts.length + 1,
-          marketplace: params[0],
-          account_id: params[1],
-          display_name: params[2],
-          seller_id: params[3],
-          login_id: params[4],
-          password_encrypted: params[5],
-          portal_url: params[6],
-          logo_url: params[7],
-          auth_type: params[8],
-          metadata: JSON.parse(params[9] || '{}'),
-          is_active: params[10],
-          updated_by: params[11],
-          updated_at: new Date().toISOString(),
-        };
-        const existingIdx = mockAccounts.findIndex(a => a.marketplace === newAcc.marketplace && a.account_id === newAcc.account_id);
-        if (existingIdx >= 0) {
-          mockAccounts[existingIdx] = { ...mockAccounts[existingIdx], ...newAcc, id: mockAccounts[existingIdx].id };
-          return { rows: [mockAccounts[existingIdx]] };
+    query: vi.fn(async (sql, params = []) => {
+      queries.push(sql);
+      let m;
+      if ((m = sql.match(/INSERT INTO marketplace_accounts \(([^)]*)\)\s*VALUES \(([\s\S]*)\)\s*ON CONFLICT \(marketplace, account_id\)\s*DO UPDATE SET([\s\S]*?)RETURNING/i))) {
+        const columns = splitTopLevel(m[1]);
+        const values = splitTopLevel(m[2]);
+        const excluded = Object.fromEntries(columns.map((column, i) => [column, evaluate(values[i], params)]));
+        const existing = mockAccounts.find(a => a.marketplace === excluded.marketplace && a.account_id === excluded.account_id);
+        if (!existing) {
+          const row = { id: Math.max(0, ...mockAccounts.map(a => a.id)) + 1, ...excluded };
+          mockAccounts.push(row);
+          return { rows: [row] };
         }
-        mockAccounts.push(newAcc);
-        return { rows: [newAcc] };
+        applySet(m[3], params, existing, excluded);
+        return { rows: [existing] };
       }
-      if (/UPDATE marketplace_accounts SET is_active = false/i.test(sql)) {
-        const acc = mockAccounts.find(a => a.id === Number(params[1]));
-        if (acc) acc.is_active = false;
-        return { rowCount: 1 };
+      if ((m = sql.match(/UPDATE marketplace_accounts\s+SET([\s\S]*?)WHERE id = \$(\d+)/i))) {
+        const row = mockAccounts.find(a => a.id === Number(params[Number(m[2]) - 1]));
+        if (!row) return { rows: [], rowCount: 0 };
+        applySet(m[1], params, row, {});
+        return { rows: [row], rowCount: 1 };
+      }
+      if (/FROM marketplace_accounts\s+WHERE id = \$1\b/i.test(sql)) {
+        return { rows: mockAccounts.filter(a => a.id === Number(params[0])) };
+      }
+      if (/FROM marketplace_accounts/i.test(sql)) {
+        const listed = /WHERE is_active = true OR account_id IN \('myntra_vb', 'myntra_ej'\)/.test(sql)
+          ? mockAccounts.filter(a => a.is_active || ['myntra_vb', 'myntra_ej'].includes(a.account_id))
+          : mockAccounts;
+        return { rows: listed };
       }
       return { rows: [] };
     }),
@@ -127,7 +179,25 @@ beforeEach(async () => {
       updated_at: new Date().toISOString(),
       updated_by: 'admin',
     },
+    {
+      id: 4,
+      marketplace: 'flipkart',
+      account_id: 'FK Outlet',
+      display_name: 'FK Outlet',
+      seller_id: 'FKO-1',
+      login_id: 'outlet_user',
+      password_encrypted: encryptCredential('outletPass'),
+      portal_url: 'https://outlet.example.test/portal',
+      logo_url: 'https://outlet.example.test/logo.png',
+      auth_type: 'otp',
+      metadata: { region: 'north' },
+      is_active: true,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      updated_by: 'admin',
+    },
   ];
+  queries = [];
 
   const app = express();
   app.use(express.json());
@@ -144,9 +214,9 @@ describe('Marketplace Accounts REST API Endpoints', () => {
     const res = await fetch(baseUrl);
     expect(res.status).toBe(200);
     const data = await res.json();
-    expect(data.accounts).toHaveLength(3);
+    expect(data.accounts).toHaveLength(4);
 
-    const fk = data.accounts.find(a => a.marketplace === 'flipkart');
+    const fk = data.accounts.find(a => a.marketplace === 'flipkart' && a.account_id === 'default');
     expect(fk.has_password).toBe(true);
     expect(fk.password_masked).toBe('••••••••');
     // Ensure plaintext password is NOT in response
@@ -194,5 +264,190 @@ describe('Marketplace Accounts REST API Endpoints', () => {
     const revealRes = await fetch(`${baseUrl}/2/reveal`);
     const revealData = await revealRes.json();
     expect(revealData.password).toBe('newSecretPassword!');
+  });
+});
+
+const send = (method, urlPath, body) => fetch(`${baseUrl}${urlPath}`, {
+  method,
+  headers: { 'Content-Type': 'application/json' },
+  body: body === undefined ? undefined : JSON.stringify(body),
+});
+const row = id => mockAccounts.find(a => a.id === id);
+const writes = () => queries.filter(sql => /\b(INSERT|UPDATE|DELETE)\b/i.test(sql));
+
+describe('GET /api/marketplace-accounts access', () => {
+  it('refuses viewers: rows carry login and seller ids', async () => {
+    currentUserRole = 'viewer';
+    expect((await fetch(baseUrl)).status).toBe(403);
+  });
+
+  it('lets analysts read the list', async () => {
+    currentUserRole = 'analyst';
+    const res = await fetch(baseUrl);
+    expect(res.status).toBe(200);
+    expect((await res.json()).accounts.map(a => a.id)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('lists deactivated accounts only with include_inactive=1', async () => {
+    row(4).is_active = false;
+    expect((await (await fetch(baseUrl)).json()).accounts.map(a => a.id)).toEqual([1, 2, 3]);
+    const all = await (await fetch(`${baseUrl}?include_inactive=1`)).json();
+    expect(all.accounts.find(a => a.id === 4)).toMatchObject({ account_id: 'FK Outlet', is_active: false });
+  });
+});
+
+describe('DELETE /api/marketplace-accounts/:id', () => {
+  it('soft-deactivates the account and keeps the row and its credentials', async () => {
+    const stored = row(4).password_encrypted;
+    const res = await send('DELETE', '/4');
+    expect(res.status).toBe(200);
+    expect(row(4)).toMatchObject({ is_active: false, password_encrypted: stored, login_id: 'outlet_user' });
+    expect(queries.some(sql => /DELETE\s+FROM/i.test(sql))).toBe(false);
+  });
+
+  it('answers 404 for an unknown id', async () => {
+    const res = await send('DELETE', '/99');
+    expect(res.status).toBe(404);
+    expect(writes()).toEqual([]);
+  });
+
+  it('answers 400 for an id that is not a positive whole number', async () => {
+    for (const id of ['abc', '0', '1;drop', '-1', '99999999999']) {
+      expect((await send('DELETE', `/${encodeURIComponent(id)}`)).status).toBe(400);
+    }
+    expect(queries).toEqual([]);
+  });
+
+  it('refuses to deactivate a default account or Myntra VB / EJ', async () => {
+    for (const id of [1, 2, 3]) {
+      const res = await send('DELETE', `/${id}`);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: 'Default and Myntra VB/EJ accounts cannot be deactivated' });
+      expect(row(id).is_active).toBe(true);
+    }
+    expect(writes()).toEqual([]);
+  });
+
+  it('is admin only', async () => {
+    currentUserRole = 'operator';
+    expect((await send('DELETE', '/4')).status).toBe(403);
+    expect(row(4).is_active).toBe(true);
+  });
+});
+
+describe('POST /api/marketplace-accounts', () => {
+  it('rejects malformed marketplaces or display names and any Myntra account but VB / EJ, saving nothing', async () => {
+    for (const body of [
+      { marketplace: 'myntra', account_id: 'myntra_x' },
+      { marketplace: 'myntra', account_id: 'default' },
+      { marketplace: 'myntra' },
+      { marketplace: 'Bad Market!', account_id: 'x' },
+      { marketplace: 'myntra_vb', account_id: 'x' },
+      { marketplace: 'x'.repeat(33), account_id: 'x' },
+      { marketplace: 'amazon', account_id: 'x', display_name: 42 },
+      { marketplace: 'amazon', account_id: 'x', display_name: { name: 'x' } },
+    ]) {
+      expect((await send('POST', '', body)).status).toBe(400);
+    }
+    expect(writes()).toEqual([]);
+    expect(mockAccounts).toHaveLength(4);
+  });
+
+  it('accepts any well-formed new marketplace and fills a new row with the defaults', async () => {
+    const res = await send('POST', '', { marketplace: 'amazon', account_id: 'AMZ Two', display_name: 'AMZ Two' });
+    expect(res.status).toBe(200);
+    expect(mockAccounts.find(a => a.account_id === 'AMZ Two')).toMatchObject({
+      marketplace: 'amazon',
+      is_active: true,
+      auth_type: 'password',
+      metadata: {},
+      portal_url: DEFAULT_MARKETPLACE_METADATA.amazon.portal_url,
+      logo_url: DEFAULT_MARKETPLACE_METADATA.amazon.logo_url,
+    });
+    expect((await send('POST', '', { marketplace: 'jiomart', account_id: 'JM North', display_name: 'JM North' })).status).toBe(200);
+    expect(mockAccounts.find(a => a.account_id === 'JM North')).toMatchObject({ portal_url: null, logo_url: null });
+  });
+
+  it('restores a deactivated account and keeps every field the request omits', async () => {
+    row(4).is_active = false;
+    const before = { ...row(4) };
+    const res = await send('POST', '', { marketplace: 'flipkart', account_id: 'FK Outlet', display_name: 'FK Outlet' });
+    expect(res.status).toBe(200);
+    expect(row(4)).toMatchObject({
+      is_active: true,
+      portal_url: before.portal_url,
+      logo_url: before.logo_url,
+      login_id: before.login_id,
+      seller_id: before.seller_id,
+      password_encrypted: before.password_encrypted,
+      auth_type: 'otp',
+      metadata: { region: 'north' },
+    });
+  });
+
+  // Regression: an omitted display_name renamed 'FK Outlet' to the marketplace
+  // default 'Flipkart', so two Flipkart cards and picker pills read the same.
+  it('keeps the stored display name when the request omits or blanks it', async () => {
+    for (const body of [
+      { marketplace: 'flipkart', account_id: 'FK Outlet', login_id: 'new_login' },
+      { marketplace: 'flipkart', account_id: 'FK Outlet', display_name: '   ' },
+    ]) {
+      const res = await send('POST', '', body);
+      expect(res.status).toBe(200);
+      expect((await res.json()).account.display_name).toBe('FK Outlet');
+    }
+    expect(row(4)).toMatchObject({ display_name: 'FK Outlet', login_id: 'new_login' });
+    expect((await send('POST', '', { marketplace: 'flipkart', account_id: 'FK Outlet', display_name: ' FK North ' })).status).toBe(200);
+    expect(row(4).display_name).toBe('FK North');
+  });
+
+  it('names a new row after the marketplace when no display name is sent', async () => {
+    expect((await send('POST', '', { marketplace: 'amazon', account_id: 'AMZ Three' })).status).toBe(200);
+    expect(mockAccounts.find(a => a.account_id === 'AMZ Three').display_name).toBe(DEFAULT_MARKETPLACE_METADATA.amazon.display_name);
+    expect((await send('POST', '', { marketplace: 'jiomart', account_id: 'JM South' })).status).toBe(200);
+    expect(mockAccounts.find(a => a.account_id === 'JM South').display_name).toBe('jiomart');
+  });
+});
+
+describe('only DELETE changes is_active', () => {
+  it('an operator cannot deactivate Myntra VB through PUT or POST', async () => {
+    currentUserRole = 'operator';
+    expect((await send('PUT', '/2', { is_active: false })).status).toBe(200);
+    expect(row(2).is_active).toBe(true);
+    expect((await send('POST', '', { marketplace: 'myntra', account_id: 'myntra_vb', is_active: false })).status).toBe(200);
+    expect(row(2)).toMatchObject({ is_active: true, seller_id: '10708', display_name: 'Myntra (VB)' });
+  });
+
+  it('PUT refuses a blank display name', async () => {
+    for (const display_name of ['', '   ', null]) {
+      const res = await send('PUT', '/4', { display_name });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Display name is required' });
+    }
+    expect(row(4).display_name).toBe('FK Outlet');
+  });
+
+  it('PUT updates the fields it is given', async () => {
+    expect((await send('PUT', '/4', { display_name: ' FK Outlet North ', portal_url: 'https://north.example.test/' })).status).toBe(200);
+    expect(row(4)).toMatchObject({ display_name: 'FK Outlet North', portal_url: 'https://north.example.test/', login_id: 'outlet_user', is_active: true });
+  });
+});
+
+describe('no code hard-deletes marketplace accounts', () => {
+  const roots = ['..', '../../desktop'].map(rel => fileURLToPath(new URL(`${rel}/`, import.meta.url)));
+  const SKIP = new Set(['node_modules', 'tests', 'dist-release']);
+  function sourceFiles(dir) {
+    return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) return SKIP.has(entry.name) || entry.name.startsWith('.') ? [] : sourceFiles(full);
+      return /\.(c|m)?js$/.test(entry.name) ? [full] : [];
+    });
+  }
+
+  it('finds no DELETE FROM marketplace_accounts in backend or desktop code', () => {
+    const files = roots.flatMap(sourceFiles);
+    expect(files.length).toBeGreaterThan(50);
+    const offenders = files.filter(file => /DELETE\s+FROM\s+marketplace_accounts/i.test(fs.readFileSync(file, 'utf8')));
+    expect(offenders).toEqual([]);
   });
 });

@@ -6,11 +6,24 @@ import { writeAudit } from '../services/auditLog.js';
 
 const router = express.Router();
 
+// The single seller-account registry (Administration → Marketplace Accounts):
+// only this API creates, deactivates or restores marketplace_accounts rows;
+// Rate Cards just reads them through GET /api/rate-card/accounts.
 // Account ids are free text, but Rate Cards carries them in its URL and that
 // parser (frontend/src/utils/rateCardLinks.js) drops control characters and
-// anything over 256 characters. POST /api/rate-card/accounts applies the same rule.
+// anything over 256 characters.
 const MAX_ACCOUNT_ID_LENGTH = 128;
 const CONTROL_CHARS = /\p{Cc}/u;
+// A format check, not an allow-list: a new portal must stay addable
+// (Automated Marketplace Discovery).
+const MARKETPLACE_SLUG = /^[a-z0-9_]{1,32}$/;
+const MYNTRA_ACCOUNTS = new Set(['myntra_vb', 'myntra_ej']);
+const MAX_SERIAL_ID = 2147483647;
+
+// Every marketplace keeps its default account, and Myntra uploads need VB and EJ active.
+function isProtectedAccount({ marketplace, account_id }) {
+  return account_id === 'default' || (marketplace === 'myntra' && MYNTRA_ACCOUNTS.has(account_id));
+}
 
 /**
  * Standard Brandfetch logos and portal URLs fallback map
@@ -57,9 +70,11 @@ export const DEFAULT_MARKETPLACE_METADATA = {
  * GET /api/marketplace-accounts
  * 
  * Lists all marketplace accounts with Brandfetch logos, masked passwords,
- * and current configuration state.
+ * and current configuration state. Analyst or above: rows carry login and
+ * seller ids. ?include_inactive=1 adds deactivated accounts (Admin restore list).
  */
-router.get('/', async (req, res) => {
+router.get('/', requireRole('analyst', 'operator', 'admin'), async (req, res) => {
+  const includeInactive = req.query.include_inactive === '1';
   try {
     const pool = getPool();
     const { rows } = await pool.query(`
@@ -80,8 +95,8 @@ router.get('/', async (req, res) => {
         updated_at,
         updated_by
       FROM marketplace_accounts
-      WHERE is_active = true OR account_id IN ('myntra_vb', 'myntra_ej')
-      ORDER BY 
+      ${includeInactive ? '' : "WHERE is_active = true OR account_id IN ('myntra_vb', 'myntra_ej')"}
+      ORDER BY
         CASE 
           WHEN marketplace = 'flipkart' THEN 1
           WHEN marketplace = 'amazon' THEN 2
@@ -188,8 +203,11 @@ router.get('/:id/reveal', requireRole('operator', 'admin'), async (req, res) => 
 /**
  * POST /api/marketplace-accounts
  * 
- * Upserts a marketplace account and encrypts any provided password.
+ * Upserts a marketplace account and encrypts any provided password. Adding an
+ * account always leaves it active (this restores a deactivated one); omitted
+ * fields keep their stored values.
  * Strict Myntra Invariant:
+ *   - only myntra_vb and myntra_ej exist under 'myntra'
  *   - myntra_vb: seller_id = '10708'
  *   - myntra_ej: seller_id = '45833'
  */
@@ -203,9 +221,8 @@ router.post('/', requireRole('operator', 'admin'), async (req, res) => {
     password,
     portal_url,
     logo_url,
-    auth_type = 'password',
-    metadata = {},
-    is_active = true,
+    auth_type,
+    metadata,
   } = req.body;
 
   if (!marketplace || typeof marketplace !== 'string') {
@@ -224,7 +241,21 @@ router.post('/', requireRole('operator', 'admin'), async (req, res) => {
   }
 
   const cleanMarketplace = marketplace.trim().toLowerCase();
-  const cleanDisplayName = display_name ? display_name.trim() : (DEFAULT_MARKETPLACE_METADATA[cleanMarketplace]?.display_name || cleanMarketplace);
+  if (!MARKETPLACE_SLUG.test(cleanMarketplace)) {
+    return res.status(400).json({ error: 'Marketplace key must be 1-32 lower-case letters, digits or underscores' });
+  }
+  // No phantom 'myntra_vb' channel: Myntra is one marketplace with two accounts.
+  if (cleanMarketplace.startsWith('myntra') && cleanMarketplace !== 'myntra') {
+    return res.status(400).json({ error: "Myntra accounts belong to marketplace 'myntra'" });
+  }
+  if (cleanMarketplace === 'myntra' && !MYNTRA_ACCOUNTS.has(cleanAccountId)) {
+    return res.status(400).json({ error: 'Myntra accepts only the myntra_vb and myntra_ej accounts' });
+  }
+  if (display_name != null && typeof display_name !== 'string') {
+    return res.status(400).json({ error: 'Display name must be text' });
+  }
+  // Blank or omitted: a new row takes the marketplace name, an existing row keeps its own.
+  const cleanDisplayName = display_name?.trim() || null;
 
   // Enforce Myntra dual-account separation invariant
   let finalSellerId = seller_id ? String(seller_id).trim() : null;
@@ -237,30 +268,31 @@ router.post('/', requireRole('operator', 'admin'), async (req, res) => {
   }
 
   const encryptedPassword = password ? encryptCredential(password) : null;
-  const finalPortalUrl = portal_url || DEFAULT_MARKETPLACE_METADATA[cleanMarketplace]?.portal_url || null;
-  const finalLogoUrl = logo_url || DEFAULT_MARKETPLACE_METADATA[cleanMarketplace]?.logo_url || null;
+  const defaults = DEFAULT_MARKETPLACE_METADATA[cleanMarketplace] || {};
   const updatedBy = req.user?.username || req.user?.email || 'admin';
 
   try {
     const pool = getPool();
+    // The defaults ($12-$14) only fill a new row, so re-adding an account never
+    // wipes a custom name, portal URL or logo.
     const { rows } = await pool.query(
       `INSERT INTO marketplace_accounts (
         marketplace, account_id, display_name, seller_id, login_id,
         password_encrypted, portal_url, logo_url, auth_type, metadata,
         is_active, updated_at, updated_by
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW(), $12)
+      VALUES ($1, $2, COALESCE($3, $14), $4, $5, $6, COALESCE($7, $12), COALESCE($8, $13), COALESCE($9, 'password'), COALESCE($10::jsonb, '{}'::jsonb), true, NOW(), $11)
       ON CONFLICT (marketplace, account_id)
       DO UPDATE SET
-        display_name = EXCLUDED.display_name,
+        display_name = COALESCE($3, marketplace_accounts.display_name),
         seller_id = COALESCE(EXCLUDED.seller_id, marketplace_accounts.seller_id),
         login_id = COALESCE(EXCLUDED.login_id, marketplace_accounts.login_id),
         password_encrypted = CASE WHEN EXCLUDED.password_encrypted IS NOT NULL THEN EXCLUDED.password_encrypted ELSE marketplace_accounts.password_encrypted END,
-        portal_url = COALESCE(EXCLUDED.portal_url, marketplace_accounts.portal_url),
-        logo_url = COALESCE(EXCLUDED.logo_url, marketplace_accounts.logo_url),
-        auth_type = EXCLUDED.auth_type,
-        metadata = EXCLUDED.metadata,
-        is_active = EXCLUDED.is_active,
+        portal_url = COALESCE($7, marketplace_accounts.portal_url),
+        logo_url = COALESCE($8, marketplace_accounts.logo_url),
+        auth_type = COALESCE($9, marketplace_accounts.auth_type),
+        metadata = COALESCE($10::jsonb, marketplace_accounts.metadata),
+        is_active = true,
         updated_at = NOW(),
         updated_by = EXCLUDED.updated_by
       RETURNING id, marketplace, account_id, display_name, seller_id, login_id, portal_url, logo_url, auth_type, is_active, updated_at`,
@@ -271,19 +303,21 @@ router.post('/', requireRole('operator', 'admin'), async (req, res) => {
         finalSellerId,
         login_id ? String(login_id).trim() : null,
         encryptedPassword,
-        finalPortalUrl,
-        finalLogoUrl,
-        auth_type,
-        JSON.stringify(metadata),
-        Boolean(is_active),
+        portal_url || null,
+        logo_url || null,
+        auth_type || null,
+        metadata == null ? null : JSON.stringify(metadata),
         updatedBy,
+        defaults.portal_url || null,
+        defaults.logo_url || null,
+        defaults.display_name || cleanMarketplace,
       ]
     );
 
     return res.status(200).json({
       success: true,
       account: rows[0],
-      message: `Account ${cleanDisplayName} configured successfully`,
+      message: `Account ${rows[0]?.display_name || cleanAccountId} configured successfully`,
     });
   } catch (err) {
     console.error('[marketplace-accounts] upsert error:', err);
@@ -307,8 +341,11 @@ router.put('/:id', requireRole('operator', 'admin'), async (req, res) => {
     logo_url,
     auth_type,
     metadata,
-    is_active,
   } = req.body;
+  // is_active is not accepted here: only DELETE (admin) deactivates an account.
+  if (display_name !== undefined && !String(display_name ?? '').trim()) {
+    return res.status(400).json({ error: 'Display name is required' });
+  }
 
   try {
     const pool = getPool();
@@ -348,10 +385,9 @@ router.put('/:id', requireRole('operator', 'admin'), async (req, res) => {
          logo_url = $6,
          auth_type = $7,
          metadata = $8,
-         is_active = $9,
          updated_at = NOW(),
-         updated_by = $10
-       WHERE id = $11
+         updated_by = $9
+       WHERE id = $10
        RETURNING id, marketplace, account_id, display_name, seller_id, login_id, portal_url, logo_url, auth_type, is_active, updated_at`,
       [
         cleanDisplayName,
@@ -362,7 +398,6 @@ router.put('/:id', requireRole('operator', 'admin'), async (req, res) => {
         logo_url !== undefined ? String(logo_url).trim() : current.logo_url,
         auth_type !== undefined ? auth_type : current.auth_type,
         metadata !== undefined ? JSON.stringify(metadata) : current.metadata,
-        is_active !== undefined ? Boolean(is_active) : current.is_active,
         updatedBy,
         id,
       ]
@@ -382,15 +417,30 @@ router.put('/:id', requireRole('operator', 'admin'), async (req, res) => {
 /**
  * DELETE /api/marketplace-accounts/:id
  * 
- * Soft-deactivates an account (Admin only).
+ * Soft-deactivates an account (Admin only). The row, its stored credentials
+ * and its rate card / order data are kept; POST restores it.
  */
 router.delete('/:id', requireAdmin, async (req, res) => {
+  const { id } = req.params;
+  if (!/^[1-9]\d*$/.test(id) || Number(id) > MAX_SERIAL_ID) {
+    return res.status(400).json({ error: 'Marketplace account id must be a positive whole number' });
+  }
   try {
     const pool = getPool();
+    const { rows } = await pool.query(
+      'SELECT id, marketplace, account_id FROM marketplace_accounts WHERE id = $1',
+      [id]
+    );
+    if (!rows.length) {
+      return res.status(404).json({ error: 'Marketplace account not found' });
+    }
+    if (isProtectedAccount(rows[0])) {
+      return res.status(409).json({ error: 'Default and Myntra VB/EJ accounts cannot be deactivated' });
+    }
     const updatedBy = req.user?.username || req.user?.email || 'admin';
     await pool.query(
       `UPDATE marketplace_accounts SET is_active = false, updated_at = NOW(), updated_by = $1 WHERE id = $2`,
-      [updatedBy, req.params.id]
+      [updatedBy, id]
     );
     return res.json({ success: true, message: 'Account deactivated' });
   } catch (err) {

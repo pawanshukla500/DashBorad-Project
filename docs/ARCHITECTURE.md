@@ -113,6 +113,7 @@ frontend/src/
    - `requireRole(allowedRoles)` enforces RBAC across routes.
    - `mutationAccessGuard` gates `POST`/`PUT`/`PATCH` to `operator` and `admin`, and `DELETE` strictly to `admin`.
    - `rateCardAccessGuard` restricts rate card configuration and rule modifications to `admin`.
+   - **Seller-account registry**: `/api/marketplace-accounts` (`backend/routes/marketplaceAccounts.js`) is the only writer of `marketplace_accounts`, used by Administration → Marketplace Accounts (`/admin-center?tab=marketplace`, admin only). `GET` is analyst+ (`?include_inactive=1` adds deactivated rows); `POST` / `PUT` are operator+ and cannot change `is_active`; only `DELETE` (admin) deactivates, as a soft update, and it refuses `default` and Myntra `myntra_vb` / `myntra_ej` with 409. No route hard-deletes an account. Rate Cards reads the read-only picker `GET /api/rate-card/accounts`. Contract: [`MARKETPLACE_DATA_UPLOAD_SPEC.md` §11.5](../MARKETPLACE_DATA_UPLOAD_SPEC.md).
 
 4. **Public vs. Loopback Health Projections**:
    - `healthCheckHandler` inspects caller remote address. Loopback callers (Docker healthcheck, container exec) receive full diagnostic details (`databaseDetail`).
