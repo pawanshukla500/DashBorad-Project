@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import {
   ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, Legend,
   ResponsiveContainer, CartesianGrid, Cell, PieChart, Pie,
@@ -12,14 +13,20 @@ import {
   downloadVbExportPrefilledTemplate,
 } from '../api/client';
 import { useFilters } from '../context/FilterContext';
+import { useAuth } from '../context/AuthContext';
 import useFetch from '../hooks/useFetch';
 import { useAnimatedDisplayValue } from '../hooks/useAnimatedDisplayValue';
+import PageHeader from '../components/PageHeader';
+import ExportButton from '../components/ExportButton';
 import {
   currencyCompact,
   currencyRounded as rupee,
   formatNumber as fmt,
   percentageOrDash as pct,
 } from '../utils/format';
+import { buildProfitAnalysisExport, CUSTOM_CHARGE_TYPE_LABELS, PROFIT_FEE_COMPONENTS } from '../utils/exportXlsx';
+import { returnRiskBand } from '../utils/returnRisk';
+import { outstandingHref } from '../utils/outstandingLinks';
 
 // ── Formatters ──────────────────────────────────────────────────────────────────
 const fmtK = (v) => currencyCompact(v, '—');
@@ -61,7 +68,7 @@ const MP_BADGE = {
 function mpCls(mp) { return MP_BADGE[(mp||'').toLowerCase()] || 'bg-surface-container text-secondary'; }
 
 // ── KPI card ────────────────────────────────────────────────────────────────────
-function KpiCard({ label, value, sub, color = 'slate', icon, trend }) {
+function KpiCard({ label, value, sub, adjusted, color = 'slate', icon, trend }) {
   const colors = {
     slate:   'bg-surface border-border text-ink',
     indigo:  'bg-primary-container border-primary text-primary',
@@ -77,10 +84,11 @@ function KpiCard({ label, value, sub, color = 'slate', icon, trend }) {
     <div className={`rounded-xl border px-5 py-4 shadow-sm ${colors[color]}`}>
       <div className="flex items-start justify-between mb-2">
         <p className="text-2xs font-semibold uppercase tracking-widest text-secondary">{label}</p>
-        {icon && <span className="text-lg opacity-60">{icon}</span>}
+        {icon && <span aria-hidden="true" className="text-lg opacity-60">{icon}</span>}
       </div>
       <p className={`text-financial-lg font-semibold leading-tight tabular-nums ${color !== 'slate' ? '' : 'text-ink'}`}>{animatedValue}</p>
       {sub && <p className="text-xs text-outline mt-0.5">{sub}</p>}
+      {adjusted && <p className="text-xs font-semibold text-amber-800 mt-0.5">{adjusted}</p>}
       {trend != null && (
         <p className={`text-xs font-medium mt-1 ${trendColor}`}>
           {trend > 0 ? '▲' : trend < 0 ? '▼' : '●'} {Math.abs(+trend).toFixed(1)}% margin
@@ -90,65 +98,57 @@ function KpiCard({ label, value, sub, color = 'slate', icon, trend }) {
   );
 }
 
-// ── Fee breakdown row ────────────────────────────────────────────────────────────
-function FeeRow({ fees }) {
-  const items = [
-    { label: 'Commission',    value: fees?.commission },
-    { label: 'Fixed Fee',     value: fees?.fixedFee },
-    { label: 'Collection',    value: fees?.collectionFee },
-    { label: 'Pick & Pack',   value: fees?.pickPack },
-    { label: 'Shipping',      value: fees?.shipping },
-    { label: 'Rev. Shipping', value: fees?.reverseShipping },
-    { label: 'TCS',           value: fees?.tcs },
-    { label: 'TDS',           value: fees?.tds },
-    { label: 'GST on Fees',   value: fees?.gstOnFees },
-  ].filter(x => x.value != null && x.value !== 0);
+// Net Bank Receipt rule (backend NET_CASH_SQL), shown wherever Net Bank appears.
+const NET_BANK_NOTE = 'Flipkart and Amazon refunds are already netted in bank received; Myntra refunds are deducted separately.';
 
-  if (!items.length) return null;
-  return (
-    <div className="flex flex-wrap gap-2">
-      {items.map(it => (
-        <div key={it.label} className="flex items-center gap-1.5 bg-surface-container rounded-lg px-3 py-1.5">
-          <span className="text-2xs text-secondary font-medium">{it.label}</span>
-          <span className="text-2xs font-bold text-ink">₹{fmt(it.value, 0)}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-// ── Waterfall flow diagram ───────────────────────────────────────────────────────
-function ProfitFlow({ s }) {
+// ── Profit flow: each "=" row is the sum of the signed rows above it ─────────────
+function ProfitFlow({ s, adjustment }) {
   if (!s) return null;
-  const items = [
-    { label: 'Gross Revenue',  value: s.grossRevenue,       color: 'bg-blue-500',    pctOfRev: 100 },
-    { label: '– Marketplace Fees', value: -s.fkTotalFees,   color: 'bg-amber-400',   pctOfRev: s.grossRevenue > 0 ? -((s.fkTotalFees/s.grossRevenue)*100) : 0 },
-    { label: '– Returns',      value: -s.totalRefunds,      color: 'bg-rose-400',    pctOfRev: s.grossRevenue > 0 ? -((s.totalRefunds/s.grossRevenue)*100) : 0 },
-    { label: '– COGS',         value: -s.totalCogs,         color: 'bg-orange-400',  pctOfRev: s.grossRevenue > 0 ? -((s.totalCogs/s.grossRevenue)*100) : 0 },
-    { label: '= Gross Profit', value: s.grossProfit,        color: s.grossProfit >= 0 ? 'bg-emerald-500' : 'bg-rose-600', pctOfRev: s.profitMarginPct },
+  const revenue = +s.grossRevenue || 0;
+  const rows = [
+    { label: 'Gross Revenue', value: +s.grossRevenue || 0, color: 'bg-primary' },
+    { label: 'Marketplace Fees', value: +s.fkTotalFees || 0, color: 'bg-amber-400', info: 'info · already deducted from bank received' },
+    { label: 'Bank Received', value: +s.bankReceived || 0, color: 'bg-sky-500' },
+    { label: 'Refund Debited', value: +s.totalRefunds || 0, color: 'bg-rose-300', info: 'info · Flipkart / Amazon refunds already in bank received' },
+    { label: '− Myntra refunds', value: -((+s.bankReceived || 0) - (+s.netBank || 0)), color: 'bg-rose-500' },
+    { label: '= Net Bank Receipt', value: +s.netBank || 0, color: 'bg-emerald-500', total: true },
+    { label: '− COGS', value: -(+s.totalCogs || 0), color: 'bg-orange-400' },
+    { label: '= Gross Profit', value: +s.grossProfit || 0, color: s.grossProfit >= 0 ? 'bg-emerald-600' : 'bg-rose-600', total: true },
   ];
+  if (adjustment?.applied) {
+    rows.push(
+      { label: '± Charges adjustment', value: (+adjustment.grossProfit || 0) - (+s.grossProfit || 0), color: 'bg-amber-600' },
+      { label: '= Adjusted gross profit', value: +adjustment.grossProfit || 0, color: adjustment.grossProfit >= 0 ? 'bg-emerald-600' : 'bg-rose-600', total: true },
+    );
+  }
 
-  const max = Math.max(...items.map(x => Math.abs(x.value)));
+  const max = Math.max(...rows.map(x => Math.abs(x.value)));
 
   return (
     <div className="space-y-2">
-      {items.map(it => (
+      {rows.map(it => (
         <div key={it.label} className="flex items-center gap-3">
-          <div className="w-32 text-xs text-secondary text-right shrink-0">{it.label}</div>
+          <div className="w-40 shrink-0 text-right">
+            <p className={`text-xs ${it.total ? 'font-semibold text-ink' : 'text-secondary'}`}>{it.label}</p>
+            {it.info && <p className="text-2xs text-outline">{it.info}</p>}
+          </div>
           <div className="flex-1 relative h-6 bg-surface-container rounded overflow-hidden">
             <div
-              className={`h-full ${it.color} rounded transition-[width]`}
+              className={`h-full ${it.color} rounded transition-[width] ${it.info ? 'opacity-50' : ''}`}
               style={{ width: `${max > 0 ? (Math.abs(it.value) / max) * 100 : 0}%` }}
             />
           </div>
-          <div className="w-28 text-xs font-semibold text-right shrink-0">
-            <span className={it.value < 0 ? 'text-rose-600' : 'text-ink'}>
+          <div className="w-32 text-xs font-semibold text-right shrink-0 tabular-nums">
+            <span className={it.info ? 'text-outline' : it.value < 0 ? 'text-rose-700' : 'text-ink'}>
               {it.value < 0 ? '−' : ''}₹{fmt(Math.abs(it.value), 0)}
             </span>
-            <span className="text-outline ml-1">({Math.abs(+it.pctOfRev).toFixed(1)}%)</span>
+            <span className="text-outline ml-1">({revenue > 0 ? Math.abs((it.value / revenue) * 100).toFixed(1) : '0.0'}%)</span>
           </div>
         </div>
       ))}
+      <p className="pt-1 text-2xs text-outline">
+        Revenue minus fees differs from bank received because of unsettled, cancelled and returned orders. {NET_BANK_NOTE}
+      </p>
     </div>
   );
 }
@@ -174,6 +174,9 @@ function ChartTooltip({ active, payload, label }) {
 function Tab({ label, active, onClick, badge }) {
   return (
     <button
+      type="button"
+      role="tab"
+      aria-selected={active}
       onClick={onClick}
       className={`relative px-4 py-2 rounded-lg text-sm font-medium transition flex items-center gap-2 whitespace-nowrap ${
         active ? 'bg-primary text-white shadow-sm' : 'text-secondary hover:text-ink hover:bg-surface-container'
@@ -182,7 +185,7 @@ function Tab({ label, active, onClick, badge }) {
       <span>{label}</span>
       {badge > 0 && (
         <span className={`px-1.5 py-0.2 rounded-full text-2xs font-bold ${
-          active ? 'bg-white text-primary' : 'bg-amber-500 text-white'
+          active ? 'bg-white text-primary' : 'bg-amber-700 text-white'
         }`}>
           {badge}
         </span>
@@ -191,99 +194,184 @@ function Tab({ label, active, onClick, badge }) {
   );
 }
 
-// ── Trend chart ─────────────────────────────────────────────────────────────────
+// ── Trend chart (in-tab Profit / Settlement mode toggle) ──────────────────────────
+const TREND_MODES = {
+  profit: {
+    label: 'Profit',
+    title: 'Revenue / Fees / COGS / Gross Profit',
+    bars: [
+      { dataKey: 'revenue', name: 'Revenue', fill: '#902A4A' },
+      { dataKey: 'fkTotalFees', name: 'Fees', fill: '#fbbf24' },
+      { dataKey: 'cogs', name: 'COGS', fill: '#fb923c' },
+    ],
+    line: { dataKey: 'grossProfit', name: 'Gross Profit' },
+  },
+  settlement: {
+    label: 'Settlement',
+    title: 'Revenue / Bank Received / Refunds / Net Bank',
+    bars: [
+      { dataKey: 'revenue', name: 'Revenue', fill: '#902A4A' },
+      { dataKey: 'bankReceived', name: 'Bank Received', fill: '#0ea5e9' },
+      { dataKey: 'refunds', name: 'Refunds', fill: '#f59e0b' },
+    ],
+    line: { dataKey: 'netBank', name: 'Net Bank' },
+  },
+};
+
 function TrendChart({ data }) {
-  if (!data?.length) return <div className="text-center text-outline py-12 text-sm">No data for selected filters</div>;
+  const [mode, setMode] = useState('profit');
+  const config = TREND_MODES[mode];
 
   return (
-    <ResponsiveContainer width="100%" height={320}>
-      <ComposedChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 8 }}>
-        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-        <XAxis dataKey="period" tick={{ fontSize: 11, fill: '#94a3b8' }} tickLine={false} />
-        <YAxis
-          tickFormatter={v => fmtK(v).replace('₹', '')}
-          tick={{ fontSize: 11, fill: '#94a3b8' }}
-          tickLine={false}
-          axisLine={false}
-          width={52}
-        />
-        <Tooltip content={<ChartTooltip />} />
-        <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
-        <Bar dataKey="revenue"     name="Revenue"      fill="#818cf8" radius={[3,3,0,0]} maxBarSize={40} />
-        <Bar dataKey="fkTotalFees" name="Fees"         fill="#fbbf24" radius={[3,3,0,0]} maxBarSize={40} />
-        <Bar dataKey="cogs"        name="COGS"         fill="#fb923c" radius={[3,3,0,0]} maxBarSize={40} />
-        <Line dataKey="grossProfit" name="Gross Profit" stroke="#10b981" strokeWidth={2.5} dot={{ r: 3 }} type="monotone" />
-      </ComposedChart>
-    </ResponsiveContainer>
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <p className="text-sm font-semibold text-ink">Trend — {config.title}</p>
+        <div className="flex items-center gap-1 p-1 bg-surface-container rounded-lg" role="group" aria-label="Trend view">
+          {Object.entries(TREND_MODES).map(([key, option]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={mode === key}
+              onClick={() => setMode(key)}
+              className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${
+                mode === key ? 'bg-surface text-ink shadow-sm' : 'text-secondary hover:text-ink'
+              }`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {!data?.length ? (
+        <div className="text-center text-outline py-12 text-sm">No data for selected filters</div>
+      ) : (
+        <ResponsiveContainer width="100%" height={320}>
+          <ComposedChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 8 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+            <XAxis dataKey="period" tick={{ fontSize: 11, fill: '#94a3b8' }} tickLine={false} />
+            <YAxis
+              tickFormatter={v => fmtK(v).replace('₹', '')}
+              tick={{ fontSize: 11, fill: '#94a3b8' }}
+              tickLine={false}
+              axisLine={false}
+              width={52}
+            />
+            <Tooltip content={<ChartTooltip />} />
+            <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
+            {config.bars.map(bar => (
+              <Bar key={bar.dataKey} dataKey={bar.dataKey} name={bar.name} fill={bar.fill} radius={[3,3,0,0]} maxBarSize={40} />
+            ))}
+            <Line dataKey={config.line.dataKey} name={config.line.name} stroke="#10b981" strokeWidth={2.5} dot={{ r: 3 }} type="monotone" />
+          </ComposedChart>
+        </ResponsiveContainer>
+      )}
+    </div>
   );
 }
 
-// ── Fee pie chart ────────────────────────────────────────────────────────────────
-const PIE_COLORS = ['#818cf8','#fbbf24','#34d399','#f472b6','#a78bfa','#60a5fa','#f87171','#4ade80','#c084fc'];
+// ── Fee breakdown: settlement components minus hidden ones, plus custom charges ───
+const FEE_COLORS = ['#902A4A','#f43f5e','#f59e0b','#10b981','#8b5cf6','#0ea5e9','#ec4899','#14b8a6','#f97316','#64748b'];
 
-function FeePie({ fees, total }) {
-  if (!fees || total === 0) return null;
-  const data = [
-    { name: 'Commission',    value: fees.commission },
-    { name: 'Fixed Fee',     value: fees.fixedFee },
-    { name: 'Collection',    value: fees.collectionFee },
-    { name: 'Pick & Pack',   value: fees.pickPack },
-    { name: 'Shipping',      value: fees.shipping },
-    { name: 'Rev. Shipping', value: fees.reverseShipping },
-    { name: 'TCS',           value: fees.tcs },
-    { name: 'TDS',           value: fees.tds },
-    { name: 'GST on Fees',   value: fees.gstOnFees },
-  ].filter(d => d.value > 0);
+function FeeBreakdown({ fees, adjustment, isAdmin }) {
+  const hidden = new Set((adjustment?.hiddenFees || []).map(fee => fee.key));
+  const items = [
+    ...PROFIT_FEE_COMPONENTS
+      .filter(component => !hidden.has(component.chargeKey))
+      .map(component => ({ key: component.chargeKey, name: component.label, value: +fees?.[component.feeKey] || 0 }))
+      .filter(item => item.value > 0),
+    ...(adjustment?.customByType || []).map(entry => ({
+      key: `custom-${entry.customType}`,
+      name: CUSTOM_CHARGE_TYPE_LABELS[entry.customType] || CUSTOM_CHARGE_TYPE_LABELS.flat,
+      value: +entry.amount || 0,
+      isCustom: true,
+    })),
+  ];
+  const total = items.reduce((sum, item) => sum + item.value, 0);
 
   return (
-    <div className="flex items-center gap-6">
-      <PieChart width={140} height={140}>
-        <Pie data={data} dataKey="value" cx={65} cy={65} innerRadius={38} outerRadius={62} paddingAngle={2}>
-          {data.map((_, i) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />)}
-        </Pie>
-        <Tooltip formatter={(v) => `₹${fmt(v, 0)}`} />
-      </PieChart>
-      <div className="grid grid-cols-2 gap-x-6 gap-y-1">
-        {data.map((d, i) => (
-          <div key={d.name} className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full shrink-0" style={{ background: PIE_COLORS[i % PIE_COLORS.length] }} />
-            <span className="text-2xs text-secondary">{d.name}</span>
-            <span className="text-2xs font-semibold text-ink ml-auto pl-2">₹{fmt(d.value, 0)}</span>
-          </div>
+    <div>
+      <div className="flex items-start justify-between gap-3 mb-4">
+        <p className="text-sm font-semibold text-ink">Marketplace Fee Breakdown</p>
+        {hidden.size > 0 && (isAdmin ? (
+          <Link to="/charges" className="text-2xs text-outline transition-colors hover:text-primary">
+            {hidden.size} hidden · Configure
+          </Link>
+        ) : (
+          <span className="text-2xs text-outline">{hidden.size} fee type{hidden.size > 1 ? 's' : ''} hidden</span>
         ))}
       </div>
+      {items.length === 0 ? (
+        <p className="py-8 text-center text-sm text-outline">No fee data in settlement rows</p>
+      ) : (
+        <div className="flex flex-col sm:flex-row items-center gap-6">
+          <div aria-hidden="true" className="shrink-0">
+            <PieChart width={140} height={140}>
+              <Pie data={items} dataKey="value" nameKey="name" cx={65} cy={65} innerRadius={38} outerRadius={62} paddingAngle={2} strokeWidth={0}>
+                {items.map((item, i) => <Cell key={item.key} fill={FEE_COLORS[i % FEE_COLORS.length]} />)}
+              </Pie>
+              <Tooltip formatter={(v) => `₹${fmt(v, 0)}`} />
+            </PieChart>
+          </div>
+          <ul className="w-full flex-1 space-y-1.5">
+            {items.map((item, i) => (
+              <li key={item.key} className="flex items-center gap-2 text-2xs">
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: FEE_COLORS[i % FEE_COLORS.length] }} aria-hidden="true" />
+                <span className="truncate text-secondary">{item.name}</span>
+                {item.isCustom && <span className="shrink-0 rounded bg-emerald-100 px-1 font-medium text-emerald-700">custom</span>}
+                <span className="ml-auto font-semibold text-ink tabular-nums">₹{fmt(item.value, 0)}</span>
+                <span className="w-24 shrink-0 text-right text-outline tabular-nums">
+                  {total > 0 ? ((item.value / total) * 100).toFixed(1) : '0.0'}% of deductions
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
 
 // ── Table helpers ────────────────────────────────────────────────────────────────
-function Th({ children, right = false, onClick = null, sorted = false, sortDir = 'desc' }) {
+function Th({ children, right = false, onClick = null, sorted = false, sortDir = 'desc', title }) {
+  const label = (
+    <>
+      <span>{children}</span>
+      {sorted && <span aria-hidden="true" className="text-primary font-bold">{sortDir === 'asc' ? '↑' : '↓'}</span>}
+    </>
+  );
+  const inner = `inline-flex items-center gap-1 ${right ? 'justify-end' : ''}`;
   return (
     <th
-      onClick={onClick}
+      title={title}
+      aria-sort={sorted ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}
       className={`px-3 py-2.5 text-2xs font-semibold uppercase tracking-wide text-outline whitespace-nowrap ${
         right ? 'text-right' : 'text-left'
-      } ${onClick ? 'cursor-pointer select-none hover:text-ink transition-colors' : ''}`}
+      }`}
     >
-      <div className={`inline-flex items-center gap-1 ${right ? 'justify-end' : ''}`}>
-        <span>{children}</span>
-        {sorted && <span className="text-primary font-bold">{sortDir === 'asc' ? '↑' : '↓'}</span>}
-      </div>
+      {onClick ? (
+        // A button makes the sort reachable and operable from the keyboard.
+        <button type="button" onClick={onClick} className={`${inner} uppercase select-none hover:text-ink transition-colors`}>
+          {label}
+        </button>
+      ) : (
+        <div className={inner}>{label}</div>
+      )}
     </th>
   );
 }
 function Td({ children, right = false, bold = false, color = '', colSpan = 1 }) {
   return <td colSpan={colSpan} className={`px-3 py-2 text-xs whitespace-nowrap ${right ? 'text-right' : ''} ${bold ? 'font-semibold' : ''} ${color || 'text-ink'}`}>{children}</td>;
 }
+// GpCell / MarginCell use 700 shades: the 600s fall below 4.5:1 on white at text-xs.
 function GpCell({ value }) {
   if (value == null) return <Td right>—</Td>;
   const n = +value;
-  return <Td right bold color={n >= 0 ? 'text-emerald-600' : 'text-rose-600'}>{n < 0 ? '−' : ''}₹{fmt(Math.abs(n), 0)}</Td>;
+  return <Td right bold color={n >= 0 ? 'text-emerald-700' : 'text-rose-700'}>{n < 0 ? '−' : ''}₹{fmt(Math.abs(n), 0)}</Td>;
 }
 function MarginCell({ value }) {
   if (value == null) return <Td right>—</Td>;
   const n = +value;
-  const color = n >= 20 ? 'text-emerald-600' : n >= 0 ? 'text-amber-600' : 'text-rose-600';
+  const color = n >= 20 ? 'text-emerald-700' : n >= 0 ? 'text-amber-700' : 'text-rose-700';
   return <Td right bold color={color}>{n.toFixed(1)}%</Td>;
 }
 
@@ -619,10 +707,12 @@ function VbSkuTable({ data = [], onEditSku }) {
       revenue: acc.revenue + (+r.revenue || 0),
       bankReceived: acc.bankReceived + (+r.bankReceived || 0),
       fkTotalFees: acc.fkTotalFees + (+r.fkTotalFees || 0),
+      refunds: acc.refunds + (+r.refunds || 0),
+      netBank: acc.netBank + (+r.netBank || 0),
       cogs: acc.cogs + (+r.cogs || 0),
       grossProfit: acc.grossProfit + (+r.grossProfit || 0),
       returns: acc.returns + (+r.returns || 0),
-    }), { units: 0, orders: 0, revenue: 0, bankReceived: 0, fkTotalFees: 0, cogs: 0, grossProfit: 0, returns: 0 });
+    }), { units: 0, orders: 0, revenue: 0, bankReceived: 0, fkTotalFees: 0, refunds: 0, netBank: 0, cogs: 0, grossProfit: 0, returns: 0 });
   }, [filtered]);
 
   const totMargin = tot.revenue > 0 ? ((tot.grossProfit / tot.revenue) * 100) : 0;
@@ -679,6 +769,8 @@ function VbSkuTable({ data = [], onEditSku }) {
               <Th onClick={() => handleSort('revenue')} sorted={sortBy==='revenue'} sortDir={sortDir} right>Revenue</Th>
               <Th onClick={() => handleSort('bankReceived')} sorted={sortBy==='bankReceived'} sortDir={sortDir} right>Bank Recv.</Th>
               <Th onClick={() => handleSort('fkTotalFees')} sorted={sortBy==='fkTotalFees'} sortDir={sortDir} right>Fees</Th>
+              <Th onClick={() => handleSort('refunds')} sorted={sortBy==='refunds'} sortDir={sortDir} right title={NET_BANK_NOTE}>Refunds</Th>
+              <Th onClick={() => handleSort('netBank')} sorted={sortBy==='netBank'} sortDir={sortDir} right title={NET_BANK_NOTE}>Net Bank</Th>
               <Th onClick={() => handleSort('cogs')} sorted={sortBy==='cogs'} sortDir={sortDir} right>COGS / Unit</Th>
               <Th onClick={() => handleSort('grossProfit')} sorted={sortBy==='grossProfit'} sortDir={sortDir} right>Gross Profit</Th>
               <Th onClick={() => handleSort('returnRate')} sorted={sortBy==='returnRate'} sortDir={sortDir} right>Ret. %</Th>
@@ -720,6 +812,8 @@ function VbSkuTable({ data = [], onEditSku }) {
                   <Td right bold>₹{fmt(r.revenue, 0)}</Td>
                   <Td right>₹{fmt(r.bankReceived, 0)}</Td>
                   <Td right color="text-amber-700">₹{fmt(r.fkTotalFees, 0)}</Td>
+                  <Td right color="text-secondary">₹{fmt(r.refunds, 0)}</Td>
+                  <Td right bold>₹{fmt(r.netBank, 0)}</Td>
                   <Td right>
                     <div className="flex flex-col items-end">
                       <span className={r.hasCogs ? 'font-semibold text-orange-600' : 'text-amber-500 font-bold'}>
@@ -756,6 +850,8 @@ function VbSkuTable({ data = [], onEditSku }) {
               <Td right bold>₹{fmt(tot.revenue, 0)}</Td>
               <Td right bold>₹{fmt(tot.bankReceived, 0)}</Td>
               <Td right bold color="text-amber-700">₹{fmt(tot.fkTotalFees, 0)}</Td>
+              <Td right bold color="text-secondary">₹{fmt(tot.refunds, 0)}</Td>
+              <Td right bold>₹{fmt(tot.netBank, 0)}</Td>
               <Td right bold color="text-orange-600">₹{fmt(tot.cogs, 0)}</Td>
               <GpCell value={tot.grossProfit} />
               <Td right bold color={totReturnRate > 20 ? 'text-rose-600' : 'text-secondary'}>{pct(totReturnRate)}</Td>
@@ -1320,6 +1416,8 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
 // ── MAIN PROFIT ANALYSIS PAGE ──────────────────────────────────────────────────
 export default function ProfitAnalysisPage() {
   const { filters, refreshKey } = useFilters();
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
   const [tab,           setTab]           = useState('overview');
   const [skuViewMode,   setSkuViewMode]   = useState('vb_master'); // 'vb_master' | 'listing_sku'
   const [cogsSubTab,    setCogsSubTab]    = useState('vb_catalog'); // 'vb_catalog' | 'listings' | 'unmerged'
@@ -1345,6 +1443,10 @@ export default function ProfitAnalysisPage() {
   const s = data?.summary;
   const hasCogs = s?.cogsConfigured;
   const unmergedCount = data?.unmergedSummary?.unmergedSkuCount || 0;
+  // Charges settings adjust only the headline KPIs, flow and fee breakdown.
+  const adjustment = s?.chargesAdjustment;
+  const adjusted = adjustment?.applied ? adjustment : null;
+  const returnBand = returnRiskBand(s?.returnRate);
 
   // Build account selector options from byAccount data
   const accounts = data?.byAccount?.map(r => r.sellerAccount) || [];
@@ -1361,16 +1463,12 @@ export default function ProfitAnalysisPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="font-display text-headline-lg font-semibold text-ink">Profit & Unit Economics Analysis</h1>
-          <p className="text-sm text-secondary mt-0.5">
-            Master SKU profit tracking centered on <strong>VB EXPORT SKUs</strong>, COGS, weight slabs, and multi-portal settlements.
-          </p>
-        </div>
+      <PageHeader
+        title="Profit & Loss"
+        subtitle="Settlement P&L and unit economics by VB EXPORT SKU, category, account and zone"
+      >
         {showAccountFilter && (
-          <div className="flex items-center gap-2">
+          <label className="flex items-center gap-2">
             <span className="text-xs text-secondary font-medium">Account:</span>
             <select
               value={sellerAccount}
@@ -1380,15 +1478,39 @@ export default function ProfitAnalysisPage() {
               <option value="all">All Accounts</option>
               {accounts.map(a => <option key={a} value={a}>{a}</option>)}
             </select>
-          </div>
+          </label>
         )}
-      </div>
+        {isAdmin && (
+          <Link
+            to="/charges"
+            className="rounded-lg border border-primary/25 px-3 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/5"
+          >
+            Configure Charges
+          </Link>
+        )}
+        <ExportButton label="Export P&L" buildExport={() => buildProfitAnalysisExport(data)} disabled={!data} />
+      </PageHeader>
+
+      {adjusted && (
+        <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
+          <strong>Charges adjustment:</strong>{' '}
+          {adjusted.hiddenFees.length} hidden fee type{adjusted.hiddenFees.length === 1 ? '' : 's'} ({fmtK(adjusted.hiddenAmount)}) added back
+          {' · '}custom charges {fmtK(adjusted.customAmount)} deducted
+          {' · '}adjusted net bank {fmtK(adjusted.netBank)}
+          {' · '}adjusted gross profit {fmtK(adjusted.grossProfit)}.
+          {' '}Adjusted figures appear only in the headline KPIs, flow and fee breakdown; tables and trend show settlement figures.
+          {sellerAccount !== 'all' && ' Fixed monthly charges are not split per account.'}
+        </div>
+      )}
+      {adjustment?.available === false && (
+        <p role="status" className="text-xs text-secondary">Charges settings unavailable</p>
+      )}
 
       {/* ── UNMERGED SKU TRIGGER ALERT BANNER ── */}
       {unmergedCount > 0 && (
         <div className="bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-amber-500/10 border-2 border-amber-400/60 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 animate-in fade-in">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center font-bold text-lg shadow-sm shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-amber-700 text-white flex items-center justify-center font-bold text-lg shadow-sm shrink-0" aria-hidden="true">
               ⚠️
             </div>
             <div>
@@ -1406,7 +1528,8 @@ export default function ProfitAnalysisPage() {
               setTab('cogsconfig');
               setCogsSubTab('unmerged');
             }}
-            className="px-4 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-xl shadow-sm transition shrink-0"
+            type="button"
+            className="px-4 py-2 text-xs font-bold text-white bg-amber-700 hover:bg-amber-800 rounded-xl shadow-sm transition-colors shrink-0"
           >
             Review & Merge Listings ({unmergedCount}) →
           </button>
@@ -1429,25 +1552,70 @@ export default function ProfitAnalysisPage() {
 
       {/* KPI Cards */}
       {loading && !data ? (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-          {Array(6).fill(0).map((_, i) => (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {Array(7).fill(0).map((_, i) => (
             <div key={i} className="rounded-xl border border-border px-5 py-4 animate-pulse bg-surface-container h-24" />
           ))}
         </div>
       ) : s && (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-          <KpiCard label="Gross Revenue"   value={fmtK(s.grossRevenue)}  sub={`${fmt(s.totalOrders)} orders`}                         color="indigo"  icon="📦" />
-          <KpiCard label="Bank Received"   value={fmtK(s.bankReceived)}  sub={`After refunds: −${fmtK(s.totalRefunds)}`}               color="slate"   icon="🏦" />
-          <KpiCard label="Marketplace Fees" value={fmtK(s.fkTotalFees)}  sub={s.grossRevenue > 0 ? `${((s.fkTotalFees/s.grossRevenue)*100).toFixed(1)}% of revenue` : ''}  color="amber"   icon="💸" />
-          <KpiCard label="Total COGS"      value={hasCogs ? fmtK(s.totalCogs) : '—'} sub={hasCogs ? (s.grossRevenue > 0 ? `${((s.totalCogs/s.grossRevenue)*100).toFixed(1)}% of revenue` : '') : 'Upload SKU master'} color={hasCogs ? "slate" : "amber"} icon="🏭" />
-          <KpiCard label="Gross Profit"    value={fmtK(s.grossProfit)}   sub={`After all deductions`}                                   color={s.grossProfit >= 0 ? 'emerald' : 'rose'} icon="💰" trend={s.profitMarginPct} />
-          <KpiCard label="Returns"         value={fmt(s.returnCount)}    sub={`${pct(s.returnRate)} return rate`}                       color={s.returnRate > 20 ? 'rose' : 'slate'} icon="↩️" />
+        <div className="space-y-4">
+          <section aria-label="Settlement KPIs" className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <KpiCard label="Gross Revenue" value={fmtK(s.grossRevenue)} sub={`${fmt(s.totalOrders)} orders`} color="indigo" icon="📦" />
+            <KpiCard label="Bank Received" value={fmtK(s.bankReceived)} sub="Settled to bank, as each marketplace reports it" color="slate" icon="🏦" />
+            <KpiCard
+              label="Refund Debited"
+              value={fmtK(s.totalRefunds)}
+              sub={(
+                <>
+                  {fmt(s.returnCount)} returns ·{' '}
+                  <span className={`rounded px-1 font-semibold ${returnBand.className}`}>
+                    {pct(s.returnRate)} return rate · {returnBand.label}
+                  </span>
+                </>
+              )}
+              color="slate"
+              icon="↩️"
+            />
+            <KpiCard
+              label="Net Bank Receipt"
+              value={fmtK(s.netBank)}
+              sub={(
+                <>
+                  {pct(s.netMarginPct)} net margin
+                  <span className="block">{NET_BANK_NOTE}</span>
+                </>
+              )}
+              adjusted={adjusted && `Adjusted: ${fmtK(adjusted.netBank)} (${pct(adjusted.netMarginPct)} net margin)`}
+              color="emerald"
+              icon="🏧"
+            />
+          </section>
+          <section aria-label="Profit KPIs" className="grid grid-cols-2 lg:grid-cols-3 gap-4">
+            <KpiCard
+              label="Marketplace Fees"
+              value={fmtK(s.fkTotalFees)}
+              sub={`${s.grossRevenue > 0 ? `${((s.fkTotalFees / s.grossRevenue) * 100).toFixed(1)}% of revenue · ` : ''}franchise fee included`}
+              adjusted={adjusted && `Adjusted: ${fmtK(adjusted.feeTotal)}`}
+              color="amber"
+              icon="💸"
+            />
+            <KpiCard label="Total COGS" value={hasCogs ? fmtK(s.totalCogs) : '—'} sub={hasCogs ? (s.grossRevenue > 0 ? `${((s.totalCogs/s.grossRevenue)*100).toFixed(1)}% of revenue` : '') : 'Upload SKU master'} color={hasCogs ? 'slate' : 'amber'} icon="🏭" />
+            <KpiCard
+              label="Gross Profit"
+              value={fmtK(s.grossProfit)}
+              sub="Net Bank Receipt − COGS"
+              adjusted={adjusted && `Adjusted: ${fmtK(adjusted.grossProfit)} (${pct(adjusted.profitMarginPct)} margin)`}
+              color={s.grossProfit >= 0 ? 'emerald' : 'rose'}
+              icon="💰"
+              trend={s.profitMarginPct}
+            />
+          </section>
         </div>
       )}
 
       {/* Main Container with Tabs */}
       <div className="bg-surface rounded-xl border border-border shadow-sm">
-        <div className="flex items-center gap-1 px-4 pt-4 pb-0 border-b border-border overflow-x-auto">
+        <div className="flex items-center gap-1 px-4 pt-4 pb-0 border-b border-border overflow-x-auto" role="tablist" aria-label="Profit & Loss views">
           {tabs.map(t => (
             <Tab key={t.key} label={t.label} active={tab === t.key} onClick={() => setTab(t.key)} badge={t.badge} />
           ))}
@@ -1463,25 +1631,26 @@ export default function ProfitAnalysisPage() {
               {/* ── 1. Overview ── */}
               {tab === 'overview' && (
                 <div className="space-y-8">
-                  <div>
-                    <p className="text-sm font-semibold text-ink mb-4">Trend — Revenue / Fees / COGS / Gross Profit</p>
-                    <TrendChart data={data?.trend} />
-                  </div>
+                  <TrendChart data={data?.trend} />
 
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
                     <div>
-                      <p className="text-sm font-semibold text-ink mb-4">Profit Waterfall</p>
-                      <ProfitFlow s={s} />
+                      <p className="text-sm font-semibold text-ink mb-4">Profit Flow</p>
+                      <ProfitFlow s={s} adjustment={adjusted} />
                     </div>
-                    <div>
-                      <p className="text-sm font-semibold text-ink mb-4">Marketplace Fee Breakdown</p>
-                      <FeePie fees={s?.fees} total={s?.fkTotalFees} />
-                    </div>
+                    <FeeBreakdown fees={s?.fees} adjustment={adjustment} isAdmin={isAdmin} />
                   </div>
 
-                  <div>
-                    <p className="text-xs font-semibold text-outline uppercase tracking-wider mb-2">Marketplace Fee Details</p>
-                    <FeeRow fees={s?.fees} />
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                    <Link
+                      to={outstandingHref(filters, { account: sellerAccount })}
+                      className="inline-flex items-center rounded-full border border-border bg-surface-container-low px-3 py-1.5 font-semibold text-secondary transition-colors hover:text-primary"
+                    >
+                      Unsettled orders &amp; ageing → Outstanding Payments
+                    </Link>
+                    <span className="text-outline">
+                      Outstanding Payments does not apply the date range, category, region, status and brand filters.
+                    </span>
                   </div>
                 </div>
               )}
@@ -1495,6 +1664,7 @@ export default function ProfitAnalysisPage() {
                       <p className="text-xs text-secondary mt-0.5">
                         Consolidated by VB Export Product Category across all sales channels and marketplaces.
                       </p>
+                      <p className="text-xs text-outline mt-0.5">Net Bank = Bank Recv. − Myntra refunds. {NET_BANK_NOTE}</p>
                     </div>
                   </div>
                   <CategoryTable data={data?.byCategory} />
@@ -1514,6 +1684,7 @@ export default function ProfitAnalysisPage() {
                           ? 'Consolidated revenue, fees, COGS, and gross profit by master VB EXPORT SKU. Click any row to expand merged marketplace listings.'
                           : 'Individual marketplace listing SKUs ranked by revenue with fees and unit economics.'}
                       </p>
+                      <p className="text-xs text-outline mt-0.5">Net Bank = Bank Recv. − Myntra refunds. {NET_BANK_NOTE}</p>
                     </div>
 
                     <div className="flex items-center gap-1 p-1 bg-surface-container rounded-xl shrink-0">
@@ -1589,6 +1760,15 @@ export default function ProfitAnalysisPage() {
 }
 
 // ── Tables from previous version ───────────────────────────────────────────────
+function ReturnRateCell({ value }) {
+  const band = returnRiskBand(value);
+  return (
+    <Td right>
+      <span className={`rounded px-1.5 py-0.5 font-semibold ${band.className}`} title={band.label}>{pct(value)}</span>
+    </Td>
+  );
+}
+
 function CategoryTable({ data }) {
   if (!data?.length) return <div className="text-center text-outline py-12 text-sm">No data</div>;
   const tot = data.reduce((a, r) => ({
@@ -1596,15 +1776,17 @@ function CategoryTable({ data }) {
     returns:     a.returns     + (+r.returns      || 0),
     revenue:     a.revenue     + (+r.revenue      || 0),
     bankReceived:a.bankReceived+ (+r.bankReceived  || 0),
-    cogs:        a.cogs        + (+r.cogs          || 0),
     fkTotalFees: a.fkTotalFees + (+r.fkTotalFees   || 0),
+    refunds:     a.refunds     + (+r.refunds       || 0),
+    netBank:     a.netBank     + (+r.netBank       || 0),
+    cogs:        a.cogs        + (+r.cogs          || 0),
     grossProfit: a.grossProfit + (+r.grossProfit    || 0),
-  }), { orders:0, returns:0, revenue:0, bankReceived:0, cogs:0, fkTotalFees:0, grossProfit:0 });
-  const totMargin = tot.revenue > 0 ? ((tot.grossProfit / tot.revenue) * 100) : 0;
+  }), { orders:0, returns:0, revenue:0, bankReceived:0, fkTotalFees:0, refunds:0, netBank:0, cogs:0, grossProfit:0 });
+  const share = (part, whole) => (whole > 0 ? (part / whole) * 100 : 0);
 
   return (
     <div className="overflow-x-auto rounded-xl border border-border shadow-sm">
-      <table className="w-full min-w-[920px] text-left border-collapse">
+      <table className="w-full min-w-[1180px] text-left border-collapse">
         <thead className="bg-surface-container-low border-b border-border">
           <tr>
             <Th>Category</Th>
@@ -1614,46 +1796,52 @@ function CategoryTable({ data }) {
             <Th right>Revenue</Th>
             <Th right>Bank Recv.</Th>
             <Th right>Fees</Th>
+            <Th right title={NET_BANK_NOTE}>Refunds</Th>
+            <Th right title={NET_BANK_NOTE}>Net Bank</Th>
+            <Th right>Net %</Th>
             <Th right>COGS</Th>
             <Th right>Gross Profit</Th>
             <Th right>Margin %</Th>
           </tr>
         </thead>
         <tbody className="divide-y divide-border">
-          {data.map(r => {
-            const margin = +r.revenue > 0 ? ((+r.grossProfit / +r.revenue) * 100) : 0;
-            return (
-              <tr key={r.category} className="group hover:bg-primary-container/30 transition-colors">
-                <Td bold>
-                  <span className={`inline-flex items-center rounded-full border px-2 py-1 text-2xs font-semibold ${categoryTone(r.category)}`}>
-                    {r.category || 'Uncategorized'}
-                  </span>
-                </Td>
-                <Td right bold color="text-ink">{fmt(r.orders)}</Td>
-                <Td right bold color="text-rose-600">{fmt(r.returns)}</Td>
-                <Td right color={+r.returnRate > 20 ? 'text-rose-600' : 'text-secondary'}>{pct(r.returnRate)}</Td>
-                <Td right bold color="text-primary">₹{fmt(r.revenue, 0)}</Td>
-                <Td right bold color="text-emerald-700">₹{fmt(r.bankReceived, 0)}</Td>
-                <Td right color="text-amber-700">₹{fmt(r.fkTotalFees, 0)}</Td>
-                <Td right color="text-orange-600">₹{fmt(r.cogs, 0)}</Td>
-                <GpCell value={r.grossProfit} />
-                <MarginCell value={margin} />
-              </tr>
-            );
-          })}
+          {data.map(r => (
+            <tr key={r.category} className="group hover:bg-primary-container/30 transition-colors">
+              <Td bold>
+                <span className={`inline-flex items-center rounded-full border px-2 py-1 text-2xs font-semibold ${categoryTone(r.category)}`}>
+                  {r.category || 'Uncategorized'}
+                </span>
+              </Td>
+              <Td right bold color="text-ink">{fmt(r.orders)}</Td>
+              <Td right bold color="text-rose-700">{fmt(r.returns)}</Td>
+              <ReturnRateCell value={r.returnRate} />
+              <Td right bold color="text-primary">₹{fmt(r.revenue, 0)}</Td>
+              <Td right bold color="text-emerald-700">₹{fmt(r.bankReceived, 0)}</Td>
+              <Td right color="text-amber-700">₹{fmt(r.fkTotalFees, 0)}</Td>
+              <Td right color="text-secondary">₹{fmt(r.refunds, 0)}</Td>
+              <Td right bold>₹{fmt(r.netBank, 0)}</Td>
+              <MarginCell value={share(+r.netBank, +r.revenue)} />
+              <Td right color="text-orange-600">₹{fmt(r.cogs, 0)}</Td>
+              <GpCell value={r.grossProfit} />
+              <MarginCell value={share(+r.grossProfit, +r.revenue)} />
+            </tr>
+          ))}
         </tbody>
         <tfoot className="bg-surface-container border-t-2 border-border">
           <tr>
             <Td bold><span className="text-ink">Total</span></Td>
             <Td right bold color="text-ink">{fmt(tot.orders)}</Td>
             <Td right bold color="text-rose-700">{fmt(tot.returns)}</Td>
-            <Td right bold>{tot.orders > 0 ? pct((tot.returns/tot.orders)*100) : '—'}</Td>
+            {tot.orders > 0 ? <ReturnRateCell value={(tot.returns / tot.orders) * 100} /> : <Td right bold>—</Td>}
             <Td right bold color="text-primary">₹{fmt(tot.revenue, 0)}</Td>
             <Td right bold color="text-emerald-700">₹{fmt(tot.bankReceived, 0)}</Td>
             <Td right bold color="text-amber-700">₹{fmt(tot.fkTotalFees, 0)}</Td>
+            <Td right bold color="text-secondary">₹{fmt(tot.refunds, 0)}</Td>
+            <Td right bold>₹{fmt(tot.netBank, 0)}</Td>
+            <MarginCell value={share(tot.netBank, tot.revenue)} />
             <Td right bold color="text-orange-600">₹{fmt(tot.cogs, 0)}</Td>
             <GpCell value={tot.grossProfit} />
-            <MarginCell value={totMargin} />
+            <MarginCell value={share(tot.grossProfit, tot.revenue)} />
           </tr>
         </tfoot>
       </table>
@@ -1688,6 +1876,8 @@ function SkuTable({ data }) {
               <Th right>Revenue</Th>
               <Th right>Bank Recv.</Th>
               <Th right>Fees</Th>
+              <Th right title={NET_BANK_NOTE}>Refunds</Th>
+              <Th right title={NET_BANK_NOTE}>Net Bank</Th>
               <Th right>COGS / Unit</Th>
               <Th right>Ret. %</Th>
               <Th right>Gross Profit</Th>
@@ -1708,6 +1898,8 @@ function SkuTable({ data }) {
                 <Td right>₹{fmt(r.revenue, 0)}</Td>
                 <Td right>₹{fmt(r.bankReceived, 0)}</Td>
                 <Td right color="text-amber-700">₹{fmt(r.fkTotalFees, 0)}</Td>
+                <Td right color="text-secondary">₹{fmt(r.refunds, 0)}</Td>
+                <Td right bold>₹{fmt(r.netBank, 0)}</Td>
                 <Td right color="text-orange-600">{r.hasCogs ? `₹${fmt(r.cogsPerUnit, 0)}` : <span className="text-outline">—</span>}</Td>
                 <Td right color={+r.returnRate > 20 ? 'text-rose-600' : 'text-secondary'}>{pct(r.returnRate)}</Td>
                 <GpCell value={r.grossProfit} />

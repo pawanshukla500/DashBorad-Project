@@ -94,7 +94,7 @@ dashboard presentation.
 - API mutation audit details redact nested credentials, file/image payloads,
   oversized strings, and circular objects while retaining the action, actor,
   response status, and safe business context.
-- Statement, P&L, fee-comparison, and fee-leak report filters accept only a
+- Statement, Profit & Loss, fee-comparison, and fee-leak report filters accept only a
   canonical marketplace token and valid `YYYY-MM` month where applicable.
   Their SQL bindings are parameterized; a marketplace-scoped statement never
   mixes in Flipkart-only adjustment tables or another marketplace's rate card.
@@ -171,6 +171,6 @@ dashboard presentation.
   large import; it performs PostgreSQL maintenance and is not a substitute for
   checking the actual execution plan of a slow query.
 - Before a major data-volume increase, capture `EXPLAIN (ANALYZE, BUFFERS)` for
-  the Dashboard, Payment Check, Statement, and SKU Profitability queries on a
+  the Dashboard, Payment Check, Statement, and Profit & Loss queries on a
   safe production-like copy. Add an index only when that evidence shows a
   specific scan or join bottleneck.

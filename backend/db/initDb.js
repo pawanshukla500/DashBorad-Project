@@ -12,6 +12,7 @@ import { amazonReportingRollupUnifiedSelect, ensureAmazonSettlementReportingRoll
 import { myntraInvoicesUnifiedSelect } from '../services/myntraSettlementReportingRollups.js';
 import { meeshoSettlementUnifiedSelect } from '../services/meeshoSettlementReportingRollups.js';
 import { ensureOrderSettlementTotals } from '../services/orderSettlementTotals.js';
+import { NET_CASH_SQL } from '../services/settlementSql.js';
 import { AMAZON_SALE_ORDER_SHIPMENTS_DDL } from '../services/amazonSaleOrderShipments.js';
 import { MYNTRA_SYNTHESIZED_RETURN_REASONS } from '../services/myntraSettlementReportingRollups.js';
 import { featureUnavailable, setFeatureReadiness } from '../services/featureReadiness.js';
@@ -4013,11 +4014,10 @@ SELECT
   s.tcs,
   s.tds,
   s.gst_on_mp_fees,
-  -- Same definition as Profit Analysis' gross profit: (bank received -
-  -- refunds) - COGS. Bank received is already net of marketplace fees; the
-  -- previous formula added the invoice amount on top of it (revenue counted
-  -- twice) and subtracted every fee again.
-  COALESCE(s.net_bank, 0) - COALESCE(s.refund_amount, 0) - COALESCE(vsm.cogs, sm_all.cogs, sm_mp.cogs, 0) * COALESCE(o.qty, 1) AS net_profit,
+  -- Same definition as Profit & Loss gross profit: Net Bank Receipt
+  -- (NET_CASH_SQL: refunds deducted for Myntra only) - COGS. Bank received is
+  -- already net of marketplace fees, so fees are not subtracted again.
+  ${NET_CASH_SQL} - COALESCE(vsm.cogs, sm_all.cogs, sm_mp.cogs, 0) * COALESCE(o.qty, 1) AS net_profit,
   o.uploaded_at
 FROM orders o
 LEFT JOIN order_returns ret ON ret.order_item_id = o.order_item_id

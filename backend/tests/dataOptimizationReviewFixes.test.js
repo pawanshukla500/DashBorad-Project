@@ -252,8 +252,10 @@ describe('locking and ordering of concurrent writers', () => {
 });
 
 describe('reports and maintenance', () => {
-  it('does not cache partial month-pl reports and prefers the same marketplace null-safely', () => {
-    expect(source('routes/data.js')).toContain('if (warnings.length) res.locals.reportCacheSkip = true;');
+  it('does not cache a profit report without its charges settings and prefers the same marketplace null-safely', () => {
+    const data = source('routes/data.js');
+    const profit = data.slice(data.indexOf("router.get('/profit-analysis'"), data.indexOf("router.get('/profit-analysis/unmerged-skus'"));
+    expect(profit).toContain('res.locals.reportCacheSkip = true;');
     expect(source('services/reportCache.js')).toContain('!res.locals?.reportCacheSkip');
     expect(source('routes/data.js')).toContain('ORDER BY (matched.marketplace IS NOT DISTINCT FROM ret.marketplace) DESC');
     expect(source('routes/reconcile.js')).toContain('const { sellerAcc } = marketplaceScope(req.query);');

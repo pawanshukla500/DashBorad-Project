@@ -92,55 +92,101 @@ export function buildSettlementExport(orders, filters) {
   return { filename, sheets: [{ sheetName: 'Reconciliation', headers, rows, colWidths }] };
 }
 
-export function buildProfitLossExport(plData) {
-  const filename = `Flipkart_ProfitLoss_${today()}`;
-  const { summary = {}, fees = {}, trend = [], byCategory = [] } = plData || {};
+// The 10 settlement fee components of GET /profit-analysis summary.fees,
+// keyed by their charges_config key (Admin › Charges can hide each one).
+export const PROFIT_FEE_COMPONENTS = [
+  { chargeKey: 'commission',       feeKey: 'commission',      label: 'Commission' },
+  { chargeKey: 'fixed_fee',        feeKey: 'fixedFee',        label: 'Fixed Fee' },
+  { chargeKey: 'collection_fee',   feeKey: 'collectionFee',   label: 'Collection Fee' },
+  { chargeKey: 'pick_pack_fee',    feeKey: 'pickPack',        label: 'Pick & Pack' },
+  { chargeKey: 'shipping_fee',     feeKey: 'shipping',        label: 'Shipping' },
+  { chargeKey: 'reverse_shipping', feeKey: 'reverseShipping', label: 'Reverse Shipping' },
+  { chargeKey: 'franchise_fee',    feeKey: 'franchiseFee',    label: 'Franchise Fee' },
+  { chargeKey: 'tcs',              feeKey: 'tcs',             label: 'TCS' },
+  { chargeKey: 'tds',              feeKey: 'tds',             label: 'TDS' },
+  { chargeKey: 'gst_on_mp_fees',   feeKey: 'gstOnFees',       label: 'GST on Fees' },
+];
 
-  // Sheet 1 – Summary KPIs
-  const summaryHeaders = ['Metric', 'Value'];
+export const CUSTOM_CHARGE_TYPE_LABELS = {
+  per_order: 'Custom charges (per order)',
+  pct_revenue: 'Custom charges (% of revenue)',
+  fixed_monthly: 'Custom charges (fixed monthly)',
+  flat: 'Custom charges (flat)',
+};
+
+export function buildProfitAnalysisExport(data) {
+  const filename = `Profit_Analysis_${today()}`;
+  const { summary = {}, trend = [], byCategory = [] } = data || {};
+  const fees = summary.fees || {};
+  const adjustment = summary.chargesAdjustment || {};
+  const hiddenKeys = new Set((adjustment.hiddenFees || []).map(fee => fee.key));
+
+  // Sheet 1 – Summary KPIs (settlement figures, then the charges adjustment)
   const summaryRows = [
-    ['Gross Revenue (₹)',       num(summary.grossRevenue)],
-    ['Bank Received (₹)',       num(summary.bankReceived)],
-    ['Marketplace Deductions (₹)', num(summary.totalDeductions)],
-    ['Refund Debited (₹)',      num(summary.refundDebited)],
-    ['Net Bank Receipt (₹)',    num(summary.netBank)],
-    ['Unsettled Amount (₹)',    num(summary.unsettledAmount)],
-    ['Unsettled Orders',        summary.unsettledCount || 0],
-    ['Total Orders',            summary.totalOrders || 0],
-    ['Total Returns',           summary.returnCount || 0],
-    ['Return Rate (%)',         (summary.returnRate || 0).toFixed(1)],
-    ['Net Margin (%)',          (summary.marginPct || 0).toFixed(1)],
+    ['Total Orders',                 summary.totalOrders || 0],
+    ['Gross Revenue (₹)',            num(summary.grossRevenue)],
+    ['Bank Received (₹)',            num(summary.bankReceived)],
+    ['Refund Debited (₹)',           num(summary.totalRefunds)],
+    ['Net Bank Receipt (₹)',         num(summary.netBank)],
+    ['Net Bank basis',               'Bank received less Myntra refunds; Flipkart and Amazon refunds are already netted in bank received'],
+    ['Net Margin (%)',               num(summary.netMarginPct)],
+    ['Marketplace Fees (₹)',         num(summary.fkTotalFees)],
+    ['Total COGS (₹)',               num(summary.totalCogs)],
+    ['Gross Profit (₹)',             num(summary.grossProfit)],
+    ['Profit Margin (%)',            num(summary.profitMarginPct)],
+    ['Returns',                      summary.returnCount || 0],
+    ['Return Rate (%)',              num(summary.returnRate)],
+  ];
+  if (adjustment.available === false) {
+    summaryRows.push(['Charges settings', 'Unavailable: figures are not charges-adjusted']);
+  } else if (adjustment.applied) {
+    summaryRows.push(
+      ['Hidden fee types',             (adjustment.hiddenFees || []).length],
+      ['Hidden fees added back (₹)',   num(adjustment.hiddenAmount)],
+      ['Custom charges deducted (₹)',  num(adjustment.customAmount)],
+      ['Adjusted Marketplace Fees (₹)', num(adjustment.feeTotal)],
+      ['Adjusted Net Bank Receipt (₹)', num(adjustment.netBank)],
+      ['Adjusted Net Margin (%)',      num(adjustment.netMarginPct)],
+      ['Adjusted Gross Profit (₹)',    num(adjustment.grossProfit)],
+      ['Adjusted Profit Margin (%)',   num(adjustment.profitMarginPct)],
+    );
+  }
+
+  // Sheet 2 – Fee Breakdown (settlement components, then custom charges)
+  const feeRows = [
+    ...PROFIT_FEE_COMPONENTS.map(({ chargeKey, feeKey, label }) => [
+      label, num(fees[feeKey] || 0), hiddenKeys.has(chargeKey) ? 'Hidden in Charges settings' : 'Included',
+    ]),
+    ...(adjustment.customByType || []).map(entry => [
+      CUSTOM_CHARGE_TYPE_LABELS[entry.customType] || CUSTOM_CHARGE_TYPE_LABELS.flat, num(entry.amount), 'Custom charge',
+    ]),
   ];
 
-  // Sheet 2 – Fee Breakdown
-  const feeHeaders = ['Fee Type', 'Amount (₹)'];
-  const feeRows = Object.entries(fees).map(([k, v]) => [k, num(v)]);
-
   // Sheet 3 – Category P&L
-  const catHeaders = ['Category', 'Orders', 'Returns', 'Return Rate (%)',
-                       'Gross Revenue (₹)', 'Bank Received (₹)', 'Deductions (₹)',
-                       'Refund Debited (₹)', 'Net Bank (₹)', 'Margin (%)'];
+  const catHeaders = ['Category', 'Orders', 'Returns', 'Return Rate (%)', 'Revenue (₹)',
+                      'Bank Received (₹)', 'Fees (₹)', 'Refunds (₹)', 'Net Bank (₹)',
+                      'COGS (₹)', 'Gross Profit (₹)'];
   const catRows = byCategory.map(c => [
-    c.category, c.orders, c.returns, (c.returnRate || 0).toFixed(1),
-    num(c.grossRevenue), num(c.bankReceived), num(c.deductions),
-    num(c.refundDebited), num(c.netBank), (c.margin || 0).toFixed(1),
+    c.category, num(c.orders), num(c.returns), num(c.returnRate), num(c.revenue),
+    num(c.bankReceived), num(c.fkTotalFees), num(c.refunds), num(c.netBank),
+    num(c.cogs), num(c.grossProfit),
   ]);
 
-  // Sheet 4 – Monthly Trend
-  const trendHeaders = ['Month', 'Gross Revenue (₹)', 'Bank Received (₹)',
-                         'Deductions (₹)', 'Refund Debited (₹)', 'Net Settlement (₹)'];
+  // Sheet 4 – Trend by period
+  const trendHeaders = ['Period', 'Revenue (₹)', 'Bank Received (₹)', 'Fees (₹)',
+                        'Refunds (₹)', 'Net Bank (₹)', 'COGS (₹)', 'Gross Profit (₹)'];
   const trendRows = trend.map(t => [
-    t.month, num(t.grossRevenue), num(t.bankReceived),
-    num(t.deductions), num(t.refundDebited), num(t.netSettlement),
+    t.period, num(t.revenue), num(t.bankReceived), num(t.fkTotalFees),
+    num(t.refunds), num(t.netBank), num(t.cogs), num(t.grossProfit),
   ]);
 
   return {
     filename,
     sheets: [
-      { sheetName: 'Summary',       headers: summaryHeaders, rows: summaryRows,  colWidths: [28, 20] },
-      { sheetName: 'Fee Breakdown',  headers: feeHeaders,     rows: feeRows,      colWidths: [28, 20] },
-      { sheetName: 'Category P&L',   headers: catHeaders,     rows: catRows,      colWidths: [20,8,8,14,18,18,16,18,16,12] },
-      { sheetName: 'Monthly Trend',  headers: trendHeaders,   rows: trendRows,    colWidths: [12,18,18,16,18,20] },
+      { sheetName: 'Summary',       headers: ['Metric', 'Value'],                  rows: summaryRows, colWidths: [30, 24] },
+      { sheetName: 'Fee Breakdown', headers: ['Fee Type', 'Amount (₹)', 'Status'], rows: feeRows,     colWidths: [30, 18, 26] },
+      { sheetName: 'Category P&L',  headers: catHeaders,                           rows: catRows,     colWidths: [22,8,8,14,16,18,14,14,16,14,16] },
+      { sheetName: 'Monthly Trend', headers: trendHeaders,                         rows: trendRows,   colWidths: [12,16,18,14,14,16,14,16] },
     ],
   };
 }

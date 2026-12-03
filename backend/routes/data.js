@@ -5,11 +5,10 @@ import { attachRcFees } from '../services/orderFeeService.js';
 // first threw a ReferenceError (HTTP 500) whenever settled orders existed and
 // the second always reported null expected fees.
 import { calculateFees, getRateCard } from '../services/rateCard.js';
-import { SETT_CTE as SHARED_SETT_CTE } from '../services/settlementSql.js';
+import { NET_CASH_SQL, SETT_CTE as SHARED_SETT_CTE, SETT_FEE_SQL, applyChargesConfig } from '../services/settlementSql.js';
 import { ORDER_SETTLEMENT_TOTALS_TABLE } from '../services/orderSettlementTotals.js';
 import { forEachDbBatch } from '../utils/dbBatch.js';
 import { optionalQueryText, pagination, positiveInt } from '../utils/requestParams.js';
-import { classifyMyntraNod } from '../services/myntraNodClassification.js';
 import { invalidateReportCache, reportCacheMiddleware } from '../services/reportCache.js';
 import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL, masterCategoryScalarSql } from '../services/categorySql.js';
 
@@ -85,7 +84,6 @@ const REPORT_CACHE_PATHS = new Set([
   '/return-types',
   '/top-products',
   '/fee-breakdown',
-  '/profit-loss',
   '/platform/summary',
   '/profit-analysis',
   '/profit-analysis/unmerged-skus',
@@ -96,7 +94,6 @@ const REPORT_CACHE_PATHS = new Set([
   '/settlement/summary',
   '/settlement/trend',
   '/settlement/unsettled-summary',
-  '/settlement/month-pl',
   '/settlement/non-order-detail',
   '/settlement/order-fee-compare',
   '/settlement/monthly-statement',
@@ -191,11 +188,6 @@ const COGS_JOINS = `
 const CANONICAL_CATEGORY_SQL = MASTER_CATEGORY_SQL;
 // The joins CANONICAL_CATEGORY_SQL reads (each matches at most one row).
 const CATEGORY_JOINS = MASTER_CATEGORY_JOINS;
-const SETT_FEE_SQL = `
-            COALESCE(s.commission,0)+COALESCE(s.fixed_fee,0)+COALESCE(s.collection_fee,0)+
-            COALESCE(s.pick_pack_fee,0)+COALESCE(s.shipping_fee,0)+COALESCE(s.reverse_shipping,0)+
-            COALESCE(s.franchise_fee,0)+COALESCE(s.tcs,0)+COALESCE(s.tds,0)+COALESCE(s.gst_on_mp_fees,0)
-`;
 
 function buildDimensionWhere(q, alias = 'o') {
   const { startDate, endDate, groupBy, ...rest } = q || {};
@@ -569,110 +561,6 @@ router.get('/fee-breakdown', async (req, res) => {
   }
 });
 
-// ── GET /api/profit-loss ──────────────────────────────────────────────────────
-router.get('/profit-loss', async (req, res) => {
-  try {
-    const pool = getPool();
-    const { groupBy = 'month', ...q } = req.query;
-    const { where, values } = buildWhere(q, 'o', CANONICAL_CATEGORY_SQL);
-    const period = periodExpr(groupBy, 'o.order_date');
-
-    const [sum, trend, byCat] = await Promise.all([
-      pool.query(`
-        ${SETT_CTE}
-        SELECT
-          COUNT(*) AS "totalOrders",
-          COALESCE(SUM(o.final_invoice_amount),0)                AS "grossRevenue",
-          COALESCE(SUM(COALESCE(s.net_bank,0)),0)                AS "bankReceived",
-          COALESCE(SUM(COALESCE(s.refund_amount,0)),0)           AS "refundDebited",
-          COUNT(ret.order_item_id)                               AS "returnCount",
-          SUM(CASE WHEN s.order_item_id IS NULL AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned') AND o.return_type IS NULL AND ret.order_item_id IS NULL THEN o.final_invoice_amount ELSE 0 END) AS "unsettledAmount",
-          SUM(CASE WHEN s.order_item_id IS NULL AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned') AND o.return_type IS NULL AND ret.order_item_id IS NULL THEN 1 ELSE 0 END)              AS "unsettledCount",
-          COALESCE(SUM(COALESCE(s.commission,0)),0)              AS commission,
-          COALESCE(SUM(COALESCE(s.fixed_fee,0)),0)               AS "fixedFee",
-          COALESCE(SUM(COALESCE(s.collection_fee,0)),0)          AS "collectionFee",
-          COALESCE(SUM(COALESCE(s.pick_pack_fee,0)),0)           AS "pickPackFee",
-          COALESCE(SUM(COALESCE(s.shipping_fee,0)),0)            AS "shippingFee",
-          COALESCE(SUM(COALESCE(s.reverse_shipping,0)),0)        AS "reverseShipping",
-          COALESCE(SUM(COALESCE(s.franchise_fee,0)),0)           AS "franchiseFee",
-          COALESCE(SUM(COALESCE(s.tcs,0)),0)                     AS tcs,
-          COALESCE(SUM(COALESCE(s.tds,0)),0)                     AS tds,
-          COALESCE(SUM(COALESCE(s.gst_on_mp_fees,0)),0)          AS "gstOnMpFees"
-        FROM orders o
-        LEFT JOIN sett s      ON s.order_item_id = o.order_item_id
-        LEFT JOIN order_returns ret ON ret.order_item_id = o.order_item_id
-        ${COGS_JOINS}
-        WHERE 1=1 ${where}
-      `, values),
-      pool.query(`
-        ${SETT_CTE}
-        SELECT
-          ${period} AS period,
-          COALESCE(SUM(o.final_invoice_amount),0)                AS revenue,
-          COALESCE(SUM(COALESCE(s.net_bank,0)),0)                AS "bankReceived",
-          COALESCE(SUM(COALESCE(s.refund_amount,0)),0)           AS refunds,
-          COALESCE(SUM(COALESCE(s.net_bank,0))-SUM(COALESCE(s.refund_amount,0)),0) AS net
-        FROM orders o
-        LEFT JOIN sett s ON s.order_item_id = o.order_item_id
-        ${COGS_JOINS}
-        WHERE 1=1 ${where}
-        GROUP BY ${period}
-        ORDER BY period
-      `, values),
-      pool.query(`
-        ${SETT_CTE}
-        SELECT
-          ${CANONICAL_CATEGORY_SQL} AS category,
-          COUNT(*) AS orders,
-          COALESCE(SUM(o.final_invoice_amount),0)                AS revenue,
-          COALESCE(SUM(COALESCE(s.net_bank,0)),0)                AS "bankReceived",
-          COALESCE(SUM(COALESCE(s.refund_amount,0)),0)           AS refunds,
-          COALESCE(SUM(COALESCE(s.commission,0)+COALESCE(s.fixed_fee,0)+COALESCE(s.collection_fee,0)+
-            COALESCE(s.pick_pack_fee,0)+COALESCE(s.shipping_fee,0)+COALESCE(s.reverse_shipping,0)+
-            COALESCE(s.tcs,0)+COALESCE(s.tds,0)+COALESCE(s.gst_on_mp_fees,0)),0) AS deductions,
-          COUNT(ret.order_item_id) AS returns
-        FROM orders o
-        LEFT JOIN sett s      ON s.order_item_id = o.order_item_id
-        LEFT JOIN order_returns ret ON ret.order_item_id = o.order_item_id
-        ${COGS_JOINS}
-        WHERE 1=1 ${where}
-        GROUP BY ${CANONICAL_CATEGORY_SQL}
-        ORDER BY revenue DESC
-      `, values),
-    ]);
-
-    const d = sum.rows[0];
-    const netBank = +d.bankReceived - +d.refundDebited;
-    const totalDeductions = +d.commission + +d.fixedFee + +d.collectionFee + +d.pickPackFee +
-      +d.shippingFee + +d.reverseShipping + +d.franchiseFee + +d.tcs + +d.tds + +d.gstOnMpFees;
-
-    res.json({
-      summary: {
-        grossRevenue: +d.grossRevenue, bankReceived: +d.bankReceived, totalDeductions,
-        refundDebited: +d.refundDebited, netBank, unsettledAmount: +d.unsettledAmount,
-        unsettledCount: +d.unsettledCount, returnCount: +d.returnCount, totalOrders: +d.totalOrders,
-        returnRate:  d.totalOrders > 0 ? (+d.returnCount / +d.totalOrders) * 100 : 0,
-        marginPct:   d.grossRevenue > 0 ? (netBank / +d.grossRevenue) * 100 : 0,
-      },
-      fees: {
-        commission: +d.commission, fixedFee: +d.fixedFee, collectionFee: +d.collectionFee,
-        pickPackFee: +d.pickPackFee, shippingFee: +d.shippingFee, reverseShipping: +d.reverseShipping,
-        tcs: +d.tcs, tds: +d.tds, gstOnMpFees: +d.gstOnMpFees, franchiseFee: +d.franchiseFee,
-      },
-      trend: trend.rows,
-      byCategory: byCat.rows.map(c => ({
-        ...c,
-        net:        +c.bankReceived - +c.refunds,
-        returnRate: c.orders > 0 ? (+c.returns / +c.orders) * 100 : 0,
-        margin:     c.revenue > 0 ? ((+c.bankReceived - +c.refunds) / +c.revenue) * 100 : 0,
-      })),
-    });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
-  }
-});
-
 // GET /api/platform/summary
 // One command-center payload for reconciliation readiness, payment gaps, returns, COGS
 // coverage, marketplace performance, and sampled rate-card variance checks.
@@ -690,6 +578,7 @@ router.get('/platform/summary', async (req, res) => {
           COALESCE(SUM(o.final_invoice_amount),0) AS "grossRevenue",
           COALESCE(SUM(COALESCE(s.net_bank,0)),0) AS "bankReceived",
           COALESCE(SUM(COALESCE(s.refund_amount,0)),0) AS "totalRefunds",
+          COALESCE(SUM(${NET_CASH_SQL}),0) AS "netBank",
           COALESCE(SUM(${COGS_TOTAL_SQL}),0) AS "totalCogs",
           COALESCE(SUM(${SETT_FEE_SQL}),0) AS "totalFees",
           COUNT(DISTINCT ret.order_item_id) AS "returnCount",
@@ -709,6 +598,7 @@ router.get('/platform/summary', async (req, res) => {
           COALESCE(SUM(o.final_invoice_amount),0) AS revenue,
           COALESCE(SUM(COALESCE(s.net_bank,0)),0) AS "bankReceived",
           COALESCE(SUM(COALESCE(s.refund_amount,0)),0) AS refunds,
+          COALESCE(SUM(${NET_CASH_SQL}),0) AS "netBank",
           COALESCE(SUM(${COGS_TOTAL_SQL}),0) AS cogs,
           COALESCE(SUM(${SETT_FEE_SQL}),0) AS fees,
           COUNT(DISTINCT ret.order_item_id) AS returns,
@@ -888,11 +778,11 @@ router.get('/platform/summary', async (req, res) => {
     const totalRefunds = asNum(d.totalRefunds);
     const totalCogs = asNum(d.totalCogs);
     const grossRevenue = asNum(d.grossRevenue);
-    const netBank = round2(bankReceived - totalRefunds);
+    const netBank = round2(d.netBank);
     const grossProfit = round2(netBank - totalCogs);
 
     const marketplace = marketplaceRes.rows.map(row => {
-      const net = asNum(row.bankReceived) - asNum(row.refunds);
+      const net = asNum(row.netBank);
       const profit = net - asNum(row.cogs);
       return {
         ...row,
@@ -1032,9 +922,11 @@ router.get('/platform/summary', async (req, res) => {
 });
 
 // ── GET /api/profit-analysis ──────────────────────────────────────────────────
-// Full profit view: Revenue – FK-actual fees – COGS = Gross Profit
-// Includes RC-calculated expected fees for comparison.
-// Groups: overall summary + by category + by month + by SKU (top 20) + by account (Myntra brands)
+// The only Profit & Loss report (/profit-loss redirects here in the UI).
+// Every grouping uses the same money: Net Bank Receipt = SUM(NET_CASH_SQL),
+// Gross Profit = Net Bank − COGS, fees = SETT_FEE_SQL (10 components).
+// Groups: summary, trend, category, top listing SKUs, VB EXPORT SKUs,
+// seller account, zone; summary.chargesAdjustment applies charges_config.
 router.get('/profit-analysis', async (req, res) => {
   try {
     const pool = getPool();
@@ -1048,7 +940,7 @@ router.get('/profit-analysis', async (req, res) => {
       acctWhere = ` AND COALESCE(o.seller_account,'default') = $${values.push(sellerAccount)}`;
     }
 
-    const [sumRes, trendRes, catRes, skuRes, accountRes, zoneRes, vbSkuRes, unmergedRes] = await Promise.all([
+    const [sumRes, trendRes, catRes, skuRes, accountRes, zoneRes, vbSkuRes, unmergedRes, chargesRes] = await Promise.all([
 
       // ── Overall summary ──────────────────────────────────────────────────────
       pool.query(`
@@ -1058,7 +950,10 @@ router.get('/profit-analysis', async (req, res) => {
           COALESCE(SUM(o.final_invoice_amount),0)                AS "grossRevenue",
           COALESCE(SUM(COALESCE(s.net_bank,0)),0)                AS "bankReceived",
           COALESCE(SUM(COALESCE(s.refund_amount,0)),0)           AS "totalRefunds",
+          COALESCE(SUM(${NET_CASH_SQL}),0)                       AS "netBank",
           COALESCE(SUM(${COGS_TOTAL_SQL}), 0) AS "totalCogs",
+          COALESCE(SUM(${SETT_FEE_SQL}),0)                       AS "fkTotalFees",
+          COALESCE(SUM(COALESCE(s.franchise_fee,0)),0)           AS "fkFranchiseFee",
           -- FK-actual fees from settlement
           COALESCE(SUM(COALESCE(s.commission,0)),0)              AS "fkCommission",
           COALESCE(SUM(COALESCE(s.fixed_fee,0)),0)               AS "fkFixedFee",
@@ -1087,12 +982,9 @@ router.get('/profit-analysis', async (req, res) => {
           COALESCE(SUM(o.final_invoice_amount),0)               AS revenue,
           COALESCE(SUM(COALESCE(s.net_bank,0)),0)               AS "bankReceived",
           COALESCE(SUM(COALESCE(s.refund_amount,0)),0)          AS refunds,
+          COALESCE(SUM(${NET_CASH_SQL}),0)                      AS "netBank",
           COALESCE(SUM(${COGS_TOTAL_SQL}), 0) AS cogs,
-          COALESCE(SUM(
-            COALESCE(s.commission,0)+COALESCE(s.fixed_fee,0)+COALESCE(s.collection_fee,0)+
-            COALESCE(s.pick_pack_fee,0)+COALESCE(s.shipping_fee,0)+COALESCE(s.reverse_shipping,0)+
-            COALESCE(s.tcs,0)+COALESCE(s.tds,0)+COALESCE(s.gst_on_mp_fees,0)
-          ),0)                                                   AS "fkTotalFees"
+          COALESCE(SUM(${SETT_FEE_SQL}),0)                      AS "fkTotalFees"
         FROM orders o
         LEFT JOIN sett s        ON s.order_item_id  = o.order_item_id
         ${COGS_JOINS}
@@ -1110,15 +1002,12 @@ router.get('/profit-analysis', async (req, res) => {
           COALESCE(SUM(o.final_invoice_amount),0)              AS revenue,
           COALESCE(SUM(COALESCE(s.net_bank,0)),0)              AS "bankReceived",
           COALESCE(SUM(COALESCE(s.refund_amount,0)),0)         AS refunds,
+          COALESCE(SUM(${NET_CASH_SQL}),0)                     AS "netBank",
           COALESCE(SUM(${COGS_TOTAL_SQL}), 0) AS cogs,
           COALESCE(SUM(COALESCE(s.commission,0)),0)            AS commission,
           COALESCE(SUM(COALESCE(s.fixed_fee,0)),0)             AS "fixedFee",
           COALESCE(SUM(COALESCE(s.collection_fee,0)),0)        AS "collectionFee",
-          COALESCE(SUM(
-            COALESCE(s.commission,0)+COALESCE(s.fixed_fee,0)+COALESCE(s.collection_fee,0)+
-            COALESCE(s.pick_pack_fee,0)+COALESCE(s.shipping_fee,0)+COALESCE(s.reverse_shipping,0)+
-            COALESCE(s.tcs,0)+COALESCE(s.tds,0)+COALESCE(s.gst_on_mp_fees,0)
-          ),0)                                                 AS "fkTotalFees",
+          COALESCE(SUM(${SETT_FEE_SQL}),0)                     AS "fkTotalFees",
           COUNT(ret.order_item_id)                             AS returns
         FROM orders o
         LEFT JOIN sett s        ON s.order_item_id  = o.order_item_id
@@ -1140,12 +1029,10 @@ router.get('/profit-analysis', async (req, res) => {
           SUM(COALESCE(o.qty,1))                               AS units,
           COALESCE(SUM(o.final_invoice_amount),0)              AS revenue,
           COALESCE(SUM(COALESCE(s.net_bank,0)),0)              AS "bankReceived",
+          COALESCE(SUM(COALESCE(s.refund_amount,0)),0)         AS refunds,
+          COALESCE(SUM(${NET_CASH_SQL}),0)                     AS "netBank",
           COALESCE(SUM(${COGS_TOTAL_SQL}), 0) AS cogs,
-          COALESCE(SUM(
-            COALESCE(s.commission,0)+COALESCE(s.fixed_fee,0)+COALESCE(s.collection_fee,0)+
-            COALESCE(s.pick_pack_fee,0)+COALESCE(s.shipping_fee,0)+COALESCE(s.reverse_shipping,0)+
-            COALESCE(s.tcs,0)+COALESCE(s.tds,0)+COALESCE(s.gst_on_mp_fees,0)
-          ),0)                                                  AS "fkTotalFees",
+          COALESCE(SUM(${SETT_FEE_SQL}),0)                     AS "fkTotalFees",
           COUNT(ret.order_item_id)                              AS returns
         FROM orders o
         LEFT JOIN sett s        ON s.order_item_id  = o.order_item_id
@@ -1166,12 +1053,9 @@ router.get('/profit-analysis', async (req, res) => {
           COALESCE(SUM(o.final_invoice_amount),0)              AS revenue,
           COALESCE(SUM(COALESCE(s.net_bank,0)),0)              AS "bankReceived",
           COALESCE(SUM(COALESCE(s.refund_amount,0)),0)         AS refunds,
+          COALESCE(SUM(${NET_CASH_SQL}),0)                     AS "netBank",
           COALESCE(SUM(${COGS_TOTAL_SQL}), 0) AS cogs,
-          COALESCE(SUM(
-            COALESCE(s.commission,0)+COALESCE(s.fixed_fee,0)+COALESCE(s.collection_fee,0)+
-            COALESCE(s.pick_pack_fee,0)+COALESCE(s.shipping_fee,0)+COALESCE(s.reverse_shipping,0)+
-            COALESCE(s.tcs,0)+COALESCE(s.tds,0)+COALESCE(s.gst_on_mp_fees,0)
-          ),0)                                                 AS "fkTotalFees",
+          COALESCE(SUM(${SETT_FEE_SQL}),0)                     AS "fkTotalFees",
           COUNT(ret.order_item_id)                             AS returns
         FROM orders o
         LEFT JOIN sett s        ON s.order_item_id  = o.order_item_id
@@ -1191,12 +1075,9 @@ router.get('/profit-analysis', async (req, res) => {
           COALESCE(SUM(o.final_invoice_amount),0)              AS revenue,
           COALESCE(SUM(COALESCE(s.net_bank,0)),0)              AS "bankReceived",
           COALESCE(SUM(COALESCE(s.refund_amount,0)),0)         AS refunds,
+          COALESCE(SUM(${NET_CASH_SQL}),0)                     AS "netBank",
           COALESCE(SUM(${COGS_TOTAL_SQL}), 0) AS cogs,
-          COALESCE(SUM(
-            COALESCE(s.commission,0)+COALESCE(s.fixed_fee,0)+COALESCE(s.collection_fee,0)+
-            COALESCE(s.pick_pack_fee,0)+COALESCE(s.shipping_fee,0)+COALESCE(s.reverse_shipping,0)+
-            COALESCE(s.tcs,0)+COALESCE(s.tds,0)+COALESCE(s.gst_on_mp_fees,0)
-          ),0)                                                 AS "fkTotalFees",
+          COALESCE(SUM(${SETT_FEE_SQL}),0)                     AS "fkTotalFees",
           COUNT(ret.order_item_id)                             AS returns
         FROM orders o
         LEFT JOIN sett s        ON s.order_item_id  = o.order_item_id
@@ -1218,6 +1099,8 @@ router.get('/profit-analysis', async (req, res) => {
           SUM(COALESCE(o.qty,1))                                AS units,
           COALESCE(SUM(o.final_invoice_amount),0)               AS revenue,
           COALESCE(SUM(COALESCE(s.net_bank,0)),0)               AS "bankReceived",
+          COALESCE(SUM(COALESCE(s.refund_amount,0)),0)          AS refunds,
+          COALESCE(SUM(${NET_CASH_SQL}),0)                      AS "netBank",
           COALESCE(SUM(${COGS_TOTAL_SQL}), 0)                   AS cogs,
           COALESCE(SUM(${SETT_FEE_SQL}),0)                      AS "fkTotalFees",
           COUNT(ret.order_item_id)                              AS returns,
@@ -1251,82 +1134,86 @@ router.get('/profit-analysis', async (req, res) => {
           -- marketplaces counted each of its orders and rupees twice.
           AND (o.vb_export_sku IS NULL OR NOT EXISTS (SELECT 1 FROM sku_master sm WHERE sm.listing_sku = o.sku))
       `, values),
+
+      // ── Admin charges settings (a failed read never fails the report) ────────
+      pool.query('SELECT key, label, source, enabled, custom_type, custom_value FROM charges_config ORDER BY sort_order, id')
+        .catch(err => ({ rows: null, error: err })),
     ]);
+
+    // One profit rule for every grouping: Net Bank Receipt (NET_CASH_SQL) − COGS.
+    // bankReceived stays the raw settled amount and is never overwritten.
+    const withProfit = (r) => {
+      const netBank = round2(r.netBank);
+      const grossProfit = round2(netBank - asNum(r.cogs));
+      return {
+        ...r,
+        bankReceived: asNum(r.bankReceived),
+        refunds: asNum(r.refunds),
+        netBank,
+        grossProfit,
+        profitMarginPct: pct(grossProfit, r.revenue),
+        returnRate: asNum(r.orders) > 0 ? +((asNum(r.returns) / asNum(r.orders)) * 100).toFixed(1) : 0,
+      };
+    };
 
     // Build summary
     const d = sumRes.rows[0];
-    const bankReceived   = +d.bankReceived;
-    const totalRefunds   = +d.totalRefunds;
-    const totalCogs      = +d.totalCogs;
-    const fkTotalFees    = +d.fkCommission + +d.fkFixedFee + +d.fkCollectionFee +
-                           +d.fkPickPack + +d.fkShipping + +d.fkReverseShipping +
-                           +d.fkTcs + +d.fkTds + +d.fkGstOnFees;
-    const netBank        = +(bankReceived - totalRefunds).toFixed(2);
-    const grossProfit    = +(netBank - totalCogs).toFixed(2);
-    const grossRevenue   = +d.grossRevenue;
-    const profitMarginPct= grossRevenue > 0 ? +((grossProfit / grossRevenue) * 100).toFixed(2) : 0;
+    const bankReceived   = asNum(d.bankReceived);
+    const totalRefunds   = asNum(d.totalRefunds);
+    const totalCogs      = asNum(d.totalCogs);
+    const fkTotalFees    = round2(d.fkTotalFees);
+    const netBank        = round2(d.netBank);
+    const grossProfit    = round2(netBank - totalCogs);
+    const grossRevenue   = asNum(d.grossRevenue);
+    const totalOrders    = asNum(d.totalOrders);
+    const profitMarginPct= pct(grossProfit, grossRevenue);
+    const fees = {
+      commission:  +d.fkCommission, fixedFee:   +d.fkFixedFee,
+      collectionFee: +d.fkCollectionFee, pickPack: +d.fkPickPack,
+      shipping: +d.fkShipping, reverseShipping: +d.fkReverseShipping,
+      franchiseFee: +d.fkFranchiseFee,
+      tcs: +d.fkTcs, tds: +d.fkTds, gstOnFees: +d.fkGstOnFees,
+    };
 
-    // Enrich trend
-    const trend = trendRes.rows.map(r => {
-      const net = +r.bankReceived - +r.refunds;
-      const gp  = +(net - +r.cogs).toFixed(2);
-      return { ...r, netBank: +net.toFixed(2), grossProfit: gp, profitMarginPct: +r.revenue > 0 ? +((gp / +r.revenue) * 100).toFixed(2) : 0 };
-    });
+    const chargeRows = chargesRes.rows;
+    if (!chargeRows) {
+      console.warn('[profit-analysis] charges_config unavailable:', chargesRes.error?.message);
+      // Do not cache a report that could not apply the charges settings.
+      res.locals.reportCacheSkip = true;
+    }
+    const chargesAdjustment = chargeRows
+      ? applyChargesConfig({ totalOrders, grossRevenue, netBank, totalCogs, fkTotalFees, fees }, chargeRows)
+      : { applied: false, available: false };
 
-    // Enrich category
-    const byCategory = catRes.rows.map(r => {
-      const net = +r.bankReceived - +r.refunds;
-      const gp  = +(net - +r.cogs).toFixed(2);
-      return { ...r, netBank: +net.toFixed(2), grossProfit: gp, returnRate: +r.orders > 0 ? +((+r.returns/+r.orders)*100).toFixed(1) : 0 };
-    });
+    const trend = trendRes.rows.map(withProfit);
+    const byCategory = catRes.rows.map(withProfit);
+    const byAccount = accountRes.rows.map(withProfit);
+    const byZone = zoneRes.rows.map(withProfit);
 
-    // Enrich SKUs
     const bySkuTop = skuRes.rows.map(r => {
-      const net     = +r.bankReceived;
-      const gp      = +(net - +r.cogs).toFixed(2);
-      const gpPerUnit = +r.units > 0 ? +(gp / +r.units).toFixed(2) : 0;
-      const cogsPerUnit = +r.units > 0 ? +(+r.cogs / +r.units).toFixed(2) : 0;
-      return { ...r, netBank: net, grossProfit: gp, gpPerUnit, cogsPerUnit,
-        returnRate: +r.orders > 0 ? +((+r.returns/+r.orders)*100).toFixed(1) : 0,
-        hasCogs: +r.cogs > 0 };
-    });
-
-    // Enrich by account
-    const byAccount = accountRes.rows.map(r => {
-      const net = +r.bankReceived - +r.refunds;
-      const gp  = +(net - +r.cogs).toFixed(2);
-      return { ...r, netBank: +net.toFixed(2), grossProfit: gp, returnRate: +r.orders > 0 ? +((+r.returns/+r.orders)*100).toFixed(1) : 0 };
-    });
-
-    // Enrich by zone
-    const byZone = zoneRes.rows.map(r => {
-      const net = +r.bankReceived - +r.refunds;
-      const gp  = +(net - +r.cogs).toFixed(2);
-      return { ...r, netBank: +net.toFixed(2), grossProfit: gp, returnRate: +r.orders > 0 ? +((+r.returns/+r.orders)*100).toFixed(1) : 0 };
-    });
-
-    // Enrich by VB EXPORT SKU
-    const byVbSkuTop = (vbSkuRes?.rows || []).map(r => {
-      const net = +r.bankReceived;
-      const gp = +(net - +r.cogs).toFixed(2);
-      const gpPerUnit = +r.units > 0 ? +(gp / +r.units).toFixed(2) : 0;
-      const cogsPerUnit = +r.cogsPerUnit || (+r.units > 0 ? +(+r.cogs / +r.units).toFixed(2) : 0);
-      const marginPct = +r.revenue > 0 ? +((gp / +r.revenue) * 100).toFixed(1) : 0;
-      const returnRate = +r.orders > 0 ? +((+r.returns / +r.orders) * 100).toFixed(1) : 0;
+      const row = withProfit(r);
       return {
-        ...r,
+        ...row,
+        gpPerUnit: +r.units > 0 ? +(row.grossProfit / +r.units).toFixed(2) : 0,
+        cogsPerUnit: +r.units > 0 ? +(+r.cogs / +r.units).toFixed(2) : 0,
+        hasCogs: +r.cogs > 0,
+      };
+    });
+
+    const byVbSkuTop = (vbSkuRes?.rows || []).map(r => {
+      const row = withProfit(r);
+      return {
+        ...row,
         orders: +r.orders,
         units: +r.units,
         revenue: +r.revenue,
-        bankReceived: net,
+        bankReceived: +r.bankReceived,
         cogs: +r.cogs,
         fkTotalFees: +r.fkTotalFees,
         returns: +r.returns,
-        grossProfit: gp,
-        gpPerUnit,
-        cogsPerUnit,
-        marginPct,
-        returnRate,
+        gpPerUnit: +r.units > 0 ? +(row.grossProfit / +r.units).toFixed(2) : 0,
+        cogsPerUnit: +r.cogsPerUnit || (+r.units > 0 ? +(+r.cogs / +r.units).toFixed(2) : 0),
+        marginPct: +r.revenue > 0 ? +((row.grossProfit / +r.revenue) * 100).toFixed(1) : 0,
         hasCogs: +r.cogs > 0,
         listingCount: +r.listingCount || 1,
         listingSkus: r.listingSkus || [],
@@ -1344,18 +1231,15 @@ router.get('/profit-analysis', async (req, res) => {
 
     res.json({
       summary: {
-        totalOrders: +d.totalOrders, grossRevenue, bankReceived, totalRefunds, netBank,
-        totalCogs, fkTotalFees: +fkTotalFees.toFixed(2),
+        totalOrders, grossRevenue, bankReceived, totalRefunds, netBank,
+        netMarginPct: pct(netBank, grossRevenue),
+        totalCogs, fkTotalFees,
         grossProfit, profitMarginPct,
         returnCount: +d.returnCount,
-        returnRate: +d.totalOrders > 0 ? +((+d.returnCount / +d.totalOrders)*100).toFixed(1) : 0,
+        returnRate: totalOrders > 0 ? +((+d.returnCount / totalOrders)*100).toFixed(1) : 0,
         cogsConfigured,
-        fees: {
-          commission:  +d.fkCommission, fixedFee:   +d.fkFixedFee,
-          collectionFee: +d.fkCollectionFee, pickPack: +d.fkPickPack,
-          shipping: +d.fkShipping, reverseShipping: +d.fkReverseShipping,
-          tcs: +d.fkTcs, tds: +d.fkTds, gstOnFees: +d.fkGstOnFees,
-        },
+        fees,
+        chargesAdjustment,
       },
       trend,
       byCategory,
@@ -2119,407 +2003,6 @@ router.get('/order/:orderItemId', async (req, res) => {
   }
 });
 
-// ── GET /settlement/month-pl ──────────────────────────────────────────────────
-// Month-wise P&L: sale, returns, fees, bank received, cross-month, pending
-// Grouped by order_date month + marketplace
-router.get('/settlement/month-pl', async (req, res) => {
-  try {
-    const pool = getPool();
-    const mpFilter = parseMarketplaceFilter(req.query.marketplace);
-
-    let mpWhereO = '';
-    let mpWhereFk = '';
-    let mpWhereNO = '';
-    const mpVals = [];
-
-    if (mpFilter === 'myntra_vb') {
-      mpWhereO = "AND o.marketplace = 'myntra' AND COALESCE(o.seller_account, 'myntra_vb') = 'myntra_vb'";
-      mpWhereFk = "AND COALESCE(fk.marketplace, o.marketplace) = 'myntra' AND COALESCE(o.seller_account, 'myntra_vb') = 'myntra_vb'";
-      mpWhereNO = "AND marketplace = 'myntra'";
-    } else if (mpFilter === 'myntra_ej') {
-      mpWhereO = "AND o.marketplace = 'myntra' AND o.seller_account = 'myntra_ej'";
-      mpWhereFk = "AND COALESCE(fk.marketplace, o.marketplace) = 'myntra' AND o.seller_account = 'myntra_ej'";
-      mpWhereNO = "AND marketplace = 'myntra'";
-    } else if (mpFilter === 'myntra') {
-      mpWhereO = "AND o.marketplace = 'myntra'";
-      mpWhereFk = "AND COALESCE(fk.marketplace, o.marketplace) = 'myntra'";
-      mpWhereNO = "AND marketplace = 'myntra'";
-    } else if (mpFilter) {
-      mpVals.push(mpFilter);
-      mpWhereO = `AND COALESCE(o.marketplace, 'flipkart') = $${mpVals.length}`;
-      mpWhereFk = `AND COALESCE(fk.marketplace, 'flipkart') = $${mpVals.length}`;
-      mpWhereNO = `AND COALESCE(marketplace, 'flipkart') = $${mpVals.length}`;
-    }
-
-    // ── 1. Main: per order_month (order placed in that month) ──
-    const mainRes = await pool.query(`
-      -- Per-order fees from the compact read model (same rules as before:
-      -- every fee, reverse shipping and SPF on paid rows only) instead of
-      -- re-aggregating all of unified_settlements on every request.
-      WITH order_fees AS (
-        SELECT
-          order_item_id,
-          net_bank,
-          commission,
-          fixed_fee,
-          collection_fee,
-          pick_pack_fee,
-          shipping_fee,
-          settled_reverse_shipping AS reverse_shipping,
-          franchise_fee,
-          tcs,
-          tds,
-          gst_on_mp_fees,
-          settled_protection_fund  AS protection_fund
-        FROM ${ORDER_SETTLEMENT_TOTALS_TABLE}
-      )
-      SELECT
-        TO_CHAR(o.order_date, 'YYYY-MM')          AS month,
-        CASE
-          WHEN o.marketplace = 'myntra' THEN COALESCE(o.seller_account, 'myntra_vb')
-          ELSE COALESCE(o.marketplace, 'Unknown')
-        END                                        AS marketplace,
-        COUNT(DISTINCT o.order_item_id)            AS order_count,
-        COALESCE(SUM(o.final_invoice_amount), 0)   AS sale_amount,
-        COUNT(DISTINCT r.order_item_id)            AS return_count,
-        COALESCE(SUM(CASE WHEN r.order_item_id IS NOT NULL THEN o.final_invoice_amount ELSE 0 END), 0) AS return_amount,
-        COALESCE(SUM(COALESCE(f.commission,0)),      0) AS commission,
-        COALESCE(SUM(COALESCE(f.fixed_fee,0)),       0) AS fixed_fee,
-        COALESCE(SUM(COALESCE(f.collection_fee,0)),  0) AS collection_fee,
-        COALESCE(SUM(COALESCE(f.pick_pack_fee,0)),   0) AS pick_pack_fee,
-        COALESCE(SUM(COALESCE(f.shipping_fee,0)),    0) AS shipping_fee,
-        COALESCE(SUM(COALESCE(f.reverse_shipping,0)),0) AS reverse_shipping,
-        COALESCE(SUM(COALESCE(f.franchise_fee,0)),   0) AS franchise_fee,
-        COALESCE(SUM(COALESCE(f.tcs,0)),             0) AS tcs,
-        COALESCE(SUM(COALESCE(f.tds,0)),             0) AS tds,
-        COALESCE(SUM(COALESCE(f.gst_on_mp_fees,0)),   0) AS gst_on_mp_fees,
-        COALESCE(SUM(COALESCE(f.protection_fund,0)),  0) AS protection_fund,
-        COALESCE(SUM(CASE WHEN f.net_bank > 0 THEN f.net_bank ELSE 0 END), 0) AS bank_received,
-        -- Pending = no entry at all in unified_settlements (f.order_item_id IS NULL)
-        -- Using f.order_item_id IS NULL (not f.net_bank IS NULL) to exclude returned orders
-        -- whose bank_settlement rows are NULL (which would cause SUM to be NULL despite existing)
-        COALESCE(SUM(CASE WHEN f.order_item_id IS NULL THEN o.final_invoice_amount ELSE 0 END), 0) AS pending_amount,
-        COUNT(DISTINCT CASE WHEN f.order_item_id IS NULL THEN o.order_item_id END)                  AS pending_count,
-        COALESCE(SUM(CASE WHEN COALESCE(f.net_bank,0) > 0 THEN o.final_invoice_amount ELSE 0 END), 0) AS settled_invoice_amount
-      FROM orders o
-      LEFT JOIN order_returns r      ON r.order_item_id = o.order_item_id
-      LEFT JOIN order_fees f   ON f.order_item_id = o.order_item_id
-      WHERE o.order_date IS NOT NULL ${mpWhereO}
-      GROUP BY TO_CHAR(o.order_date, 'YYYY-MM'),
-        CASE
-          WHEN o.marketplace = 'myntra' THEN COALESCE(o.seller_account, 'myntra_vb')
-          ELSE COALESCE(o.marketplace, 'Unknown')
-        END
-      ORDER BY month, marketplace
-    `, mpVals);
-
-    // ── 2. Cross-month: money received THIS month for orders placed BEFORE this month ──
-    const crossRes = await pool.query(`
-      SELECT
-        TO_CHAR(fk.payment_date, 'YYYY-MM')            AS payment_month,
-        CASE
-          WHEN COALESCE(fk.marketplace, o.marketplace) = 'myntra' THEN COALESCE(o.seller_account, 'myntra_vb')
-          ELSE COALESCE(fk.marketplace, o.marketplace, 'Unknown')
-        END AS marketplace,
-        COUNT(DISTINCT fk.order_item_id)               AS order_count,
-        SUM(CASE WHEN fk.bank_settlement > 0 THEN fk.bank_settlement ELSE 0 END) AS received
-      FROM unified_settlements fk
-      LEFT JOIN orders o ON o.order_item_id = fk.order_item_id
-      WHERE fk.payment_date IS NOT NULL
-        AND fk.bank_settlement > 0
-        AND o.order_date IS NOT NULL
-        AND TO_CHAR(fk.payment_date, 'YYYY-MM') != TO_CHAR(o.order_date, 'YYYY-MM') ${mpWhereFk}
-      GROUP BY TO_CHAR(fk.payment_date, 'YYYY-MM'),
-        CASE
-          WHEN COALESCE(fk.marketplace, o.marketplace) = 'myntra' THEN COALESCE(o.seller_account, 'myntra_vb')
-          ELSE COALESCE(fk.marketplace, o.marketplace, 'Unknown')
-        END
-      ORDER BY payment_month, marketplace
-    `, mpVals);
-
-    // ── 3. Non-order NEFT charges: storage, ads, google ads, SPF claims — grouped by payment month ──
-    const noOrderSql = (table) => `
-      SELECT TO_CHAR(payment_date,'YYYY-MM')    AS month,
-             COALESCE(marketplace,'flipkart')   AS marketplace,
-             COALESCE(SUM(ABS(settlement_value)),0) AS total
-      FROM ${table}
-      WHERE payment_date IS NOT NULL ${mpWhereNO}
-      GROUP BY 1,2
-    `;
-
-    // SPF claims split: positive = FK pays you (claims approved); negative = FK deducts (loss/recovery)
-    const spfClaimsSql = `
-      SELECT TO_CHAR(payment_date,'YYYY-MM')    AS month,
-             COALESCE(marketplace,'flipkart')   AS marketplace,
-             COALESCE(SUM(CASE WHEN settlement_value > 0 THEN settlement_value   ELSE 0 END), 0) AS total
-      FROM fk_spf_claims
-      WHERE payment_date IS NOT NULL ${mpWhereNO} GROUP BY 1,2
-    `;
-    const spfLossSql = `
-      SELECT TO_CHAR(payment_date,'YYYY-MM')    AS month,
-             COALESCE(marketplace,'flipkart')   AS marketplace,
-             COALESCE(SUM(CASE WHEN settlement_value < 0 THEN ABS(settlement_value) ELSE 0 END), 0) AS total
-      FROM fk_spf_claims
-      WHERE payment_date IS NOT NULL ${mpWhereNO} GROUP BY 1,2
-    `;
-
-    // ── 4. Rate Card Calculated Expected Fees ──
-    // Each rate table is matched once (hash join + DISTINCT ON per settlement
-    // row), the same rule choice as the four correlated subqueries per row it
-    // replaces: that form ran over every positive settlement row in history,
-    // the pattern already measured at 11-14 s per marketplace and rewritten in
-    // reco-statement, and could hit the statement timeout.
-    const rcSql = `
-      WITH base AS MATERIALIZED (
-        SELECT
-          ROW_NUMBER() OVER ()                                           AS row_id,
-          TO_CHAR(o.order_date, 'YYYY-MM')                               AS month,
-          CASE
-            WHEN o.marketplace = 'myntra' THEN COALESCE(o.seller_account, 'myntra_vb')
-            ELSE COALESCE(o.marketplace, 'Unknown')
-          END                                                            AS marketplace,
-          o.order_date,
-          COALESCE(NULLIF(fk.sale_amount, 0), o.final_invoice_amount, 0) AS inv_amt,
-          GREATEST(COALESCE(fk.quantity, o.qty, 1), 1)                   AS qty,
-          COALESCE(NULLIF(fk.sale_amount, 0), o.final_invoice_amount, 0)
-            / GREATEST(COALESCE(fk.quantity, o.qty, 1), 1)               AS unit_price,
-          REGEXP_REPLACE(LOWER(o.category), '^shopsy_', '')              AS norm_cat,
-          COALESCE(o.marketplace, 'flipkart')                            AS mp,
-          COALESCE(o.seller_account, 'default')                          AS sa,
-          o.brand_name
-        FROM unified_settlements fk
-        INNER JOIN orders o ON o.order_item_id = fk.order_item_id
-        WHERE o.order_date IS NOT NULL AND fk.bank_settlement > 0 ${mpWhereO}
-      ),
-      commission AS (
-        SELECT DISTINCT ON (b.row_id) b.row_id, rc.rate * b.inv_amt AS fee
-        FROM base b
-        JOIN rc_commission rc ON LOWER(rc.category) = b.norm_cat AND rc.marketplace = b.mp AND rc.seller_account = b.sa
-        WHERE (rc.brand_name IS NULL OR rc.brand_name = '' OR rc.brand_name = b.brand_name)
-          AND rc.price_min <= b.unit_price AND rc.price_max >= b.unit_price
-          AND (rc.start_date IS NULL OR rc.start_date <= b.order_date)
-          AND (rc.end_date   IS NULL OR rc.end_date   >= b.order_date)
-        ORDER BY b.row_id, (rc.brand_name IS NOT NULL AND rc.brand_name <> '') DESC, rc.start_date DESC NULLS LAST, rc.id DESC
-      ),
-      fixed_fee AS (
-        SELECT DISTINCT ON (b.row_id) b.row_id, rc.rate * b.qty AS fee
-        FROM base b
-        JOIN rc_fixed_fee rc ON LOWER(rc.category) = b.norm_cat AND rc.marketplace = b.mp AND rc.seller_account = b.sa
-        WHERE rc.price_min <= b.unit_price AND rc.price_max >= b.unit_price
-          AND (rc.start_date IS NULL OR rc.start_date <= b.order_date)
-          AND (rc.end_date   IS NULL OR rc.end_date   >= b.order_date)
-        ORDER BY b.row_id, rc.start_date DESC NULLS LAST, rc.id DESC
-      ),
-      collection_fee AS (
-        SELECT DISTINCT ON (b.row_id) b.row_id,
-               CASE WHEN rc.prepaid_type = 'flat' THEN rc.prepaid * b.qty ELSE rc.prepaid * b.inv_amt END AS fee
-        FROM base b
-        JOIN rc_collection_fee rc ON LOWER(rc.category) = b.norm_cat AND rc.marketplace = b.mp AND rc.seller_account = b.sa
-        WHERE rc.price_min <= b.unit_price AND rc.price_max >= b.unit_price
-          AND (rc.start_date IS NULL OR rc.start_date <= b.order_date)
-          AND (rc.end_date   IS NULL OR rc.end_date   >= b.order_date)
-        ORDER BY b.row_id, rc.start_date DESC NULLS LAST, rc.id DESC
-      ),
-      pick_pack AS (
-        SELECT DISTINCT ON (b.row_id) b.row_id, rc.rate * b.qty AS fee
-        FROM base b
-        JOIN rc_pick_pack rc ON LOWER(rc.category) = b.norm_cat AND rc.marketplace = b.mp AND rc.seller_account = b.sa
-        WHERE rc.price_min <= b.unit_price AND rc.price_max >= b.unit_price
-          AND (rc.start_date IS NULL OR rc.start_date <= b.order_date)
-          AND (rc.end_date   IS NULL OR rc.end_date   >= b.order_date)
-        ORDER BY b.row_id, rc.start_date DESC NULLS LAST, rc.id DESC
-      )
-      SELECT b.month, b.marketplace,
-        SUM(COALESCE(c.fee, 0)) AS vb_commission,
-        -- No COALESCE: a month with no matching rule stays NULL ("no RC entry").
-        SUM(f.fee)              AS vb_fixed_fee,
-        SUM(cf.fee)             AS vb_collection_fee,
-        SUM(p.fee)              AS vb_pick_pack_fee
-      FROM base b
-      LEFT JOIN commission     c  ON c.row_id  = b.row_id
-      LEFT JOIN fixed_fee      f  ON f.row_id  = b.row_id
-      LEFT JOIN collection_fee cf ON cf.row_id = b.row_id
-      LEFT JOIN pick_pack      p  ON p.row_id  = b.row_id
-      GROUP BY b.month, b.marketplace
-    `;
-
-    const isMyntraFilter = mpFilter && mpFilter.startsWith('myntra');
-    const myntraNodSql = `
-      SELECT
-        TO_CHAR(payment_date, 'YYYY-MM') AS month,
-        COALESCE(seller_account, 'myntra_vb') AS marketplace,
-        invoice_number,
-        notes,
-        amount_received
-      FROM mp_invoices
-      WHERE marketplace = 'myntra'
-        AND payment_date IS NOT NULL
-        AND (order_type = 'nod' OR notes ILIKE '%nod%' OR invoice_number ILIKE '%nod%')
-        ${mpFilter === 'myntra_vb' ? "AND COALESCE(seller_account, 'myntra_vb') = 'myntra_vb'" : mpFilter === 'myntra_ej' ? "AND seller_account = 'myntra_ej'" : ''}
-    `;
-
-    // A failed section used to be swallowed as an empty result, so a timeout
-    // looked like "no rate card" or "no storage charges". The page still loads,
-    // but each failure is logged and listed in `warnings`.
-    const warnings = [];
-    const section = (label, promise) => promise.catch(error => {
-      console.warn(`[month-pl] ${label} failed:`, error.message);
-      warnings.push(`${label} unavailable: ${error.message}`);
-      return { rows: [] };
-    });
-    const [storRes, adsRes, gadsRes, spfClaimsRes, spfLossRes, rcRes, myntraNodRes] = await Promise.all([
-      section('Storage & recall charges', pool.query(noOrderSql('fk_storage_recall'), mpVals)),
-      section('Ads charges',              pool.query(noOrderSql('fk_ads'),            mpVals)),
-      section('Google Ads charges',       pool.query(noOrderSql('fk_google_ads'),     mpVals)),
-      section('SPF claims',               pool.query(spfClaimsSql,                    mpVals)),
-      section('SPF recoveries',           pool.query(spfLossSql,                      mpVals)),
-      section('Rate-card expected fees',  pool.query(rcSql,                           mpVals)),
-      (!mpFilter || isMyntraFilter) ? section('Myntra non-order deductions', pool.query(myntraNodSql)) : Promise.resolve({ rows: [] }),
-    ]);
-
-    // Build lookup helper: key = "month|marketplace" → numeric total
-    const makeMap = (rows) => {
-      const m = {};
-      for (const r of rows) m[`${r.month}|${r.marketplace}`] = +r.total || 0;
-      return m;
-    };
-    const storMap      = makeMap(storRes.rows);
-    const adsMap       = makeMap(adsRes.rows);
-    const gadsMap      = makeMap(gadsRes.rows);
-    const spfClaimsMap = makeMap(spfClaimsRes.rows);
-    const spfLossMap   = makeMap(spfLossRes.rows);
-
-    // Merge Myntra Non-Order Deductions and Credits
-    if (myntraNodRes && myntraNodRes.rows) {
-      for (const nr of myntraNodRes.rows) {
-        const key = `${nr.month}|${nr.marketplace}`;
-        const val = Number(nr.amount_received || 0);
-        const c = classifyMyntraNod(nr.invoice_number, nr.notes, val);
-        if (val < 0) {
-          // Negative amounts (marketing, MFB, split NOD, service invoices) are non-order deductions
-          adsMap[key] = (adsMap[key] || 0) + Math.abs(val);
-        } else if (val > 0) {
-          // Positive amounts (SPF reimbursements, credit notes, logistics reimbursements) are credits
-          spfClaimsMap[key] = (spfClaimsMap[key] || 0) + val;
-        }
-      }
-    }
-
-    const rcMap = {};
-    for (const r of rcRes.rows) {
-      rcMap[`${r.month}|${r.marketplace}`] = {
-        vb_commission: +r.vb_commission || 0,
-        vb_fixed_fee: +r.vb_fixed_fee || null,
-        vb_collection_fee: +r.vb_collection_fee || null,
-        vb_pick_pack_fee: +r.vb_pick_pack_fee || null,
-      };
-    }
-
-    // Build a lookup map for cross-month: key = "paymentMonth|marketplace"
-    const crossMap = {};
-    for (const r of crossRes.rows) {
-      const key = `${r.payment_month}|${r.marketplace}`;
-      crossMap[key] = { orderCount: +r.order_count || 0, received: +r.received || 0 };
-    }
-
-    // Merge cross-month into main rows
-    const data = mainRes.rows.map(r => {
-      const crossKey    = `${r.month}|${r.marketplace}`;
-      const cross       = crossMap[crossKey] || { orderCount: 0, received: 0 };
-      const saleAmount  = +r.sale_amount   || 0;
-      const returnAmt   = +r.return_amount || 0;
-      const netSale     = saleAmount - returnAmt;
-      const commission     = +r.commission      || 0;
-      const fixedFee       = +r.fixed_fee       || 0;
-      const collectionFee  = +r.collection_fee  || 0;
-      const pickPackFee    = +r.pick_pack_fee   || 0;
-      const shippingFee    = +r.shipping_fee    || 0;
-      const reverseShip    = +r.reverse_shipping|| 0;
-      const franchiseFee   = +r.franchise_fee   || 0;
-      const tcs            = +r.tcs             || 0;
-      const tds            = +r.tds             || 0;
-      const gst            = +r.gst_on_mp_fees  || 0;
-      const protectionFund = +r.protection_fund || 0;
-      const totalOrderFees = commission + fixedFee + collectionFee + pickPackFee +
-                             shippingFee + reverseShip + franchiseFee + tcs + tds + gst + protectionFund;
-      const bankReceived   = +r.bank_received   || 0;
-      const prevReceived   = cross.received;
-      const totalBankInMonth = bankReceived + prevReceived;
-      const pendingAmount  = +r.pending_amount  || 0;
-      const settledInvoiceAmount = +r.settled_invoice_amount || 0;
-      // Effective settlement rate = what % of invoice actually reached bank (for settled orders)
-      // Use this to estimate what the pending orders will yield after FK deductions
-      const effectiveRate  = settledInvoiceAmount > 0 ? bankReceived / settledInvoiceAmount : 0;
-      const pendingAmountNet = (pendingAmount > 0 && effectiveRate > 0)
-        ? Math.round(pendingAmount * effectiveRate)
-        : null;
-
-      // ── Non-order NEFT charges for THIS payment month ──
-      const mapKey            = `${r.month}|${r.marketplace}`;
-      const storageCharges    = storMap[mapKey]      || 0;
-      const adsSpend          = adsMap[mapKey]       || 0;
-      const googleAdsSpend    = gadsMap[mapKey]      || 0;
-      const totalNonOrder     = storageCharges + adsSpend + googleAdsSpend;
-
-      // SPF: split positive claims (income) from negative deductions (warehouse loss / recovery)
-      const spfClaimsReceived = spfClaimsMap[mapKey] || 0; // +ve: FK pays you (wrong product, warehouse claims)
-      const spfWarehouseLoss  = spfLossMap[mapKey]   || 0; // -ve made positive: FK deducts (reversals/recovery)
-
-      // Net position = bank in month − non-order charges − warehouse loss + SPF claims received
-      const netPosition = totalBankInMonth - totalNonOrder - spfWarehouseLoss + spfClaimsReceived;
-
-      const rc = rcMap[mapKey] || { vb_commission: null, vb_fixed_fee: null, vb_collection_fee: null, vb_pick_pack_fee: null };
-
-      return {
-        month:           r.month,
-        marketplace:     r.marketplace,
-        orderCount:      +r.order_count    || 0,
-        saleAmount,
-        returnCount:     +r.return_count   || 0,
-        returnAmount:    returnAmt,
-        netSaleAmount:   netSale,
-        commission, fixedFee, collectionFee, pickPackFee,
-        shippingFee, reverseShipping: reverseShip, franchiseFee,
-        tcs, tds, gstOnMpFees: gst,
-        protectionFund,
-        totalOrderFees,
-        totalFees: totalOrderFees, // keep alias for backward compat
-        vb_commission: rc.vb_commission,
-        vb_fixed_fee: rc.vb_fixed_fee,
-        vb_collection_fee: rc.vb_collection_fee,
-        vb_pick_pack_fee: rc.vb_pick_pack_fee,
-        bankReceived,
-        prevMonthReceived: prevReceived,
-        prevMonthOrderCount: cross.orderCount,
-        totalBankInMonth,
-        pendingAmount,
-        pendingAmountNet,
-        pendingCount:         +r.pending_count   || 0,
-        settledInvoiceAmount,
-        // Non-order charges (by payment month)
-        storageCharges,
-        adsSpend,
-        googleAdsSpend,
-        totalNonOrder,
-        // SPF — two separate flows
-        spfClaimsReceived,   // +ve: FK credits you (wrong product / warehouse recovery claims approved)
-        spfWarehouseLoss,    // +ve magnitude: FK deducts (warehouse loss reversals / recovery deductions)
-        spfReceived: spfClaimsReceived, // backward-compat alias (some older UI refs)
-        netPosition,
-      };
-    });
-
-    const months = [...new Set(data.map(d => d.month))].sort();
-    const marketplaces = [...new Set(data.map(d => d.marketplace))].sort();
-    // A partial report (a failed section) must not be served from the cache.
-    if (warnings.length) res.locals.reportCacheSkip = true;
-    res.json({ months, marketplaces, data, warnings });
-  } catch (err) {
-    console.error('[settlement/month-pl]', err);
-    res.status(err.status || 500).json({ error: err.message });
-  }
-});
-
 // ── GET /settlement/non-order-detail ──────────────────────────────────────────
 // Returns individual rows from non-order NEFT charge tables for a given month
 // source: 'storage' | 'ads' | 'google_ads' | 'spf'
@@ -3277,7 +2760,7 @@ export const PUSH_REPORT_SQL = `
         o.final_invoice_amount                 AS invoice_amount,
         COALESCE(s.net_bank, 0)                AS bank_received,
         COALESCE(s.refund_amount, 0)           AS refund_debited,
-        COALESCE(s.net_bank, 0) - COALESCE(s.refund_amount, 0) AS net_settlement,
+        ${NET_CASH_SQL}                        AS net_settlement,
         ret.return_reason,
         ret.return_type,
         ${STATUS_EXPR}                         AS settlement_status

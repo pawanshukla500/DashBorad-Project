@@ -37,7 +37,7 @@ export default function ChargesConfigPage() {
       <div>
         <h1 className="font-display text-headline-lg font-semibold text-ink">Charges Configuration</h1>
         <p className="text-sm text-outline mt-0.5">
-          Control which fees and deductions appear in your P&L and Statement analysis. Toggle off charges you want to exclude from calculations.
+          Control which fees and deductions adjust Analytics › Profit &amp; Loss. Toggle off charges you want to exclude from calculations.
         </p>
       </div>
 
