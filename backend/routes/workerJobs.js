@@ -4,6 +4,25 @@ import { requireRole } from '../utils/authMiddleware.js';
 import { requireFeatureReady } from '../services/featureReadiness.js';
 import { compareScrapedRatesWithActive } from '../services/rateCardCanonicalEngine.js';
 import { publishRateCardObservations } from '../services/rateCardPublisher.js';
+import { processRateCardExtraction } from '../services/rateCardExtractionPipeline.js';
+import { runInBackground } from '../utils/backgroundJobs.js';
+
+const RATE_CARD_JOB_TYPES = ['RATE_CARD_SCRAPE', 'RATE_CARD_SYNC'];
+
+/**
+ * Hand a finished or failed extraction to the fee-monitoring pipeline (comparison, anomaly
+ * detection, audit row, admin alert). Runs after the response and never fails the job request.
+ * No effective date is passed: Seller Hub does not document one, so a reviewer must confirm it.
+ */
+function monitorExtraction(input) {
+  runInBackground('rate-card-monitoring', async () => {
+    try {
+      await processRateCardExtraction(getPool(), { source: 'desktop_worker', ...input });
+    } catch (error) {
+      console.warn('[Worker API] Fee monitoring skipped:', error.message);
+    }
+  });
+}
 import { validateRateObservations } from '../services/rateCardObservationPlan.js';
 import { assertRateObservationCoverage, loadRateCardCoverage } from '../services/rateCardCoverage.js';
 import { resolveRateCardEffectiveDate } from '../utils/rateCardDate.js';
@@ -334,7 +353,7 @@ workerJobsRouter.post('/:id/fail', async (req, res) => {
 
   const pool = getPool();
   try {
-    const jobRes = await pool.query('SELECT lease_worker_id, status FROM worker_jobs WHERE id = $1', [id]);
+    const jobRes = await pool.query('SELECT lease_worker_id, status, marketplace, seller_account, job_type FROM worker_jobs WHERE id = $1', [id]);
     if (jobRes.rows.length === 0) {
       return res.status(404).json({ error: 'Job not found' });
     }
@@ -357,6 +376,10 @@ workerJobsRouter.post('/:id/fail', async (req, res) => {
       return res.status(409).json({ error: 'Job is not running or no longer assigned to this worker', code: 'JOB_NOT_ACTIVE' });
     }
 
+    if (RATE_CARD_JOB_TYPES.includes(currentJob.job_type)) {
+      monitorExtraction({ marketplace: currentJob.marketplace, sellerAccount: currentJob.seller_account,
+        runError: error_message || `Worker job failed (${error_code || 'unknown'})`, jobId: id });
+    }
     res.json({ success: true });
   } catch (err) {
     console.error('[Worker API] Fail job error:', err.message);
@@ -440,6 +463,10 @@ workerJobsRouter.post('/:id/results', async (req, res) => {
         marketplace: job.marketplace, sellerAccount: job.seller_account,
         code: err.code || 'INCOMPLETE_EXTRACTION', message: err.message,
       }));
+      // A rejected extraction is a failed run (not a fee change); a database outage is not the extraction's fault.
+      if (err.code !== 'RATE_CARD_COVERAGE_UNAVAILABLE') {
+        monitorExtraction({ marketplace: job.marketplace, sellerAccount: job.seller_account, runError: err.message, jobId: id });
+      }
       return res.status(err.code === 'RATE_CARD_COVERAGE_UNAVAILABLE' ? 503 : 400)
         .json({ error: err.message, code: err.code || 'INCOMPLETE_EXTRACTION' });
     }
@@ -483,6 +510,8 @@ workerJobsRouter.post('/:id/results', async (req, res) => {
       return res.status(409).json({ error: 'Job lease was reclaimed, cancelled, or expired before results could be saved', code: 'LEASE_LOST' });
     }
 
+    monitorExtraction({ marketplace: job.marketplace, sellerAccount: job.seller_account, extractionDate: scrapeEffectiveDate,
+      cards: normalizedResults, jobId: id });
     res.json({
       success: true,
       job: updateRes.rows[0],
@@ -567,7 +596,12 @@ workerJobsRouter.post('/:id/publish', requireRole('admin'), async (req, res) => 
     const expectedVerticals = assertRateObservationCoverage(job.results, coverage);
     validateRateObservations(job.results, { marketplace: job.marketplace, sellerAccount: job.seller_account, complete: true, expectedVerticals });
 
+    // The reviewer's publish is the approval: link it to the monitoring run this job produced.
+    const monitored = await pool.query(`SELECT id FROM rate_card_extractions WHERE parameters_summary->>'jobId' = $1 ORDER BY id DESC LIMIT 1`, [String(job.id)])
+      .catch(() => ({ rows: [] }));
     const publishResult = await publishRateCardObservations(job.results, {
+      approvedBy: req.user?.email,
+      extractionId: monitored.rows[0]?.id,
       marketplace: job.marketplace,
       sellerAccount: job.seller_account,
       effectiveDate,

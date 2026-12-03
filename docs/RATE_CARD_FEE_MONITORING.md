@@ -1,0 +1,126 @@
+# Marketplace fee monitoring: extraction, anomalies, versioning, alerts
+
+One chain, one set of rules, from a Seller Hub extraction to an audited rate card
+version and an admin alert. Code: `backend/services/rateCardExtractionPipeline.js`
+(orchestrator), `rateCardDailyValidation.js` (completeness, dual comparison,
+anomalies; mirrored for the desktop in `desktop/rateCardDailyValidation.js`),
+`rateCardObservationPlan.js` (active-rate diff), `rateCardPublisher.js`
+(atomic publish), `rateCardRollback.js`, `rateCardAlerts.js` (outbox).
+
+```
+Extraction -> Normalization -> Comparison -> Anomaly -> Verification/Approval -> Rate card update -> Alerts -> Audit
+```
+
+## Run outcomes (`processRateCardExtraction`)
+
+| Outcome | Meaning | DB rate card | Version | Alert |
+|---|---|---|---|---|
+| `failed` | The run produced nothing or the worker job failed. Logged as `failed`; never a fee change, never a baseline. | untouched | none | extraction failed |
+| `incomplete` | Completeness / portal-evidence cross-check failed, or >= 30 % of the last validated run's parameters are missing (a mis-parse, not a removal). | untouched | none | extraction failed |
+| `duplicate` | Same fees, same account, same day (content hash over fee values only). One row, nothing re-done. | untouched | none | none |
+| `unchanged` | Differs from neither the last validated run nor the active card. Row recorded as `validated` (it is the next baseline). | untouched | none | none |
+| `pending_approval` | A real change that is not fully verified: anomaly, future effective date, **undocumented effective date**, or an automatic publish that failed. | untouched | none | anomaly / pending approval |
+| `published` | Verified change: complete, documented effective date, no anomaly. | closed + new rows, atomic | one new | rate card updated |
+
+Every run is compared with BOTH the **last validated run** (the newest `validated`
+or `published` full run before the run date, so a skipped day is bridged and
+reported: 1 Nov and 2 Nov validated, 3 Nov missing, 4 Nov compared with 2 Nov
+with `skippedDays: ['2026-11-03']`) and the **active database rate card**.
+A run limited to some categories passes `scopedRun: true`: it is compared only on
+its own categories and is never used as a baseline.
+
+## Effective date
+
+The effective date of a version is the date the **marketplace documented**.
+Seller Hub only reports the rates in force on the day it is queried, so the run
+date is a placeholder. A run without `effectiveDate` has `effective_date_source =
+'unknown'`; any change in it raises `effective_date_unverified` and waits for an
+administrator, who supplies the verified date on approval
+(`effective_date_source = 'admin_verified'`). The desktop CLI worker only treats a
+date as documented when started with `--effective-date=YYYY-MM-DD`.
+
+## Versioning, history and rollback
+
+`publishRateCardObservations` (one transaction, advisory lock, review
+fingerprint, fail-closed readiness checks) closes the affected rows with
+`end_date = effective_date - 1`, inserts the new rows starting on the effective
+date, archives the previous published `rate_card_versions` row with `effective_to`
+and inserts the new version. Periods never overlap and old orders keep the rates
+that were active on their date. The version snapshot carries a `changeLog`
+(inserted ids, closed ids with their previous end date, rewritten and removed
+same-day rows, archived versions).
+
+`POST /api/rate-card/versions/:id/rollback` on such a version calls
+`rollbackPublishedVersion`: it removes exactly the inserted rows, re-opens exactly
+the closed rows, restores same-day rewrites and re-publishes the archived
+version, in one transaction. If any row changed after publication (`end_date`
+no longer matches, row missing) the whole rollback is refused with 409.
+Older history is never touched. Versions created before change logging answer
+409 `ROLLBACK_UNSUPPORTED`; a legacy full-snapshot version that restores nothing
+answers 409 instead of reporting success.
+
+## Approval and audit
+
+| Route (admin only) | Purpose |
+|---|---|
+| `POST /api/rate-card/daily-validation/process` | Run the whole chain for one extraction. |
+| `GET /api/rate-card/daily-validation/runs?status=` | Runs with decision trail (any signed-in role). |
+| `POST /api/rate-card/daily-validation/:id/approve` | Publish a pending run. `effectiveDate` required when undocumented. 409 `SUPERSEDED` if a newer run exists, 409 `REVIEW_STALE` if rates changed since review. |
+| `POST /api/rate-card/daily-validation/:id/reject` | Keep the active card; the run leaves the baseline. |
+| `POST /api/rate-card/notifications/retry` | Sweep unalerted runs, deliver anything due. |
+
+The Windows app's existing job flow is wired in: `POST /api/worker-jobs/:id/results`
+hands the extraction to the pipeline (no effective date, so a reviewer confirms it),
+`/fail` and coverage rejections record a failed run, and the reviewer's
+`/publish` is the approval (linked through `parameters_summary.jobId`).
+`rate_card_extractions.decision_log` appends every decision: `compared`,
+`approval_required`, `approval_granted`, `published`, `rejected`, `rolled_back`,
+`auto_apply_failed`, `incomplete_extraction`, `no_change`, `run_failed`.
+
+## Alerts (Email via Resend, WhatsApp via provider webhook)
+
+Alerts are an outbox in `rate_card_notification_log`: `dedupe_key` (unique),
+`attempts`, `next_attempt_at`. The same change set, approval state and
+(documented) effective date is alerted once; an undocumented date does not make
+the same pending change new every day; a failure is alerted once per day and
+error. Failed deliveries retry at 5, 15, 45 and 135 minutes (5 attempts, then
+they stay `failed` in the log). A missing provider configuration is a final
+`skipped` row. Delivery is at-least-once. Each alert states marketplace, run date,
+fee and slab, old and new value, absolute and percentage difference, effective
+date (and whether it is documented), previous and proposed version and approval
+status. The desktop worker has no provider credentials, so it only writes
+`rate_card_extractions`; the server's sweeper (every 5 minutes in production-style
+environments, `RATE_CARD_ALERT_SWEEP_MS`, `0` disables) raises the alert via
+`alerted_at`.
+
+Configuration: `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RATE_CARD_NOTIFICATION_TO`;
+`WHATSAPP_API_URL`, `WHATSAPP_AUTH_TOKEN`, `RATE_CARD_WHATSAPP_TO`.
+
+## Schema
+
+Migration `2026.12.ratecard-monitoring-1` (`backend/db/rateCardMonitoringMigration.js`,
+via `runVersionedMigration`, no `CURRENT_SCHEMA_VERSION` bump), additive and idempotent:
+`rate_card_extractions` gains `content_hash`, `effective_date`, `effective_date_source`,
+`plan_fingerprint`, `approval_status`, `approved_by`, `approved_at`, `alerted_at`,
+`decision_log`, status `rejected`, unique `(marketplace, seller_account,
+extraction_date, content_hash)`; `rate_card_notification_log` gains `dedupe_key`
+(unique), `attempts`, `next_attempt_at`. `saveRateCardExtraction` falls back to the
+old columns on a database that has not applied it yet.
+
+## Tests
+
+`backend/tests/rateCardMonitoringPipeline.test.js` runs the chain on an isolated
+PostgreSQL schema (`RATECARD_TEST_DATABASE_URL`, the CI service): baseline, 1/2/3/4 Nov
+timeline, repeats, failed and partial runs, approval gates, retroactive and future
+effective dates, history for old orders, atomic rollback, forced mid-publish failure,
+alert dedupe/retry/backoff, sweeper, migration idempotency.
+`rateCardMonitoringUnit.test.js` covers the pure rules and the desktop/backend copy
+drift guard; `desktop/tests/test_daily_validation.js` covers the desktop copy.
+
+## Known limits
+
+- There is no approval screen yet: approval is the API above and the desktop job
+  review. A dedicated admin UI for `daily-validation/runs` is future work.
+- The desktop CLI worker (`worker.js`) is a preview path that reads the published
+  database; the real extraction is the Electron job flow.
+- WhatsApp needs a provider webhook; without one the channel logs `skipped`.

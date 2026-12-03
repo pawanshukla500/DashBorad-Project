@@ -27,7 +27,9 @@ import {
   detectExtractionAnomalies,
   parseRateNumber
 } from '../services/rateCardDailyValidation.js';
-import { sendAdminRateCardAlert } from '../services/rateCardNotifications.js';
+import { dispatchRateCardAlerts, sendAdminRateCardAlert, sweepExtractionAlerts } from '../services/rateCardAlerts.js';
+import { approveRateCardExtraction, processRateCardExtraction, rejectRateCardExtraction } from '../services/rateCardExtractionPipeline.js';
+import { rollbackPublishedVersion } from '../services/rateCardRollback.js';
 import { reportCacheMiddleware } from '../services/reportCache.js';
 
 const router = express.Router();
@@ -920,13 +922,34 @@ router.post('/versions/:id/publish', async (req, res) => {
   if (!(await isDbConfigured())) return res.status(503).json({ error: 'Database not configured' });
   try {
     const pool = getPool();
-    const { rows } = await pool.query(
-      `UPDATE rate_card_versions SET status = 'published', published_at = NOW()
-       WHERE id = $1 RETURNING id, version_name, status, published_at`,
-      [req.params.id],
-    );
-    if (!rows.length) return res.status(404).json({ error: 'Version not found' });
-    res.json({ ok: true, version: rows[0] });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(RATE_CARD_PUBLISH_LOCK_SQL);
+      const { rows } = await client.query(
+        `UPDATE rate_card_versions SET status = 'published', published_at = NOW(), effective_from = COALESCE(effective_from, CURRENT_DATE)
+         WHERE id = $1 RETURNING id, marketplace, seller_account, version_name, status, published_at, effective_from`,
+        [req.params.id],
+      );
+      if (!rows.length) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Version not found' });
+      }
+      // One live version per marketplace account: close the previous one the day before this starts.
+      await client.query(
+        `UPDATE rate_card_versions SET status = 'archived', effective_to = ($4::date - 1)
+          WHERE marketplace = $1 AND seller_account = $2 AND status = 'published' AND id <> $3
+            AND effective_from < $4::date AND (effective_to IS NULL OR effective_to >= $4::date)`,
+        [rows[0].marketplace, rows[0].seller_account, rows[0].id, rows[0].effective_from],
+      );
+      await client.query('COMMIT');
+      res.json({ ok: true, version: rows[0] });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
   } catch (e) {
     console.error('[rate-card/publish]', e);
     res.status(500).json({ error: e.message });
@@ -956,12 +979,20 @@ router.post('/versions/:id/rollback', async (req, res) => {
         await client.query('ROLLBACK');
         return res.status(400).json({ error: 'Version has no snapshot data' });
       }
+      if (snapshot.changeLog) {
+        // Published by the monitoring pipeline: undo exactly that change log, history intact.
+        await client.query('ROLLBACK');
+        const result = await rollbackPublishedVersion(version.id, { actor: req.user?.email || 'admin', pool });
+        return res.json({ ok: true, message: `Rolled back "${result.versionName}" and re-opened the previous version`, ...result });
+      }
       const mp = version.marketplace;
       const sa = version.seller_account;
 
+      let restoredTables = 0;
       for (const [type, table] of Object.entries(TABLE_MAP)) {
         const rows = snapshot[type];
         if (!Array.isArray(rows) || !rows.length) continue;
+        restoredTables++;
         // Delete current rows for this marketplace/seller_account
         await client.query(`DELETE FROM ${table} WHERE marketplace = $1 AND seller_account = $2`, [mp, sa]);
 
@@ -987,6 +1018,11 @@ router.post('/versions/:id/rollback', async (req, res) => {
         });
       }
 
+      if (!restoredTables) {
+        // Never report a rollback that restored nothing.
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'This version has no restorable rate data.', code: 'ROLLBACK_UNSUPPORTED' });
+      }
       await client.query('COMMIT');
       clearRateCardCache();
       res.json({ ok: true, message: `Rolled back to version "${version.version_name}"` });
@@ -997,6 +1033,7 @@ router.post('/versions/:id/rollback', async (req, res) => {
       client.release();
     }
   } catch (e) {
+    if (e.status && e.code) return res.status(e.status).json({ error: e.message, code: e.code });
     console.error('[rate-card/rollback]', e);
     res.status(500).json({ error: e.message });
   }
@@ -1806,9 +1843,12 @@ router.post('/daily-validation/evaluate', async (req, res) => {
       marketplace = 'flipkart',
       sellerAccount = 'default',
       extractionDate = new Date().toISOString().slice(0, 10),
-      effectiveDate = extractionDate,
+      effectiveDate: requestedEffectiveDate,
       notifyOnAnomalies = false,
     } = req.body;
+    // The run date is only a placeholder: an effective date counts as documented only when the caller supplies one.
+    const effectiveDate = requestedEffectiveDate || extractionDate;
+    const effectiveDateSource = req.body.effectiveDateSource || (requestedEffectiveDate ? 'documented' : 'unknown');
 
     let prevRecord = previousExtractionRecord;
     if (!prevRecord) {
@@ -1845,6 +1885,7 @@ router.post('/daily-validation/evaluate', async (req, res) => {
         sellerAccount,
         currentDate: extractionDate,
         effectiveDate,
+        effectiveDateSource,
       }
     });
 
@@ -1899,5 +1940,84 @@ router.post('/daily-validation/save', async (req, res) => {
   }
 });
 
-export default router;
+const pipelineFailure = (res, error, label) => {
+  if (error.status) return res.status(error.status).json({ success: false, error: error.message, code: error.code });
+  console.error(`[rate-card/${label}]`, error);
+  return res.status(500).json({ success: false, error: 'Rate card monitoring request failed.' });
+};
 
+/**
+ * POST /api/rate-card/daily-validation/process (admin)
+ * One call for a whole extraction run: validate, compare with the last validated run and the
+ * active rate card, flag anomalies, apply a verified change or queue it for approval, alert.
+ * A run that failed is reported with `runError`; `effectiveDate` is only trusted when the
+ * marketplace documented it.
+ */
+router.post('/daily-validation/process', async (req, res) => {
+  try {
+    const result = await processRateCardExtraction(getPool(), {
+      marketplace: req.body.marketplace,
+      sellerAccount: req.body.sellerAccount || req.body.seller_account,
+      extractionDate: req.body.extractionDate,
+      effectiveDate: req.body.effectiveDate,
+      effectiveDateSource: req.body.effectiveDateSource,
+      cards: req.body.cards,
+      runError: req.body.runError,
+      scopedRun: req.body.scopedRun === true,
+      source: req.body.source || 'api',
+      actor: req.user?.email || 'rate-card-pipeline',
+    });
+    res.json({ success: true, result });
+  } catch (error) {
+    pipelineFailure(res, error, 'daily-validation/process');
+  }
+});
+
+/** GET /api/rate-card/daily-validation/runs — recent runs with their decision trail (audit). */
+router.get('/daily-validation/runs', async (req, res) => {
+  try {
+    const params = [Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 50, 1), 200)];
+    let where = '';
+    if (req.query.status) { params.push(String(req.query.status)); where = 'WHERE status = $2'; }
+    const { rows } = await getPool().query(
+      `SELECT id, marketplace, seller_account, extraction_date, status, source, effective_date, effective_date_source,
+              approval_status, approved_by, approved_at, version_id, error_message, parameters_summary, anomalies, decision_log, alerted_at, created_at
+         FROM rate_card_extractions ${where} ORDER BY extraction_date DESC, id DESC LIMIT $1`, params);
+    res.json({ success: true, runs: rows });
+  } catch (error) {
+    pipelineFailure(res, error, 'daily-validation/runs');
+  }
+});
+
+/** POST /api/rate-card/daily-validation/:id/approve (admin) — body.effectiveDate is required when the marketplace did not document one. */
+router.post('/daily-validation/:id/approve', async (req, res) => {
+  try {
+    const result = await approveRateCardExtraction(getPool(), req.params.id, { approvedBy: req.user?.email, effectiveDate: req.body?.effectiveDate });
+    res.json({ success: true, result });
+  } catch (error) {
+    pipelineFailure(res, error, 'daily-validation/approve');
+  }
+});
+
+router.post('/daily-validation/:id/reject', async (req, res) => {
+  try {
+    const result = await rejectRateCardExtraction(getPool(), req.params.id, { rejectedBy: req.user?.email, reason: req.body?.reason });
+    res.json({ success: true, result });
+  } catch (error) {
+    pipelineFailure(res, error, 'daily-validation/reject');
+  }
+});
+
+/** POST /api/rate-card/notifications/retry (admin) — raise alerts for unalerted runs, then deliver anything due. */
+router.post('/notifications/retry', async (_req, res) => {
+  try {
+    const pool = getPool();
+    const swept = await sweepExtractionAlerts(pool);
+    const delivered = await dispatchRateCardAlerts(pool);
+    res.json({ success: true, swept, delivered });
+  } catch (error) {
+    pipelineFailure(res, error, 'notifications/retry');
+  }
+});
+
+export default router;

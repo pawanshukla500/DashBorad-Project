@@ -19,6 +19,7 @@ import { featureUnavailable, setFeatureReadiness } from '../services/featureRead
 import { rebuildAjioSorLedger } from '../services/sorMirror.js';
 import { reencryptMarketplaceCredentials } from '../utils/credentialCrypto.js';
 import { runRateCardDimensionalMigration } from './rateCardDimensionalMigration.js';
+import { runRateCardMonitoringMigration } from './rateCardMonitoringMigration.js';
 
 // Every item below this version is idempotent but not free: ALTER TABLE takes
 // a table lock even when the column already exists. Record completion so a
@@ -3801,7 +3802,12 @@ export async function ensureRateCardWorkerSchema(pool) {
     console.error('[db] 2026.10.ratecard-worker-jobs-2 is pending; it will be retried on the next start.');
   }
 
-  return mig1 !== false && mig2 !== false && mig3 !== false && mig4 !== false;
+  const mig5 = await runRateCardMonitoringMigration(pool, runVersionedMigration);
+  if (mig5 === false) {
+    console.error('[db] 2026.12.ratecard-monitoring-1 is pending; alert dedupe/retry and extraction idempotency stay unavailable until it applies on a later start.');
+  }
+
+  return mig1 !== false && mig2 !== false && mig3 !== false && mig4 !== false && mig5 !== false;
 }
 
 /**

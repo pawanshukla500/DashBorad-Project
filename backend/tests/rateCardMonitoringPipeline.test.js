@@ -1,0 +1,281 @@
+// End-to-end fee-monitoring chain on a real, isolated PostgreSQL schema:
+// extraction -> normalization -> comparison -> anomaly -> approval -> version -> alerts -> audit.
+// Runs only when RATECARD_TEST_DATABASE_URL points at the loopback ratecard_fixture database (CI service).
+import { afterAll, afterEach, beforeAll, describe, it, expect, vi } from 'vitest';
+import pg from 'pg';
+import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { approveRateCardExtraction, processRateCardExtraction, rejectRateCardExtraction } from '../services/rateCardExtractionPipeline.js';
+import { rollbackPublishedVersion } from '../services/rateCardRollback.js';
+import { dispatchRateCardAlerts, enqueueAdminRateCardAlert, sweepExtractionAlerts } from '../services/rateCardAlerts.js';
+import { getLastValidatedExtraction } from '../services/rateCardDailyValidation.js';
+import { applyRateCardMonitoringSchema } from '../db/rateCardMonitoringMigration.js';
+import { parsePortalRateSnapshot } from '../../desktop/portalRates.js';
+import { normalizeScrapedCards } from '../../desktop/scrapeResults.js';
+import { rateFixture } from '../../desktop/tests/fixtures/portalRateFixture.js';
+
+pg.types.setTypeParser(1082, value => value); // DATE as 'YYYY-MM-DD', as the app pool does
+
+const url = process.env.RATECARD_TEST_DATABASE_URL;
+describe.skipIf(!url)('Fee monitoring pipeline on real PostgreSQL', () => {
+  let admin, pool, schema;
+  const q = (sql, params) => pool.query(sql, params);
+  const buildCards = (verticals = ['kurta', 'saree']) => normalizeScrapedCards(verticals.flatMap(vertical => ['FBF', 'NON_FBF'].map(fulfilment =>
+    parsePortalRateSnapshot(rateFixture(fulfilment), { vertical, marketplace: 'flipkart', fulfilment, effectiveDate: '2026-10-30', portalVertical: vertical }))));
+  const run = (cards, extractionDate, extra = {}) => processRateCardExtraction(pool, { marketplace: 'flipkart', cards, extractionDate, actor: 'test-pipeline', ...extra });
+  const activeReverse = async date => (await q(`SELECT category, local_fee::float AS local_fee, start_date, end_date FROM rc_reverse_shipping
+    WHERE category = 'kurta' AND start_date <= $1 AND (end_date IS NULL OR end_date >= $1) ORDER BY start_date`, [date])).rows;
+  const versions = async () => (await q('SELECT id, status, effective_from, effective_to FROM rate_card_versions ORDER BY id')).rows;
+  const alerts = async () => (await q('SELECT event_type, status, attempts, dedupe_key FROM rate_card_notification_log ORDER BY id')).rows;
+  const runRow = async id => (await q('SELECT * FROM rate_card_extractions WHERE id = $1', [id])).rows[0];
+
+  beforeAll(async () => {
+    const target = new URL(url);
+    if (!['localhost', '127.0.0.1'].includes(target.hostname) || target.pathname !== '/ratecard_fixture') throw new Error('Integration tests require an isolated loopback ratecard_fixture database.');
+    schema = `monitor_${randomUUID().replaceAll('-', '')}`;
+    admin = new pg.Pool({ connectionString: url });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    pool = new pg.Pool({ connectionString: url, options: `-c search_path=${schema}` });
+    for (const [table, extra] of [
+      ['rc_commission', 'brand_name TEXT, rate NUMERIC(8,6)'],
+      ['rc_fixed_fee', 'fulfilment_type TEXT, rate NUMERIC(12,2)'],
+      ['rc_collection_fee', 'fulfilment_type TEXT, prepaid NUMERIC(12,6), postpaid NUMERIC(12,6), prepaid_type TEXT, postpaid_type TEXT'],
+      ['rc_reverse_shipping', 'weight_slab TEXT, local_fee NUMERIC(12,2), zonal_fee NUMERIC(12,2), national_fee NUMERIC(12,2)'],
+      ['rc_pick_pack', 'fulfilment_type TEXT, rate NUMERIC(12,2)'],
+    ]) await q(`CREATE TABLE ${table}(id SERIAL PRIMARY KEY,marketplace TEXT,seller_account TEXT,category TEXT,start_date DATE,end_date DATE,price_min NUMERIC(12,2),price_max NUMERIC(12,2),updated_at TIMESTAMPTZ DEFAULT now(),${extra},
+      CONSTRAINT ${table}_period CHECK (end_date IS NULL OR end_date >= start_date))`);
+    // Production shape of the versions / extractions / log tables (initDb.js), before the monitoring migration.
+    await q(`CREATE TABLE rate_card_versions (id BIGSERIAL PRIMARY KEY, marketplace TEXT NOT NULL DEFAULT 'flipkart', seller_account TEXT NOT NULL DEFAULT 'default',
+      version_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft', effective_from DATE, effective_to DATE, snapshot JSONB NOT NULL,
+      created_by INTEGER, published_by INTEGER, created_at TIMESTAMPTZ DEFAULT NOW(), published_at TIMESTAMPTZ,
+      CONSTRAINT ck_rate_card_version_status CHECK (status IN ('draft','published','archived')))`);
+    await q('CREATE TABLE orders(id SERIAL PRIMARY KEY,marketplace TEXT,seller_account TEXT,category TEXT,brand_name TEXT,brand TEXT,fsn TEXT,sku TEXT)');
+    await q(`CREATE TABLE rate_card_extractions (id BIGSERIAL PRIMARY KEY, marketplace TEXT NOT NULL DEFAULT 'flipkart', seller_account TEXT NOT NULL DEFAULT 'default',
+      extraction_date DATE NOT NULL, extracted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), status TEXT NOT NULL DEFAULT 'staged', source TEXT NOT NULL DEFAULT 'desktop_worker',
+      rate_cards JSONB NOT NULL DEFAULT '[]'::jsonb, parameters_summary JSONB NOT NULL DEFAULT '{}'::jsonb, dual_comparison JSONB NOT NULL DEFAULT '{}'::jsonb,
+      anomalies JSONB NOT NULL DEFAULT '[]'::jsonb, version_id BIGINT, error_message TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT ck_rate_card_extraction_status CHECK (status IN ('staged','validated','anomalies_detected','published','failed','incomplete')))`);
+    await q(`CREATE TABLE rate_card_notification_log (id BIGSERIAL PRIMARY KEY, event_type TEXT NOT NULL, recipient TEXT NOT NULL, subject TEXT NOT NULL,
+      payload JSONB NOT NULL DEFAULT '{}'::jsonb, status TEXT NOT NULL DEFAULT 'queued', provider_message_id TEXT, error_message TEXT,
+      created_at TIMESTAMPTZ DEFAULT NOW(), sent_at TIMESTAMPTZ)`);
+    await q(fs.readFileSync(new URL('../db/migrations/2026-10-30-ratecard-portal-dimensions.sql', import.meta.url), 'utf8'));
+    await applyRateCardMonitoringSchema(pool);
+    await applyRateCardMonitoringSchema(pool); // migration is idempotent
+  });
+  afterAll(async () => {
+    if (pool) await pool.end();
+    if (admin) { if (schema) await admin.query(`DROP SCHEMA ${schema} CASCADE`); await admin.end(); }
+  });
+  afterEach(() => { vi.unstubAllGlobals(); delete process.env.RESEND_API_KEY; delete process.env.RESEND_FROM_EMAIL; });
+
+  let pendingId;
+  let publishedBaseline;
+
+  it('bootstraps the baseline rate card with a documented effective date', async () => {
+    const result = await run(buildCards(), '2026-10-01', { effectiveDate: '2026-10-01' });
+    expect(result.outcome).toBe('published');
+    publishedBaseline = result.versionId;
+    expect((await versions()).map(v => v.status)).toEqual(['published']);
+    expect((await runRow(result.extractionId))).toMatchObject({ status: 'published', approval_status: 'auto_applied', version_id: String(result.versionId) });
+  });
+
+  it('1 Nov and 2 Nov: successful runs with no change create no version and no alert', async () => {
+    const before = (await alerts()).length;
+    const nov1 = await run(buildCards(), '2026-11-01');
+    const nov2 = await run(buildCards(), '2026-11-02');
+    expect([nov1.outcome, nov2.outcome]).toEqual(['unchanged', 'unchanged']);
+    expect(await versions()).toHaveLength(1);
+    expect((await alerts()).length).toBe(before);
+    const rows = await q("SELECT extraction_date, status FROM rate_card_extractions WHERE extraction_date IN ('2026-11-01','2026-11-02') ORDER BY extraction_date");
+    expect(rows.rows.map(r => r.status)).toEqual(['validated', 'validated']);
+  });
+
+  it('a repeated run of the same fees on the same day is one row', async () => {
+    const again = await run(buildCards(), '2026-11-02');
+    expect(again.outcome).toBe('duplicate');
+    expect((await q("SELECT 1 FROM rate_card_extractions WHERE extraction_date = '2026-11-02'")).rowCount).toBe(1);
+  });
+
+  it('a failed run (3 Nov) is logged and alerted, never a fee change, and never the baseline', async () => {
+    const failed = await run([], '2026-11-03', { runError: 'Seller Hub login expired' });
+    expect(failed.outcome).toBe('failed');
+    expect((await runRow(failed.extractionId)).status).toBe('failed');
+    expect((await alerts()).map(a => a.event_type)).toContain('extraction_failed');
+    const baseline = await getLastValidatedExtraction(pool, { marketplace: 'flipkart', beforeDate: '2026-11-04' });
+    expect(String(baseline.extraction_date).slice(0, 10)).toBe('2026-11-02');
+    expect(await versions()).toHaveLength(1);
+  });
+
+  it('a partial extraction (a whole category missing) is an incomplete run, not removed fees', async () => {
+    const partial = await run(buildCards(['kurta']), '2026-11-03');
+    expect(partial.outcome).toBe('incomplete');
+    expect(partial.error).toMatch(/missing from this run/);
+    expect((await activeReverse('2026-11-03'))).toHaveLength(1); // nothing was closed or removed
+    // The same run, declared as limited to the categories it covers, is a normal run.
+    const scoped = await run(buildCards(['kurta']), '2026-11-03', { scopedRun: true });
+    expect(scoped.outcome).toBe('unchanged');
+  });
+
+  it('4 Nov: a reverse-shipping change vs the last validated run (2 Nov) and the active card needs approval, with no DB write', async () => {
+    const changed = buildCards();
+    changed.find(card => card.category === 'kurta').reverseShipping[0].local_fee = 40; // was 11
+    const result = await run(changed, '2026-11-04');
+    expect(result.outcome).toBe('pending_approval');
+    pendingId = result.extractionId;
+    const types = result.anomalies.map(a => a.type);
+    expect(types).toContain('reverse_shipping_anomaly');
+    expect(types).toContain('effective_date_unverified');
+    const row = await runRow(pendingId);
+    expect(row).toMatchObject({ status: 'anomalies_detected', approval_status: 'pending', effective_date_source: 'unknown' });
+    const diff = row.dual_comparison.vsActiveDb.diffs.find(d => d.type === 'reverse_shipping');
+    expect(diff).toMatchObject({ category: 'kurta', changeType: 'MODIFIED', oldRate: expect.stringContaining('L:₹11'), newRate: expect.stringContaining('L:₹40') });
+    expect(row.dual_comparison.vsPrevious).toMatchObject({ previousDate: '2026-11-02', daysElapsed: 2, skippedDays: ['2026-11-03'] });
+    expect(row.decision_log.map(d => d.action)).toEqual(['compared', 'approval_required']);
+    expect(await versions()).toHaveLength(1);
+    expect(await activeReverse('2026-11-04')).toEqual([expect.objectContaining({ local_fee: 11, end_date: null })]);
+    const queued = (await alerts()).filter(a => a.event_type === 'rate_anomaly_detected');
+    expect(queued).toHaveLength(1);
+    expect((await runRow(pendingId)).alerted_at).not.toBeNull();
+  });
+
+  it('5 Nov: the same unresolved change is flagged again but the admin is not alerted twice', async () => {
+    const changed = buildCards();
+    changed.find(card => card.category === 'kurta').reverseShipping[0].local_fee = 40;
+    const before = (await alerts()).length;
+    const again = await run(changed, '2026-11-05');
+    expect(again.outcome).toBe('pending_approval');
+    pendingId = again.extractionId;
+    expect((await alerts()).length).toBe(before);
+  });
+
+  it('refuses to approve a superseded run and requires the effective date when it is undocumented', async () => {
+    const stale = (await q("SELECT id FROM rate_card_extractions WHERE extraction_date = '2026-11-04' AND status = 'anomalies_detected'")).rows[0].id;
+    await expect(approveRateCardExtraction(pool, stale, { approvedBy: 'admin@test' })).rejects.toMatchObject({ code: 'SUPERSEDED' });
+    await expect(approveRateCardExtraction(pool, pendingId, { approvedBy: 'admin@test' })).rejects.toMatchObject({ code: 'EFFECTIVE_DATE_REQUIRED' });
+    await expect(approveRateCardExtraction(pool, pendingId, { effectiveDate: '2026-13-45', approvedBy: 'admin@test' })).rejects.toMatchObject({ code: 'INVALID_EFFECTIVE_DATE' });
+    expect(await versions()).toHaveLength(1);
+  });
+
+  it('admin approval with the marketplace-documented date closes the old version and versions the change; old orders keep old rates', async () => {
+    const result = await approveRateCardExtraction(pool, pendingId, { approvedBy: 'admin@test', effectiveDate: '2026-11-01' });
+    expect(result).toMatchObject({ approved: true, published: true });
+    const all = await versions();
+    expect(all).toHaveLength(2);
+    expect(all[0]).toMatchObject({ status: 'archived', effective_to: '2026-10-31' });
+    expect(all[1]).toMatchObject({ status: 'published', effective_from: '2026-11-01', effective_to: null });
+    // history for old-order calculations
+    expect(await activeReverse('2026-10-15')).toEqual([expect.objectContaining({ local_fee: 11 })]);
+    expect(await activeReverse('2026-11-04')).toEqual([expect.objectContaining({ local_fee: 40 })]);
+    const rows = (await q("SELECT start_date, end_date FROM rc_reverse_shipping WHERE category = 'kurta' ORDER BY start_date")).rows;
+    expect(rows).toEqual([{ start_date: '2026-10-01', end_date: '2026-10-31' }, { start_date: '2026-11-01', end_date: null }]); // no overlap
+    const run5 = await runRow(pendingId);
+    expect(run5).toMatchObject({ status: 'published', approval_status: 'approved', approved_by: 'admin@test', effective_date_source: 'admin_verified' });
+    expect(run5.decision_log.map(d => d.action)).toEqual(['compared', 'approval_required', 'approval_granted', 'published']);
+    expect((await alerts()).map(a => a.event_type)).toContain('rate_card_updated');
+    // an identical run afterwards changes nothing: no change means no new version
+    const next = await run((() => { const c = buildCards(); c.find(card => card.category === 'kurta').reverseShipping[0].local_fee = 40; return c; })(), '2026-11-06');
+    expect(next.outcome).toBe('unchanged');
+    expect(await versions()).toHaveLength(2);
+  });
+
+  it('rolls the published version back atomically and keeps older history', async () => {
+    const v2 = (await versions())[1].id;
+    const result = await rollbackPublishedVersion(v2, { actor: 'admin@test', pool });
+    expect(result).toMatchObject({ rolledBack: true });
+    expect(await activeReverse('2026-11-04')).toEqual([expect.objectContaining({ local_fee: 11, end_date: null })]);
+    expect((await q("SELECT 1 FROM rc_reverse_shipping WHERE category = 'kurta'")).rowCount).toBe(1);
+    const all = await versions();
+    expect(all.map(v => v.status)).toEqual(['published', 'archived']);
+    expect(all[0].effective_to).toBeNull();
+    expect((await runRow(pendingId)).status).toBe('rejected');
+    await expect(rollbackPublishedVersion(v2, { actor: 'admin@test', pool })).rejects.toMatchObject({ code: 'ROLLBACK_NOT_PUBLISHED' });
+  });
+
+  it('a verified change (documented date, no anomaly) is applied automatically as one new version', async () => {
+    const small = buildCards();
+    small.find(card => card.category === 'kurta').reverseShipping[0].local_fee = 14; // +3, below the anomaly threshold
+    const result = await run(small, '2026-11-10', { effectiveDate: '2026-11-08', effectiveDateSource: 'documented' });
+    expect(result.outcome).toBe('published');
+    const all = await versions();
+    expect(all.at(-1)).toMatchObject({ status: 'published', effective_from: '2026-11-08' });
+    expect(all.filter(v => v.status === 'published')).toHaveLength(1); // never two live versions
+    expect(await activeReverse('2026-11-07')).toEqual([expect.objectContaining({ local_fee: 11 })]);
+    expect(await activeReverse('2026-11-09')).toEqual([expect.objectContaining({ local_fee: 14 })]);
+  });
+
+  it('a documented future effective date waits for approval and leaves current rates live until then', async () => {
+    const next = buildCards();
+    next.find(card => card.category === 'kurta').reverseShipping[0].local_fee = 15;
+    const result = await run(next, '2026-11-12', { effectiveDate: '2027-01-01', effectiveDateSource: 'documented' });
+    expect(result.outcome).toBe('pending_approval');
+    expect(result.anomalies.map(a => a.type)).toContain('future_effective_date');
+    const approved = await approveRateCardExtraction(pool, result.extractionId, { approvedBy: 'admin@test' });
+    expect(approved.published).toBe(true);
+    expect(await activeReverse('2026-12-15')).toEqual([expect.objectContaining({ local_fee: 14 })]);
+    expect(await activeReverse('2027-01-02')).toEqual([expect.objectContaining({ local_fee: 15 })]);
+  });
+
+  it('rejecting a run keeps the active rate card and removes it from the baseline', async () => {
+    const odd = buildCards();
+    odd.find(card => card.category === 'kurta').reverseShipping[0].local_fee = 90;
+    const result = await run(odd, '2026-11-14');
+    expect(result.outcome).toBe('pending_approval');
+    await rejectRateCardExtraction(pool, result.extractionId, { rejectedBy: 'admin@test', reason: 'portal glitch' });
+    expect(await runRow(result.extractionId)).toMatchObject({ status: 'rejected', approval_status: 'rejected' });
+    await expect(rejectRateCardExtraction(pool, result.extractionId, { rejectedBy: 'admin@test' })).rejects.toMatchObject({ code: 'NOT_AWAITING_APPROVAL' });
+    expect(await activeReverse('2026-11-15')).toEqual([expect.objectContaining({ local_fee: 14 })]);
+  });
+
+  it('a publish that fails part-way is rolled back completely and handed to an admin', async () => {
+    await q("ALTER TABLE rate_card_versions ADD CONSTRAINT boom CHECK (version_name NOT LIKE 'rc-flipkart-2026-11-20%')");
+    const rowsBefore = (await q('SELECT count(*)::int AS n FROM rc_reverse_shipping')).rows[0].n;
+    const versionsBefore = (await versions()).length;
+    const next = buildCards();
+    next.find(card => card.category === 'kurta').reverseShipping[0].local_fee = 16;
+    const result = await run(next, '2026-11-21', { effectiveDate: '2026-11-20', effectiveDateSource: 'documented' });
+    await q('ALTER TABLE rate_card_versions DROP CONSTRAINT boom');
+    expect(result.outcome).toBe('pending_approval');
+    expect(result.error).toMatch(/boom/);
+    expect((await q('SELECT count(*)::int AS n FROM rc_reverse_shipping')).rows[0].n).toBe(rowsBefore);
+    expect(await versions()).toHaveLength(versionsBefore);
+    expect(await activeReverse('2026-11-25')).toEqual([expect.objectContaining({ local_fee: 14 })]);
+    expect((await runRow(result.extractionId)).decision_log.map(d => d.action)).toContain('auto_apply_failed');
+  });
+
+  it('alert delivery is deduplicated, retried with backoff, and logged', async () => {
+    process.env.RESEND_API_KEY = 're_test';
+    process.env.RESEND_FROM_EMAIL = 'alerts@example.test';
+    const fetchMock = vi.fn().mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ message: 'provider down' }) })
+      .mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: 'msg_1' }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const alert = { marketplace: 'flipkart', sellerAccount: 'default', extractionDate: '2026-12-01', effectiveDate: '2026-12-01', effectiveDateSource: 'documented',
+      validationStatus: 'anomalies_detected', anomalies: [{ type: 'reverse_shipping_anomaly', reason: 'fixture anomaly' }],
+      changes: [{ table: 'rc_reverse_shipping', category: 'kurta', slab: '0-0.5kg', oldRate: 'L:₹11', newRate: 'L:₹40', difference: '+₹29.00 (zones)', diffAmount: 29, diffPercent: 263.64 }], requiresApproval: true };
+    const first = await enqueueAdminRateCardAlert(pool, alert);
+    expect(first.email.deduped).toBe(false);
+    expect((await enqueueAdminRateCardAlert(pool, alert)).email.deduped).toBe(true);
+    const row = id => q('SELECT status, attempts, next_attempt_at > NOW() AS waiting, error_message FROM rate_card_notification_log WHERE id = $1', [id]).then(r => r.rows[0]);
+    const firstTry = await dispatchRateCardAlerts(pool);
+    expect(firstTry.find(r => r.id === first.email.id)).toMatchObject({ status: 'failed', willRetry: true });
+    expect(await row(first.email.id)).toMatchObject({ status: 'failed', attempts: 1, waiting: true, error_message: 'provider down' });
+    expect(await dispatchRateCardAlerts(pool)).toEqual([]); // backoff: not due yet
+    await q('UPDATE rate_card_notification_log SET next_attempt_at = NOW() WHERE id = $1', [first.email.id]);
+    const retry = await dispatchRateCardAlerts(pool);
+    expect(retry.find(r => r.id === first.email.id)).toMatchObject({ status: 'accepted', attempts: 2 });
+    expect(await row(first.email.id)).toMatchObject({ status: 'accepted', attempts: 2 });
+    const body = JSON.parse(fetchMock.mock.calls.at(-1)[1].body);
+    expect(body.html).toContain('+29.00');
+    expect(body.html).toContain('263.64%');
+    expect((await row(first.whatsapp.id)).status).toBe('skipped'); // no WhatsApp provider configured: logged, not retried
+  });
+
+  it('the sweeper alerts once for runs the desktop worker wrote (no credentials there)', async () => {
+    const saved = await q(`INSERT INTO rate_card_extractions (marketplace, seller_account, extraction_date, status, source, dual_comparison, anomalies, error_message)
+      VALUES ('flipkart','default','2026-12-02','incomplete','desktop_worker_cli','{}','[]','Worker crashed while parsing') RETURNING id`);
+    const swept = await sweepExtractionAlerts(pool);
+    expect(swept).toContain(saved.rows[0].id);
+    expect((await runRow(saved.rows[0].id)).alerted_at).not.toBeNull();
+    expect(await sweepExtractionAlerts(pool)).toEqual([]);
+    expect((await alerts()).filter(a => a.event_type === 'extraction_failed').length).toBeGreaterThanOrEqual(2);
+  });
+});

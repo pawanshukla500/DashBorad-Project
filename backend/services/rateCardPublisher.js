@@ -1,7 +1,7 @@
 import { getPool } from '../db/index.js';
 import { clearRateCardCache } from './rateCard.js';
 import { forEachDbBatch } from '../utils/dbBatch.js';
-import { sendPaymentNotification, sendAdminRateCardAlert } from './rateCardNotifications.js';
+import { anomalyFromDiff, sendAdminRateCardAlert } from './rateCardAlerts.js';
 import { refreshOrderSettlementTotals } from './orderSettlementTotals.js';
 import { compareScrapedRatesWithActive } from './rateCardCanonicalEngine.js';
 import { RATE_TABLES, validateRateObservations } from './rateCardObservationPlan.js';
@@ -53,6 +53,8 @@ export async function publishRateCardObservations(observations, options = {}) {
       AND table_name IN ('rc_reverse_shipping','rc_pick_pack') AND column_name IN ('weight_min','weight_max','base_weight','increment_weight','local_fee','zonal_fee','national_fee','local_additional_fee','zonal_additional_fee','national_additional_fee','price_scope')`);
     if (readiness.rows.length !== 5 || columns.rows.length !== 21) throw new Error('RATE_SCHEMA_NOT_READY: dimensional fee columns or uniqueness indexes are missing. Review migrations before publishing.');
 
+    // Everything this publish touches, so a rollback can undo exactly it and nothing else.
+    const changeLog = { inserted: [], closed: [], rewritten: [], deleted: [], closedVersions: [] };
     for (const diff of plan.diffs) {
       const descriptor = RATE_TABLES.find(t => t.table === diff.table);
       const sameDay = diff.oldRow && iso(diff.oldRow.start_date) === effectiveDate;
@@ -60,12 +62,15 @@ export async function publishRateCardObservations(observations, options = {}) {
       const nextStart = diff.nextPeriodStart || null;
       if (diff.oldRow) {
         if (sameDay && !diff.newRow) {
+          changeLog.deleted.push({ table: descriptor.table, row: diff.oldRow });
           await client.query(`DELETE FROM ${descriptor.table} WHERE id = $1`, [diff.oldRow.id]);
         } else if (sameDay) {
+          changeLog.rewritten.push({ table: descriptor.table, row: diff.oldRow });
           const endDate = replacementEndDate(diff.oldRow.end_date, nextStart);
           await client.query(`UPDATE ${descriptor.table} SET end_date = $2, ${descriptor.values.map((k, i) => `${k} = $${i + 3}`).join(', ')}, updated_at = NOW() WHERE id = $1`,
             [diff.oldRow.id, endDate, ...descriptor.values.map(k => row[k])]);
         } else {
+          changeLog.closed.push({ table: descriptor.table, id: diff.oldRow.id, previousEndDate: iso(diff.oldRow.end_date) || null });
           await client.query(`UPDATE ${descriptor.table} SET end_date = $1, updated_at = NOW() WHERE id = $2`, [before(effectiveDate), diff.oldRow.id]);
         }
       }
@@ -76,10 +81,11 @@ export async function publishRateCardObservations(observations, options = {}) {
       const endDate = replacementEndDate(diff.oldRow?.end_date, nextStart);
       const columns = ['marketplace', 'seller_account', 'start_date', 'end_date', ...keys, ...descriptor.values];
       const values = [marketplace, sellerAccount, effectiveDate, endDate, ...keys.map(k => row[k]), ...descriptor.values.map(k => row[k])];
-      await client.query(`INSERT INTO ${descriptor.table} (${columns.join(', ')}) VALUES (${values.map((_, i) => `$${i + 1}`).join(', ')})`, values);
+      const inserted = await client.query(`INSERT INTO ${descriptor.table} (${columns.join(', ')}) VALUES (${values.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING id`, values);
+      if (inserted.rows?.[0]?.id != null) changeLog.inserted.push({ table: descriptor.table, id: inserted.rows[0].id });
     }
     const versionName = `rc-${marketplace}-${effectiveDate}-${Date.now()}`;
-    const snapshot = { effectiveDate, publishedBy, jobId, diffs: plan.diffs, summary: plan.summary };
+    const snapshot = { effectiveDate, publishedBy, jobId, diffs: plan.diffs, summary: plan.summary, changeLog };
 
     // Auto-close prior active rate card version so validity periods never overlap
     const hasEffectiveToCol = await client.query(`
@@ -88,14 +94,23 @@ export async function publishRateCardObservations(observations, options = {}) {
       LIMIT 1
     `);
     if (hasEffectiveToCol.rows.length > 0) {
-      await client.query(`
-        UPDATE rate_card_versions
+      const closedVersions = await client.query(`
+        WITH prev AS (
+          SELECT id, version_name, effective_to FROM rate_card_versions
+          WHERE marketplace = $2 AND seller_account = $3
+            AND status = 'published'
+            AND effective_from < $4::date
+            AND (effective_to IS NULL OR effective_to >= $4::date)
+          FOR UPDATE
+        )
+        UPDATE rate_card_versions v
         SET effective_to = $1::date, status = 'archived'
-        WHERE marketplace = $2 AND seller_account = $3
-          AND status = 'published'
-          AND effective_from < $4::date
-          AND (effective_to IS NULL OR effective_to >= $4::date)
+        FROM prev WHERE v.id = prev.id
+        RETURNING v.id, prev.version_name, prev.effective_to AS previous_effective_to
       `, [before(effectiveDate), marketplace, sellerAccount, effectiveDate]);
+      for (const closed of closedVersions.rows || []) {
+        changeLog.closedVersions.push({ id: closed.id, versionName: closed.version_name, previousEffectiveTo: iso(closed.previous_effective_to) || null });
+      }
     }
 
     let version;
@@ -111,55 +126,49 @@ export async function publishRateCardObservations(observations, options = {}) {
     // failures, extraction linkage, or settlement refresh issues must never roll back committed rates.
     const sidePool = options.pool || getPool();
 
-    // Link published version to corresponding extraction record if present
-    try {
+    const extractionLink = async fn => {
       let q = sidePool;
       let shouldRelease = false;
       if (!q || typeof q.query !== 'function') {
-        if (sidePool && typeof sidePool.connect === 'function') {
-          q = await sidePool.connect();
-          shouldRelease = true;
-        } else {
-          q = getPool();
-        }
+        if (sidePool && typeof sidePool.connect === 'function') { q = await sidePool.connect(); shouldRelease = true; }
+        else q = getPool();
       }
-      try {
-        await q.query(`
-          UPDATE rate_card_extractions
-          SET status = 'published', version_id = $1
-          WHERE marketplace = $2 AND seller_account = $3
-            AND extraction_date = $4::date
-            AND status IN ('staged', 'validated', 'anomalies_detected')
-        `, [version.rows[0]?.id, marketplace, sellerAccount, effectiveDate]);
-      } finally {
-        if (shouldRelease && typeof q?.release === 'function') {
-          q.release();
-        }
-      }
+      try { return await fn(q); } finally { if (shouldRelease && typeof q?.release === 'function') q.release(); }
+    };
+    const versionId = version.rows[0]?.id;
+    const decision = JSON.stringify([{ at: new Date().toISOString(), action: 'published', by: options.approvedBy || publishedBy,
+      approval: options.approvedBy ? 'approved' : 'auto_applied', versionId, versionName, effectiveDate, diffCount: plan.diffCount }]);
+    // Link the published version to its extraction run and record the decision.
+    try {
+      const approval = options.approvedBy ? 'approved' : 'auto_applied';
+      const set = `status = 'published', version_id = $1, approval_status = $2, approved_by = $3,
+        approved_at = CASE WHEN $3::text IS NULL THEN NULL ELSE NOW() END, decision_log = decision_log || $4::jsonb`;
+      const common = [versionId, approval, options.approvedBy || null, decision];
+      await extractionLink(q => options.extractionId
+        ? q.query(`UPDATE rate_card_extractions SET ${set} WHERE id = $5::bigint`, [...common, options.extractionId])
+        : q.query(`UPDATE rate_card_extractions SET ${set} WHERE marketplace = $5 AND seller_account = $6 AND extraction_date = $7::date
+            AND status IN ('staged', 'validated', 'anomalies_detected')`, [...common, marketplace, sellerAccount, effectiveDate]));
     } catch {
-      // Non-fatal if table not yet initialized in legacy environments
+      // Non-fatal if the extraction table or its monitoring columns are not initialized in a legacy environment
     }
-    const anomalyCount = plan.summary?.anomalies || 0;
-    const summaryText = [
-      `Rate version ${versionName} was published by ${publishedBy}.`,
-      `Marketplace: ${marketplace} · seller account: ${sellerAccount} · effective: ${effectiveDate}`,
-      `Added: ${plan.summary?.added || 0} · modified: ${plan.summary?.modified || 0} · removed: ${plan.summary?.removed || 0} · unchanged: ${plan.summary?.unchanged || 0}`,
-      anomalyCount ? `Flagged for review (>=50% move or >=5pp commission change): ${anomalyCount}` : 'No flagged anomalies.',
-    ].join('\n');
     try {
       await sendAdminRateCardAlert(sidePool, {
         marketplace,
         sellerAccount,
         extractionDate: effectiveDate,
         effectiveDate,
+        effectiveDateSource: 'documented',
         validationStatus: 'published',
-        anomalies: plan.diffs?.filter(d => d.anomaly) || [],
+        anomalies: (plan.diffs || []).filter(d => d.anomaly).map(anomalyFromDiff),
         changes: plan.diffs || [],
-        previousVersionName: 'Prior Published Version',
+        previousVersionName: changeLog.closedVersions[0]?.versionName || 'None (first version)',
         proposedVersionName: versionName,
-        autoApplied: true,
+        autoApplied: !options.approvedBy,
+        approvedBy: options.approvedBy || null,
         requiresApproval: false,
+        extractionId: options.extractionId ?? null,
       });
+      await extractionLink(q => q.query('UPDATE rate_card_extractions SET alerted_at = NOW() WHERE version_id = $1', [versionId])).catch(() => {});
     } catch (notifyError) {
       console.warn('[rate-card] Publish notification failed:', notifyError.message);
     }
