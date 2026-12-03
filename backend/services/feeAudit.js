@@ -1,0 +1,543 @@
+/**
+ * The one order-grain fee audit engine (docs/FEE_AUDIT.md).
+ *
+ * Expected fees come from the DB rate card through calculateFees(); actual
+ * fees are the paid-row columns of order_settlement_totals. Payment Check
+ * (GET /api/rate-card/reconcile), the order drawer (GET /api/order/:id) and
+ * the Sales estimate (orderFeeService) all use these exports, so a fee never
+ * has two expected values. Amazon keeps its own amazon_rate_card_rules engine.
+ */
+import { calculateFees, loadFromDb, normalizeCategory } from './rateCard.js';
+import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL } from './categorySql.js';
+import { currentDataVersion, reportCacheGeneration } from './reportCache.js';
+
+/** A charged fee within ±₹2 of the rate card is not an issue. */
+export const FEE_AUDIT_TOLERANCE = 2;
+
+// `key` matches fee_disputes.fee_type. Shipping and reverse shipping are
+// shown as charged only: the rate card has no comparable forward-order rule.
+export const FEE_LINES = [
+  { key: 'commission', label: 'Commission', expected: 'commission', actual: 'commission', compared: true },
+  { key: 'fixed_fee', label: 'Fixed fee', expected: 'fixedFee', actual: 'fixed_fee', compared: true },
+  { key: 'collection_fee', label: 'Collection fee', expected: 'collectionFee', actual: 'collection_fee', compared: true },
+  { key: 'pick_pack', label: 'Pick & pack', expected: 'pickPack', actual: 'pick_pack_fee', compared: true },
+  { key: 'franchise_fee', label: 'Franchise fee', expected: 'franchiseFee', actual: 'franchise_fee', compared: true },
+  { key: 'shipping_fee', label: 'Shipping fee', expected: null, actual: 'shipping_fee', compared: false },
+  { key: 'reverse_shipping', label: 'Reverse shipping', expected: null, actual: 'reverse_shipping', compared: false },
+];
+
+export const TAX_LINES = [
+  { key: 'gst_on_fees', label: 'GST on fees (18% of commission + fixed + franchise)', actual: 'gst_on_mp_fees' },
+  { key: 'tcs', label: 'TCS (1% of fee base)', actual: 'tcs', rate: 0.01 },
+  { key: 'tds', label: 'TDS (0.1% of fee base)', actual: 'tds', rate: 0.001 },
+];
+
+export const ISSUE_FILTERS = ['issues', 'overcharged', 'undercharged', 'no_rule'];
+
+// Each entry holds a scope's whole audit (issue and no-rule rows included).
+const MEMO_MAX = 6;
+const memo = new Map();
+
+// Myntra orders without an account belong to VB, as on the Sale Statement.
+export const ACCOUNT_SQL = `CASE WHEN o.marketplace = 'myntra'
+      THEN COALESCE(NULLIF(TRIM(o.seller_account), ''), 'myntra_vb')
+      ELSE COALESCE(NULLIF(TRIM(o.seller_account), ''), 'default') END`;
+
+function inputError(message) {
+  const error = new Error(message);
+  error.status = 400;
+  return error;
+}
+
+const num = value => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+const round2 = value => Math.round((num(value) + Number.EPSILON) * 100) / 100 || 0;
+const pct = (part, whole) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0);
+
+function pick(row, ...keys) {
+  for (const key of keys) {
+    const value = row?.[key];
+    if (value != null && value !== '') return value;
+  }
+  return null;
+}
+
+/** One weight parser: the upper bound of an 'a-b' slab, in kg (0.5 when unknown). */
+export function parseWeightKg(slab) {
+  if (typeof slab === 'number') return slab > 0 ? slab : 0.5;
+  const text = String(slab ?? '');
+  const values = text.match(/\d+(?:\.\d+)?/g)?.map(Number) || [];
+  if (!values.length) return 0.5;
+  const upper = values[values.length - 1];
+  const kg = /\d\s*(?:g|gms?|grams?)\b/i.test(text) ? upper / 1000 : upper;
+  return kg > 0 ? kg : 0.5;
+}
+
+/** Accepts /orders rows (camelCase) and audit-SQL rows (snake_case). */
+export function toAuditOrder(row = {}) {
+  if (row.isAuditOrder) return row;
+  return {
+    isAuditOrder: true,
+    orderItemId: pick(row, 'orderItemId', 'order_item_id'),
+    orderDate: pick(row, 'rawDate', 'order_date', 'orderDate'),
+    marketplace: String(pick(row, 'marketplace') || 'flipkart').toLowerCase(),
+    sellerAccount: String(pick(row, 'sellerAccount', 'seller_account') || 'default'),
+    rateCategory: pick(row, 'rateCategory', 'rate_category', 'category'),
+    masterCategory: pick(row, 'masterCategory', 'master_category'),
+    // COALESCE(o.brand, o.brand_name)
+    brand: pick(row, 'brand', 'brandName', 'brand_name'),
+    weight: parseWeightKg(pick(row, 'weightSlab', 'weight_slab', 'weight')),
+    fulfilmentType: pick(row, 'fulfilmentType', 'fulfilment_type'),
+    zone: String(pick(row, 'shippingZone', 'shipping_zone') || 'national').toLowerCase(),
+    // Flipkart order_type is Prepaid / Postpaid / PartPaid (no COD value is stored);
+    // calculateFees lowercases it, so only 'postpaid' takes the postpaid collection rate.
+    // shortcut: PartPaid is priced at the prepaid rate (as calculateFees always did), map it
+    // once a rate card publishes a separate part-paid collection fee.
+    paymentType: pick(row, 'orderType', 'order_type') || 'prepaid',
+    qty: num(pick(row, 'qty')),
+    invoiceAmount: num(pick(row, 'finalInvoiceAmount', 'final_invoice_amount')),
+    totalShareAmount: num(pick(row, 'totalShareAmount', 'total_share_amount')),
+    settledSaleAmount: num(pick(row, 'settledSaleAmount', 'settled_sale_amount')),
+    settledQuantity: num(pick(row, 'settledQuantity', 'settled_quantity')),
+  };
+}
+
+/**
+ * The price the marketplace charged fees on. Myntra: total_share_amount
+ * (orders has no seller price), else the invoice. Others: the paid row's sale
+ * amount, else the invoice.
+ */
+export function feeBase(order) {
+  const o = toAuditOrder(order);
+  const price = o.marketplace === 'myntra'
+    ? (o.totalShareAmount || o.invoiceAmount)
+    : (o.settledSaleAmount > 0 ? o.settledSaleAmount : o.invoiceAmount);
+  return round2(price);
+}
+
+export function feeQuantity(order) {
+  const o = toAuditOrder(order);
+  return Math.max(1, Math.trunc(o.settledQuantity || o.qty || 1) || 1);
+}
+
+/** Expected marketplace fees for one order line from rate card `rc`. */
+export function expectedFeesForOrder(rc, order) {
+  const o = toAuditOrder(order);
+  return calculateFees(rc, {
+    category: o.rateCategory,
+    brandName: o.brand,
+    weight: o.weight,
+    fulfilmentType: o.fulfilmentType || undefined,
+    zone: o.zone,
+    paymentType: o.paymentType,
+    orderDate: o.orderDate || undefined,
+    price: feeBase(o),
+    quantity: feeQuantity(o),
+  });
+}
+
+/** The audit's category matcher: a commission rule for this marketplace category active on `onDate`. */
+export function hasCommissionRule(rc, category, onDate) {
+  const key = normalizeCategory(category);
+  return Boolean(rc?.commission?.some(r => r.category === key
+    && (!r.startDate || r.startDate <= onDate) && (!r.endDate || r.endDate >= onDate)));
+}
+
+export function rulesConfigured(rc) {
+  return Boolean(rc && (rc.commission?.length || rc.fixedFee?.length || rc.collectionFee?.length
+    || rc.pickAndPack?.length || rc.franchiseFee?.length));
+}
+
+/**
+ * Compare one order's paid-row fees with the rate card.
+ * status: ok | overcharged | undercharged | no_settlement | no_rule.
+ * Issues carry diff = actual − expected (positive = overcharged).
+ */
+export function auditOrder(rc, row) {
+  const o = toAuditOrder(row);
+  const base = feeBase(o);
+  const quantity = feeQuantity(o);
+  const disputes = row?.dispute_statuses || row?.disputeStatuses || {};
+  const result = {
+    orderItemId: o.orderItemId,
+    orderDate: o.orderDate,
+    marketplace: o.marketplace,
+    sellerAccount: o.sellerAccount,
+    masterCategory: o.masterCategory,
+    rateCategory: o.rateCategory,
+    rateCategoryKey: o.rateCategory ? normalizeCategory(o.rateCategory) : null,
+    brand: o.brand,
+    invoiceAmount: round2(o.invoiceAmount),
+    feeBase: base,
+    quantity,
+    status: 'no_settlement',
+    lines: [],
+    issues: [],
+    expected: null,
+    totalOvercharge: 0,
+    totalUndercharge: 0,
+  };
+  if (num(row?.settled_row_count ?? row?.settledRowCount) <= 0) return result;
+  // Nothing to compare without a rule, a marketplace category or a price base.
+  if (!rulesConfigured(rc) || !o.rateCategory || base <= 0) return { ...result, status: 'no_rule' };
+
+  const expected = expectedFeesForOrder(rc, o);
+  // A franchise row may be generic (category 'all'), so it alone never means the
+  // card prices this category; the Exception Inbox flags the same gap.
+  if (FEE_LINES.every(line => !line.compared || line.key === 'franchise_fee' || expected[line.expected] == null)) {
+    return { ...result, status: 'no_rule' };
+  }
+  let over = 0;
+  let under = 0;
+  for (const line of FEE_LINES) {
+    if (!line.compared) continue;
+    const exp = expected[line.expected];
+    const actual = round2(Math.abs(num(row?.[line.actual])));
+    // A fee the settlement does not itemize (0) is not compared, as before.
+    if (exp == null || actual === 0) continue;
+    // Diff on the rounded expected value so line, month and fee totals agree to the paisa.
+    const diff = round2(actual - round2(exp));
+    const compared = { key: line.key, fee: line.label, expected: round2(exp), actual, diff };
+    result.lines.push(compared);
+    if (Math.abs(diff) > FEE_AUDIT_TOLERANCE) {
+      result.issues.push({ ...compared, overcharged: diff > 0, disputeStatus: disputes[line.key] || null });
+      if (diff > 0) over += diff; else under += -diff;
+    }
+  }
+  const status = result.issues.length === 0 ? 'ok' : (over > 0 ? 'overcharged' : 'undercharged');
+  return {
+    ...result,
+    status,
+    expected,
+    totalOvercharge: round2(over),
+    totalUndercharge: round2(under),
+  };
+}
+
+const cardKey = (marketplace, account) => `${marketplace}\u0001${account}`;
+
+/**
+ * One DB-only rate card per (marketplace, account); never the Excel workbook.
+ * A card with no rules maps to null ("not configured"); a card that could not
+ * be read throws, so a failed query is never reported as "not configured".
+ */
+export async function loadRateCards(pairs) {
+  const cards = new Map();
+  await Promise.all([...pairs].map(async ([marketplace, account]) => {
+    // loadFromDb answers empty arrays for an unconfigured card and null only when a query failed.
+    const card = await loadFromDb(marketplace, account);
+    if (!card) throw new Error(`The ${marketplace} rate card could not be loaded`);
+    cards.set(cardKey(marketplace, account), rulesConfigured(card) ? card : null);
+  }));
+  return cards;
+}
+
+function emptyMonth(month) {
+  return {
+    month, orders: 0, ordersWithSettlement: 0, settledOrders: 0, checkedOrders: 0, issueCount: 0,
+    returnOrders: 0, returnAmount: 0, saleValue: 0, invoiceValue: 0, netSettled: 0,
+    totalDeducted: 0, feeVariance: 0,
+  };
+}
+
+function compactIssue(audit, month) {
+  return {
+    orderItemId: audit.orderItemId,
+    orderDate: audit.orderDate,
+    month,
+    sellerAccount: audit.sellerAccount,
+    masterCategory: audit.masterCategory,
+    rateCategory: audit.rateCategory,
+    rateCategoryKey: audit.rateCategoryKey,
+    brand: audit.brand,
+    invoiceAmount: audit.invoiceAmount,
+    feeBase: audit.feeBase,
+    quantity: audit.quantity,
+    status: audit.status,
+    issues: audit.issues,
+    totalOvercharge: audit.totalOvercharge,
+    totalUndercharge: audit.totalUndercharge,
+  };
+}
+
+/**
+ * Actual totals cover every order with an order_settlement_totals row (the
+ * Sale Statement universe). Expected values and variance cover comparable
+ * settled orders only (status ok / overcharged / undercharged).
+ */
+export function aggregateFeeAudit(rows, cards = new Map()) {
+  const lines = new Map([...FEE_LINES, ...TAX_LINES].map(line => [line.key, {
+    key: line.key, label: line.label, group: FEE_LINES.includes(line) ? 'mp' : 'tax', actual: line.actual,
+    compared: line.compared !== false, charged: 0, chargedCompared: 0, expected: 0, comparedOrders: 0,
+  }]));
+  const months = new Map();
+  const counts = { totalOrders: 0, ordersWithSettlement: 0, settledOrders: 0, checkedOrders: 0, noRuleOrders: 0, overchargedCount: 0, underchargedCount: 0, returnOrders: 0 };
+  const money = { saleValue: 0, invoiceValue: 0, netSettlement: 0, refunds: 0, totalOvercharged: 0, totalUndercharged: 0 };
+  const issueRows = [];
+  const noRuleRows = [];
+
+  for (const row of rows) {
+    const o = toAuditOrder(row);
+    const month = row.month || String(o.orderDate || '').slice(0, 7) || 'unknown';
+    if (!months.has(month)) months.set(month, emptyMonth(month));
+    const m = months.get(month);
+    m.orders += 1;
+    counts.totalOrders += 1;
+
+    const hasSettlement = row.has_settlement ?? (row.net_bank != null);
+    const base = feeBase(o);
+    if (hasSettlement) {
+      const refund = num(row.refund_amount);
+      const isReturn = refund > 0.01;
+      counts.ordersWithSettlement += 1;
+      m.ordersWithSettlement += 1;
+      money.saleValue += base;
+      money.invoiceValue += o.invoiceAmount;
+      money.netSettlement += num(row.net_bank);
+      money.refunds += refund;
+      m.saleValue += base;
+      m.invoiceValue += o.invoiceAmount;
+      m.netSettled += num(row.net_bank);
+      m.returnAmount += refund;
+      if (isReturn) { counts.returnOrders += 1; m.returnOrders += 1; }
+      for (const line of lines.values()) {
+        const charged = Math.abs(num(row[line.actual]));
+        line.charged += charged;
+        m.totalDeducted += charged;
+      }
+    }
+
+    const audit = auditOrder(cards.get(cardKey(o.marketplace, o.sellerAccount)) || null, row);
+    if (audit.status === 'no_settlement') continue;
+    counts.settledOrders += 1;
+    m.settledOrders += 1;
+    if (audit.status === 'no_rule') {
+      counts.noRuleOrders += 1;
+      noRuleRows.push(compactIssue(audit, month));
+      continue;
+    }
+    counts.checkedOrders += 1;
+    m.checkedOrders += 1;
+    for (const compared of audit.lines) {
+      const line = lines.get(compared.key);
+      line.expected += compared.expected;
+      line.chargedCompared += compared.actual;
+      line.comparedOrders += 1;
+      m.feeVariance += compared.diff;
+    }
+    // Taxes: GST from calculateFees' rule; TCS / TDS as a share of the fee base.
+    const gst = lines.get('gst_on_fees');
+    if (audit.expected?.gstOnFees != null) {
+      gst.expected += audit.expected.gstOnFees;
+      gst.chargedCompared += Math.abs(num(row.gst_on_mp_fees));
+      gst.comparedOrders += 1;
+    }
+    for (const tax of TAX_LINES.filter(item => item.rate)) {
+      const line = lines.get(tax.key);
+      line.expected += base * tax.rate;
+      line.chargedCompared += Math.abs(num(row[tax.actual]));
+      line.comparedOrders += 1;
+    }
+    if (audit.issues.length) {
+      m.issueCount += 1;
+      if (audit.status === 'overcharged') counts.overchargedCount += 1;
+      else counts.underchargedCount += 1;
+      money.totalOvercharged += audit.totalOvercharge;
+      money.totalUndercharged += audit.totalUndercharge;
+      issueRows.push(compactIssue(audit, month));
+    }
+  }
+
+  const totalDeducted = [...lines.values()].reduce((sum, line) => sum + line.charged, 0);
+  const feeVariance = [...lines.values()].filter(line => line.group === 'mp' && line.compared)
+    .reduce((sum, line) => sum + (line.chargedCompared - line.expected), 0);
+  const byFee = [...lines.values()].map(line => ({
+    key: line.key,
+    label: line.label,
+    group: line.group,
+    compared: line.compared,
+    charged: round2(line.charged),
+    expected: line.compared ? round2(line.expected) : null,
+    chargedCompared: line.compared ? round2(line.chargedCompared) : null,
+    variance: line.compared ? round2(line.chargedCompared - line.expected) : null,
+    comparedOrders: line.comparedOrders,
+    coveragePct: line.compared ? pct(line.chargedCompared, line.charged) : null,
+    pctOfSales: pct(line.charged, money.saleValue),
+    pctOfTotal: pct(line.charged, totalDeducted),
+  }));
+  const mpCharged = byFee.filter(line => line.group === 'mp').reduce((sum, line) => sum + line.charged, 0);
+  const gstCharged = lines.get('gst_on_fees').charged;
+
+  const byMonth = [...months.values()].sort((a, b) => a.month.localeCompare(b.month)).map(m => ({
+    ...m,
+    returnAmount: round2(m.returnAmount),
+    saleValue: round2(m.saleValue),
+    invoiceValue: round2(m.invoiceValue),
+    netSettled: round2(m.netSettled),
+    totalDeducted: round2(m.totalDeducted),
+    feeVariance: round2(m.feeVariance),
+    expectedNet: round2(m.netSettled + m.feeVariance),
+    effectiveRatePct: pct(m.totalDeducted, m.saleValue),
+  }));
+
+  const issueCount = counts.overchargedCount + counts.underchargedCount;
+  issueRows.sort((a, b) => (b.totalOvercharge + b.totalUndercharge) - (a.totalOvercharge + a.totalUndercharge)
+    || String(b.orderDate || '').localeCompare(String(a.orderDate || '')));
+
+  return {
+    summary: {
+      ...counts,
+      issueCount,
+      issuePct: pct(issueCount, counts.checkedOrders),
+      totalOvercharged: round2(money.totalOvercharged),
+      totalUndercharged: round2(money.totalUndercharged),
+      saleValue: round2(money.saleValue),
+      invoiceValue: round2(money.invoiceValue),
+      netSettlement: round2(money.netSettlement),
+      refunds: round2(money.refunds),
+      totalDeducted: round2(totalDeducted),
+      deductionPct: pct(totalDeducted, money.saleValue),
+      feeVariance: round2(feeVariance),
+      expectedNet: round2(money.netSettlement + feeVariance),
+    },
+    byFee,
+    statutoryGst: {
+      label: 'Statutory check: 18% of actual MP fees',
+      expected: round2(mpCharged * 0.18),
+      charged: round2(gstCharged),
+      variance: round2(gstCharged - mpCharged * 0.18),
+    },
+    byMonth,
+    issueRows,
+    noRuleRows,
+  };
+}
+
+const isIsoDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
+
+/** Explicit query params only; malformed dates are ignored. */
+export function parseFeeAuditQuery(query = {}) {
+  const raw = String(query.marketplace || 'flipkart').trim().toLowerCase();
+  if (!/^[a-z0-9_]{1,32}$/.test(raw)) throw inputError('marketplace is invalid');
+  let marketplace = raw;
+  let sellerAccount = String(query.seller_account ?? '').trim();
+  if (raw === 'myntra_vb' || raw === 'myntra_ej') {
+    marketplace = 'myntra';
+    sellerAccount = raw;
+  }
+  if (sellerAccount.toLowerCase() === 'all') sellerAccount = '';
+  if (sellerAccount.length > 100) throw inputError('seller_account is too long');
+  const category = String(query.category ?? '').trim();
+  if (category.length > 200) throw inputError('category is too long');
+  return {
+    marketplace,
+    sellerAccount: sellerAccount || null,
+    startDate: isIsoDate(query.startDate) ? query.startDate : null,
+    endDate: isIsoDate(query.endDate) ? query.endDate : null,
+    category: category || null,
+  };
+}
+
+/** ONE parameterised query: orders + paid-row settlement totals + dispute state. */
+export function buildFeeAuditQuery({ marketplace, sellerAccount, startDate, endDate, category, orderItemId } = {}) {
+  const values = [];
+  const where = [];
+  if (orderItemId) {
+    where.push(`o.order_item_id = $${values.push(orderItemId)}`);
+  } else {
+    where.push('o.order_date IS NOT NULL');
+    where.push(`o.marketplace = $${values.push(marketplace)}`);
+    if (sellerAccount) where.push(`${ACCOUNT_SQL} = $${values.push(sellerAccount)}`);
+    if (startDate) where.push(`o.order_date >= $${values.push(startDate)}::date`);
+    if (endDate) where.push(`o.order_date <= $${values.push(endDate)}::date`);
+    // The filter is the master category; the rate lookup still uses o.category.
+    if (category) where.push(`${MASTER_CATEGORY_SQL} = $${values.push(category)}`);
+  }
+  return {
+    values,
+    text: `
+      WITH disputes AS (
+        SELECT order_item_id, jsonb_object_agg(fee_type, dispute_status) AS dispute_statuses
+        FROM fee_disputes
+        GROUP BY order_item_id
+      )
+      SELECT
+        o.order_item_id,
+        TO_CHAR(o.order_date, 'YYYY-MM-DD') AS order_date,
+        TO_CHAR(DATE_TRUNC('month', o.order_date), 'YYYY-MM') AS month,
+        o.marketplace,
+        ${ACCOUNT_SQL} AS seller_account,
+        o.category AS rate_category,
+        ${MASTER_CATEGORY_SQL} AS master_category,
+        COALESCE(NULLIF(o.brand, ''), o.brand_name) AS brand,
+        o.weight_slab, o.fulfilment_type, o.shipping_zone, o.order_type, o.qty,
+        o.final_invoice_amount, o.total_share_amount,
+        (s.order_item_id IS NOT NULL) AS has_settlement,
+        s.commission, s.fixed_fee, s.collection_fee, s.pick_pack_fee, s.franchise_fee,
+        s.shipping_fee, s.reverse_shipping, s.tcs, s.tds, s.gst_on_mp_fees,
+        s.net_bank, s.refund_amount, s.settled_row_count, s.settled_sale_amount, s.settled_quantity,
+        d.dispute_statuses
+      FROM orders o
+      ${MASTER_CATEGORY_JOINS}
+      LEFT JOIN order_settlement_totals s ON s.order_item_id = o.order_item_id
+      LEFT JOIN disputes d ON d.order_item_id = o.order_item_id
+      WHERE ${where.join(' AND ')}
+    `,
+  };
+}
+
+/** Rate card for one order (drawer); DB rows only. */
+export async function loadRateCard(marketplace, account) {
+  const cards = await loadRateCards([[marketplace, account]]);
+  return cards.get(cardKey(marketplace, account)) || null;
+}
+
+/**
+ * Full audit for a scope, memoized per data version so issue pages, status
+ * filters and the export reuse one computation.
+ */
+export async function computeFeeAudit(pool, scope) {
+  const version = await currentDataVersion();
+  const prefix = version == null ? null : `${reportCacheGeneration()}|${version}|`;
+  const key = prefix && `${prefix}${JSON.stringify(scope)}`;
+  // An audit of an older data version can never be served again: free it now.
+  if (prefix) for (const old of memo.keys()) if (!old.startsWith(prefix)) memo.delete(old);
+  if (key && memo.has(key)) {
+    const hit = memo.get(key);
+    memo.delete(key);
+    memo.set(key, hit);
+    return hit;
+  }
+  const work = (async () => {
+    const { text, values } = buildFeeAuditQuery(scope);
+    const { rows } = await pool.query(text, values);
+    const defaultAccount = scope.marketplace === 'myntra' ? 'myntra_vb' : 'default';
+    const pairs = new Map([[cardKey(scope.marketplace, scope.sellerAccount || defaultAccount), [scope.marketplace, scope.sellerAccount || defaultAccount]]]);
+    for (const row of rows) {
+      const o = toAuditOrder(row);
+      pairs.set(cardKey(o.marketplace, o.sellerAccount), [o.marketplace, o.sellerAccount]);
+    }
+    const cards = await loadRateCards(pairs.values());
+    return { ...aggregateFeeAudit(rows, cards), rulesConfigured: [...cards.values()].some(Boolean) };
+  })();
+  if (key) {
+    memo.set(key, work);
+    while (memo.size > MEMO_MAX) memo.delete(memo.keys().next().value);
+    work.catch(() => memo.delete(key));
+  }
+  return work;
+}
+
+/** Issue rows for one status filter (default: overcharged + undercharged). */
+export function filterIssueRows(audit, status = 'issues') {
+  if (status === 'no_rule') return audit.noRuleRows;
+  if (status === 'overcharged' || status === 'undercharged') return audit.issueRows.filter(row => row.status === status);
+  return audit.issueRows;
+}
+
+/** Test hook: forget memoized audits. */
+export function clearFeeAuditMemo() {
+  memo.clear();
+}

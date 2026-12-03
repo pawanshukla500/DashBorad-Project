@@ -3,14 +3,17 @@ import { fetchAmazonRateRules, createAmazonRateRule, updateAmazonRateRule, delet
 import { currency as amount } from '../utils/format';
 import { useAuth } from '../context/AuthContext';
 
-const TABS = [
-  { id: 'commission', label: 'Commission', icon: 'currency_rupee', color: 'bg-primary', text: 'text-primary' },
-  { id: 'fixed_closing_fee', label: 'Fixed Closing Fee', icon: 'sell', color: 'bg-violet-600', text: 'text-violet-600' },
-  { id: 'fba_pick_pack', label: 'Pick & Pack (FBA)', icon: 'inventory_2', color: 'bg-cyan-600', text: 'text-cyan-600' },
-  { id: 'fba_weight_handling', label: 'Weight Handling', icon: 'scale', color: 'bg-rose-600', text: 'text-rose-600' },
-  { id: 'technology_fee', label: 'Flex Tech Fee', icon: 'computer', color: 'bg-blue-600', text: 'text-blue-600' },
-  { id: 'return_processing_fee', label: 'Return Processing', icon: 'assignment_return', color: 'bg-amber-600', text: 'text-amber-600' }
-];
+// Tabs come from the API's feeCatalog (AMAZON_FEE_CATALOG), so a fee the
+// engine reconciles always has a tab; these are only the icons.
+const TAB_ICONS = {
+  commission: 'currency_rupee',
+  fixed_closing_fee: 'sell',
+  fba_pick_pack: 'inventory_2',
+  fba_weight_handling: 'scale',
+  technology_fee: 'computer',
+  return_processing_fee: 'assignment_return',
+  shipping_chargeback: 'local_shipping',
+};
 
 const EMPTY_RULE = {
   fee_code: 'commission', program: 'ALL', category: 'ALL', brand_name: '', weight_slab: '',
@@ -27,7 +30,7 @@ function Field({ label, children, flex }) {
   );
 }
 
-function RuleForm({ catalog, tab, initialRule, onSave, onCancel, saving }) {
+function RuleForm({ catalog, tab, tabLabel, initialRule, onSave, onCancel, saving }) {
   const [form, setForm] = useState(() => ({
     ...(initialRule || EMPTY_RULE),
     fee_code: tab // auto-select the current tab fee code
@@ -54,7 +57,7 @@ function RuleForm({ catalog, tab, initialRule, onSave, onCancel, saving }) {
       <div className="mb-3 flex items-start justify-between gap-4">
         <div>
           <h3 className="text-sm font-bold text-ink">{initialRule?.id ? 'Edit rate parameter' : 'Add rate parameter'}</h3>
-          <p className="mt-0.5 text-xs text-secondary">Settings for {TABS.find(t => t.id === tab)?.label}</p>
+          <p className="mt-0.5 text-xs text-secondary">Settings for {tabLabel}</p>
         </div>
       </div>
       <div className="flex flex-wrap gap-4">
@@ -106,6 +109,12 @@ function RuleForm({ catalog, tab, initialRule, onSave, onCancel, saving }) {
         <Field label="Valid from" flex="1 1 120px">
           <input type="date" value={form.start_date || ''} onChange={e => patch('start_date', e.target.value)} className="input bg-white" />
         </Field>
+        <Field label="Valid to (optional)" flex="1 1 120px">
+          <input type="date" value={form.end_date || ''} min={form.start_date || undefined} onChange={e => patch('end_date', e.target.value)} className="input bg-white" />
+        </Field>
+        <Field label="Priority (higher wins)" flex="1 1 90px">
+          <input type="number" step="1" value={form.priority ?? 0} onChange={e => patch('priority', e.target.value)} className="input bg-white" />
+        </Field>
         <Field label="Notes" flex="1 1 200px">
           <input value={form.notes || ''} onChange={e => patch('notes', e.target.value)} placeholder="Rate card reference" className="input bg-white" />
         </Field>
@@ -132,7 +141,9 @@ function RuleTable({ rules, onEdit, onDelete, deleting }) {
             <th className="px-4 py-2.5">Sale Value / Weight</th>
             <th className="px-4 py-2.5">Basis</th>
             <th className="px-4 py-2.5 text-right font-bold text-ink">Rate</th>
-            <th className="px-4 py-2.5">Effective</th>
+            <th className="px-4 py-2.5">Valid from</th>
+            <th className="px-4 py-2.5">Valid to</th>
+            <th className="px-4 py-2.5 text-right">Priority</th>
             <th className="px-4 py-2.5" />
           </tr>
         </thead>
@@ -156,6 +167,10 @@ function RuleTable({ rules, onEdit, onDelete, deleting }) {
               <td className="px-4 py-3 text-secondary">
                 {rule.start_date ? rule.start_date.slice(0,10) : 'Always'}
               </td>
+              <td className="px-4 py-3 text-secondary">
+                {rule.end_date ? rule.end_date.slice(0,10) : 'Ongoing'}
+              </td>
+              <td className="px-4 py-3 text-right tabular-nums text-secondary">{Number(rule.priority || 0)}</td>
               <td className="px-4 py-3 text-right">
                 <button type="button" onClick={() => onEdit(rule)} className="mr-2 rounded px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-surface-container focus-visible:ring-2 focus-visible:ring-primary/40">Edit</button>
                 <button type="button" onClick={() => onDelete(rule)} disabled={deleting === rule.id} className="rounded px-3 py-1.5 text-xs font-semibold text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-rose-400">Del</button>
@@ -182,7 +197,7 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
 
   const loadData = () => {
     fetchAmazonRateRules(sellerAccount)
-      .then(setData)
+      .then(res => setData({ rules: res?.rules || [], feeCatalog: res?.feeCatalog || [] }))
       .catch(err => setError(err.message));
     fetchRateCardCategoryList('amazon', sellerAccount, false)
       .then(res => setCategories(res.categories || []))
@@ -220,7 +235,8 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
     }
   };
 
-  const activeTabConfig = TABS.find(t => t.id === tab);
+  const tabs = (data.feeCatalog || []).map(item => ({ id: item.code, label: item.label, icon: TAB_ICONS[item.code] || 'payments' }));
+  const activeTabConfig = tabs.find(t => t.id === tab) || { id: tab, label: tab.replace(/_/g, ' '), icon: TAB_ICONS[tab] || 'payments' };
   const currentRules = data.rules.filter(r => r.fee_code === tab);
   
   // Calculate missing categories
@@ -235,14 +251,13 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
       {/* Fee type tabs */}
       <div className="bg-surface rounded-2xl border border-border/80 shadow-sm overflow-hidden">
         <div className="border-b border-border px-3 pt-3 flex gap-1 flex-wrap bg-surface-container-low/40">
-          {TABS.map(t => {
+          {tabs.map(t => {
             const isAct = tab === t.id;
-            const gapCnt = (t.id === tab) ? missingCategories.length : 0; // Only calculate for active tab for perf, or could calculate all
             return (
-              <button key={t.id} type="button" onClick={() => { setTab(t.id); setEditing(null); }}
+              <button key={t.id} type="button" aria-pressed={isAct} onClick={() => { setTab(t.id); setEditing(null); }}
                 className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold rounded-t-xl transition focus-visible:ring-2 focus-visible:ring-primary/40 ${
                   isAct
-                    ? `${t.color} text-white -mb-px border border-b-white border-border`
+                    ? 'bg-primary text-on-primary -mb-px border border-b-white border-border'
                     : 'text-secondary hover:text-ink hover:bg-surface-container-low'
                 }`}>
                 <span className="material-symbols-outlined text-[18px]" aria-hidden="true">{t.icon}</span>
@@ -312,7 +327,7 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
           {error && <div className="mb-4 rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700" role="alert">{error}</div>}
 
           {isAdmin && editing && (
-            <RuleForm catalog={data.feeCatalog} tab={tab} initialRule={editing} onSave={saveRule} onCancel={() => setEditing(null)} saving={saving} />
+            <RuleForm catalog={data.feeCatalog} tab={tab} tabLabel={activeTabConfig.label} initialRule={editing} onSave={saveRule} onCancel={() => setEditing(null)} saving={saving} />
           )}
           
           <div className="rounded-xl border border-border bg-surface overflow-hidden">

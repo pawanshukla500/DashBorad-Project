@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import { useFilters } from '../context/FilterContext';
+import { paymentCheckHref } from '../utils/paymentCheckLinks';
 import useFetch from '../hooks/useFetch';
 import useResettingPage from '../hooks/useResettingPage';
 import { fetchSummary, fetchSalesTrend, fetchTopProducts, fetchOrders, fetchAllOrders, fetchBrandSales, fetchBrandTopSkus } from '../api/client';
@@ -82,10 +84,14 @@ export default function SalesPage() {
             <button
               onClick={() => setShowRc(v => !v)}
               className={`px-3 py-1.5 text-xs rounded-lg border font-medium transition ${showRc ? 'bg-primary border-primary text-white' : 'border-border text-secondary hover:bg-surface-container-low'}`}
-              title="Show/hide RC-calculated fee columns"
+              title="Rate-card estimate"
             >
               {showRc ? '✓ ' : ''}RC Fees
             </button>
+            {/* Charged vs expected fees are audited only in Payment Check. */}
+            <Link to={paymentCheckHref(filters.marketplace, { view: 'issues' })} className="px-3 py-1.5 text-xs rounded-lg border border-border font-medium text-secondary transition-colors hover:bg-surface-container-low hover:text-primary">
+              Audit fees
+            </Link>
             <button onClick={() => setPage(p => Math.max(1, p-1))} disabled={page === 1} className="px-3 py-1.5 text-xs rounded-lg border border-border text-secondary disabled:opacity-40 hover:bg-surface-container-low">← Prev</button>
             <span className="text-xs text-secondary">Page {page}</span>
             <button onClick={() => setPage(p => p+1)} disabled={!orders || orders.data.length < 50} className="px-3 py-1.5 text-xs rounded-lg border border-border text-secondary disabled:opacity-40 hover:bg-surface-container-low">Next →</button>
@@ -107,9 +113,6 @@ export default function SalesPage() {
               <tbody className="divide-y divide-border">
                 {(orders?.data || []).map((o, i) => {
                   const hasRc = o.rcTotalFees != null;
-                  const fkComm = toNum(o.commission);
-                  const rcComm = toNum(o.rcCommission);
-                  const commVar = (hasRc && fkComm > 0) ? rcComm - fkComm : null;
                   return (
                   <tr key={i} className="hover:bg-surface-container-low/60 transition-colors">
                     <td className="px-4 py-2.5 text-secondary whitespace-nowrap font-mono text-xs">{o.orderDate || '—'}</td>
@@ -145,11 +148,6 @@ export default function SalesPage() {
                         <td className="px-3 py-2.5 text-right text-2xs bg-primary-container/20 whitespace-nowrap">
                           <span className="text-primary font-semibold">₹{toNum(o.rcCommission).toFixed(0)}</span>
                           {o.rcCommissionRate != null && <span className="text-outline ml-1 text-2xs">({(+o.rcCommissionRate).toFixed(1)}%)</span>}
-                          {commVar != null && Math.abs(commVar) > 2 && (
-                            <span className={`ml-1 text-2xs font-bold ${commVar > 0 ? 'text-rose-500' : 'text-emerald-600'}`} title={`RC vs FK variance: ${commVar > 0 ? '+' : ''}₹${commVar.toFixed(0)}`}>
-                              {commVar > 0 ? '▲' : '▼'}₹{Math.abs(commVar).toFixed(0)}
-                            </span>
-                          )}
                         </td>
                         <td className="px-3 py-2.5 text-right text-2xs text-primary bg-primary-container/20 whitespace-nowrap">₹{toNum(o.rcFixedFee).toFixed(0)}</td>
                         <td className="px-3 py-2.5 text-right text-2xs text-primary bg-primary-container/20 whitespace-nowrap">₹{toNum(o.rcCollectionFee).toFixed(0)}</td>

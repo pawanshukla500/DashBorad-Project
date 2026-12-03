@@ -34,3 +34,19 @@ describe('Dashboard keeps health, Sales owns the sales reports', () => {
     expect(ROUTE_FILTERS['/sales'].groupBy).toBe(true);
   });
 });
+
+describe('Payment Check is the only fee-audit home', () => {
+  const payouts = WORKSPACES.find(workspace => workspace.key === 'payouts');
+
+  it('drops the old /rate-audit and /amazon-reconciliation routes and aliases', () => {
+    for (const path of ['/rate-audit', '/amazon-reconciliation']) {
+      expect(ROUTE_FILTERS).not.toHaveProperty(path);
+      expect(payouts.paths).not.toContain(path);
+    }
+    expect(payouts.tabs[0]).toEqual({ path: '/payments', label: 'Payment Check' });
+  });
+
+  it('lets Payment Check pick its marketplace from its own tabs', () => {
+    expect(ROUTE_FILTERS['/payments']).toEqual({ marketplace: false, dates: true, groupBy: false, advanced: false });
+  });
+});

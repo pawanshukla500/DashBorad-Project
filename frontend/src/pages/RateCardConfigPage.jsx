@@ -4,6 +4,7 @@ import { RATE_CARD_MARKETPLACES, rateCardSelectionFromParams, withRateCardSelect
 import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/PageHeader';
 import Modal, { ConfirmDialog } from '../components/Modal';
+import AmazonRateCardEditor from '../components/AmazonRateCardEditor';
 import {
   fetchRateCardConfig, fetchRateCardCategoryList, saveRateCardPeriod, closeRateCardPeriod,
   autoCloseSupersededPeriods,
@@ -3388,6 +3389,20 @@ export default function RateCardConfigPage() {
 
       {marketplace === 'flipkart' && (
         <FlipkartAutomationPanel onSyncComplete={handleCoverageDirty} />
+      )}
+
+      {/* Amazon has two rate stores: these rules drive Payment Check; the fee grid below drives the Sales estimate and the Calculator. */}
+      {marketplace === 'amazon' && (
+        <section aria-labelledby="amazon-payment-rules" className="space-y-2">
+          <div>
+            <h2 id="amazon-payment-rules" className="text-base font-semibold text-ink">Payment Check rules (amazon_rate_card_rules)</h2>
+            <p className="text-xs text-secondary">
+              Payment Check → Amazon compares settlement charges with these rules. The Amazon tab there reads the &apos;default&apos;-account rules.
+            </p>
+          </div>
+          <AmazonRateCardEditor sellerAccount={sellerAccount} />
+          <h2 className="pt-2 text-base font-semibold text-ink">Sales estimate / Calculator (rate-card grid)</h2>
+        </section>
       )}
 
       <RateCardVersionPanel

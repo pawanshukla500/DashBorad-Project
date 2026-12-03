@@ -1,33 +1,18 @@
 import express from 'express';
 import { getPool } from '../db/index.js';
 import { attachRcFees } from '../services/orderFeeService.js';
-// Only GET /order/:id uses these, for the drawer's expected rate-card fees.
-import { calculateFees, getRateCard } from '../services/rateCard.js';
+// GET /order/:id: the drawer's fee check is a drill-down of Payment Check's engine.
+import { auditOrder, buildFeeAuditQuery, loadRateCard } from '../services/feeAudit.js';
 import {
   COGS_JOINS, COGS_TOTAL_SQL, COGS_UNIT_SQL, NET_CASH_SQL, SETT_CTE as SHARED_SETT_CTE, SETT_FEE_SQL, applyChargesConfig,
 } from '../services/settlementSql.js';
 import { ORDER_SETTLEMENT_TOTALS_TABLE } from '../services/orderSettlementTotals.js';
 import { forEachDbBatch } from '../utils/dbBatch.js';
-import { optionalQueryText, pagination, positiveInt } from '../utils/requestParams.js';
+import { optionalQueryText, pagination } from '../utils/requestParams.js';
 import { invalidateReportCache, reportCacheMiddleware } from '../services/reportCache.js';
 import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL, masterCategoryScalarSql } from '../services/categorySql.js';
 
 const router = express.Router();
-
-const ORDER_FEE_TYPES = {
-  collection_fee:   { col: 'fk.collection_fee',   label: 'Collection Fee' },
-  commission:       { col: 'fk.commission',        label: 'Commission' },
-  fixed_fee:        { col: 'fk.fixed_fee',         label: 'Fixed Fee' },
-  pick_pack_fee:    { col: 'fk.pick_pack_fee',     label: 'Pick & Pack Fee' },
-  shipping_fee:     { col: 'fk.shipping_fee',      label: 'Shipping Fee' },
-  reverse_shipping: { col: 'fk.reverse_shipping',  label: 'Reverse Shipping' },
-  franchise_fee:    { col: 'fk.franchise_fee',     label: 'Franchise Fee' },
-  protection_fund:  { col: 'fk.protection_fund',   label: 'SPF (per-order)' },
-  tcs:              { col: 'fk.tcs',               label: 'TCS' },
-  tds:              { col: 'fk.tds',               label: 'TDS' },
-  gst_on_mp_fees:   { col: 'fk.gst_on_mp_fees',    label: 'GST on MP Fees' },
-  mp_other_fee:     { col: '0',                     label: 'Other Amazon Fees' },
-};
 
 export function parseMarketplaceFilter(value) {
   if (value == null || value === '') return null;
@@ -47,31 +32,10 @@ export function parseMarketplaceFilter(value) {
   return marketplace;
 }
 
-export function parseOrderFeeDetailQuery(query = {}) {
-  const fee = typeof query.fee === 'string' ? query.fee.trim() : '';
-  if (!ORDER_FEE_TYPES[fee]) {
-    const error = new Error(`fee param required. Allowed: ${Object.keys(ORDER_FEE_TYPES).join(', ')}`);
-    error.status = 400;
-    throw error;
-  }
-  const month = typeof query.month === 'string' ? query.month.trim() : '';
-  if (!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month)) {
-    const error = new Error('month param required (YYYY-MM)');
-    error.status = 400;
-    throw error;
-  }
-  return {
-    fee,
-    month,
-    marketplace: parseMarketplaceFilter(query.marketplace),
-    limit: positiveInt(query.limit, 500, { max: 2000 }),
-  };
-}
-
 // Read-only report endpoints in this router. They are pure functions of the
 // query string (no per-user data) and each one aggregates the full order
 // history, so they share the version-validated cache in services/reportCache.js.
-// Paginated row lists (/orders, /returns, /settlement/orders, /sku-orders) are
+// Paginated row lists (/orders, /returns, /sku-orders) are
 // deliberately excluded: exports page through them LIST_MAX_PAGE_SIZE
 // (10,000) rows at a time.
 const REPORT_CACHE_PATHS = new Set([
@@ -92,12 +56,8 @@ const REPORT_CACHE_PATHS = new Set([
   '/settlement/trend',
   '/settlement/unsettled-summary',
   '/settlement/non-order-detail',
-  '/settlement/order-fee-compare',
   '/settlement/monthly-statement',
-  '/settlement/reco-statement',
   '/settlement/sale-statement',
-  '/settlement/fee-leaks',
-  '/settlement/order-fee-detail',
 ]);
 
 /** Kept for existing imports; the cache is shared by every report router. */
@@ -200,20 +160,6 @@ const STATUS_EXPR = `
     WHEN COALESCE(s.net_bank,0) > 0                                THEN 'Settled'
     ELSE 'Pending'
   END`;
-
-function settStatusFilter(ss) {
-  switch (ss) {
-    case 'Settled':        return `AND s.order_item_id IS NOT NULL AND COALESCE(s.net_bank,0)>0 AND s.refund_count=0`;
-    case 'Partial Return': return `AND s.order_item_id IS NOT NULL AND COALESCE(s.net_bank,0)>0 AND s.refund_count>0`;
-    case 'Fully Returned': return `AND s.order_item_id IS NOT NULL AND COALESCE(s.net_bank,0)=0 AND s.refund_count>0`;
-    case 'Clawback':       return `AND s.order_item_id IS NOT NULL AND COALESCE(s.net_bank,0)<0`;
-    case 'Unsettled':      return `AND s.order_item_id IS NULL AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Return', 'Refunded', 'Returned') AND o.return_type IS NULL`;
-    case 'Returned / Cancelled': return `AND s.order_item_id IS NULL AND (o.orders_status IN ('Cancelled', 'RTO', 'Customer Return', 'Return', 'Refunded', 'Returned') OR o.return_type IS NOT NULL)`;
-    // Refund = Fully Returned + Partial Return + Clawback + Returned/Cancelled combined
-    case 'Refund':         return `AND (s.order_item_id IS NOT NULL AND (COALESCE(s.net_bank,0)<0 OR s.refund_count>0) OR (s.order_item_id IS NULL AND (o.orders_status IN ('Cancelled', 'RTO', 'Customer Return', 'Return', 'Refunded', 'Returned') OR o.return_type IS NOT NULL)))`;
-    default:               return '';
-  }
-}
 
 // ── POST /api/fetch ────────────────────────────────────────────────────────────
 router.post('/fetch', async (req, res) => {
@@ -975,6 +921,9 @@ router.get('/orders', async (req, res) => {
           o.qty,
           o.final_invoice_amount  AS "finalInvoiceAmount",
           o.total_share_amount    AS "totalShareAmount",
+          -- Fee-audit price base for the rate-card estimate (services/feeAudit.js).
+          ost.settled_sale_amount AS "settledSaleAmount",
+          ost.settled_quantity AS "settledQuantity",
           COALESCE(NULLIF(o.my_share, 0), ost.net_bank, 0) AS "myShare",
           COALESCE(NULLIF(o.commission, 0), ost.commission, 0) AS "commission",
           COALESCE(NULLIF(ost.fixed_fee, 0), o.fixed_fee, 0) AS "fixedFee",
@@ -1238,101 +1187,6 @@ router.get('/settlement/trend', async (req, res) => {
   }
 });
 
-// ── GET /api/settlement/orders ────────────────────────────────────────────────
-router.get('/settlement/orders', async (req, res) => {
-  try {
-    const pool = getPool();
-    const { page, pageSize, offset } = pagination(req.query, { defaultPageSize: 50, maxPageSize: LIST_MAX_PAGE_SIZE });
-    const ss       = req.query.settlementStatus || '';
-    const { where, values } = buildWhere(req.query);
-    const ssWhere  = settStatusFilter(ss);
-
-    const [data, cnt] = await Promise.all([
-      pool.query(`
-        ${SETT_CTE}
-        SELECT
-          o.order_item_id    AS "orderItemId",
-          o.order_id         AS "orderId",
-          TO_CHAR(o.order_date, 'YYYY-MM-DD') AS "orderDate",
-          o.category,
-          o.brand            AS "brandName",
-          o.weight_slab      AS "weightSlab",
-          o.sku,
-          COALESCE(o.marketplace, 'flipkart') AS marketplace,
-          COALESCE(o.seller_account, 'default') AS "sellerAccount",
-          o.fulfilment_type  AS "fulfilmentType",
-          o.delivery_state   AS "deliveryState",
-          o.final_invoice_amount AS "finalInvoiceAmount",
-          o.commission,
-          o.fixed_fee        AS "fixedFee",
-          o.collection_fee   AS "collectionFee",
-          o.pick_pack_fee    AS "pickPackFee",
-          o.shipping_fee     AS "shippingFee",
-          o.reverse_shipping AS "reverseShipping",
-          o.franchise,
-          COALESCE(s.net_bank,0)      AS "bankReceived",
-          COALESCE(s.refund_amount,0) AS "refundAmount",
-          s.payment_date              AS "paymentDate",
-          ${STATUS_EXPR}              AS "settlementStatus",
-          ret.return_type             AS "returnType",
-          ret.return_status           AS "returnStatus",
-          ret.return_reason           AS "returnReason",
-          ret.return_sub_reason       AS "returnSubReason",
-          TO_CHAR(ret.return_requested_date, 'YYYY-MM-DD') AS "returnRequestedDate",
-          TO_CHAR(ret.return_approval_date, 'YYYY-MM-DD') AS "returnApprovalDate",
-          ret.return_result           AS "returnResult",
-          ret.return_expectation      AS "returnExpectation",
-          ret.reverse_logistics_tracking_id AS "reverseLogisticsTrackingId",
-          ret.return_completion_type  AS "returnCompletionType",
-          ret.final_condition         AS "finalCondition"
-        FROM orders o
-        LEFT JOIN sett s      ON s.order_item_id = o.order_item_id
-        LEFT JOIN order_returns ret ON ret.order_item_id = o.order_item_id
-        WHERE 1=1 ${where} ${ssWhere}
-        ORDER BY o.order_date DESC, o.order_item_id
-        LIMIT $${values.push(pageSize)} OFFSET $${values.push(offset)}
-      `, values),
-      pool.query(`
-        ${SETT_CTE}
-        SELECT
-          COUNT(*) AS total,
-          SUM(CASE WHEN s.order_item_id IS NOT NULL AND COALESCE(s.net_bank,0)>0 AND s.refund_count=0 THEN 1 ELSE 0 END) AS settled,
-          SUM(CASE WHEN s.order_item_id IS NOT NULL AND COALESCE(s.net_bank,0)>0 AND s.refund_count>0 THEN 1 ELSE 0 END) AS "partialReturn",
-          SUM(CASE WHEN s.order_item_id IS NOT NULL AND COALESCE(s.net_bank,0)=0 AND s.refund_count>0 THEN 1 ELSE 0 END) AS "fullyReturned",
-          SUM(CASE WHEN s.order_item_id IS NOT NULL AND COALESCE(s.net_bank,0)<0                       THEN 1 ELSE 0 END) AS clawback,
-          SUM(CASE WHEN s.order_item_id IS NULL AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned') AND o.return_type IS NULL AND ret.order_item_id IS NULL THEN 1 ELSE 0 END) AS unsettled
-        FROM orders o
-        LEFT JOIN sett s ON s.order_item_id = o.order_item_id
-        LEFT JOIN order_returns ret ON ret.order_item_id = o.order_item_id
-        WHERE 1=1 ${where}
-      `, values.slice(0, values.length - 2)),
-    ]);
-
-    const counts = cnt.rows[0];
-    const refundTotal = (+counts.fullyReturned||0) + (+counts.partialReturn||0) + (+counts.clawback||0);
-    
-    // Attach calculated rate card fees dynamically
-    const enrichedRows = await attachRcFees(data.rows);
-
-    res.json({
-      total: +counts.total,
-      statusCounts: {
-        Settled: +counts.settled,
-        Unsettled: +counts.unsettled,
-        Refund: refundTotal,
-        // sub-types (kept for detail use)
-        'Fully Returned': +counts.fullyReturned,
-        'Partial Return': +counts.partialReturn,
-        Clawback: +counts.clawback,
-      },
-      data: enrichedRows,
-    });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
-  }
-});
-
 // ── GET /api/settlement/unsettled-summary ─────────────────────────────────────
 router.get('/settlement/unsettled-summary', async (req, res) => {
   try {
@@ -1378,7 +1232,8 @@ router.get('/order/:orderItemId', async (req, res) => {
   try {
     const pool = getPool();
     const id = req.params.orderItemId;
-    const [orderRes, retRes, settRes] = await Promise.all([
+    const auditQuery = buildFeeAuditQuery({ orderItemId: id });
+    const [orderRes, retRes, settRes, auditRes] = await Promise.all([
       pool.query(`
         SELECT
           o.order_item_id                              AS "orderItemId",
@@ -1407,7 +1262,7 @@ router.get('/order/:orderItemId', async (req, res) => {
           COALESCE(o.seller_account, 'default')        AS "sellerAccount",
           o.order_type                                 AS "orderType",
           TO_CHAR(COALESCE(o.order_date, ost.payment_date), 'YYYY-MM-DD') AS "rawDate",
-          o.brand_name                                 AS "brandName"
+          COALESCE(NULLIF(o.brand, ''), o.brand_name)  AS "brandName"
         FROM orders o
         LEFT JOIN order_settlement_totals ost ON ost.order_item_id = o.order_item_id
         WHERE o.order_item_id = $1
@@ -1466,6 +1321,7 @@ router.get('/order/:orderItemId', async (req, res) => {
           tier, quantity
         FROM unified_settlements WHERE order_item_id = $1 ORDER BY payment_date
       `, [id]),
+      pool.query(auditQuery.text, auditQuery.values),
     ]);
 
     const settlementRows = settRes.rows;
@@ -1487,45 +1343,34 @@ router.get('/order/:orderItemId', async (req, res) => {
       else                                      settlementStatus = 'Pending';
     }
 
-    // ── RC fee calculation ─────────────────────────────────────────────────────
-    let rcFees = null;
-    const o = orderRes.rows[0];
-    if (o) {
+    // ── Rate-card check: the same engine, columns and ±₹2 rule as Payment Check ──
+    let rcAudit = null;
+    const auditRow = auditRes.rows[0];
+    if (auditRow && auditRow.marketplace !== 'amazon') {
       try {
-        const mp   = o.marketplace   || 'flipkart';
-        const acct = o.sellerAccount || 'default';
-        const rc   = await getRateCard(mp, acct).catch(() => null);
-        if (rc) {
-          const price = parseFloat(o.finalInvoiceAmount) || 0;
-          const fees  = calculateFees(rc, {
-            category:      o.category,
-            price,
-            fulfilmentType: o.fulfilmentType,
-            zone:           o.shippingZone   || 'national',
-            paymentType:    o.orderType      || 'prepaid',
-            weight:         parseFloat(o.weightSlab) || 0.5,
-            orderDate:      o.rawDate,
-            isReturn:       false,
-            brandName:      o.brandName      || null,
-          });
-          rcFees = {
-            commission:        fees.commission,
-            commissionRate:    fees.commissionRate,
-            fixedFee:          fees.fixedFee,
-            collectionFee:     fees.collectionFee,
-            collectionFeeRate: fees.collectionFeeRate,
-            pickPack:          fees.pickPack,
-            franchiseFee:      fees.franchiseFee,
-            gstOnFees:         fees.gstOnFees,
-            tcs:               fees.tcs,
-            tds:               price > 0 ? +(price * 0.001).toFixed(2) : 0,
-            totalFees:         fees.totalFees,
-            netToSeller:       fees.netToSeller,
-            configured:        true,
-          };
-        }
+        const rc = await loadRateCard(auditRow.marketplace, auditRow.seller_account);
+        const audit = auditOrder(rc, auditRow);
+        rcAudit = {
+          status: audit.status,
+          configured: Boolean(rc),
+          feeBase: audit.feeBase,
+          quantity: audit.quantity,
+          invoiceAmount: audit.invoiceAmount,
+          rateCategory: audit.rateCategory,
+          rateCategoryKey: audit.rateCategoryKey,
+          tolerance: 2,
+          lines: audit.lines,
+          issues: audit.issues,
+          totalOvercharge: audit.totalOvercharge,
+          totalUndercharge: audit.totalUndercharge,
+          expected: audit.expected ? {
+            commissionRate: audit.expected.commissionRate,
+            gstOnFees: audit.expected.gstOnFees,
+            totalFees: audit.expected.totalFees,
+          } : null,
+        };
       } catch (e) {
-        console.warn('/order detail RC:', e.message);
+        console.warn('/order detail rate-card check:', e.message);
       }
     }
 
@@ -1536,7 +1381,7 @@ router.get('/order/:orderItemId', async (req, res) => {
       bankReceived,
       refundAmount:  Math.abs(refundTotal),
       settlementStatus,
-      rcFees,
+      rcAudit,
     });
   } catch (err) {
     console.error(err);
@@ -1646,233 +1491,6 @@ router.get('/settlement/non-order-detail', async (req, res) => {
     res.json({ source, month, total, rows });
   } catch (err) {
     console.error('[non-order-detail]', err);
-    res.status(err.status || 500).json({ error: err.message });
-  }
-});
-
-// ── GET /settlement/order-fee-compare ────────────────────────────────────────
-// Per-order FK actual fees vs RC expected fees for a given order month
-// Params: month (YYYY-MM), marketplace?, page?, pageSize?, varFilter? (over|under|match|norc), all?
-router.get('/settlement/order-fee-compare', async (req, res) => {
-  try {
-    const pool = getPool();
-    const { page = '1', pageSize = '50', varFilter, all } = req.query;
-    const month = typeof req.query.month === 'string' ? req.query.month.trim() : '';
-    if (!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month)) {
-      return res.status(400).json({ error: 'month must use YYYY-MM format' });
-    }
-    const marketplace = parseMarketplaceFilter(req.query.marketplace);
-
-    const pg   = positiveInt(page, 1);
-    const ps   = all === 'true' ? 5000 : positiveInt(pageSize, 50, { max: 200 });
-    const offs = (pg - 1) * ps;
-
-    let mpCond = '';
-    const baseParams = [month];
-    if (marketplace === 'myntra_vb') {
-      mpCond = "AND o.marketplace = 'myntra' AND COALESCE(o.seller_account, 'myntra_vb') = 'myntra_vb'";
-    } else if (marketplace === 'myntra_ej') {
-      mpCond = "AND o.marketplace = 'myntra' AND o.seller_account = 'myntra_ej'";
-    } else if (marketplace === 'myntra') {
-      mpCond = "AND o.marketplace = 'myntra'";
-    } else if (marketplace) {
-      baseParams.push(marketplace);
-      mpCond = `AND COALESCE(o.marketplace, 'flipkart') = $${baseParams.length}`;
-    }
-    const detailParams = [...baseParams, ps, offs];
-
-    // Variance filter condition (applied on computed columns in outer query)
-    const VAR_COND =
-      varFilter === 'over'  ? 'AND var_status = \'over\''  :
-      varFilter === 'under' ? 'AND var_status = \'under\'' :
-      varFilter === 'match' ? 'AND var_status = \'match\'' :
-      varFilter === 'norc'  ? 'AND var_status = \'no_rc\'' : '';
-
-    // RC expected fee sub-selects (correlated by category + price band + effective date)
-    const RC_COMM = `COALESCE((
-      SELECT rc.rate * COALESCE(o.final_invoice_amount,0)
-      FROM rc_commission rc
-      WHERE LOWER(rc.category)=LOWER(o.category)
-        AND rc.marketplace=COALESCE(o.marketplace,'flipkart')
-        AND rc.seller_account = COALESCE(o.seller_account, 'default')
-        AND (rc.brand_name IS NULL OR rc.brand_name='' OR rc.brand_name=o.brand_name)
-        AND (rc.price_min IS NULL OR rc.price_min<=COALESCE(o.final_invoice_amount,0))
-        AND (rc.price_max IS NULL OR rc.price_max>=COALESCE(o.final_invoice_amount,0))
-        AND (rc.start_date IS NULL OR rc.start_date<=COALESCE(fs.payment_date,o.order_date))
-        AND (rc.end_date   IS NULL OR rc.end_date  >=COALESCE(fs.payment_date,o.order_date))
-      ORDER BY (rc.brand_name IS NOT NULL AND rc.brand_name<>'') DESC,
-               rc.start_date DESC NULLS LAST LIMIT 1
-    ),0)`;
-
-    const RC_FIXED = `COALESCE((
-      SELECT rc.rate FROM rc_fixed_fee rc
-      WHERE LOWER(rc.category)=LOWER(o.category)
-        AND rc.marketplace=COALESCE(o.marketplace,'flipkart')
-        AND rc.seller_account = COALESCE(o.seller_account, 'default')
-        AND (rc.price_min IS NULL OR rc.price_min<=COALESCE(o.final_invoice_amount,0))
-        AND (rc.price_max IS NULL OR rc.price_max>=COALESCE(o.final_invoice_amount,0))
-        AND (rc.start_date IS NULL OR rc.start_date<=COALESCE(fs.payment_date,o.order_date))
-        AND (rc.end_date   IS NULL OR rc.end_date  >=COALESCE(fs.payment_date,o.order_date))
-      ORDER BY rc.start_date DESC NULLS LAST LIMIT 1
-    ),0)`;
-
-    const RC_COLL = `COALESCE((
-      SELECT CASE WHEN rc.prepaid_type='flat' THEN rc.prepaid
-                  ELSE rc.prepaid * COALESCE(o.final_invoice_amount,0) END
-      FROM rc_collection_fee rc
-      WHERE LOWER(rc.category)=LOWER(o.category)
-        AND rc.marketplace=COALESCE(o.marketplace,'flipkart')
-        AND rc.seller_account = COALESCE(o.seller_account, 'default')
-        AND (rc.price_min IS NULL OR rc.price_min<=COALESCE(o.final_invoice_amount,0))
-        AND (rc.price_max IS NULL OR rc.price_max>=COALESCE(o.final_invoice_amount,0))
-        AND (rc.start_date IS NULL OR rc.start_date<=COALESCE(fs.payment_date,o.order_date))
-        AND (rc.end_date   IS NULL OR rc.end_date  >=COALESCE(fs.payment_date,o.order_date))
-      ORDER BY rc.start_date DESC NULLS LAST LIMIT 1
-    ),0)`;
-
-    const RC_PACK = `COALESCE((
-      SELECT rc.rate FROM rc_pick_pack rc
-      WHERE LOWER(rc.category)=LOWER(o.category)
-        AND rc.marketplace=COALESCE(o.marketplace,'flipkart')
-        AND rc.seller_account = COALESCE(o.seller_account, 'default')
-        AND (rc.price_min IS NULL OR rc.price_min<=COALESCE(o.final_invoice_amount,0))
-        AND (rc.price_max IS NULL OR rc.price_max>=COALESCE(o.final_invoice_amount,0))
-        AND (rc.start_date IS NULL OR rc.start_date<=COALESCE(fs.payment_date,o.order_date))
-        AND (rc.end_date   IS NULL OR rc.end_date  >=COALESCE(fs.payment_date,o.order_date))
-      ORDER BY rc.start_date DESC NULLS LAST LIMIT 1
-    ),0)`;
-
-    // Base CTE: compute FK fees + RC fees per settled order
-    const BASE_CTE = `
-    WITH sett AS (
-      SELECT order_item_id,
-        net_bank,
-        payment_date,
-        commission AS fk_comm,
-        fixed_fee AS fk_fixed,
-        collection_fee AS fk_coll,
-        pick_pack_fee AS fk_pack,
-        shipping_fee AS fk_ship,
-        tcs AS fk_tcs,
-        tds AS fk_tds,
-        gst_on_mp_fees AS fk_gst
-      FROM ${ORDER_SETTLEMENT_TOTALS_TABLE}
-    ),
-    base AS (
-      SELECT
-        o.order_item_id, o.order_id,
-        TO_CHAR(o.order_date,'YYYY-MM-DD') AS order_date,
-        TO_CHAR(fs.payment_date,'YYYY-MM-DD') AS payment_date,
-        o.sku, o.category,
-        COALESCE(o.marketplace,'flipkart') AS marketplace,
-        COALESCE(o.final_invoice_amount,0) AS invoice,
-        COALESCE(fs.net_bank,0)             AS bank_received,
-        COALESCE(fs.fk_comm,0)  AS fk_comm,
-        COALESCE(fs.fk_fixed,0) AS fk_fixed,
-        COALESCE(fs.fk_coll,0)  AS fk_coll,
-        COALESCE(fs.fk_pack,0)  AS fk_pack,
-        COALESCE(fs.fk_ship,0)  AS fk_ship,
-        COALESCE(fs.fk_tcs,0)   AS fk_tcs,
-        COALESCE(fs.fk_tds,0)   AS fk_tds,
-        COALESCE(fs.fk_gst,0)   AS fk_gst,
-        ${RC_COMM}  AS rc_comm,
-        ${RC_FIXED} AS rc_fixed,
-        ${RC_COLL}  AS rc_coll,
-        ${RC_PACK}  AS rc_pack
-      FROM orders o
-      INNER JOIN sett fs ON fs.order_item_id=o.order_item_id AND fs.net_bank>0
-      WHERE o.order_date >= TO_DATE($1, 'YYYY-MM') AND o.order_date < (TO_DATE($1, 'YYYY-MM') + INTERVAL '1 month')::date ${mpCond}
-    ),
-    enriched AS (
-      SELECT *,
-        (fk_comm+fk_fixed+fk_coll+fk_pack)   AS fk_fees_total,
-        (rc_comm+rc_fixed+rc_coll+rc_pack)    AS rc_fees_total,
-        (fk_comm+fk_fixed+fk_coll+fk_pack) - (rc_comm+rc_fixed+rc_coll+rc_pack) AS variance,
-        CASE
-          WHEN (rc_comm+rc_fixed+rc_coll+rc_pack) = 0 AND (fk_comm+fk_fixed+fk_coll+fk_pack) > 0 THEN 'no_rc'
-          WHEN (fk_comm+fk_fixed+fk_coll+fk_pack) > (rc_comm+rc_fixed+rc_coll+rc_pack) + 1 THEN 'over'
-          WHEN (fk_comm+fk_fixed+fk_coll+fk_pack) < (rc_comm+rc_fixed+rc_coll+rc_pack) - 1 THEN 'under'
-          ELSE 'match'
-        END AS var_status
-      FROM base
-    )
-    `;
-
-    // Run data + counts queries in parallel
-    const [dataRes, countRes] = await Promise.all([
-      pool.query(`
-        ${BASE_CTE}
-        SELECT * FROM enriched
-        WHERE 1=1 ${VAR_COND}
-        ORDER BY ABS(variance) DESC, invoice DESC
-        LIMIT $${detailParams.length - 1} OFFSET $${detailParams.length}
-      `, detailParams),
-
-      pool.query(`
-        ${BASE_CTE}
-        SELECT
-          COUNT(*)                                                  AS total,
-          COUNT(CASE WHEN var_status='over'  THEN 1 END)            AS over_count,
-          COUNT(CASE WHEN var_status='under' THEN 1 END)            AS under_count,
-          COUNT(CASE WHEN var_status='match' THEN 1 END)            AS match_count,
-          COUNT(CASE WHEN var_status='no_rc' THEN 1 END)            AS no_rc_count,
-          COALESCE(SUM(fk_fees_total),0)  AS total_fk_fees,
-          COALESCE(SUM(rc_fees_total),0)  AS total_rc_fees,
-          COALESCE(SUM(CASE WHEN var_status='over' THEN variance ELSE 0 END),0) AS total_overcharge,
-          COALESCE(SUM(CASE WHEN var_status='under' THEN ABS(variance) ELSE 0 END),0) AS total_undercharge
-        FROM enriched
-      `, baseParams),
-    ]);
-
-    const c = countRes.rows[0];
-    res.json({
-      month, marketplace: marketplace || 'all',
-      counts: {
-        total:    +c.total,
-        over:     +c.over_count,
-        under:    +c.under_count,
-        match:    +c.match_count,
-        noRc:     +c.no_rc_count,
-        totalFkFees:    +c.total_fk_fees,
-        totalRcFees:    +c.total_rc_fees,
-        totalOvercharge:  +c.total_overcharge,
-        totalUndercharge: +c.total_undercharge,
-      },
-      page: pg, pageSize: ps, total: +c.total,
-      data: dataRes.rows.map(r => ({
-        orderItemId: r.order_item_id,
-        orderId:     r.order_id,
-        orderDate:   r.order_date,
-        paymentDate: r.payment_date,
-        sku:         r.sku,
-        category:    r.category,
-        marketplace: r.marketplace,
-        invoice:     +r.invoice,
-        bankReceived:+r.bank_received,
-        fk: {
-          commission:    +r.fk_comm,
-          fixedFee:      +r.fk_fixed,
-          collectionFee: +r.fk_coll,
-          pickPack:      +r.fk_pack,
-          shipping:      +r.fk_ship,
-          tcs:           +r.fk_tcs,
-          tds:           +r.fk_tds,
-          gst:           +r.fk_gst,
-          total:         +r.fk_fees_total,
-        },
-        rc: {
-          commission:    +r.rc_comm,
-          fixedFee:      +r.rc_fixed,
-          collectionFee: +r.rc_coll,
-          pickPack:      +r.rc_pack,
-          total:         +r.rc_fees_total,
-        },
-        variance:   +r.variance,
-        varStatus:  r.var_status,
-      })),
-    });
-  } catch (err) {
-    console.error('[order-fee-compare]', err);
     res.status(err.status || 500).json({ error: err.message });
   }
 });
@@ -1993,290 +1611,6 @@ router.get('/settlement/monthly-statement', async (req, res) => {
   }
 });
 
-// ── GET /settlement/reco-statement ───────────────────────────────────────────
-router.get('/settlement/reco-statement', async (req, res) => {
-  try {
-    const pool = getPool();
-    const marketplace = parseMarketplaceFilter(req.query.marketplace);
-    let mpCond = '';
-    const mpParams = [];
-    if (marketplace === 'myntra_vb') {
-      mpCond = "AND o.marketplace = 'myntra' AND COALESCE(o.seller_account, 'myntra_vb') = 'myntra_vb'";
-    } else if (marketplace === 'myntra_ej') {
-      mpCond = "AND o.marketplace = 'myntra' AND o.seller_account = 'myntra_ej'";
-    } else if (marketplace === 'myntra') {
-      mpCond = "AND o.marketplace = 'myntra'";
-    } else if (marketplace) {
-      mpParams.push(marketplace);
-      mpCond = `AND COALESCE(o.marketplace, 'flipkart') = $${mpParams.length}`;
-    }
-    const includeFlipkartOnlyCharges = !marketplace || marketplace === 'flipkart';
-    const M  = `TO_CHAR(payment_date, 'YYYY-MM')`;
-    const OM = `TO_CHAR(order_date, 'YYYY-MM')`;
-
-    const [fkRes, vbRes, spfRes, storRes, adsRes, pendingRes] = await Promise.all([
-      // FK Settlement: actual amounts FK deducted — grouped by ORDER DATE to match month-pl
-      // INNER JOIN with orders so we only include orders that exist in the orders table
-      // (same universe as month-pl which drives FROM orders o)
-      pool.query(`
-        SELECT TO_CHAR(o.order_date, 'YYYY-MM') AS month,
-          SUM(CASE WHEN fk.bank_settlement>0 THEN COALESCE(fk.sale_amount,0) ELSE 0 END)           AS mp_sale,
-          SUM(CASE WHEN fk.bank_settlement<0 THEN ABS(COALESCE(fk.sale_amount,0)) ELSE 0 END)      AS mp_returns,
-          SUM(fk.bank_settlement)                                                                    AS net_settled,
-          SUM(CASE WHEN fk.bank_settlement>0 THEN ABS(COALESCE(fk.commission,0)) ELSE 0 END)       AS mp_commission,
-          SUM(CASE WHEN fk.bank_settlement>0 THEN ABS(COALESCE(fk.fixed_fee,0)) ELSE 0 END)        AS mp_fixed_fee,
-          SUM(CASE WHEN fk.bank_settlement>0 THEN ABS(COALESCE(fk.collection_fee,0)) ELSE 0 END)   AS mp_collection_fee,
-          SUM(CASE WHEN fk.bank_settlement>0 THEN ABS(COALESCE(fk.pick_pack_fee,0)) ELSE 0 END)    AS mp_pick_pack_fee,
-          SUM(CASE WHEN fk.bank_settlement>0 THEN ABS(COALESCE(fk.shipping_fee,0)) ELSE 0 END)     AS mp_shipping_fee,
-          SUM(CASE WHEN fk.bank_settlement>0 THEN ABS(COALESCE(fk.reverse_shipping,0)) ELSE 0 END) AS mp_reverse_shipping,
-          SUM(CASE WHEN fk.bank_settlement>0 THEN ABS(COALESCE(fk.franchise_fee,0)) ELSE 0 END)    AS mp_franchise_fee,
-          SUM(CASE WHEN fk.bank_settlement>0 THEN ABS(COALESCE(fk.tcs,0)) ELSE 0 END)              AS mp_tcs,
-          SUM(CASE WHEN fk.bank_settlement>0 THEN ABS(COALESCE(fk.tds,0)) ELSE 0 END)              AS mp_tds,
-          SUM(CASE WHEN fk.bank_settlement>0 THEN ABS(COALESCE(fk.gst_on_mp_fees,0)) ELSE 0 END)   AS mp_gst,
-          SUM(CASE WHEN fk.bank_settlement>0 THEN ABS(COALESCE(fk.mp_other_fee,0)) ELSE 0 END)     AS mp_other_fee,
-          COUNT(DISTINCT CASE WHEN fk.bank_settlement>0 THEN fk.order_item_id END)                  AS settled_count,
-          COUNT(DISTINCT CASE WHEN fk.bank_settlement<0 THEN fk.order_item_id END)                  AS return_count
-        FROM unified_settlements fk
-        INNER JOIN orders o ON o.order_item_id = fk.order_item_id
-        WHERE o.order_date IS NOT NULL ${mpCond}
-        GROUP BY TO_CHAR(o.order_date, 'YYYY-MM') ORDER BY month
-      `, mpParams),
-
-      // ── RC-Calculated fees: per-order Rate Card expected values ──────────────────
-      //
-      // KEY DESIGN DECISIONS (document for future reference):
-      //
-      // 1. DATE BASIS: Uses o.order_date (not payment_date) so this aligns with month-pl
-      //    which also groups by order_date. This ensures the RC Check compares the SAME
-      //    set of orders as the Fees Deducted section above it in the P&L panel.
-      //
-      // 2. PRICE BASE — CRITICAL:
-      //    We use COALESCE(fk.sale_amount, o.final_invoice_amount) as the price base,
-      //    NOT o.final_invoice_amount alone.
-      //
-      //    WHY: Flipkart calculates ALL fees (commission, collection, fixed fee, pick&pack)
-      //    on fk.sale_amount — the actual selling price after Flipkart's discounts/offers.
-      //    The orders table stores final_invoice_amount (gross MRP / pre-discount price).
-      //    These differ by ~20% on average (e.g. March 2026: invoice=₹94.9L vs sale=₹76.1L).
-      //
-      //    Using the wrong base gives WRONG price-band lookup AND wrong fee calculation:
-      //    - An order with invoice ₹1,400 (band: 1200-2000 → 2.13% collection fee)
-      //      but sale ₹950 (band: 500-999 → 0.3% collection fee) — completely different!
-      //    - Commission RC is OVER-estimated if invoice > sale (RC says 21% of ₹1,400 but
-      //      FK actually charged 21% of ₹950 = much lower)
-      //
-      // 3. COLLECTION FEE — uses prepaid rate (same for prepaid/COD in most slabs).
-      //    unified_settlements has no payment_mode column, so we cannot distinguish.
-      //    prepaid==postpaid for most slabs, so this gives correct result.
-      //    Exception: if postpaid>>prepaid, the RC will understate COD collection fee.
-      //
-      // 4. RATE PERIOD LOOKUP: uses o.order_date to find the rate active on order day
-      //    (ORDER BY start_date DESC LIMIT 1 picks the most recently started valid period).
-      //    If no period covers a date (e.g., rate card gaps between periods), returns NULL
-      //    → displayed as "no RC data". Fix: ensure rate card periods have no gaps.
-      //
-      pool.query(`
-        -- ── PER-UNIT PRICE LOGIC (CRITICAL) ──────────────────────────────────
-        -- FK calculates ALL fees on PER-UNIT price, NOT total order price.
-        -- Example: qty=3, sale_amount=₹2109 → unit_price=₹703
-        --   Commission: rate(₹703) × ₹703 × 3 = total commission
-        --   Collection:  rate(₹703) × ₹703 × 3 = total collection fee
-        --   Fixed fee:   flat_rate(₹703) × 3 = total fixed fee
-        --   Pick & Pack: flat_rate(₹703) × 3 = total pick & pack fee
-        -- Band lookup MUST use unit_price (₹703), NOT total (₹2109).
-        -- ──────────────────────────────────────────────────────────────────────
-        -- Each rate table is matched once (hash join + DISTINCT ON per settlement
-        -- row) instead of four correlated subqueries per row; same rule choice and
-        -- totals, verified against production data (3-4x faster).
-        WITH base AS MATERIALIZED (
-          SELECT
-            ROW_NUMBER() OVER ()                                           AS row_id,
-            fk.order_item_id,
-            TO_CHAR(o.order_date, 'YYYY-MM')                               AS month,
-            o.order_date,
-            COALESCE(NULLIF(fk.sale_amount, 0), o.final_invoice_amount, 0) AS inv_amt,
-            GREATEST(COALESCE(fk.quantity, o.qty, 1), 1)                   AS qty,
-            COALESCE(NULLIF(fk.sale_amount, 0), o.final_invoice_amount, 0)
-              / GREATEST(COALESCE(fk.quantity, o.qty, 1), 1)               AS unit_price,
-            REGEXP_REPLACE(LOWER(o.category), '^shopsy_', '')              AS norm_cat,
-            COALESCE(o.marketplace, 'flipkart')                            AS mp,
-            COALESCE(o.seller_account, 'default')                          AS sa,
-            o.brand_name
-          FROM unified_settlements fk
-          INNER JOIN orders o ON o.order_item_id = fk.order_item_id
-          WHERE o.order_date IS NOT NULL ${mpCond} AND fk.bank_settlement > 0
-        ),
-        commission AS (
-          SELECT DISTINCT ON (b.row_id) b.row_id, rc.rate * b.inv_amt AS fee
-          FROM base b
-          JOIN rc_commission rc ON LOWER(rc.category) = b.norm_cat AND rc.marketplace = b.mp AND rc.seller_account = b.sa
-          WHERE (rc.brand_name IS NULL OR rc.brand_name = '' OR rc.brand_name = b.brand_name)
-            AND rc.price_min <= b.unit_price AND rc.price_max >= b.unit_price
-            AND (rc.start_date IS NULL OR rc.start_date <= b.order_date)
-            AND (rc.end_date   IS NULL OR rc.end_date   >= b.order_date)
-          ORDER BY b.row_id, (rc.brand_name IS NOT NULL AND rc.brand_name <> '') DESC, rc.start_date DESC NULLS LAST, rc.id DESC
-        ),
-        fixed_fee AS (
-          SELECT DISTINCT ON (b.row_id) b.row_id, rc.rate * b.qty AS fee
-          FROM base b
-          JOIN rc_fixed_fee rc ON LOWER(rc.category) = b.norm_cat AND rc.marketplace = b.mp AND rc.seller_account = b.sa
-          WHERE rc.price_min <= b.unit_price AND rc.price_max >= b.unit_price
-            AND (rc.start_date IS NULL OR rc.start_date <= b.order_date)
-            AND (rc.end_date   IS NULL OR rc.end_date   >= b.order_date)
-          ORDER BY b.row_id, rc.start_date DESC NULLS LAST, rc.id DESC
-        ),
-        collection_fee AS (
-          SELECT DISTINCT ON (b.row_id) b.row_id,
-                 CASE WHEN rc.prepaid_type = 'flat' THEN rc.prepaid * b.qty ELSE rc.prepaid * b.inv_amt END AS fee
-          FROM base b
-          JOIN rc_collection_fee rc ON LOWER(rc.category) = b.norm_cat AND rc.marketplace = b.mp AND rc.seller_account = b.sa
-          WHERE rc.price_min <= b.unit_price AND rc.price_max >= b.unit_price
-            AND (rc.start_date IS NULL OR rc.start_date <= b.order_date)
-            AND (rc.end_date   IS NULL OR rc.end_date   >= b.order_date)
-          ORDER BY b.row_id, rc.start_date DESC NULLS LAST, rc.id DESC
-        ),
-        pick_pack AS (
-          SELECT DISTINCT ON (b.row_id) b.row_id, rc.rate * b.qty AS fee
-          FROM base b
-          JOIN rc_pick_pack rc ON LOWER(rc.category) = b.norm_cat AND rc.marketplace = b.mp AND rc.seller_account = b.sa
-          WHERE rc.price_min <= b.unit_price AND rc.price_max >= b.unit_price
-            AND (rc.start_date IS NULL OR rc.start_date <= b.order_date)
-            AND (rc.end_date   IS NULL OR rc.end_date   >= b.order_date)
-          ORDER BY b.row_id, rc.start_date DESC NULLS LAST, rc.id DESC
-        )
-        SELECT b.month,
-          SUM(b.inv_amt)              AS vb_sale,
-          SUM(COALESCE(c.fee, 0))     AS vb_commission,
-          -- No COALESCE: a month with no matching rule stays NULL ("no RC entry").
-          SUM(f.fee)                  AS vb_fixed_fee,
-          SUM(cf.fee)                 AS vb_collection_fee,
-          SUM(p.fee)                  AS vb_pick_pack_fee,
-          0                           AS vb_shipping_fee,
-          COUNT(DISTINCT b.order_item_id) AS vb_order_count
-        FROM base b
-        LEFT JOIN commission     c  ON c.row_id  = b.row_id
-        LEFT JOIN fixed_fee      f  ON f.row_id  = b.row_id
-        LEFT JOIN collection_fee cf ON cf.row_id = b.row_id
-        LEFT JOIN pick_pack      p  ON p.row_id  = b.row_id
-        GROUP BY b.month
-        ORDER BY b.month
-      `, mpParams),
-
-      pool.query(`SELECT ${M} AS month, SUM(settlement_value) AS spf_total
-        FROM fk_spf_claims WHERE payment_date IS NOT NULL ${includeFlipkartOnlyCharges ? '' : 'AND 1=0'} GROUP BY ${M}
-      `).catch(() => ({ rows: [] })),
-
-      pool.query(`SELECT ${M} AS month, SUM(settlement_value) AS stor_total
-        FROM fk_storage_recall WHERE payment_date IS NOT NULL ${includeFlipkartOnlyCharges ? '' : 'AND 1=0'} GROUP BY ${M}
-      `).catch(() => ({ rows: [] })),
-
-      pool.query(`SELECT ${M} AS month, SUM(settlement_value) AS ads_total
-        FROM fk_ads WHERE payment_date IS NOT NULL ${includeFlipkartOnlyCharges ? '' : 'AND 1=0'} GROUP BY ${M}
-      `).catch(() => ({ rows: [] })),
-
-      pool.query(`
-        SELECT ${OM} AS month,
-          COUNT(*)                                      AS pending_count,
-          SUM(COALESCE(final_invoice_amount, 0))        AS pending_amount
-        FROM orders o
-        WHERE o.order_date IS NOT NULL ${mpCond}
-          AND NOT EXISTS (
-          SELECT 1 FROM ${ORDER_SETTLEMENT_TOTALS_TABLE} fko WHERE fko.order_item_id = o.order_item_id
-        )
-        GROUP BY ${OM} ORDER BY month
-      `, mpParams),
-    ]);
-
-    const mm = {};
-    for (const r of fkRes.rows)   mm[r.month] = { ...r };
-    for (const r of vbRes.rows)   { if (!mm[r.month]) mm[r.month] = { month: r.month }; Object.assign(mm[r.month], r); }
-    for (const r of spfRes.rows)  { if (!mm[r.month]) mm[r.month] = { month: r.month }; mm[r.month].spf_total  = r.spf_total;  }
-    for (const r of storRes.rows) { if (!mm[r.month]) mm[r.month] = { month: r.month }; mm[r.month].stor_total = r.stor_total; }
-    for (const r of adsRes.rows)  { if (!mm[r.month]) mm[r.month] = { month: r.month }; mm[r.month].ads_total  = r.ads_total;  }
-
-    const pendingByMonth = {};
-    for (const r of pendingRes.rows) pendingByMonth[r.month] = r;
-
-    const months = Object.keys(mm).sort();
-
-    const data = months.map(month => {
-      const d = mm[month];
-
-      const rcVal = (v) => (v != null && +v > 0) ? +v : null;
-
-      const mpSaleAmt      = +(d.mp_sale || 0);
-      const mpTaxableFees  = +(d.mp_commission||0) + +(d.mp_fixed_fee||0)
-                           + +(d.mp_collection_fee||0) + +(d.mp_pick_pack_fee||0)
-                           + +(d.mp_shipping_fee||0);
-      const vbTcs = +(mpSaleAmt * 0.01).toFixed(2);
-      const vbTds = +(mpSaleAmt * 0.001).toFixed(2);
-      const vbGst = +(mpTaxableFees * 0.18).toFixed(2);
-
-      const lines = [
-        { key: 'commission',       label: 'Commission',       cat: 'fee', fk: +(d.mp_commission||0),        vb: +(d.vb_commission||0)        },
-        { key: 'fixed_fee',        label: 'Fixed Fee',         cat: 'fee', fk: +(d.mp_fixed_fee||0),         vb: rcVal(d.vb_fixed_fee)         },
-        { key: 'collection_fee',   label: 'Collection Fee',    cat: 'fee', fk: +(d.mp_collection_fee||0),    vb: rcVal(d.vb_collection_fee)    },
-        { key: 'pick_pack_fee',    label: 'Pick & Pack Fee',   cat: 'fee', fk: +(d.mp_pick_pack_fee||0),     vb: rcVal(d.vb_pick_pack_fee)     },
-        { key: 'shipping_fee',     label: 'Shipping Fee',      cat: 'fee', fk: +(d.mp_shipping_fee||0),      vb: null },
-        { key: 'reverse_shipping', label: 'Reverse Shipping',  cat: 'fee', fk: +(d.mp_reverse_shipping||0),  vb: null },
-        { key: 'franchise_fee',    label: 'Franchise Fee',     cat: 'fee', fk: +(d.mp_franchise_fee||0),     vb: null },
-        { key: 'tcs',              label: 'TCS',               cat: 'tax', fk: +(d.mp_tcs||0),               vb: vbTcs, calc: true },
-        { key: 'tds',              label: 'TDS',               cat: 'tax', fk: +(d.mp_tds||0),               vb: vbTds, calc: true },
-        { key: 'gst_on_mp_fees',   label: 'GST on MP Fees',    cat: 'tax', fk: +(d.mp_gst||0),               vb: vbGst, calc: true },
-        { key: 'mp_other_fee',     label: 'Other Amazon Fees', cat: 'fee', fk: +(d.mp_other_fee||0),         vb: null },
-      ]
-        .filter(l => l.fk > 0.005 || (l.vb !== null && l.vb > 0.005))
-        .map(l => ({
-          ...l,
-          variance:    l.vb !== null ? +(l.fk - l.vb).toFixed(2) : null,
-          // Effective MP rate as % of MP sale amount — shows what FK actually charged per ₹1 of sale
-          // Useful for diagnosing whether the rate card data reflects reality
-          // e.g. Collection Fee FK eff=0.53% but RC expected only 0.01% → rate card needs updating
-          fkEffRate:   mpSaleAmt > 0 ? +((l.fk / mpSaleAmt) * 100).toFixed(3) : 0,
-          // Effective RC rate as % of RC scope sale amount (vbSale = sum of sale_amount in RC scope)
-          rcEffRate:   l.vb != null && +(d.vb_sale||0) > 0
-                         ? +((l.vb / +(d.vb_sale||1)) * 100).toFixed(3)
-                         : null,
-        }));
-
-      const fkSale        = +(d.mp_sale       || 0);
-      const vbSale        = +(d.vb_sale        || 0);
-      const fkReturns     = +(d.mp_returns     || 0);
-      const netSettled    = +(d.net_settled     || 0);
-      const spfTotal      = +(d.spf_total       || 0);
-      const storTotal     = +(d.stor_total      || 0);
-      const adsTotal      = +(d.ads_total       || 0);
-      // All FK fees (display in table — including lines without RC data)
-      const totalFkFees = +lines.reduce((s, l) => s + l.fk, 0).toFixed(2);
-      // Only lines where RC data exists — the correct apples-to-apples comparison
-      const comparableLines   = lines.filter(l => l.vb !== null);
-      const totalFkComparable = +comparableLines.reduce((s, l) => s + l.fk, 0).toFixed(2);
-      const totalVbFees       = +comparableLines.reduce((s, l) => s + (l.vb || 0), 0).toFixed(2);
-      // +ve = FK overcharged vs RC expected; -ve = FK undercharged (good for seller)
-      const feeVariance = +(totalFkComparable - totalVbFees).toFixed(2);
-      const vbExpectedNet = +(vbSale - fkReturns - totalVbFees + spfTotal + storTotal + adsTotal).toFixed(2);
-
-      return {
-        month, fkSale, vbSale, fkReturns, netSettled,
-        spfTotal, storTotal, adsTotal,
-        settledCount:  +(d.settled_count  || 0),
-        returnCount:   +(d.return_count   || 0),
-        vbOrderCount:  +(d.vb_order_count || 0),
-        totalFkFees, totalFkComparable, totalVbFees, feeVariance, vbExpectedNet,
-        lines,
-        pending: pendingByMonth[month]
-          ? { count: +pendingByMonth[month].pending_count, amount: +pendingByMonth[month].pending_amount }
-          : null,
-      };
-    });
-
-    res.json({ months, data });
-  } catch (err) {
-    console.error(err);
-    res.status(err.status || 500).json({ error: err.message });
-  }
-});
-
 // ── POST /api/settlement/push-report ─────────────────────────────────────────
 // Rebuilds reconciliation_reports in ONE transaction with a set-based
 // INSERT ... SELECT. It used to DELETE in autocommit, load every order into
@@ -2354,29 +1688,14 @@ router.get('/settlement/sale-statement', async (req, res) => {
       settlementMpCond = `AND COALESCE(marketplace, 'flipkart') = $${mpParams.length}`;
     }
 
-    // Per-sale-month aggregation joining settled orders to their FK settlement rows
+    // Per-sale-month aggregation. Fees are order_settlement_totals' paid-row
+    // columns (reverse shipping over all rows), the same rule as every other
+    // tab and Payment Check; summing ABS() over every ledger row counted a fee
+    // and its reversal twice.
     const { rows: saleRows } = await pool.query(`
-      WITH sett AS (
-        SELECT
-          order_item_id,
-          SUM(bank_settlement)                                              AS net_bank,
-          SUM(CASE WHEN refund < 0 THEN ABS(refund) ELSE 0 END)            AS refund_amount,
-          SUM(ABS(COALESCE(commission,0)))                                  AS fk_commission,
-          SUM(ABS(COALESCE(fixed_fee,0)))                                   AS fk_fixed_fee,
-          SUM(ABS(COALESCE(collection_fee,0)))                              AS fk_collection_fee,
-          SUM(ABS(COALESCE(pick_pack_fee,0)))                               AS fk_pick_pack_fee,
-          SUM(ABS(COALESCE(shipping_fee,0)))                                AS fk_shipping_fee,
-          SUM(ABS(COALESCE(reverse_shipping,0)))                            AS fk_reverse_shipping,
-          SUM(ABS(COALESCE(franchise_fee,0)))                               AS fk_franchise_fee,
-          SUM(ABS(COALESCE(tcs,0)))                                         AS fk_tcs,
-          SUM(ABS(COALESCE(tds,0)))                                         AS fk_tds,
-          SUM(ABS(COALESCE(gst_on_mp_fees,0)))                              AS fk_gst,
-          0                                                                  AS fk_other_fee
-        FROM unified_settlements
-        GROUP BY order_item_id
-      )
       SELECT
         TO_CHAR(DATE_TRUNC('month', o.order_date), 'Mon-YYYY')            AS sale_month,
+        TO_CHAR(DATE_TRUNC('month', o.order_date), 'YYYY-MM')             AS month_key,
         DATE_TRUNC('month', o.order_date)                                  AS month_sort,
         COUNT(*)                                                           AS order_count,
         SUM(o.final_invoice_amount)                                        AS gross_sale,
@@ -2395,155 +1714,23 @@ router.get('/settlement/sale-statement', async (req, res) => {
           ABS(COALESCE(o.collection_fee,0)) + ABS(COALESCE(o.pick_pack_fee,0)) +
           ABS(COALESCE(o.shipping_fee,0))
         ELSE 0 END), 0)                                                    AS pending_vb_fees,
-        -- FK fees (settled orders only, from settlement sheet)
-        COALESCE(SUM(CASE WHEN s.order_item_id IS NOT NULL THEN s.fk_commission      ELSE 0 END), 0) AS fk_commission,
-        COALESCE(SUM(CASE WHEN s.order_item_id IS NOT NULL THEN s.fk_fixed_fee       ELSE 0 END), 0) AS fk_fixed_fee,
-        COALESCE(SUM(CASE WHEN s.order_item_id IS NOT NULL THEN s.fk_collection_fee  ELSE 0 END), 0) AS fk_collection_fee,
-        COALESCE(SUM(CASE WHEN s.order_item_id IS NOT NULL THEN s.fk_pick_pack_fee   ELSE 0 END), 0) AS fk_pick_pack_fee,
-        COALESCE(SUM(CASE WHEN s.order_item_id IS NOT NULL THEN s.fk_shipping_fee    ELSE 0 END), 0) AS fk_shipping_fee,
-        COALESCE(SUM(CASE WHEN s.order_item_id IS NOT NULL THEN s.fk_reverse_shipping ELSE 0 END), 0) AS fk_reverse_shipping,
-        COALESCE(SUM(CASE WHEN s.order_item_id IS NOT NULL THEN s.fk_franchise_fee   ELSE 0 END), 0) AS fk_franchise_fee,
-        COALESCE(SUM(CASE WHEN s.order_item_id IS NOT NULL THEN s.fk_tcs             ELSE 0 END), 0) AS fk_tcs,
-        COALESCE(SUM(CASE WHEN s.order_item_id IS NOT NULL THEN s.fk_tds             ELSE 0 END), 0) AS fk_tds,
-        COALESCE(SUM(CASE WHEN s.order_item_id IS NOT NULL THEN s.fk_gst             ELSE 0 END), 0) AS fk_gst,
-        -- VB-calculated fees for SETTLED orders (from orders export)
-        COALESCE(SUM(CASE WHEN s.order_item_id IS NOT NULL THEN ABS(COALESCE(o.commission,0))    ELSE 0 END), 0) AS vb_commission,
-        COALESCE(SUM(CASE WHEN s.order_item_id IS NOT NULL THEN ABS(COALESCE(o.fixed_fee,0))     ELSE 0 END), 0) AS vb_fixed_fee,
-        COALESCE(SUM(CASE WHEN s.order_item_id IS NOT NULL THEN ABS(COALESCE(o.collection_fee,0)) ELSE 0 END), 0) AS vb_collection_fee,
-        COALESCE(SUM(CASE WHEN s.order_item_id IS NOT NULL THEN ABS(COALESCE(o.pick_pack_fee,0)) ELSE 0 END), 0) AS vb_pick_pack_fee,
-        COALESCE(SUM(CASE WHEN s.order_item_id IS NOT NULL THEN ABS(COALESCE(o.shipping_fee,0))  ELSE 0 END), 0) AS vb_shipping_fee
+        -- Marketplace fees (settled orders only, from order_settlement_totals)
+        COALESCE(SUM(s.commission), 0)       AS mp_commission,
+        COALESCE(SUM(s.fixed_fee), 0)        AS mp_fixed_fee,
+        COALESCE(SUM(s.collection_fee), 0)   AS mp_collection_fee,
+        COALESCE(SUM(s.pick_pack_fee), 0)    AS mp_pick_pack_fee,
+        COALESCE(SUM(s.shipping_fee), 0)     AS mp_shipping_fee,
+        COALESCE(SUM(s.reverse_shipping), 0) AS mp_reverse_shipping,
+        COALESCE(SUM(s.franchise_fee), 0)    AS mp_franchise_fee,
+        COALESCE(SUM(s.tcs), 0)              AS mp_tcs,
+        COALESCE(SUM(s.tds), 0)              AS mp_tds,
+        COALESCE(SUM(s.gst_on_mp_fees), 0)   AS mp_gst
       FROM orders o
-      LEFT JOIN sett s ON s.order_item_id = o.order_item_id
+      LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} s ON s.order_item_id = o.order_item_id
       WHERE o.order_date IS NOT NULL ${mpCond}
       GROUP BY DATE_TRUNC('month', o.order_date)
       ORDER BY DATE_TRUNC('month', o.order_date)
     `, mpParams);
-
-    // RC-calculated fees per sale month. Each rate table is matched once with a
-    // hash join and DISTINCT ON picks the same rule the per-order subqueries
-    // chose (brand-specific first, then latest start_date). The old form ran six
-    // correlated subqueries per order (~1.7M executions for all marketplaces,
-    // 11-14 s per marketplace) and shipped every order row to Node to be summed;
-    // this returns one row per month with identical totals (verified against
-    // production data for Flipkart, Amazon and Myntra).
-    const { rows: rcRows } = await pool.query(`
-      WITH base AS MATERIALIZED (
-        SELECT
-          o.order_item_id,
-          DATE_TRUNC('month', o.order_date) AS month_sort,
-          o.order_date,
-          COALESCE(o.marketplace, 'flipkart')          AS mp,
-          COALESCE(o.seller_account, 'default')        AS sa,
-          o.brand_name,
-          LOWER(o.category)                            AS cat,
-          COALESCE(o.final_invoice_amount, 0)          AS amt,
-          LOWER(COALESCE(o.shipping_zone, 'national')) AS zone,
-          COALESCE(o.weight_slab, '')                  AS weight_slab
-        FROM orders o
-        WHERE o.order_date IS NOT NULL ${mpCond}
-      ),
-      commission AS (
-        SELECT DISTINCT ON (b.order_item_id) b.order_item_id, rc.rate * b.amt AS fee
-        FROM base b
-        JOIN rc_commission rc ON LOWER(rc.category) = b.cat AND rc.marketplace = b.mp AND rc.seller_account = b.sa
-        WHERE (rc.brand_name IS NULL OR rc.brand_name = '' OR rc.brand_name = b.brand_name)
-          AND (rc.price_min IS NULL OR rc.price_min <= b.amt)
-          AND (rc.price_max IS NULL OR rc.price_max >= b.amt)
-          AND (rc.start_date IS NULL OR rc.start_date <= b.order_date)
-          AND (rc.end_date   IS NULL OR rc.end_date   >= b.order_date)
-        ORDER BY b.order_item_id, (rc.brand_name IS NOT NULL AND rc.brand_name <> '') DESC, rc.start_date DESC NULLS LAST, rc.id DESC
-      ),
-      fixed_fee AS (
-        SELECT DISTINCT ON (b.order_item_id) b.order_item_id, rc.rate AS fee
-        FROM base b
-        JOIN rc_fixed_fee rc ON LOWER(rc.category) = b.cat AND rc.marketplace = b.mp
-        WHERE (rc.price_min IS NULL OR rc.price_min <= b.amt)
-          AND (rc.price_max IS NULL OR rc.price_max >= b.amt)
-          AND (rc.start_date IS NULL OR rc.start_date <= b.order_date)
-          AND (rc.end_date   IS NULL OR rc.end_date   >= b.order_date)
-        ORDER BY b.order_item_id, rc.start_date DESC NULLS LAST, rc.id DESC
-      ),
-      collection_fee AS (
-        SELECT DISTINCT ON (b.order_item_id) b.order_item_id,
-               CASE WHEN rc.prepaid_type = 'flat' THEN rc.prepaid ELSE rc.prepaid * b.amt END AS fee
-        FROM base b
-        JOIN rc_collection_fee rc ON LOWER(rc.category) = b.cat AND rc.marketplace = b.mp
-        WHERE (rc.price_min IS NULL OR rc.price_min <= b.amt)
-          AND (rc.price_max IS NULL OR rc.price_max >= b.amt)
-          AND (rc.start_date IS NULL OR rc.start_date <= b.order_date)
-          AND (rc.end_date   IS NULL OR rc.end_date   >= b.order_date)
-        ORDER BY b.order_item_id, rc.start_date DESC NULLS LAST, rc.id DESC
-      ),
-      pick_pack AS (
-        SELECT DISTINCT ON (b.order_item_id) b.order_item_id, rc.rate AS fee
-        FROM base b
-        JOIN rc_pick_pack rc ON LOWER(rc.category) = b.cat AND rc.marketplace = b.mp
-        WHERE (rc.price_min IS NULL OR rc.price_min <= b.amt)
-          AND (rc.price_max IS NULL OR rc.price_max >= b.amt)
-          AND (rc.start_date IS NULL OR rc.start_date <= b.order_date)
-          AND (rc.end_date   IS NULL OR rc.end_date   >= b.order_date)
-        ORDER BY b.order_item_id, rc.start_date DESC NULLS LAST, rc.id DESC
-      ),
-      reverse_shipping AS (
-        SELECT DISTINCT ON (b.order_item_id) b.order_item_id,
-               CASE WHEN b.zone = 'local' THEN rc.local_fee WHEN b.zone = 'zonal' THEN rc.zonal_fee ELSE rc.national_fee END AS fee
-        FROM base b
-        JOIN rc_reverse_shipping rc ON LOWER(rc.category) = b.cat AND rc.marketplace = b.mp
-        WHERE (rc.weight_slab IS NULL OR rc.weight_slab = b.weight_slab)
-          AND (rc.start_date IS NULL OR rc.start_date <= b.order_date)
-          AND (rc.end_date   IS NULL OR rc.end_date   >= b.order_date)
-        ORDER BY b.order_item_id, rc.start_date DESC NULLS LAST, rc.id DESC
-      ),
-      franchise_fee AS (
-        SELECT DISTINCT ON (b.order_item_id) b.order_item_id, rc.rate AS fee
-        FROM base b
-        JOIN rc_franchise_fee rc ON rc.marketplace = b.mp AND rc.seller_account = b.sa
-         AND (rc.category = 'ALL' OR LOWER(rc.category) = b.cat)
-        WHERE (rc.brand_name IS NULL OR rc.brand_name = '' OR rc.brand_name = b.brand_name)
-          AND (rc.price_min IS NULL OR rc.price_min <= b.amt)
-          AND (rc.price_max IS NULL OR rc.price_max >= b.amt)
-          AND (rc.start_date IS NULL OR rc.start_date <= b.order_date)
-          AND (rc.end_date   IS NULL OR rc.end_date   >= b.order_date)
-        ORDER BY b.order_item_id, (rc.brand_name IS NOT NULL AND rc.brand_name <> '') DESC,
-                 (rc.category <> 'ALL') DESC, rc.start_date DESC NULLS LAST, rc.id DESC
-      )
-      SELECT
-        b.month_sort,
-        SUM(COALESCE(c.fee, 0))  AS calc_commission,
-        SUM(COALESCE(f.fee, 0))  AS calc_fixed_fee,
-        SUM(COALESCE(cf.fee, 0)) AS calc_collection_fee,
-        SUM(COALESCE(p.fee, 0))  AS calc_pick_pack_fee,
-        SUM(COALESCE(r.fee, 0))  AS calc_reverse_shipping,
-        SUM(COALESCE(fr.fee, 0)) AS calc_franchise_fee,
-        -- GST = 18% × (commission + fixedFee + franchiseFee), per order as before
-        SUM((COALESCE(c.fee, 0) + COALESCE(f.fee, 0) + COALESCE(fr.fee, 0)) * 0.18) AS calc_gst
-      FROM base b
-      LEFT JOIN commission       c  ON c.order_item_id  = b.order_item_id
-      LEFT JOIN fixed_fee        f  ON f.order_item_id  = b.order_item_id
-      LEFT JOIN collection_fee   cf ON cf.order_item_id = b.order_item_id
-      LEFT JOIN pick_pack        p  ON p.order_item_id  = b.order_item_id
-      LEFT JOIN reverse_shipping r  ON r.order_item_id  = b.order_item_id
-      LEFT JOIN franchise_fee    fr ON fr.order_item_id = b.order_item_id
-      GROUP BY b.month_sort
-      ORDER BY b.month_sort
-    `, mpParams);
-
-    // Pre-build a monthly rcMap: { [monthSort]: { commission, fixedFee, ... } }
-    const rcMap = {};
-    for (const row of rcRows) {
-      const key = row.month_sort;
-      if (!rcMap[key]) rcMap[key] = {
-        calc_commission: 0, calc_fixed_fee: 0, calc_collection_fee: 0,
-        calc_pick_pack_fee: 0, calc_reverse_shipping: 0, calc_franchise_fee: 0, calc_gst: 0,
-      };
-      rcMap[key].calc_commission       += +(row.calc_commission)       || 0;
-      rcMap[key].calc_fixed_fee        += +(row.calc_fixed_fee)        || 0;
-      rcMap[key].calc_collection_fee   += +(row.calc_collection_fee)   || 0;
-      rcMap[key].calc_pick_pack_fee    += +(row.calc_pick_pack_fee)    || 0;
-      rcMap[key].calc_reverse_shipping += +(row.calc_reverse_shipping) || 0;
-      rcMap[key].calc_franchise_fee    += +(row.calc_franchise_fee)    || 0;
-      rcMap[key].calc_gst              += +(row.calc_gst)              || 0;
-    }
 
     const saleData = saleRows.map(r => {
       const grossSale      = +r.gross_sale      || 0;
@@ -2553,52 +1740,24 @@ router.get('/settlement/sale-statement', async (req, res) => {
       const pendingVbFees  = +r.pending_vb_fees || 0;
       const pendingExpectedNet = Math.max(0, pendingInvoice - pendingVbFees);
 
-      const fkCommission      = +r.fk_commission      || 0;
-      const fkFixedFee        = +r.fk_fixed_fee       || 0;
-      const fkCollectionFee   = +r.fk_collection_fee  || 0;
-      const fkPickPackFee     = +r.fk_pick_pack_fee   || 0;
-      const fkShippingFee     = +r.fk_shipping_fee    || 0;
-      const fkReverseShipping = +r.fk_reverse_shipping || 0;
-      const fkFranchiseFee   = +r.fk_franchise_fee   || 0;
-      const fkTcs             = +r.fk_tcs             || 0;
-      const fkTds             = +r.fk_tds             || 0;
-      const fkGst             = +r.fk_gst             || 0;
-
-      const vbCommission    = +r.vb_commission    || 0;
-      const vbFixedFee     = +r.vb_fixed_fee     || 0;
-      const vbCollectionFee = +r.vb_collection_fee|| 0;
-      const vbPickPackFee  = +r.vb_pick_pack_fee || 0;
-      const vbShippingFee  = +r.vb_shipping_fee  || 0;
-
-      const totalFkFees = fkCommission + fkFixedFee + fkCollectionFee + fkPickPackFee +
-                          fkShippingFee + fkReverseShipping + fkFranchiseFee + fkTcs + fkTds + fkGst;
-      const totalVbFees = vbCommission + vbFixedFee + vbCollectionFee + vbPickPackFee + vbShippingFee;
-
-      // RC fees for this sale-month (from SQL-computed rcMap)
-      const rc = rcMap[r.month_sort] || {};
-      const rcCommission     = rc.calc_commission     || 0;
-      const rcFixedFee       = rc.calc_fixed_fee       || 0;
-      const rcCollectionFee  = rc.calc_collection_fee || 0;
-      const rcPickPackFee   = rc.calc_pick_pack_fee   || 0;
-      const rcReverseShipping = rc.calc_reverse_shipping || 0;
-      const rcFranchiseFee  = rc.calc_franchise_fee   || 0;
-      const rcGst           = rc.calc_gst             || 0;
-      const totalRcFees = rcCommission + rcFixedFee + rcCollectionFee + rcPickPackFee +
-                          rcReverseShipping + rcFranchiseFee + rcGst;
+      // Marketplace fees of settled orders; Payment Check owns charged vs expected.
+      const totalMpFees = [
+        r.mp_commission, r.mp_fixed_fee, r.mp_collection_fee, r.mp_pick_pack_fee, r.mp_shipping_fee,
+        r.mp_reverse_shipping, r.mp_franchise_fee, r.mp_tcs, r.mp_tds, r.mp_gst,
+      ].reduce((sum, value) => sum + (+value || 0), 0);
 
       const settlementPct = grossSale > 0 ? +(bankReceived / grossSale * 100).toFixed(1) : 0;
 
       return {
         saleMonth:       r.sale_month,
+        // YYYY-MM from SQL, so no client-side UTC month shift.
+        monthKey:        r.month_key,
         monthSort:       r.month_sort,
         orderCount:      +r.order_count,
         grossSale,
         returnAmount,
         netSale:         grossSale - returnAmount,
-        totalFkFees,
-        totalVbFees,
-        totalRcFees:     +totalRcFees.toFixed(2),
-        feeVariance:     +(totalFkFees - totalRcFees).toFixed(2),
+        totalMpFees:     +totalMpFees.toFixed(2),
         bankReceived,
         settledCount:    +r.settled_count,
         pendingCount:    +r.pending_count,
@@ -2607,14 +1766,6 @@ router.get('/settlement/sale-statement', async (req, res) => {
         pendingVbFees,
         pendingExpectedNet,
         settlementPct,
-        fees: {
-          fkCommission, fkFixedFee, fkCollectionFee, fkPickPackFee,
-          fkShippingFee, fkReverseShipping, fkFranchiseFee, fkTcs, fkTds, fkGst,
-          vbCommission, vbFixedFee, vbCollectionFee, vbPickPackFee, vbShippingFee,
-          rcCommission, rcFixedFee, rcCollectionFee, rcPickPackFee,
-          rcReverseShipping, rcFranchiseFee, rcGst,
-          totalRcFees,
-        },
       };
     });
 
@@ -2874,372 +2025,6 @@ router.get('/brand-top-skus', async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: err.message });
-  }
-});
-
-// ── GET /settlement/fee-leaks ────────────────────────────────────────────────
-// Order-level fee leaks (where actual FK fee > RC expected fee).
-router.get('/settlement/fee-leaks', async (req, res) => {
-  try {
-    const pool = getPool();
-    const { page = '1', pageSize = '100' } = req.query;
-    const marketplace = parseMarketplaceFilter(req.query.marketplace) || 'flipkart';
-    const rawMonth = typeof req.query.month === 'string' ? req.query.month.trim() : '';
-    const month = rawMonth && rawMonth !== 'all' ? rawMonth : null;
-    if (month && !/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month)) {
-      return res.status(400).json({ error: 'month must use YYYY-MM format' });
-    }
-    const feeType = typeof req.query.feeType === 'string' ? req.query.feeType.trim() : 'all';
-    if (!['all', 'commission', 'fixed_fee', 'collection_fee', 'pick_pack_fee'].includes(feeType)) {
-      return res.status(400).json({ error: 'feeType is invalid' });
-    }
-
-    const pg   = positiveInt(page, 1);
-    const ps   = positiveInt(pageSize, 100, { max: 1000 });
-    const offs = (pg - 1) * ps;
-
-    let params = [marketplace];
-    let monthCond = '';
-    if (month) {
-      params.push(month);
-      // for Amazon we will use fs.payment_date just like unified_settlements
-      monthCond = `AND fs.payment_date >= TO_DATE($2, 'YYYY-MM') AND fs.payment_date < (TO_DATE($2, 'YYYY-MM') + INTERVAL '1 month')::date`;
-    }
-
-    const RC_COMM = `COALESCE((
-      SELECT rc.rate * COALESCE(o.final_invoice_amount,0)
-      FROM rc_commission rc
-      WHERE LOWER(rc.category)=LOWER(o.category)
-        AND rc.marketplace=COALESCE(o.marketplace,'flipkart')
-        AND rc.seller_account = COALESCE(o.seller_account, 'default')
-        AND (rc.brand_name IS NULL OR rc.brand_name='' OR rc.brand_name=o.brand_name)
-        AND (rc.price_min IS NULL OR rc.price_min<=COALESCE(o.final_invoice_amount,0))
-        AND (rc.price_max IS NULL OR rc.price_max>=COALESCE(o.final_invoice_amount,0))
-        AND (rc.start_date IS NULL OR rc.start_date<=COALESCE(fs.payment_date,o.order_date))
-        AND (rc.end_date   IS NULL OR rc.end_date  >=COALESCE(fs.payment_date,o.order_date))
-      ORDER BY (rc.brand_name IS NOT NULL AND rc.brand_name<>'') DESC,
-               rc.start_date DESC NULLS LAST LIMIT 1
-    ),0)`;
-
-    const RC_FIXED = `COALESCE((
-      SELECT rc.rate FROM rc_fixed_fee rc
-      WHERE LOWER(rc.category)=LOWER(o.category)
-        AND rc.marketplace=COALESCE(o.marketplace,'flipkart')
-        AND rc.seller_account = COALESCE(o.seller_account, 'default')
-        AND (rc.price_min IS NULL OR rc.price_min<=COALESCE(o.final_invoice_amount,0))
-        AND (rc.price_max IS NULL OR rc.price_max>=COALESCE(o.final_invoice_amount,0))
-        AND (rc.start_date IS NULL OR rc.start_date<=COALESCE(fs.payment_date,o.order_date))
-        AND (rc.end_date   IS NULL OR rc.end_date  >=COALESCE(fs.payment_date,o.order_date))
-      ORDER BY rc.start_date DESC NULLS LAST LIMIT 1
-    ),0)`;
-
-    const RC_COLL = `COALESCE((
-      SELECT CASE WHEN rc.prepaid_type='flat' THEN rc.prepaid
-                  ELSE rc.prepaid * COALESCE(o.final_invoice_amount,0) END
-      FROM rc_collection_fee rc
-      WHERE LOWER(rc.category)=LOWER(o.category)
-        AND rc.marketplace=COALESCE(o.marketplace,'flipkart')
-        AND rc.seller_account = COALESCE(o.seller_account, 'default')
-        AND (rc.price_min IS NULL OR rc.price_min<=COALESCE(o.final_invoice_amount,0))
-        AND (rc.price_max IS NULL OR rc.price_max>=COALESCE(o.final_invoice_amount,0))
-        AND (rc.start_date IS NULL OR rc.start_date<=COALESCE(fs.payment_date,o.order_date))
-        AND (rc.end_date   IS NULL OR rc.end_date  >=COALESCE(fs.payment_date,o.order_date))
-      ORDER BY rc.start_date DESC NULLS LAST LIMIT 1
-    ),0)`;
-
-    const RC_PACK = `COALESCE((
-      SELECT rc.rate FROM rc_pick_pack rc
-      WHERE LOWER(rc.category)=LOWER(o.category)
-        AND rc.marketplace=COALESCE(o.marketplace,'flipkart')
-        AND rc.seller_account = COALESCE(o.seller_account, 'default')
-        AND (rc.price_min IS NULL OR rc.price_min<=COALESCE(o.final_invoice_amount,0))
-        AND (rc.price_max IS NULL OR rc.price_max>=COALESCE(o.final_invoice_amount,0))
-        AND (rc.start_date IS NULL OR rc.start_date<=COALESCE(fs.payment_date,o.order_date))
-        AND (rc.end_date   IS NULL OR rc.end_date  >=COALESCE(fs.payment_date,o.order_date))
-      ORDER BY rc.start_date DESC NULLS LAST LIMIT 1
-    ),0)`;
-
-    let feeLeakCond = ``;
-    if (feeType === 'commission') feeLeakCond = `WHERE mp_comm > rc_comm + 0.5`;
-    else if (feeType === 'fixed_fee') feeLeakCond = `WHERE mp_fixed > rc_fixed + 0.5`;
-    else if (feeType === 'collection_fee') feeLeakCond = `WHERE mp_coll > rc_coll + 0.5`;
-    else if (feeType === 'pick_pack_fee') feeLeakCond = `WHERE mp_pack > rc_pack + 0.5`;
-    else feeLeakCond = `WHERE mp_comm > rc_comm + 0.5 OR mp_fixed > rc_fixed + 0.5 OR mp_coll > rc_coll + 0.5 OR mp_pack > rc_pack + 0.5`;
-
-    let settCTE = ``;
-    let joinCond = ``;
-
-    if (marketplace === 'amazon') {
-      settCTE = `
-      -- One row per settlement line (no GROUP BY on amount: that merged
-      -- identical fee lines, e.g. the same commission on two shipments, and
-      -- undercounted fees). Each fee is netted per order (charges negative,
-      -- reversals positive) and then made positive, the same ABS(SUM()) rule
-      -- the Amazon reporting rollups use; summing ABS() per line counted a
-      -- charge and its reversal twice and flagged refunded orders as leaks.
-      amazon_classified AS (
-        SELECT order_id, sku, posted_date, amount,
-          CASE
-            WHEN amount_description ILIKE 'Commission%' OR amount_description ILIKE 'Refund commission%' THEN 'order_commission'
-            WHEN amount_description ILIKE 'Fixed closing fee%' THEN 'order_closing_fee'
-            WHEN amount_description ILIKE 'Technology%Fee%' THEN 'order_tech_fee'
-            WHEN amount_description ILIKE 'FBA Weight Handling Fee%' 
-              OR amount_description ILIKE 'FBA Pick & Pack Fee%' 
-              OR amount_description ILIKE 'FBA Inbound%' 
-              OR (amount_type = 'ItemFees' AND amount_description ILIKE 'FBA%') THEN 'order_fba_fee'
-            ELSE 'other'
-          END AS category
-        FROM amazon_settlement_lines
-        WHERE order_id IS NOT NULL
-      ),
-      sett AS (
-        SELECT order_id, sku,
-          MIN(posted_date) AS payment_date,
-          ABS(SUM(CASE WHEN category = 'order_commission' THEN amount ELSE 0 END)) AS mp_comm,
-          ABS(SUM(CASE WHEN category IN ('order_closing_fee', 'order_tech_fee') THEN amount ELSE 0 END)) AS mp_fixed,
-          0 AS mp_coll,
-          ABS(SUM(CASE WHEN category = 'order_fba_fee' THEN amount ELSE 0 END)) AS mp_pack
-        FROM amazon_classified
-        GROUP BY order_id, sku
-      )
-      `;
-      joinCond = `INNER JOIN sett fs ON fs.order_id = o.order_id AND (fs.sku IS NULL OR fs.sku = o.sku)`;
-    } else {
-      settCTE = `
-      sett AS (
-        SELECT order_item_id,
-          payment_date,
-          commission AS mp_comm,
-          fixed_fee AS mp_fixed,
-          collection_fee AS mp_coll,
-          pick_pack_fee AS mp_pack
-        FROM ${ORDER_SETTLEMENT_TOTALS_TABLE}
-      )
-      `;
-      joinCond = `INNER JOIN sett fs ON fs.order_item_id=o.order_item_id`;
-    }
-
-    const sql = `
-    WITH ${settCTE},
-    base AS (
-      SELECT
-        o.order_item_id, o.order_id,
-        TO_CHAR(o.order_date,'YYYY-MM-DD') AS order_date,
-        o.sku, o.category,
-        COALESCE(o.final_invoice_amount,0) AS invoice,
-        COALESCE(fs.mp_comm,0)  AS mp_comm,
-        COALESCE(fs.mp_fixed,0) AS mp_fixed,
-        COALESCE(fs.mp_coll,0)  AS mp_coll,
-        COALESCE(fs.mp_pack,0)  AS mp_pack,
-        ${RC_COMM}  AS rc_comm,
-        ${RC_FIXED} AS rc_fixed,
-        ${RC_COLL}  AS rc_coll,
-        ${RC_PACK}  AS rc_pack
-      FROM orders o
-      ${joinCond}
-      WHERE COALESCE(o.marketplace, 'flipkart') = $1 ${monthCond}
-    )
-    SELECT *
-    FROM (
-      SELECT *,
-        (mp_comm - rc_comm) + (mp_fixed - rc_fixed) + (mp_coll - rc_coll) + (mp_pack - rc_pack) AS leak_amount
-      FROM base
-    ) leaks
-    ${feeLeakCond}
-    ORDER BY leak_amount DESC
-    LIMIT $${params.length + 1} OFFSET $${params.length + 2}
-    `;
-
-    const countSql = `
-    WITH ${settCTE},
-    base AS (
-      SELECT
-        o.order_item_id,
-        COALESCE(fs.mp_comm,0)  AS mp_comm,
-        COALESCE(fs.mp_fixed,0) AS mp_fixed,
-        COALESCE(fs.mp_coll,0)  AS mp_coll,
-        COALESCE(fs.mp_pack,0)  AS mp_pack,
-        ${RC_COMM}  AS rc_comm,
-        ${RC_FIXED} AS rc_fixed,
-        ${RC_COLL}  AS rc_coll,
-        ${RC_PACK}  AS rc_pack
-      FROM orders o
-      ${joinCond}
-      WHERE COALESCE(o.marketplace, 'flipkart') = $1 ${monthCond}
-    )
-    SELECT COUNT(*)::int AS total
-    FROM base
-    ${feeLeakCond}
-    `;
-
-    const [rowsRes, cntRes] = await Promise.all([
-      pool.query(sql, [...params, ps, offs]),
-      pool.query(countSql, params)
-    ]);
-
-    res.json({
-      data: rowsRes.rows,
-      pagination: {
-        page: pg,
-        pageSize: ps,
-        total: cntRes.rows[0]?.total || 0
-      }
-    });
-  } catch (err) {
-    console.error('[settlement/fee-leaks]', err);
-    res.status(err.status || 500).json({ error: err.message });
-  }
-});
-
-
-// ── GET /settlement/order-fee-detail ─────────────────────────────────────────
-// Per-order drill-down for any fee type (collection_fee, commission, fixed_fee, etc.)
-// Shows each order with: date, category, brand, sale_amount, FK charged, RC expected, variance
-// ?fee=collection_fee&month=YYYY-MM&marketplace=flipkart&limit=500
-router.get('/settlement/order-fee-detail', async (req, res) => {
-  try {
-    const pool       = getPool();
-    const { fee, month, marketplace, limit } = parseOrderFeeDetailQuery(req.query);
-    const feeCol = ORDER_FEE_TYPES[fee].col;
-    const mpCond = marketplace ? `AND COALESCE(fk.marketplace, 'flipkart') = $2` : '';
-    const aggregateParams = marketplace ? [month, marketplace] : [month];
-    const detailParams = [...aggregateParams, limit];
-    const detailLimitPlaceholder = `$${detailParams.length}`;
-
-    // ── RC expected subquery — PER-UNIT PRICE LOGIC ──
-    // FK calculates fees on per-unit price: sale_amount / qty.
-    // Band lookup uses unit_price, result × qty for flat fees,
-    // rate × total for percentage fees (rate × unit × qty = rate × total).
-    // QTY = GREATEST(COALESCE(fk.quantity, o.qty, 1), 1)
-    // UNIT = sale / QTY
-    const UNIT_PRICE = `COALESCE(NULLIF(fk.sale_amount,0), o.final_invoice_amount, 0)
-                         / GREATEST(COALESCE(fk.quantity, o.qty, 1), 1)`;
-    const TOTAL_SALE = `COALESCE(NULLIF(fk.sale_amount,0), o.final_invoice_amount, 0)`;
-    const QTY        = `GREATEST(COALESCE(fk.quantity, o.qty, 1), 1)`;
-    const NORM_CAT   = `REGEXP_REPLACE(LOWER(o.category),'^shopsy_','')`;
-
-    const RC_SUBQUERY = {
-      collection_fee: `(
-        SELECT CASE WHEN rc.prepaid_type='flat'
-                    THEN rc.prepaid * ${QTY}
-                    ELSE rc.prepaid * ${TOTAL_SALE}
-               END
-        FROM rc_collection_fee rc
-        WHERE LOWER(rc.category) = ${NORM_CAT}
-          AND rc.marketplace = COALESCE(o.marketplace, 'flipkart')
-              AND rc.seller_account = COALESCE(o.seller_account, 'default')
-              AND rc.price_min <= ${UNIT_PRICE}
-          AND rc.price_max >= ${UNIT_PRICE}
-          AND (rc.start_date IS NULL OR rc.start_date <= o.order_date)
-          AND (rc.end_date   IS NULL OR rc.end_date   >= o.order_date)
-        ORDER BY rc.start_date DESC NULLS LAST LIMIT 1
-      )`,
-      commission: `(
-        SELECT rc.rate * ${TOTAL_SALE}
-        FROM rc_commission rc
-        WHERE LOWER(rc.category) = ${NORM_CAT}
-          AND rc.marketplace = COALESCE(o.marketplace, 'flipkart')
-              AND rc.seller_account = COALESCE(o.seller_account, 'default')
-              AND (rc.brand_name IS NULL OR rc.brand_name = '' OR rc.brand_name = o.brand_name)
-          AND rc.price_min <= ${UNIT_PRICE}
-          AND rc.price_max >= ${UNIT_PRICE}
-          AND (rc.start_date IS NULL OR rc.start_date <= o.order_date)
-          AND (rc.end_date   IS NULL OR rc.end_date   >= o.order_date)
-        ORDER BY (rc.brand_name IS NOT NULL AND rc.brand_name <> '') DESC,
-                 rc.start_date DESC NULLS LAST LIMIT 1
-      )`,
-      fixed_fee: `(
-        SELECT rc.rate * ${QTY}
-        FROM rc_fixed_fee rc
-        WHERE LOWER(rc.category) = ${NORM_CAT}
-          AND rc.marketplace = COALESCE(o.marketplace, 'flipkart')
-              AND rc.seller_account = COALESCE(o.seller_account, 'default')
-              AND rc.price_min <= ${UNIT_PRICE}
-          AND rc.price_max >= ${UNIT_PRICE}
-          AND (rc.start_date IS NULL OR rc.start_date <= o.order_date)
-          AND (rc.end_date   IS NULL OR rc.end_date   >= o.order_date)
-        ORDER BY rc.start_date DESC NULLS LAST LIMIT 1
-      )`,
-      pick_pack_fee: `(
-        SELECT rc.rate * ${QTY}
-        FROM rc_pick_pack rc
-        WHERE LOWER(rc.category) = ${NORM_CAT}
-          AND rc.marketplace = COALESCE(o.marketplace, 'flipkart')
-              AND rc.seller_account = COALESCE(o.seller_account, 'default')
-              AND rc.price_min <= ${UNIT_PRICE}
-          AND rc.price_max >= ${UNIT_PRICE}
-          AND (rc.start_date IS NULL OR rc.start_date <= o.order_date)
-          AND (rc.end_date   IS NULL OR rc.end_date   >= o.order_date)
-        ORDER BY rc.start_date DESC NULLS LAST LIMIT 1
-      )`,
-    };
-    const rcSubquery = RC_SUBQUERY[fee] || 'NULL';
-
-    // Run aggregate (all orders) and detail (top N) queries in parallel
-    const [aggResult, detailResult] = await Promise.all([
-      // Aggregate over ALL matching orders — for correct header totals
-      pool.query(`
-        SELECT
-          COUNT(*)                                                              AS total_orders,
-          COALESCE(SUM(ABS(COALESCE(${feeCol}, 0))), 0)                        AS total_fee,
-          COALESCE(SUM(COALESCE(NULLIF(fk.sale_amount,0), o.final_invoice_amount, 0)), 0) AS total_sale
-        FROM unified_settlements fk
-        INNER JOIN orders o ON o.order_item_id = fk.order_item_id
-        WHERE o.order_date >= TO_DATE($1, 'YYYY-MM') AND o.order_date < (TO_DATE($1, 'YYYY-MM') + INTERVAL '1 month')::date
-          AND fk.bank_settlement > 0
-          AND ABS(COALESCE(${feeCol}, 0)) > 0.005
-          ${mpCond}
-      `, aggregateParams),
-      // Per-order detail — top N by fee amount (for display)
-      // Includes qty and unit_price so user can see per-unit breakdown
-      pool.query(`
-        SELECT
-          fk.order_item_id,
-          TO_CHAR(o.order_date, 'YYYY-MM-DD')                              AS order_date,
-          COALESCE(o.category, fk.product_sub_category, 'unknown')         AS category,
-          COALESCE(o.brand_name, '—')                                      AS brand,
-          GREATEST(COALESCE(fk.quantity, o.qty, 1), 1)                     AS qty,
-          ROUND(COALESCE(NULLIF(fk.sale_amount,0), o.final_invoice_amount, 0)::numeric, 2) AS sale_amount,
-          ROUND((COALESCE(NULLIF(fk.sale_amount,0), o.final_invoice_amount, 0)
-                 / GREATEST(COALESCE(fk.quantity, o.qty, 1), 1))::numeric, 2) AS unit_price,
-          ROUND(ABS(COALESCE(${feeCol}, 0))::numeric, 2)                   AS fee_amount,
-          ROUND((${rcSubquery})::numeric, 2)                               AS rc_expected
-        FROM unified_settlements fk
-        INNER JOIN orders o ON o.order_item_id = fk.order_item_id
-        WHERE o.order_date >= TO_DATE($1, 'YYYY-MM') AND o.order_date < (TO_DATE($1, 'YYYY-MM') + INTERVAL '1 month')::date
-          AND fk.bank_settlement > 0
-          AND ABS(COALESCE(${feeCol}, 0)) > 0.005
-          ${mpCond}
-        ORDER BY ABS(COALESCE(${feeCol}, 0)) DESC
-        LIMIT ${detailLimitPlaceholder}
-      `, detailParams),
-    ]);
-
-    const agg  = aggResult.rows[0];
-    const rows = detailResult.rows;
-
-    // Totals from aggregate (all orders) — these are the correct overall figures
-    const totalFee   = +agg.total_fee;
-    const totalSale  = +agg.total_sale;
-    const totalOrders = +agg.total_orders;
-    // RC expected only computable from returned rows (requires per-order rate card lookup)
-    const totalRc = rows.filter(r => r.rc_expected != null).reduce((s, r) => s + +r.rc_expected, 0);
-
-    res.json({
-      fee, label: ORDER_FEE_TYPES[fee].label,
-      month,
-      totalOrders,                                               // all orders with this fee
-      orderCount: rows.length,                                   // rows returned (≤ limit)
-      totalFee: +totalFee.toFixed(2),                           // total from ALL orders
-      totalRcExpected: rcSubquery === 'NULL' ? null : +totalRc.toFixed(2), // RC from returned rows
-      totalSaleAmount: +totalSale.toFixed(2),
-      effectiveRate: totalSale > 0 ? +((totalFee / totalSale) * 100).toFixed(3) : 0,
-      rows,
-    });
-
-  } catch (err) {
-    console.error('[order-fee-detail]', err);
-    res.status(err.status || 500).json({ error: err.message });
   }
 });
 

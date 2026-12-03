@@ -458,6 +458,48 @@ bullet here.
   `backend/tests/salesReportSingleSource.test.js` fails if a removed route,
   cache path or helper returns; `frontend/src/__tests__/dashboardSalesHome.test.jsx`
   pins the snapshot strings to the Sales KPIs and the removed client calls.
+- **Single fee-audit home.** Reconciliation → Payment Check (`/payments`,
+  `frontend/src/pages/PaymentReconciliationPage.jsx`) is the only page that
+  shows marketplace fees charged vs expected. Its URL contract is
+  `/payments?mp=&account=&sub=&view=breakdown|monthly|issues&month=YYYY-MM&status=`;
+  links are built only by `paymentCheckHref()` / `legacyFeeAuditHref()`
+  (`frontend/src/utils/paymentCheckLinks.js`), and `view` / `month` apply only
+  to Flipkart, the Myntra accounts and Meesho. Flipkart renders `FeeAuditPanel`
+  (Fee breakdown · By month · Order issues, seller-account picker, all accounts
+  by default); Myntra (one account) and Meesho show it as the `sub=rate` "Rate
+  card check" sub-tab; Amazon keeps `AmazonReconciliationPanel` on its own
+  `amazon_rate_card_rules` engine, whose rules are edited on Rate Cards →
+  Amazon; invoice marketplaces keep the invoice-grain commission check, whose
+  `rate_audit` (`GET /api/mp-settlement/invoices`) covers every matching
+  invoice, with a server `rate_status` filter and an export that pages through
+  all invoices. Every order-grain expected fee comes from one engine,
+  `backend/services/feeAudit.js`, behind report-cached
+  `GET /api/rate-card/reconcile` (explicit params only; `export=1` is analyst+,
+  checked before the cache): DB rate cards only (the account's rows, then
+  `default`; never the Flipkart workbook), price base `feeBase()` (Myntra
+  `total_share_amount`; otherwise `settled_sale_amount`, falling back to the
+  invoice), quantity bands on the unit price with flat fees per unit, rate
+  lookup on the marketplace `o.category` while filter and display use the
+  master category, ±₹2 per fee line, statuses `ok | overcharged | undercharged
+  | no_settlement | no_rule`. The order drawer's "Charged vs rate card" is a
+  drill-down of the same engine (`rcAudit` on `GET /api/order/:id`, not
+  Amazon); Sales shows the rate-card estimate only (`orderFeeService` →
+  `expectedFeesForOrder()`) plus an "Audit fees" link; the Sale Statement shows
+  paid-row `totalMpFees` and a per-row "Fee audit" link from its SQL `monthKey`.
+  `order_settlement_totals` carries `settled_sale_amount` (MAX of paid-row
+  `sale_amount`, so a re-settlement never doubles it) and `settled_quantity`
+  as `LATER_COLUMNS` (one rebuild, no `CURRENT_SCHEMA_VERSION` bump). `/rate-audit`
+  redirects through `LegacyFeeAuditRedirect` and `/amazon-reconciliation` to
+  `/payments?mp=amazon`. Deleted, now 404, and not to be re-added:
+  `GET /api/rate-card/fee-summary`, `/intelligence`, `/rc-entry-reco`,
+  `/rc-entry-orders`, `GET /api/settlement/reco-statement`,
+  `/order-fee-compare`, `/order-fee-detail`, `/fee-leaks`, `/settlement/orders`,
+  `GET /api/reconcile/rate-audit` and `GET /api/mp-settlement/invoices/rate-audit`,
+  with `RateAuditPage.jsx`, `AmazonReconciliationPage.jsx`, `FeeAlertBanner.jsx`
+  and their 12 client helpers. `backend/tests/feeAuditSingleEngine.test.js`
+  fails if a removed route returns, if `routes/data.js` joins an `rc_*` table,
+  or if a route other than `POST /api/rate-card/calculate` and `/compare` calls
+  `calculateFees(`. Full design: [`docs/FEE_AUDIT.md`](docs/FEE_AUDIT.md).
 
 ## Agency-Agents Codebase Audit & Hardening (Completed & Verified)
 
@@ -527,7 +569,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
   4. Merge with `gh pr merge <n> --squash` once all of these hold: every check passes, CodeAnt has reviewed the PR and rates it low risk or every finding is fixed or answered, no human review comment is unanswered, and the branch is mergeable. Stacked PRs merge bottom-up, each after the one below it.
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging is not deploying**: a push to `master` only runs CI. Production (Hostinger) deploys only through a manual `workflow_dispatch` of `.github/workflows/deploy-hostinger.yml`.
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-03 with the single-sales-report-home PR: 113 files, 1055 tests, of which 2 files / 15 tests are skipped locally (111 files / 1040 tests pass) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 16 files, 190 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-03 with the single-fee-audit-home PR: 116 files, 1090 tests, of which 2 files / 15 tests are skipped locally (114 files / 1075 tests pass) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 20 files, 244 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 

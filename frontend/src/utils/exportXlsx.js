@@ -239,9 +239,13 @@ function num(v) {
   return isNaN(n) ? (v ?? '') : n;
 }
 
+// Fee and bank columns are the raw settlement ledger: signed sums over every
+// settlement row of the order (sale, return, re-settlement), not the paid-row
+// actuals the fee audit compares.
 export function buildDetailedReportExport(data, month, marketplace) {
-  const filename = `Detailed_Report___`;
-  const headers = ['Date', 'Order Item ID', 'Category', 'Brand', 'Fulfilment', 'Invoice Amt (Rs)', 'Bank Settlement (Rs)', 'Commission (Rs)', 'Comm Dispute', 'Fixed Fee (Rs)', 'Fixed Dispute', 'Collection Fee (Rs)', 'Pick/Pack (Rs)', 'Shipping (Rs)', 'Rev Shipping (Rs)'];
+  const filename = `Detailed_Report_${marketplace || 'all'}_${month || today()}`;
+  const ledger = label => `${label} (Rs, raw settlement ledger: signed, all rows)`;
+  const headers = ['Date', 'Order Item ID', 'Category', 'Brand', 'Fulfilment', 'Invoice Amt (Rs)', ledger('Bank Settlement'), ledger('Commission'), 'Comm Dispute', ledger('Fixed Fee'), 'Fixed Dispute', ledger('Collection Fee'), ledger('Pick/Pack'), ledger('Shipping'), ledger('Rev Shipping')];
   const rows = data.map(o => [
     o.order_date, o.order_item_id, o.category, o.brand_name, o.fulfilment_type,
     num(o.final_invoice_amount), num(o.bank_settlement), num(o.commission),

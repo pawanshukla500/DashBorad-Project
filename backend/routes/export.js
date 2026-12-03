@@ -7,6 +7,7 @@ import {
   getSkuSettlementMonths,
 } from '../services/skuSettlementBenchmark.js';
 import { sendSkuSettlementBenchmarkNotification } from '../services/skuSettlementNotifications.js';
+import { ACCOUNT_SQL } from '../services/feeAudit.js';
 
 const router = express.Router();
 
@@ -28,18 +29,29 @@ export function parseMonthlyDetailedQuery(query = {}) {
   const [year, numericMonth] = month.split('-').map(Number);
   const startDate = new Date(Date.UTC(year, numericMonth - 1, 1));
   const endDate = new Date(Date.UTC(year, numericMonth, 1));
+  let marketplace = rawMarketplace && rawMarketplace !== 'all' ? rawMarketplace : null;
+  let sellerAccount = query.seller_account == null ? '' : String(query.seller_account).trim();
+  // Myntra VB and EJ are separate accounts of one marketplace; never mix them.
+  if (marketplace === 'myntra_vb' || marketplace === 'myntra_ej') {
+    sellerAccount = marketplace;
+    marketplace = 'myntra';
+  }
+  if (sellerAccount.toLowerCase() === 'all') sellerAccount = '';
+  if (sellerAccount.length > 100) throw inputError('Seller account filter is invalid');
   return {
     month,
-    marketplace: rawMarketplace && rawMarketplace !== 'all' ? rawMarketplace : null,
+    marketplace,
+    sellerAccount: sellerAccount || null,
     startDate: startDate.toISOString().slice(0, 10),
     endDate: endDate.toISOString().slice(0, 10),
   };
 }
 
-export function buildMonthlyDetailedSql({ marketplace, startDate, endDate }) {
+export function buildMonthlyDetailedSql({ marketplace, sellerAccount, startDate, endDate }) {
   const values = [];
   const filters = [];
   if (marketplace) filters.push(`o.marketplace = $${values.push(marketplace)}`);
+  if (sellerAccount) filters.push(`${ACCOUNT_SQL} = $${values.push(sellerAccount)}`);
   filters.push(`o.order_date >= $${values.push(startDate)}::date`);
   filters.push(`o.order_date < $${values.push(endDate)}::date`);
   return {
@@ -137,7 +149,7 @@ router.post('/sku-settlement/notify', requireRole('operator', 'admin'), async (r
   }
 });
 
-// GET /api/export/monthly-detailed?month=2026-05&marketplace=flipkart
+// GET /api/export/monthly-detailed?month=2026-05&marketplace=flipkart&seller_account=default
 router.get('/monthly-detailed', async (req, res) => {
   if (!(await isDbConfigured())) return res.status(503).json({ error: 'DB not configured' });
 

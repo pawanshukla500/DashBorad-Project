@@ -1,8 +1,9 @@
-import { Fragment, useState, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  fetchMonthlyStatement, fetchRecoStatement, fetchSaleStatement,
+  fetchMonthlyStatement, fetchSaleStatement,
 } from '../api/client';
+import { hasFeeAudit, paymentCheckHref } from '../utils/paymentCheckLinks';
 import ExportButton from '../components/ExportButton';
 import { buildStatementExport } from '../utils/exportXlsx';
 import useFetch from '../hooks/useFetch';
@@ -12,6 +13,7 @@ import EmptyState from '../components/EmptyState';
 import StatementPdfUpload from '../components/StatementPdfUpload';
 import { useAuth } from '../context/AuthContext';
 import { hasRole } from '../utils/roles';
+import { OPS_ROLES } from '../navigation';
 import KPICard from '../components/KPICard';
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis,
@@ -27,7 +29,6 @@ const ttStyle = { borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12 };
 
 const STATEMENT_TABS = [
   ['sale', 'Sale Statement'],
-  ['reco', 'Reconciliation'],
   ['summary', 'Monthly Summary'],
 ];
 
@@ -47,30 +48,25 @@ export default function StatementPage() {
   const { data: saleData,      loading: ls, error: es, refetch: refreshSale } = useFetch(
     () => fetchSaleStatement(reportFilters), dep, { enabled: tab === 'sale' },
   );
-  const { data: recoData,      loading: lr, error: er, refetch: refreshReco } = useFetch(
-    () => fetchRecoStatement(reportFilters), dep, { enabled: tab === 'reco' },
-  );
   const { data: statementData, loading: lm, error: em, refetch: refreshSummary } = useFetch(
     () => fetchMonthlyStatement(reportFilters), dep, { enabled: tab === 'summary' },
   );
 
-  const loading = tab === 'sale' ? ls : tab === 'reco' ? lr : lm;
-  const activeData = tab === 'sale' ? saleData : tab === 'reco' ? recoData : statementData;
-  const activeError = tab === 'sale' ? es : tab === 'reco' ? er : em;
-  const refresh = tab === 'sale' ? refreshSale : tab === 'reco' ? refreshReco : refreshSummary;
+  const loading = tab === 'sale' ? ls : lm;
+  const activeData = tab === 'sale' ? saleData : statementData;
+  const activeError = tab === 'sale' ? es : em;
+  const refresh = tab === 'sale' ? refreshSale : refreshSummary;
   const hasData = tab === 'sale'
     ? ((saleData?.saleData?.length || 0) > 0 || (saleData?.cashFlow?.length || 0) > 0)
-    : tab === 'reco'
-    ? (recoData?.months?.length || 0) > 0
     : (statementData?.months?.length || 0) > 0;
 
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="font-display text-headline-lg font-semibold text-ink">Statement &amp; Reconciliation</h1>
+          <h1 className="font-display text-headline-lg font-semibold text-ink">Statements</h1>
           <p className="text-sm text-outline mt-0.5">
-            Sale-based P&amp;L · Marketplace fee deductions · carry forward of pending orders
+            Sale-based P&amp;L · carry forward of pending orders
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -93,7 +89,7 @@ export default function StatementPage() {
                 onClick={() => setTab(v)}
                 className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
                   tab === v
-                    ? 'bg-surface text-[#902A4A] shadow-sm ring-1 ring-[#902A4A]/15'
+                    ? 'bg-surface text-primary shadow-sm ring-1 ring-primary/15'
                     : 'text-secondary hover:text-ink'
                 }`}
               >
@@ -105,20 +101,22 @@ export default function StatementPage() {
       </div>
 
       {/* Related tools — previously duplicated as Statement tabs */}
-      <div className="flex flex-wrap gap-2 rounded-xl border border-stone-200 bg-surface px-4 py-3 text-xs text-stone-600">
-        <span className="font-semibold text-stone-500 mr-1 self-center">Also see:</span>
+      <div className="flex flex-wrap gap-2 rounded-xl border border-border bg-surface px-4 py-3 text-xs text-secondary">
+        <span className="font-semibold text-outline mr-1 self-center">Also see:</span>
         <Link to="/profit-analysis" className="rounded-lg border border-border bg-surface-container-low px-2.5 py-1.5 font-semibold text-secondary transition-colors hover:text-primary">
           Profit &amp; Loss
         </Link>
-        <Link to="/rate-audit" className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 font-semibold hover:border-[#902A4A]/30 hover:text-[#902A4A]">
-          Rate Audit (fee leaks)
+        <Link to={paymentCheckHref(filters.marketplace || 'flipkart', { view: 'monthly' })} className="rounded-lg border border-border bg-surface-container-low px-2.5 py-1.5 font-semibold text-secondary transition-colors hover:text-primary">
+          Fee audit (Payment Check)
         </Link>
-        <Link to="/cash-flow" className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 font-semibold hover:border-[#902A4A]/30 hover:text-[#902A4A]">
+        <Link to="/cash-flow" className="rounded-lg border border-border bg-surface-container-low px-2.5 py-1.5 font-semibold text-secondary transition-colors hover:text-primary">
           Cash Flow &amp; SPF
         </Link>
-        <Link to="/return-tracking" className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 font-semibold hover:border-[#902A4A]/30 hover:text-[#902A4A]">
-          Return Tracking
-        </Link>
+        {hasRole(user?.role, OPS_ROLES) && (
+          <Link to="/return-tracking" className="rounded-lg border border-border bg-surface-container-low px-2.5 py-1.5 font-semibold text-secondary transition-colors hover:text-primary">
+            Return Tracking
+          </Link>
+        )}
       </div>
 
       {tab === 'summary' && canUploadStatement && <StatementPdfUpload />}
@@ -141,8 +139,7 @@ export default function StatementPage() {
           message="Upload a marketplace settlement file in Data Hub to build Statement & Reco."
         />
       )}
-      {!loading && hasData && tab === 'sale'    && <SaleStatementView data={saleData} />}
-      {!loading && hasData && tab === 'reco'    && <RecoView data={recoData} />}
+      {!loading && hasData && tab === 'sale'    && <SaleStatementView data={saleData} marketplace={filters.marketplace} />}
       {!loading && hasData && tab === 'summary' && <SummaryView data={statementData} />}
     </div>
   );
@@ -151,11 +148,12 @@ export default function StatementPage() {
 // ─────────────────────────────────────────────────────────────────────────────
 // TAB 1: Sale Statement — order-date based
 // ─────────────────────────────────────────────────────────────────────────────
-function SaleStatementView({ data }) {
+function SaleStatementView({ data, marketplace }) {
   const rows     = data?.saleData  || [];
   const cashFlow = data?.cashFlow  || [];
-  const [expanded, setExpanded] = useState(null);
   const [showCash, setShowCash] = useState(false);
+  // Charged vs expected fees live only in Payment Check (one fee-audit engine).
+  const showFeeAudit = hasFeeAudit(marketplace);
 
   const totals = useMemo(() => rows.reduce((a, r) => ({
     grossSale:    a.grossSale    + r.grossSale,
@@ -201,7 +199,7 @@ function SaleStatementView({ data }) {
       <div className="bg-surface rounded-xl border border-border overflow-hidden">
         <div className="px-5 py-3 border-b border-border flex items-center justify-between">
           <h3 className="text-sm font-semibold text-ink">Sale Statement — by Order Month</h3>
-          <span className="text-xs text-outline">Click a row to expand fee detail (MP Deducted vs RC Calculated from Rate Card)</span>
+          <span className="text-xs text-outline">MP Fees = fees of settled orders · charged vs rate card is in Payment Check</span>
         </div>
         <div className="overflow-x-auto">
           <table className="finance-table">
@@ -213,55 +211,39 @@ function SaleStatementView({ data }) {
               </tr>
             </thead>
             <tbody>
-              {rows.map(r => {
-                const isOpen = expanded === r.saleMonth;
-                return (
-                  <Fragment key={r.saleMonth}>
-                    <tr
-                      key={r.saleMonth}
-                      onClick={() => setExpanded(isOpen ? null : r.saleMonth)}
-                      className={`border-b border-border cursor-pointer transition-colors ${isOpen ? 'bg-primary-container' : 'hover:bg-surface-container-low/80'}`}
-                    >
-                      <td className="px-4 py-3 font-semibold text-primary">
-                        <span className="flex items-center gap-1.5">
-                          <svg className={`w-3 h-3 text-outline transition-transform ${isOpen?'rotate-90':''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                          </svg>
-                          {r.saleMonth}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right text-secondary">{r.orderCount}</td>
-                      <td className="px-4 py-3 text-right font-medium text-ink">{currencyFull(r.grossSale)}</td>
-                      <td className="px-4 py-3 text-right text-rose-600">
-                        {r.returnAmount > 0 ? <>−{currencyFull(r.returnAmount)}<div className="text-2xs text-outline">{r.returnCount} orders</div></> : <span className="text-outline">—</span>}
-                      </td>
-                      <td className="px-4 py-3 text-right text-amber-700">
-                        {r.totalMpFees > 0 ? <>−{currencyFull(r.totalMpFees)}<div className="text-2xs text-outline">{r.grossSale>0?(r.totalMpFees/r.grossSale*100).toFixed(1):0}%</div></> : <span className="text-outline">—</span>}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <span className="font-semibold text-emerald-700">{currencyFull(r.bankReceived)}</span>
-                        <div className="text-2xs text-outline">{r.settledCount} orders</div>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        {r.pendingCount > 0 ? (
-                          <><span className="font-semibold text-amber-700">{currencyFull(r.pendingExpectedNet)}</span>
-                          <div className="text-2xs text-outline">{r.pendingCount} orders pending</div></>
-                        ) : (
-                          <span className="text-emerald-600 text-2xs font-semibold">✓ Fully settled</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3"><SettlePctBar pct={r.settlementPct} /></td>
-                    </tr>
-                    {isOpen && (
-                      <tr key={r.saleMonth + '_d'}>
-                        <td colSpan={8} className="px-0 py-0 bg-primary-container/30 border-b border-primary">
-                          <SaleFeeDetail row={r} />
-                        </td>
-                      </tr>
+              {rows.map(r => (
+                <tr key={r.saleMonth} className="border-b border-border transition-colors hover:bg-surface-container-low/80">
+                  <td className="px-4 py-3 font-semibold text-primary">
+                    {r.saleMonth}
+                    {showFeeAudit && (
+                      <Link to={paymentCheckHref(marketplace, { view: 'monthly', month: r.monthKey })} className="block text-2xs font-semibold text-secondary hover:text-primary hover:underline">
+                        Fee audit
+                      </Link>
                     )}
-                  </Fragment>
-                );
-              })}
+                  </td>
+                  <td className="px-4 py-3 text-right text-secondary">{r.orderCount}</td>
+                  <td className="px-4 py-3 text-right font-medium text-ink">{currencyFull(r.grossSale)}</td>
+                  <td className="px-4 py-3 text-right text-rose-600">
+                    {r.returnAmount > 0 ? <>−{currencyFull(r.returnAmount)}<div className="text-2xs text-outline">{r.returnCount} orders</div></> : <span className="text-outline">—</span>}
+                  </td>
+                  <td className="px-4 py-3 text-right text-amber-700">
+                    {r.totalMpFees > 0 ? <>−{currencyFull(r.totalMpFees)}<div className="text-2xs text-outline">{r.grossSale>0?(r.totalMpFees/r.grossSale*100).toFixed(1):0}%</div></> : <span className="text-outline">—</span>}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <span className="font-semibold text-emerald-700">{currencyFull(r.bankReceived)}</span>
+                    <div className="text-2xs text-outline">{r.settledCount} orders</div>
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {r.pendingCount > 0 ? (
+                      <><span className="font-semibold text-amber-700">{currencyFull(r.pendingExpectedNet)}</span>
+                      <div className="text-2xs text-outline">{r.pendingCount} orders pending · {currencyFull(r.pendingInvoice)} invoiced</div></>
+                    ) : (
+                      <span className="text-emerald-600 text-2xs font-semibold">✓ Fully settled</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3"><SettlePctBar pct={r.settlementPct} /></td>
+                </tr>
+              ))}
               <tr className="bg-primary text-white font-bold border-t-2 border-primary">
                 <td className="px-4 py-3 text-surface">TOTAL</td>
                 <td className="px-4 py-3 text-right text-outline">{totals.orderCount}</td>
@@ -336,363 +318,6 @@ function SaleStatementView({ data }) {
     </div>
   );
 }
-
-// Expandable fee detail row inside sale statement
-function SaleFeeDetail({ row }) {
-  const f = row.fees;
-  const pctOf = v => row.grossSale > 0 ? (v / row.grossSale * 100).toFixed(1) : '0.0';
-
-  const FEE_LINES = [
-    { label: 'Commission',        fk: f.mpCommission,       vb: f.vbCommission,     rc: f.rcCommission     },
-    { label: 'Fixed Fee',          fk: f.mpFixedFee,          vb: f.vbFixedFee,       rc: f.rcFixedFee       },
-    { label: 'Collection Fee',     fk: f.mpCollectionFee,     vb: f.vbCollectionFee, rc: f.rcCollectionFee  },
-    { label: 'Pick & Pack Fee',     fk: f.mpPickPackFee,        vb: f.vbPickPackFee,   rc: f.rcPickPackFee    },
-    { label: 'Shipping Fee',       fk: f.mpShippingFee,        vb: f.vbShippingFee,   rc: null               },
-    { label: 'Reverse Shipping',   fk: f.mpReverseShipping,    vb: null,              rc: f.rcReverseShipping},
-    { label: 'Franchise Fee',      fk: f.mpFranchiseFee,       vb: null,              rc: f.rcFranchiseFee   },
-    { label: 'Other MP Fees',      fk: f.mpOtherFee,           vb: null,              rc: null               },
-    { label: 'TCS',                fk: f.mpTcs,                 vb: null,              rc: null               },
-    { label: 'TDS',                fk: f.mpTds,                 vb: null,              rc: null               },
-    { label: 'GST on MP Fees',     fk: f.mpGst,                vb: null,              rc: null               },
-  ].filter(l => l.fk > 0.005 || (l.vb !== null && l.vb > 0.005) || (l.rc !== null && l.rc > 0.005));
-
-  return (
-    <div className="px-6 py-4">
-      <div className="max-w-3xl">
-        <p className="text-2xs font-bold text-primary uppercase tracking-widest mb-2">
-          Fee Breakdown — {row.saleMonth} &nbsp;·&nbsp;
-          <span className="font-normal text-secondary normal-case">MP Deducted = actual from settlement sheet · RC Calculated = from your Rate Card config</span>
-        </p>
-        <table className="w-full text-xs border border-border rounded-lg overflow-hidden">
-          <thead>
-            <tr className="bg-surface-container">
-              <th className="text-left px-4 py-2 text-secondary font-medium">Fee Line</th>
-              <th className="text-right px-4 py-2 text-rose-700 font-semibold">MP Deducted<br/><span className="font-normal text-2xs text-rose-400">Actual from settlement</span></th>
-              <th className="text-right px-4 py-2 text-primary font-semibold">RC Calculated<br/><span className="font-normal text-2xs text-primary/70">Our rate card</span></th>
-              <th className="text-right px-4 py-2 text-emerald-700 font-semibold">Variance<br/><span className="font-normal text-2xs text-emerald-400">MP − RC</span></th>
-              <th className="text-right px-4 py-2 text-secondary font-medium">% of Sale</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border bg-surface">
-            <tr className="bg-primary-container/30">
-              <td className="px-4 py-2 font-semibold text-ink">Gross Sale ({row.orderCount} orders)</td>
-              <td className="px-4 py-2 text-right text-primary font-semibold">{currencyFull(row.grossSale)}</td>
-              <td className="px-4 py-2 text-right text-primary">{currencyFull(row.grossSale)}</td>
-              <td className="px-4 py-2 text-right text-outline">—</td>
-              <td className="px-4 py-2 text-right text-secondary">100%</td>
-            </tr>
-            {row.returnAmount > 0 && (
-              <tr className="bg-rose-50/30">
-                <td className="px-4 py-2 text-rose-700 pl-7">↓ Returns / RTOs ({row.returnCount})</td>
-                <td className="px-4 py-2 text-right text-rose-600 font-medium">−{currencyFull(row.returnAmount)}</td>
-                <td className="px-4 py-2 text-right text-outline">—</td>
-                <td className="px-4 py-2 text-right text-outline">—</td>
-                <td className="px-4 py-2 text-right text-rose-500">−{pctOf(row.returnAmount)}%</td>
-              </tr>
-            )}
-            <tr className="bg-amber-50">
-              <td colSpan={5} className="px-4 py-1.5 text-2xs font-bold text-amber-700 uppercase tracking-widest">
-                Deductions (settled orders only — {row.settledCount} of {row.orderCount})
-              </td>
-            </tr>
-            {FEE_LINES.map(l => {
-              const variance = l.rc !== null ? l.fk - l.rc : (l.vb !== null ? l.fk - l.vb : null);
-              return (
-                <tr key={l.label} className="hover:bg-surface-container-low/60">
-                  <td className="px-4 py-2 text-ink pl-7">{l.label}</td>
-                  <td className="px-4 py-2 text-right font-semibold text-rose-700">{l.fk > 0 ? currencyFull(l.fk) : <span className="text-outline">—</span>}</td>
-                  <td className="px-4 py-2 text-right">
-                    {l.rc !== null && l.rc > 0.005 ? (
-                      <span className="font-medium text-primary">{currencyFull(l.rc)}</span>
-                    ) : l.vb !== null && l.vb > 0.005 ? (
-                      <span className="font-medium text-primary/70 text-2xs">{currencyFull(l.vb)} <span className="text-outline">(VB)</span></span>
-                    ) : <span className="text-outline text-2xs">N/A</span>}
-                  </td>
-                  <td className="px-4 py-2 text-right">
-                    {variance !== null ? <VarPill v={variance} /> : <span className="text-outline">—</span>}
-                  </td>
-                  <td className="px-4 py-2 text-right text-secondary">{l.fk > 0 ? `−${pctOf(l.fk)}%` : '—'}</td>
-                </tr>
-              );
-            })}
-            <tr className="bg-primary text-white font-bold">
-              <td className="px-4 py-2.5">Total MP Fees</td>
-              <td className="px-4 py-2.5 text-right text-rose-300">{currencyFull(row.totalMpFees)}</td>
-              <td className="px-4 py-2.5 text-right text-primary-fixed-dim">{currencyFull(row.totalRcFees)}</td>
-              <td className="px-4 py-2.5 text-right"><VarPill v={row.feeVariance} light /></td>
-              <td className="px-4 py-2.5 text-right text-outline">{pctOf(row.totalMpFees)}%</td>
-            </tr>
-            <tr className="bg-emerald-50 border-t-2 border-emerald-200">
-              <td className="px-4 py-2.5 font-bold text-emerald-800">Bank Received (settled {row.settledCount} orders)</td>
-              <td className="px-4 py-2.5 text-right font-bold text-emerald-800">{currencyFull(row.bankReceived)}</td>
-              <td className="px-4 py-2.5 text-right text-outline text-2xs">Actual MP bank</td>
-              <td className="px-4 py-2.5 text-right text-outline">—</td>
-              <td className="px-4 py-2.5 text-right text-emerald-700 font-semibold">{pctOf(row.bankReceived)}%</td>
-            </tr>
-            {row.pendingCount > 0 && (
-              <tr className="bg-amber-50 border-t border-amber-200">
-                <td className="px-4 py-2.5 font-bold text-amber-800">Carry Forward ({row.pendingCount} orders pending)</td>
-                <td className="px-4 py-2.5 text-right font-bold text-amber-800">
-                  {currencyFull(row.pendingInvoice)}
-                  <div className="text-2xs font-normal text-secondary">Gross invoice</div>
-                </td>
-                <td className="px-4 py-2.5 text-right">
-                  <span className="font-semibold text-amber-700">{currencyFull(row.pendingExpectedNet)}</span>
-                  <div className="text-2xs text-secondary">Est. net (after ~{currencyFull(row.pendingVbFees)} VB fees)</div>
-                </td>
-                <td className="px-4 py-2.5 text-right text-outline">—</td>
-                <td className="px-4 py-2.5 text-right text-amber-700">{pctOf(row.pendingExpectedNet)}%</td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// TAB 2: Reconciliation — payment-date based, MP vs VB fees
-// ─────────────────────────────────────────────────────────────────────────────
-function RecoView({ data }) {
-  const months  = data?.months || [];
-  const allData = data?.data   || [];
-  const [selMonth, setSelMonth] = useState(months[months.length - 1] || null);
-  const md = allData.find(d => d.month === selMonth);
-
-  const totalPending      = allData.reduce((s,d) => s + (d.pending?.amount || 0), 0);
-  const allMonthsPending  = allData.filter(d => d.pending?.count > 0).sort((a,b) => a.month.localeCompare(b.month));
-
-  if (!md) return (
-    <div className="space-y-4">
-      <div className="flex gap-2 flex-wrap">
-        {months.map(m => (
-          <button key={m} onClick={() => setSelMonth(m)}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${m===selMonth?'bg-primary text-white':'bg-surface border border-border text-secondary hover:bg-surface-container-low'}`}
-          >{m}</button>
-        ))}
-      </div>
-      <p className="text-outline text-sm">Select a month above</p>
-    </div>
-  );
-
-  const mpSale = md.mpSale;
-  const pctOf  = v => mpSale > 0 ? (v / mpSale * 100).toFixed(1) : '—';
-
-  return (
-    <div className="space-y-6">
-      <div className="flex gap-2 flex-wrap">
-        {months.map(m => (
-          <button key={m} onClick={() => setSelMonth(m)}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${m===selMonth?'bg-primary text-white shadow-sm':'bg-surface border border-border text-secondary hover:bg-surface-container-low'}`}
-          >{m}</button>
-        ))}
-      </div>
-
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-        <KPICard label="MP Sale Amount"      value={currency(mpSale)}          color="indigo"  sub={`${md.settledCount} orders settled`} />
-        <KPICard label="Net Settled (Paid)"  value={currency(md.netSettled)}   color="emerald" sub={`${pctOf(md.netSettled)}% of sale`} />
-        <KPICard label="Total MP Deductions" value={currency(md.totalMpFees)}  color="rose"    sub={`${pctOf(md.totalMpFees)}% of sale`} />
-        <KPICard label="Fee Variance (MP−VB)"
-          value={currency(Math.abs(md.feeVariance))}
-          color="amber"
-          sub={md.feeVariance > 0.01 ? 'MP overcharged vs RC' : md.feeVariance < -0.01 ? 'MP undercharged vs RC' : 'Matched ✓'} />
-      </div>
-
-      <div className="bg-surface rounded-xl border border-border overflow-hidden">
-        <div className="px-5 py-4 border-b border-border flex items-start justify-between flex-wrap gap-2">
-          <div>
-            <h3 className="text-sm font-semibold text-ink">Reconciliation — {selMonth} (by Payment Date)</h3>
-            <p className="text-xs text-outline mt-0.5">MP Deducted = actual from settlement sheet · RC Calculated = from Rate Card config · Variance = MP minus RC</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-3 text-2xs text-secondary">
-              <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-full bg-rose-400" />MP overcharged</span>
-              <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-full bg-emerald-400" />MP undercharged</span>
-            </div>
-            <button
-              onClick={() => {
-                const rows = [
-                  ['Fee Line', 'MP Deducted', 'RC Calculated', 'Variance', '% of Sale'],
-                  ['Gross Sale', md.mpSale, md.vbSale, '', '100%'],
-                  md.mpReturns > 0 ? ['Returns / RTOs', -md.mpReturns, '', '', ''] : null,
-                  ...(md.lines || []).map(l => [
-                    l.label,
-                    l.fk,
-                    l.vb ?? 'N/A',
-                    l.variance ?? '',
-                    md.mpSale > 0 ? `${(l.fk / md.mpSale * 100).toFixed(1)}%` : '',
-                  ]),
-                  ['TOTAL MP FEES', md.totalMpFees, md.totalVbFees, md.feeVariance, `${md.mpSale > 0 ? (md.totalMpFees/md.mpSale*100).toFixed(1) : 0}%`],
-                ].filter(Boolean);
-                const csv = rows.map(r => r.map(c => `"${c}"`).join(',')).join('\n');
-                const a = document.createElement('a');
-                a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-                a.download = `reco-${selMonth}.csv`;
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-              }}
-              className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg hover:bg-emerald-100 font-semibold transition-colors"
-            >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-              </svg>
-              Download CSV
-            </button>
-          </div>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="finance-table">
-            <thead>
-              <tr className="bg-surface-container-low border-b border-border">
-                <th className="text-left px-4 py-3 text-secondary font-medium w-48">Line Item</th>
-                <th className="text-right px-4 py-3 text-rose-700 font-semibold">MP Deducted</th>
-                <th className="text-right px-4 py-3 text-primary font-semibold">RC Calculated</th>
-                <th className="text-right px-4 py-3 text-secondary font-medium">Variance</th>
-                <th className="text-right px-4 py-3 text-secondary font-medium">% of Sale</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {/* Gross Sale */}
-              <tr className="bg-primary-container/30">
-                <td className="px-4 py-3 font-semibold text-ink">Gross Sale Amount</td>
-                <td className="px-4 py-3 text-right font-semibold text-primary">{currencyFull(mpSale)}</td>
-                <td className="px-4 py-3 text-right font-medium text-primary">
-                  {currencyFull(md.vbSale)}
-                  <div className="text-2xs text-outline">{md.vbOrderCount} orders matched</div>
-                </td>
-                <td className="px-4 py-3 text-right"><VarPill v={mpSale - md.vbSale} invert={false} /></td>
-                <td className="px-4 py-3 text-right text-secondary">100%</td>
-              </tr>
-              {/* Returns */}
-              {md.mpReturns > 0.01 && (
-                <tr className="bg-rose-50/40">
-                  <td className="px-4 py-3 text-rose-700 font-medium pl-8">↓ Returns / Reversals</td>
-                  <td className="px-4 py-3 text-right text-rose-600 font-semibold">−{currencyFull(md.mpReturns)}</td>
-                  <td className="px-4 py-3 text-right text-outline">—</td>
-                  <td className="px-4 py-3 text-right text-outline">—</td>
-                  <td className="px-4 py-3 text-right text-rose-500">−{pctOf(md.mpReturns)}%</td>
-                </tr>
-              )}
-              {/* Fee lines */}
-              <tr className="bg-amber-50">
-                <td colSpan={5} className="px-4 py-1.5 text-2xs font-bold text-amber-700 uppercase tracking-widest">Marketplace Fees</td>
-              </tr>
-              {(md.lines || []).filter(l => l.cat === 'fee').map(l => (
-                <tr key={l.key} className="hover:bg-surface-container-low/60">
-                  <td className="px-4 py-2.5 text-ink pl-8">{l.label}</td>
-                  <td className="px-4 py-2.5 text-right font-semibold text-rose-700">{currencyFull(l.fk)}</td>
-                  <td className="px-4 py-2.5 text-right">{l.vb !== null ? <span className="font-medium text-primary">{currencyFull(l.vb)}</span> : <span className="text-outline text-2xs">N/A</span>}</td>
-                  <td className="px-4 py-2.5 text-right">{l.variance !== null ? <VarPill v={l.variance} /> : <span className="text-outline">—</span>}</td>
-                  <td className="px-4 py-2.5 text-right text-secondary">−{pctOf(l.fk)}%</td>
-                </tr>
-              ))}
-              {/* Tax lines */}
-              {(md.lines || []).some(l => l.cat === 'tax') && (
-                <tr className="bg-violet-50">
-                  <td colSpan={5} className="px-4 py-1.5 text-2xs font-bold text-violet-700 uppercase tracking-widest">Tax</td>
-                </tr>
-              )}
-              {(md.lines || []).filter(l => l.cat === 'tax').map(l => (
-                <tr key={l.key} className="hover:bg-surface-container-low/60">
-                  <td className="px-4 py-2.5 text-ink pl-8">{l.label}</td>
-                  <td className="px-4 py-2.5 text-right font-semibold text-violet-700">{currencyFull(l.fk)}</td>
-                  <td className="px-4 py-2.5 text-right text-outline text-2xs">N/A</td>
-                  <td className="px-4 py-2.5 text-right text-outline">—</td>
-                  <td className="px-4 py-2.5 text-right text-secondary">−{pctOf(l.fk)}%</td>
-                </tr>
-              ))}
-              {/* Adjustments */}
-              {(md.spfTotal !== 0 || md.storTotal !== 0 || md.adsTotal !== 0) && (
-                <tr className="bg-sky-50">
-                  <td colSpan={5} className="px-4 py-1.5 text-2xs font-bold text-sky-700 uppercase tracking-widest">Other Adjustments</td>
-                </tr>
-              )}
-              {md.spfTotal !== 0 && (
-                <tr className="hover:bg-surface-container-low/60">
-                  <td className="px-4 py-2.5 text-ink pl-8">SPF / Penalty Claims</td>
-                  <td className={`px-4 py-2.5 text-right font-semibold ${md.spfTotal>=0?'text-emerald-700':'text-rose-700'}`}>{md.spfTotal>=0?'+':''}{currencyFull(md.spfTotal)}</td>
-                  <td className="px-4 py-2.5 text-right text-outline">—</td>
-                  <td className="px-4 py-2.5 text-right text-outline">—</td>
-                  <td className="px-4 py-2.5 text-right text-secondary">{md.spfTotal>=0?'+':'-'}{pctOf(Math.abs(md.spfTotal))}%</td>
-                </tr>
-              )}
-              {md.storTotal !== 0 && (
-                <tr className="hover:bg-surface-container-low/60">
-                  <td className="px-4 py-2.5 text-ink pl-8">Storage / Recall Fee</td>
-                  <td className={`px-4 py-2.5 text-right font-semibold ${md.storTotal>=0?'text-emerald-700':'text-rose-700'}`}>{currencyFull(md.storTotal)}</td>
-                  <td className="px-4 py-2.5 text-right text-outline">—</td>
-                  <td className="px-4 py-2.5 text-right text-outline">—</td>
-                  <td className="px-4 py-2.5 text-right text-secondary">{pctOf(Math.abs(md.storTotal))}%</td>
-                </tr>
-              )}
-              {md.adsTotal !== 0 && (
-                <tr className="hover:bg-surface-container-low/60">
-                  <td className="px-4 py-2.5 text-ink pl-8">Marketplace Ads Spend</td>
-                  <td className={`px-4 py-2.5 text-right font-semibold ${md.adsTotal>=0?'text-emerald-700':'text-rose-700'}`}>{currencyFull(md.adsTotal)}</td>
-                  <td className="px-4 py-2.5 text-right text-outline">—</td>
-                  <td className="px-4 py-2.5 text-right text-outline">—</td>
-                  <td className="px-4 py-2.5 text-right text-secondary">{pctOf(Math.abs(md.adsTotal))}%</td>
-                </tr>
-              )}
-              {/* Totals */}
-              <tr className="bg-primary text-white">
-                <td className="px-4 py-3 font-bold">Total Deductions</td>
-                <td className="px-4 py-3 text-right font-bold text-rose-300">{currencyFull(md.totalMpFees)}</td>
-                <td className="px-4 py-3 text-right font-bold text-primary-fixed-dim">{currencyFull(md.totalVbFees)}</td>
-                <td className="px-4 py-3 text-right"><VarPill v={md.feeVariance} light /></td>
-                <td className="px-4 py-3 text-right text-outline">{pctOf(md.totalMpFees)}%</td>
-              </tr>
-              <tr className="bg-emerald-50 border-t-2 border-emerald-200">
-                <td className="px-4 py-3 font-bold text-emerald-800">NET SETTLED (Paid by MP)</td>
-                <td className="px-4 py-3 text-right font-bold text-emerald-800 text-sm">{currencyFull(md.netSettled)}</td>
-                <td className="px-4 py-3 text-right">
-                  <span className="font-semibold text-emerald-700">{currencyFull(md.vbExpectedNet)}</span>
-                  <div className="text-2xs text-outline">VB expected</div>
-                </td>
-                <td className="px-4 py-3 text-right"><VarPill v={md.netSettled - md.vbExpectedNet} invert={false} /></td>
-                <td className="px-4 py-3 text-right font-semibold text-emerald-700">{pctOf(md.netSettled)}%</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Pending panel */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-        <div className={`rounded-xl border p-5 ${md.pending ? 'bg-amber-50 border-amber-200' : 'bg-surface-container-low border-border'}`}>
-          <p className="text-2xs font-bold uppercase tracking-wide text-amber-700 mb-1">Carry Forward — {selMonth}</p>
-          <p className="text-2xl font-bold text-amber-900">{md.pending ? currency(md.pending.amount) : '₹0'}</p>
-          <p className="text-xs text-amber-700 mt-0.5">{md.pending ? `${md.pending.count} orders placed in this month not yet settled` : 'All orders fully settled'}</p>
-        </div>
-        <div className="bg-surface rounded-xl border border-border p-5">
-          <p className="text-sm font-semibold text-ink mb-3">All Months — Carry Forward Summary</p>
-          {allMonthsPending.length === 0 ? (
-            <p className="text-sm text-outline text-center py-4">All orders settled</p>
-          ) : (
-            <div className="space-y-1.5 max-h-40 overflow-y-auto">
-              {allMonthsPending.map(d => (
-                <div key={d.month} className="flex items-center justify-between text-xs py-1 border-b border-border last:border-0">
-                  <span className="font-medium text-ink">{d.month}</span>
-                  <div className="text-right">
-                    <span className="font-bold text-amber-700">{currencyFull(d.pending.amount)}</span>
-                    <span className="text-outline ml-2">{d.pending.count} orders</span>
-                  </div>
-                </div>
-              ))}
-              <div className="flex items-center justify-between text-xs py-2 border-t-2 border-amber-200 mt-1">
-                <span className="font-bold text-ink">Total Pending</span>
-                <span className="font-bold text-amber-700">{currencyFull(totalPending)}</span>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // TAB 3: Monthly Summary — existing payment-date grouped P&L
 // ─────────────────────────────────────────────────────────────────────────────
@@ -864,21 +489,6 @@ function SummaryView({ data }) {
 // ─────────────────────────────────────────────────────────────────────────────
 // Shared helpers
 // ─────────────────────────────────────────────────────────────────────────────
-function VarPill({ v, invert = true, light = false }) {
-  if (v === null || v === undefined) return <span className="text-outline">—</span>;
-  const abs = Math.abs(v);
-  if (abs < 0.01) return <span className={`text-2xs font-semibold ${light?'text-emerald-300':'text-emerald-600'}`}>₹0 ✓</span>;
-  const bad  = invert ? v > 0 : v < 0;
-  const sign = v > 0 ? '+' : '−';
-  const col  = bad ? (light?'text-rose-300':'text-rose-600') : (light?'text-emerald-300':'text-emerald-600');
-  return (
-    <span className={`text-2xs font-semibold ${col}`}>
-      {sign}₹{abs.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
-      {bad && !light && <span className="ml-0.5 text-2xs">⚠</span>}
-    </span>
-  );
-}
-
 function SettlePctBar({ pct }) {
   const p = Math.min(+pct || 0, 100);
   const color = p >= 95 ? '#10b981' : p >= 60 ? '#f59e0b' : '#f43f5e';

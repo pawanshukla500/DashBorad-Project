@@ -99,6 +99,11 @@ export function reportCacheKey(req) {
   return `${req.baseUrl || ''}${req.path}?${params.toString()}`;
 }
 
+/** Bumped on every successful mutation; lets service-level memos expire with the cache. */
+export function reportCacheGeneration() {
+  return generation;
+}
+
 /** Drop every cached report and prevent in-flight reads from repopulating it. */
 export function invalidateReportCache() {
   generation += 1;

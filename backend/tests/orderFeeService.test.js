@@ -56,21 +56,42 @@ describe('orderFeeService - attachRcFees', () => {
     expect(result[0].rcMarginPct).toBe(28.76);
     
     expect(rateCardService.getRateCard).toHaveBeenCalledWith('flipkart', 'test_account');
+    // Delegates to the fee-audit engine: parsed slab weight, fee base and quantity.
     expect(rateCardService.calculateFees).toHaveBeenCalledWith(
       { id: 'dummy_rc' },
-      expect.objectContaining({ brandName: 'Sangria', weight: '2kg-3kg' })
+      expect.objectContaining({ brandName: 'Sangria', weight: 3, price: 100, quantity: 1 })
     );
   });
 
-  it('selects the stored brand and weight for both order-fee endpoints', () => {
+  it('prices on the settled sale amount and quantity, like Payment Check', async () => {
+    rateCardService.getRateCard.mockResolvedValue({ id: 'dummy_rc' });
+    rateCardService.calculateFees.mockReturnValue({ totalFees: 0, price: 0 });
+
+    await attachRcFees([{
+      marketplace: 'flipkart', category: 'kurta', finalInvoiceAmount: '2200', qty: 1,
+      settledSaleAmount: '2109', settledQuantity: 3, orderDate: '2026-10-05',
+    }]);
+    expect(rateCardService.calculateFees).toHaveBeenLastCalledWith(
+      { id: 'dummy_rc' },
+      expect.objectContaining({ category: 'kurta', price: 2109, quantity: 3, orderDate: '2026-10-05' })
+    );
+
+    await attachRcFees([{ marketplace: 'myntra', sellerAccount: 'myntra_vb', totalShareAmount: '950', finalInvoiceAmount: '1100' }]);
+    expect(rateCardService.calculateFees).toHaveBeenLastCalledWith(
+      { id: 'dummy_rc' },
+      expect.objectContaining({ price: 950, quantity: 1 })
+    );
+  });
+
+  it('selects the stored brand, weight and fee base for the order list', () => {
     const source = fs.readFileSync(new URL('../routes/data.js', import.meta.url), 'utf8');
-    const normalOrders = source.slice(source.indexOf("router.get('/orders'"), source.indexOf("router.get('/sku-orders'"));
-    const settlementOrders = source.slice(source.indexOf("router.get('/settlement/orders'"), source.indexOf("router.get('/order/:orderItemId'"));
-    for (const [name, route] of [['/orders', normalOrders], ['/settlement/orders', settlementOrders]]) {
-      expect(route, name + ' must select brand for brand-specific rates').toMatch(/o\.brand\s+AS "brandName"/);
-      expect(route, name + ' must select weight for dimensional rates').toMatch(/o\.weight_slab\s+AS "weightSlab"/);
-      expect(route).toContain('attachRcFees(data.rows)');
-    }
+    const route = source.slice(source.indexOf("router.get('/orders'"), source.indexOf("router.get('/sku-orders'"));
+    expect(route, '/orders must select brand for brand-specific rates').toMatch(/o\.brand\s+AS "brandName"/);
+    expect(route, '/orders must select weight for dimensional rates').toMatch(/o\.weight_slab\s+AS "weightSlab"/);
+    expect(route).toContain('ost.settled_sale_amount AS "settledSaleAmount"');
+    expect(route).toContain('ost.settled_quantity AS "settledQuantity"');
+    expect(route).toContain('attachRcFees(data.rows)');
+    expect(source).not.toContain("router.get('/settlement/orders'");
   });
 
   it('should handle orders where rate card is missing', async () => {

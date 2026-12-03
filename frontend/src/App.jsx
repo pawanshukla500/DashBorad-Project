@@ -4,14 +4,14 @@ import Sidebar from './components/Sidebar';
 import FilterBar from './components/FilterBar';
 import WorkspaceNav from './components/WorkspaceNav';
 import ErrorBoundary from './components/ErrorBoundary';
-import FeeAlertBanner from './components/FeeAlertBanner';
 import ServiceStatusBanner from './components/ServiceStatusBanner';
 import { SkeletonChart, SkeletonKpiGrid, SkeletonTable } from './components/Skeleton';
 import RefreshingBanner from './components/RefreshingBanner';
-import { FilterProvider } from './context/FilterContext';
+import { FilterProvider, useFilters } from './context/FilterContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { OPS_ROLES, EXPORT_ROLES, workspaceForPath } from './navigation';
 import { hasRole } from './utils/roles';
+import { legacyFeeAuditHref } from './utils/paymentCheckLinks';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const SalesPage = lazy(() => import('./pages/SalesPage'));
@@ -25,8 +25,6 @@ const StatementPage = lazy(() => import('./pages/StatementPage'));
 const OrderLifecyclePage = lazy(() => import('./pages/OrderLifecyclePage'));
 const PaymentReconciliationPage = lazy(() => import('./pages/PaymentReconciliationPage'));
 const OutstandingPaymentsPage = lazy(() => import('./pages/OutstandingPaymentsPage'));
-const RateAuditPage = lazy(() => import('./pages/RateAuditPage'));
-const AmazonReconciliationPage = lazy(() => import('./pages/AmazonReconciliationPage'));
 const UploadPage = lazy(() => import('./pages/UploadPage'));
 const RateCardConfigPage = lazy(() => import('./pages/RateCardConfigPage'));
 const AmazonFcSettingsPage = lazy(() => import('./pages/AmazonFcSettings'));
@@ -184,6 +182,11 @@ function AppChrome({ onOpenSidebar, user, onLogout }) {
   );
 }
 
+function LegacyFeeAuditRedirect() {
+  const { filters } = useFilters();
+  return <Navigate to={legacyFeeAuditHref(filters?.marketplace)} replace />;
+}
+
 function AppRoutes({ user }) {
   return (
     <Routes>
@@ -204,8 +207,9 @@ function AppRoutes({ user }) {
       <Route path="/outstanding-payments" element={<OutstandingPaymentsPage />} />
       <Route path="/statement" element={<StatementPage />} />
       <Route path="/unified-linkup" element={<OrderLifecyclePage />} />
-      <Route path="/rate-audit" element={<RateAuditPage />} />
-      <Route path="/amazon-reconciliation" element={<AmazonReconciliationPage />} />
+      {/* The fee audit lives on Payment Check; old bookmarks land on its marketplace tab. */}
+      <Route path="/rate-audit" element={<LegacyFeeAuditRedirect />} />
+      <Route path="/amazon-reconciliation" element={<Navigate to="/payments?mp=amazon" replace />} />
       <Route
         path="/upload"
         element={hasRole(user.role, OPS_ROLES) ? <UploadPage /> : <Navigate to="/" replace />}
@@ -284,7 +288,6 @@ function AppContent() {
           onLogout={logout}
         />
         <ServiceStatusBanner />
-        <FeeAlertBanner />
 
         <main id="main-content" className="flex-1 pt-5 px-4 md:px-6 lg:px-container-padding pb-container-padding bg-transparent overflow-y-auto" tabIndex={-1}>
           <ErrorBoundary resetKey={pathname}>

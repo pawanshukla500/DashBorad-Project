@@ -8,6 +8,9 @@ import {
 } from '../api/client';
 import { exportXlsx } from '../utils/exportXlsx';
 import UploadLink, { useCanOpenUploads } from '../components/UploadLink';
+import { FeeAuditPanel } from './FeeAuditPanel';
+
+const SUB_TABS = ['monthly', 'orders', 'nod', 'rate'];
 
 const MONEY = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const money = value => MONEY.format(Number(value || 0));
@@ -32,7 +35,7 @@ function MyntraUploadLinks({ account }) {
   );
 }
 
-export function MyntraReconciliationPanel({ market, embedded = false, account: controlledAccount, onAccountChange }) {
+export function MyntraReconciliationPanel({ market, embedded = false, account: controlledAccount, onAccountChange, sub, onSubChange, feeAudit }) {
   // Payment Check passes `account` and owns it, so its header "Configure Rate
   // Cards" link and this panel cannot disagree: the panel unmounts on every
   // tab switch, and local state alone came back as 'all' while the parent
@@ -40,7 +43,13 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
   const [ownAccount, setOwnAccount] = useState('all');
   const isControlled = controlledAccount !== undefined;
   const account = isControlled ? controlledAccount : ownAccount;
-  const [tab, setTab] = useState('monthly'); // 'monthly' | 'orders' | 'nod'
+  // Payment Check also owns the sub-tab (?sub=) so a link can open 'rate'.
+  const [ownTab, setOwnTab] = useState('monthly');
+  const tab = sub === undefined ? ownTab : (SUB_TABS.includes(sub) ? sub : 'monthly');
+  const setTab = id => {
+    if (sub === undefined) setOwnTab(id);
+    onSubChange?.(id);
+  };
   const [nodCategoryFilter, setNodCategoryFilter] = useState('all');
   const [summary, setSummary] = useState(null);
   const [monthlyData, setMonthlyData] = useState([]);
@@ -379,9 +388,10 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
       </div>
 
       {/* Navigation Sub-Tabs */}
-      <div className="flex gap-2 border-b border-border pb-2">
+      <div className="flex gap-2 border-b border-border pb-2" role="group" aria-label="Myntra payment views">
         <button
           type="button"
+          aria-pressed={tab === 'monthly'}
           onClick={() => setTab('monthly')}
           className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
             tab === 'monthly'
@@ -393,6 +403,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
         </button>
         <button
           type="button"
+          aria-pressed={tab === 'orders'}
           onClick={() => setTab('orders')}
           className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
             tab === 'orders'
@@ -404,6 +415,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
         </button>
         <button
           type="button"
+          aria-pressed={tab === 'nod'}
           onClick={() => setTab('nod')}
           className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
             tab === 'nod'
@@ -413,7 +425,28 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
         >
           📋 Non-Order Deductions &amp; Credits ({nonOrderData.myntraNod?.length || 0})
         </button>
+        <button
+          type="button"
+          aria-pressed={tab === 'rate'}
+          onClick={() => setTab('rate')}
+          className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+            tab === 'rate'
+              ? 'bg-rose-700 text-white shadow-xs'
+              : 'text-secondary hover:bg-surface-container-low'
+          }`}
+        >
+          Rate card check
+        </button>
       </div>
+
+      {/* Tab 4: order-grain fee audit; it mounts (and fetches) only on this tab. */}
+      {tab === 'rate' && (account === 'all' ? (
+        <div className="rounded-xl border border-dashed border-border bg-surface p-6 text-sm text-secondary">
+          Pick Myntra (VB) or Myntra (EJ) above: each account has its own rate card.
+        </div>
+      ) : (
+        <FeeAuditPanel marketplace="myntra" account={account} {...feeAudit} />
+      ))}
 
       {/* Tab 1: Monthly Settlement Summary */}
       {tab === 'monthly' && (
