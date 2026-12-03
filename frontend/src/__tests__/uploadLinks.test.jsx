@@ -98,6 +98,28 @@ describe('UploadLink', () => {
     expect(screen.getByRole('status').textContent).toContain('Ask an operator or admin to upload these files.');
   });
 
+  it('adds the hand-off to a page message that asks for an upload (Statements)', () => {
+    auth.role = 'analyst';
+    render(
+      <MemoryRouter useTransitions={false}>
+        <EmptyState marketplace="flipkart" message="Upload a marketplace settlement file in Data Hub to see the statement." />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByRole('status').textContent)
+      .toContain('Upload a marketplace settlement file in Data Hub to see the statement. Ask an operator or admin to upload these files.');
+  });
+
+  it('keeps a hidden-link page (actionTo={null}) free of the hand-off', () => {
+    auth.role = 'analyst';
+    render(
+      <MemoryRouter useTransitions={false}>
+        <EmptyState marketplace="flipkart" message="Nothing to show." actionTo={null} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('status').textContent).not.toContain('Ask an operator');
+  });
+
   it('gives operators the upload hint and link without the hand-off sentence', () => {
     auth.role = 'operator';
     render(

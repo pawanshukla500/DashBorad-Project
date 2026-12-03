@@ -42,7 +42,7 @@ export default function EmptyState({
       <h3 className="text-sm font-semibold text-ink">{title}</h3>
       <p className="mt-1.5 text-xs text-secondary max-w-md mx-auto">
         {message || hint}
-        {!message && actionTo === UPLOADS_PATH && !canOpenUploads && ' Ask an operator or admin to upload these files.'}
+        {actionTo === UPLOADS_PATH && !canOpenUploads && ' Ask an operator or admin to upload these files.'}
       </p>
       {actionTo === UPLOADS_PATH ? (
         <UploadLink marketplace={marketplace ?? ''} className={actionClass}>{actionContent}</UploadLink>
