@@ -328,8 +328,10 @@ SOR-specific invariants:
   Every line carries `source_key`; `UNIQUE (invoice_id, line_type,
   source_key)` makes re-uploads idempotent, and payments are keyed
   `pay:<UTR>` everywhere (uploads and the AJIO mirror) so a payment is
-  counted once. AJIO invoices only come through the AJIO importer. Uploads
-  are operator / admin (`protectMutations('/api/sor')`).
+  counted once. AJIO invoices only come through the AJIO importer on the
+  Uploads page (`/upload?marketplace=ajio`); the SOR AJIO Invoice card links
+  there and keeps the template download. Uploads are operator / admin
+  (`protectMutations('/api/sor')`).
 - **Myntra** keeps the strict 10708 / 45833 split **only** for the
   regular Myntra marketplace pipeline (`myntraUpload.js`); MJIPL is a
   separate legal entity and **does not** use this gate.
@@ -420,6 +422,30 @@ failed until a user opened the page). Each rule closes a whole class of bug.
    (`text-primary`, `bg-primary-container/*`, `text-primary-fixed-dim` on dark
    burgundy rows); charts lead with `#902A4A`. White text needs >= 4.5:1, so
    cyan/amber action buttons use their 700 shades.
+
+## One home per report (2026-12 duplicate merges)
+
+Each report, importer or setting has exactly one page that owns it; every
+other page links there instead of keeping a copy. Each merge PR appends one
+bullet here.
+
+- **Single upload home.** Data & Setup → Uploads (`/upload`,
+  `frontend/src/pages/UploadPage.jsx`, `OPS_ROLES`) is the only page that
+  calls the six marketplace importer helpers (`uploadDataFile`,
+  `uploadFkSettlement`, `uploadAmazonSettlement`, `uploadMeeshoSettlement`,
+  `uploadMyntraData`, `uploadMpInvoices`); `backend/tests/uploadDatasetChoices.test.js`
+  fails if any other page or component calls one. Other pages (Payment Check,
+  Meesho / Myntra panels, SOR AJIO, `EmptyState`) link in with
+  `components/UploadLink.jsx` / `uploadHref()` from
+  `frontend/src/utils/uploadLinks.js`, which builds
+  `/upload?marketplace=&account=&dataset=` from the single
+  `DATA_TYPE_KEYS_BY_MARKETPLACE` allow-list, returns nothing for a
+  marketplace Uploads cannot import (or Myntra without `myntra_vb` /
+  `myntra_ej`), and is shown only to operators and admins. Exceptions, which
+  are not marketplace importers and keep their own upload: SOR streams
+  (`uploadSorFile`), Marketplace Analysis (`importMpAnalysisReport`), Return
+  Tracking (`uploadReturnsReceived`), the Statements PDF (`uploadStatement`)
+  and COGS & Weight Slabs (`uploadSkuMasterFile`).
 
 ## Brand colour & contrast
 
@@ -515,7 +541,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
   4. Merge with `gh pr merge <n> --squash` once all of these hold: every check passes, CodeAnt has reviewed the PR and rates it low risk or every finding is fixed or answered, no human review comment is unanswered, and the branch is mergeable. Stacked PRs merge bottom-up, each after the one below it.
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging is not deploying**: a push to `master` only runs CI. Production (Hostinger) deploys only through a manual `workflow_dispatch` of `.github/workflows/deploy-hostinger.yml`.
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-02 with #113/#114: 111 files, 999 tests, of which 2 files / 15 tests are skipped locally — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 6 files, 65 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-02 with the single-upload-home PR: 111 files, 1000 tests, of which 2 files / 15 tests are skipped locally (109 files / 985 tests pass) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 10 files, 94 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 

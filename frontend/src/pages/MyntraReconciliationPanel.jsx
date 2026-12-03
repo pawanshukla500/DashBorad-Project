@@ -7,9 +7,30 @@ import {
   fetchMyntraMonthlySummary,
 } from '../api/client';
 import { exportXlsx } from '../utils/exportXlsx';
+import UploadLink, { useCanOpenUploads } from '../components/UploadLink';
 
 const MONEY = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const money = value => MONEY.format(Number(value || 0));
+
+// Myntra files are uploaded per account; "All Accounts" offers one link each.
+// Only operators and admins can open Uploads, so everyone else is told who can.
+function MyntraUploadLinks({ account }) {
+  const canOpenUploads = useCanOpenUploads();
+  if (!canOpenUploads) return ' Ask an operator or admin to upload the Myntra Invoice / Payment file in Uploads.';
+  const links = account === 'all'
+    ? [['myntra_vb', 'Myntra (VB)'], ['myntra_ej', 'Myntra (EJ)']]
+    : [[account, 'Open Uploads']];
+  return (
+    <>
+      {' Upload the Myntra Invoice / Payment file in Uploads.'}
+      {links.map(([id, label]) => (
+        <UploadLink key={id} marketplace="myntra" account={id} dataset="myntra-invoices" className="ml-1 font-semibold text-primary hover:underline">
+          {label}
+        </UploadLink>
+      ))}
+    </>
+  );
+}
 
 export function MyntraReconciliationPanel({ market, embedded = false, account: controlledAccount, onAccountChange }) {
   // Payment Check passes `account` and owns it, so its header "Configure Rate
@@ -428,7 +449,8 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
                 ) : monthlyData.length === 0 ? (
                   <tr>
                     <td colSpan={15} className="px-4 py-8 text-center text-secondary">
-                      No Myntra monthly settlement records found. Upload payment remittances from Data Hub.
+                      No Myntra monthly settlement records found.
+                      <MyntraUploadLinks account={account} />
                     </td>
                   </tr>
                 ) : (
@@ -581,7 +603,8 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
                 ) : items.length === 0 ? (
                   <tr>
                     <td colSpan={10} className="px-4 py-8 text-center text-secondary">
-                      No Myntra order settlements found. Upload payment remittances from the Upload page.
+                      No Myntra order settlements found.
+                      <MyntraUploadLinks account={account} />
                     </td>
                   </tr>
                 ) : (

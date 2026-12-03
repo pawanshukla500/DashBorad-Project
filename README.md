@@ -77,6 +77,12 @@ must use the importer for its own source layout.
 | **Amazon** | Sale Orders → FBA Returns → Flex Returns → Settlement (Payment) |
 | **Myntra (EJ)** | Sales / Orders → Returns → Invoice / Payment |
 | **Myntra (VB)** | Sales / Orders → Returns → Invoice / Payment |
+| **Meesho** | Sales / Orders → Returns → Settlement (Payment) |
+| **AJIO** | AJIO Invoices (also refreshes the SOR ledger for Reliance Retail Ltd (AJIO)) |
+
+Payment Check and SOR link here; they do not upload these files themselves.
+The links (`/upload?marketplace=&account=&dataset=`) are shown only to
+operators and admins.
 
 For Myntra, select the correct account before upload. Every Order and Return
 row validates its seller ID before any data is saved: EJ is `45833`; VB is

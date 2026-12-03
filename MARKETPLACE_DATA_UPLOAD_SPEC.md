@@ -193,6 +193,7 @@ The business operates two distinct Myntra seller accounts:
 
 ### 3.4 Myntra Payments / Invoices (SOR Settlement) & NOD
 - **Route**: `POST /api/mp-settlement/invoices/upload?marketplace=myntra&seller_account=myntra_ej|myntra_vb`
+- **UI entry**: Data & Setup → Uploads → Myntra (EJ|VB) → Invoice / Payment (`/upload?marketplace=myntra&account=myntra_ej|myntra_vb&dataset=myntra-invoices`). This is the only UI that uploads the file; Payment Check → Myntra links there.
 - **Layout Nuances**:
   - **Date Format**: Myntra payment exports output dates in `M/D/YY` format (e.g., `4/2/26` for April 2, 2026). Parser tests MDY first to avoid swapping day and month.
   - **Apostrophe Stripping**: Excel prepends leading apostrophes to large IDs (`'132509375680735653501`). `stripIdApostrophe` sanitizes all IDs.
@@ -572,7 +573,7 @@ To introduce a new marketplace (e.g. `ajio` or `meesho`):
    VALUES ('ajio', 'Ajio', 'order', true, 'amber');
    ```
 2. **Step 2 (Upload Orders)**:
-   Upload the orders file via the Data Hub UI or `POST /api/upload/orders` with `marketplace = 'ajio'`.
+   Upload the orders file via `POST /api/upload/orders` with `marketplace = 'ajio'`. The Uploads page (Data & Setup → Uploads) can import a new portal only after it has an Uploads source: an entry in `UPLOAD_SOURCES` (`frontend/src/pages/UploadPage.jsx`) plus its datasets in the single allow-list `DATA_TYPE_KEYS_BY_MARKETPLACE` (`frontend/src/utils/uploadLinks.js`). Until then, use the API; links built by `uploadHref` stay hidden for that portal.
 3. **Step 3 (Immediate Visibility)**:
    - The new channel automatically appears in the **Outstanding Payments** table.
    - The channel appears in the marketplace filter tabs across **Reconciliation**, **Sales**, and **Profit & Loss**.

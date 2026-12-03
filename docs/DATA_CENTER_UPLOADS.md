@@ -21,6 +21,10 @@ being shown under another marketplace.
 | Myntra (VB) | `myntra-orders` | Sales / Orders | Myntra Order Layout importer, VB scope |
 | Myntra (VB) | `myntra-returns` | Returns | Myntra Return Layout importer, VB scope |
 | Myntra (VB) | `myntra-invoices` | Invoice / Payment | Account-scoped Myntra invoice importer, VB scope |
+| Meesho | `orders` | Sales / Orders | Generic order importer, `marketplace=meesho` |
+| Meesho | `returns` | Returns | Generic return importer, `marketplace=meesho` |
+| Meesho | `meesho-settlement` | Settlement (Payment) | Meesho Payments importer (`POST /api/upload/meesho-settlement`) |
+| AJIO | `mp-invoices` | AJIO Invoices | AJIO `mp_invoices` importer, account `ajio_main`; every upload refreshes the SOR ledger (Reliance Retail Ltd (AJIO)) |
 
 Myntra has the same three-stage business flow as Flipkart (orders, returns,
 payment), but its payment file is **not** a Flipkart Settlement Report and must
@@ -28,14 +32,17 @@ remain labelled **Invoice / Payment**.
 
 ## Implementation boundary
 
-`frontend/src/pages/UploadPage.jsx` owns the single
-`DATA_TYPE_KEYS_BY_MARKETPLACE` allow-list and derives every visible button from
-it. The allow-list is:
+`frontend/src/utils/uploadLinks.js` owns the single (frozen)
+`DATA_TYPE_KEYS_BY_MARKETPLACE` allow-list. `frontend/src/pages/UploadPage.jsx`
+imports it and derives every visible button from it; links into the page check
+against the same object. The allow-list is:
 
 ```text
 flipkart → orders, returns, fk-settlement
 amazon   → amazon-sale-orders, amazon-fba-returns, amazon-flex-returns, amazon-settlement
+meesho   → orders, returns, meesho-settlement
 myntra   → myntra-orders, myntra-returns, myntra-invoices
+ajio     → mp-invoices
 ```
 
 Do not use independent flags such as `amazonOnly`, `myntraOnly`,
@@ -45,6 +52,54 @@ and Myntra buttons to appear while Amazon was selected, and vice versa.
 When a marketplace tab is selected, choose the first dataset in that
 marketplace's allow-list. This prevents an old selection from remaining active
 when its button is no longer valid for the new marketplace.
+
+## Single upload home
+
+Uploads is the only page that runs the marketplace order / return /
+settlement / invoice importers (`uploadDataFile`, `uploadFkSettlement`,
+`uploadAmazonSettlement`, `uploadMeeshoSettlement`, `uploadMyntraData`,
+`uploadMpInvoices`). Other pages link here instead of uploading the file
+themselves.
+
+- **Deep link.** `/upload?marketplace=<mp>[&account=<acct>][&dataset=<key>]`
+  opens that source with the dataset selected. `?dataset=` is honoured only
+  when the key is in the marketplace's allow-list; otherwise the first dataset
+  is selected. A later deep link to the already open page switches source and
+  dataset (not during an upload); clicking a source button drops `?dataset=`. Myntra needs
+  `&account=myntra_vb` or `&account=myntra_ej`.
+- **`uploadHref(marketplace, account, dataset)`** (`utils/uploadLinks.js`)
+  builds that URL: the marketplace is lower-cased, an empty one gives
+  `/upload`, `shopsy` maps to `flipkart` (Shopsy rows arrive inside the
+  Flipkart files), the FilterBar ids `myntra_vb` / `myntra_ej` map to Myntra
+  with that account, a marketplace not in the allow-list or Myntra without one
+  of the two accounts gives `null`, and `dataset` is added only when allowed.
+- **`components/UploadLink.jsx`** renders a link only when `uploadHref` is not
+  `null` **and** the user has `OPS_ROLES` (operator / admin). `/upload` is
+  operator / admin only, so viewers and analysts would otherwise bounce to the
+  Dashboard; for them the link is not rendered, and upload hints (`EmptyState`,
+  the Myntra panel empty states) say "Ask an operator or admin to upload…"
+  instead (`useCanOpenUploads()`, the same gate). `uploadHref` treats inherited
+  object names such as `constructor` as unknown marketplaces.
+- **Pages that link in:** Payment Check (invoice marketplaces' no-data and
+  setup panels; the Meesho panel's **Upload Payment File** with
+  `dataset=meesho-settlement`; the Myntra panel's empty states with
+  `dataset=myntra-invoices`, one link per account under *All Accounts*), SOR
+  Level Payment Reco → Reliance Retail Ltd (AJIO) (the Invoice card's **Upload
+  in Uploads**, `dataset=mp-invoices`; it keeps its template download for every
+  role), and `EmptyState` when its `actionTo` is left at the default `/upload`
+  (the Outstanding Payments and Statements empty states; `actionTo={null}`
+  still hides the link).
+- **Not importers, so they keep their own upload:** the SOR payment / payment
+  advice / return / deduction streams (and the invoice stream of MJIPL, Zepto
+  and Cocoblu) through `uploadSorFile`, Marketplace Analysis
+  (`importMpAnalysisReport`), Return Tracking returns-received
+  (`uploadReturnsReceived`), the Statements PDF (`uploadStatement`) and COGS &
+  Weight Slabs (`uploadSkuMasterFile`).
+
+After an AJIO upload the result card reports the SOR ledger refresh. When the
+refresh failed (`sor.failed`) or some invoices could not be refreshed
+(`sor.errors > 0`) the line is an alert (`role="alert"`) telling the operator to
+upload the file again.
 
 ## Myntra account boundary
 
@@ -127,16 +182,27 @@ or source-file forensic recovery is a business requirement.
 
 ## Regression checks
 
-The following test protects the choices and remark contract:
+The following tests protect the choices, the single upload home and the remark
+contract. `uploadDatasetChoices.test.js` checks the allow-list in
+`utils/uploadLinks.js` and that UploadPage imports it rather than keeping a
+copy, and its **is the only page that runs marketplace importers** case walks
+`frontend/src/pages` and `frontend/src/components` and fails if any file other
+than `pages/UploadPage.jsx` calls one of the six importer helpers:
 
 ```powershell
 cd backend
 npx vitest run tests/uploadDatasetChoices.test.js tests/uploadClearAudit.test.js --pool=forks --maxWorkers=1 --no-file-parallelism
 ```
 
-Also build the UI after any Uploads-page change:
+Frontend tests cover `uploadHref`, the `UploadLink` role gate
+(`uploadLinks.test.jsx`), the role-aware Myntra empty states
+(`myntraUploadHint.test.jsx`), the SOR AJIO Invoice card link
+(`sorAjioUploadHome.test.jsx`) and the AJIO upload, SOR-refresh alert and
+`?dataset=` preselection on Uploads (`uploadPageAjio.test.jsx`). Run them and
+build the UI after any Uploads-page change:
 
 ```powershell
 cd frontend
+npm test
 npm run build
 ```

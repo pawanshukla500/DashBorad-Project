@@ -4,8 +4,9 @@ import { AJIO_UPLOAD_STREAMS } from './streams';
 /**
  * SOR Level Payment Reco · Reliance Retail Ltd (AJIO).
  *
- * Live (Phase 2): AJIO invoices are imported through the existing Data Hub
- * mp_invoices pipeline (`/upload?marketplace=ajio`). Every upload or delete
+ * Live (Phase 2): AJIO invoices are imported only on Data & Setup → Uploads
+ * (`/upload?marketplace=ajio`, the mp_invoices pipeline); the Invoice card
+ * here links there and keeps the template download. Every upload or delete
  * re-syncs the SOR ledger from the stored rows (backend/services/sorMirror.js):
  * sale / return lines per row, deduction lines per fee, and a payment line
  * from Amount Received. Payment advices, payments, returns and deductions
@@ -21,7 +22,7 @@ export default function SorRelianceAjioPage() {
       legalName="Reliance Retail Ltd (AJIO)"
       statusBadge={{ label: 'Live — AJIO invoice upload', icon: 'check_circle' }}
       description="fed by the AJIO invoice upload"
-      setupNote="AJIO invoices (also uploadable from the Data Hub) refresh this ledger automatically and link to AJIO orders when the file carries an order line or release ID. Payment advices, payments, returns and deductions are uploaded here; a payment that appears in both the invoice file and an advice (same UTR) is counted once."
+      setupNote="AJIO invoices are uploaded in Data & Setup → Uploads (AJIO) and refresh this ledger automatically, linking to AJIO orders when the file carries an order line or release ID. Payment advices, payments, returns and deductions are uploaded here; a payment that appears in both the invoice file and an advice (same UTR) is counted once."
       uploadStreams={AJIO_UPLOAD_STREAMS}
       openQuestions={[
         'AJIO seller-account identifier(s) — a single AJIO account or multiple brands under Reliance Retail Ltd?',

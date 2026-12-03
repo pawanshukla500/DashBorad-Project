@@ -146,7 +146,7 @@ Amazon's current natural-key model, idempotent upload behavior, and query perfor
 
 Myntra's separate EJ/VB account model, seller-ID boundary, source-layout mapping, and data model are documented in [`docs/MYNTRA_HANDOFF.md`](MYNTRA_HANDOFF.md).
 
-The Data Center's allowed marketplace/upload combinations and upload-history remark contract are documented in [`docs/DATA_CENTER_UPLOADS.md`](DATA_CENTER_UPLOADS.md). Keep its single allow-list in `UploadPage.jsx`; do not restore individual visibility flags that can leak another marketplace's file type into the current selection.
+The Data Center's allowed marketplace/upload combinations and upload-history remark contract are documented in [`docs/DATA_CENTER_UPLOADS.md`](DATA_CENTER_UPLOADS.md). Keep its single allow-list, `DATA_TYPE_KEYS_BY_MARKETPLACE` in `frontend/src/utils/uploadLinks.js` (UploadPage imports it); do not restore individual visibility flags that can leak another marketplace's file type into the current selection. Uploads is the only page that runs the marketplace importers; other pages (Payment Check, SOR AJIO, empty states) link to it with `components/UploadLink.jsx`, shown only to operators and admins.
 
 The **SOR Level Payment Reco** workspace (invoice-grain reconciliation across Myntra Jabong India Pvt Ltd, Zepto Limited, Reliance Retail Ltd (AJIO), Cocoblu Retails) is documented in [`docs/SOR_LEVEL_PAYMENT_RECO.md`](SOR_LEVEL_PAYMENT_RECO.md). Workspace is `EXPORT_ROLES` (analyst+) only — enforced both in `frontend/src/navigation.js` and per-route in `frontend/src/App.jsx`. Audit integration piggybacks on the existing `upload_log` via the `trg_sor_upload_log_mirror` trigger so Audit History surfaces SOR uploads without a code change.
 
