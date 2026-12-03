@@ -95,7 +95,7 @@ router.get('/', requireRole('analyst', 'operator', 'admin'), async (req, res) =>
         updated_at,
         updated_by
       FROM marketplace_accounts
-      ${includeInactive ? '' : "WHERE is_active = true OR account_id IN ('myntra_vb', 'myntra_ej')"}
+      ${includeInactive ? '' : "WHERE is_active = true OR (marketplace = 'myntra' AND account_id IN ('myntra_vb', 'myntra_ej'))"}
       ORDER BY
         CASE 
           WHEN marketplace = 'flipkart' THEN 1

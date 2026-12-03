@@ -18,9 +18,12 @@ import { RATE_CARD_MARKETPLACES, rateCardConfigHref } from '../utils/rateCardLin
 
 const ADMIN_TABS = ['user', 'marketplace', 'org', 'security'];
 const MYNTRA_ACCOUNT_IDS = ['myntra_vb', 'myntra_ej'];
-// The API refuses to deactivate these: every marketplace keeps its default
+// Names the Add form refuses on any marketplace, so no new account looks protected.
+const RESERVED_ACCOUNT_IDS = ['default', ...MYNTRA_ACCOUNT_IDS];
+// Same rule as the API's isProtectedAccount: every marketplace keeps its default
 // account, and Myntra uploads need VB and EJ active.
-const PROTECTED_ACCOUNT_IDS = ['default', ...MYNTRA_ACCOUNT_IDS];
+const isMyntraUploadAccount = a => a.marketplace === 'myntra' && MYNTRA_ACCOUNT_IDS.includes(a.account_id);
+const isProtectedAccount = a => a.account_id === 'default' || isMyntraUploadAccount(a);
 // Same limits as POST /api/marketplace-accounts (Rate Cards carries the id in its URL).
 const MAX_ACCOUNT_ID_LENGTH = 128;
 const CONTROL_CHARS = /\p{Cc}/u;
@@ -201,9 +204,9 @@ export default function AdminCenterPage() {
   // Cards show what the plain GET lists (active rows plus Myntra VB / EJ);
   // deactivated rows the API can restore go to their own list (Myntra takes
   // no accounts besides VB / EJ).
-  const listedAccounts = marketplaceAccounts.filter(a => a.is_active || MYNTRA_ACCOUNT_IDS.includes(a.account_id));
+  const listedAccounts = marketplaceAccounts.filter(a => a.is_active || isMyntraUploadAccount(a));
   const inactiveAccounts = marketplaceAccounts.filter(a => !a.is_active
-    && !PROTECTED_ACCOUNT_IDS.includes(a.account_id) && !a.marketplace.startsWith('myntra'));
+    && !isProtectedAccount(a) && !a.marketplace.startsWith('myntra'));
   const accountCards = [
     ...DEFAULT_MARKETPLACE_CONFIGS.map(def => {
       const live = listedAccounts.find(a => a.marketplace === def.marketplace && a.account_id === def.account_id);
@@ -246,7 +249,7 @@ export default function AdminCenterPage() {
     if (!name) problem = 'Enter an account name.';
     else if (name.length > MAX_ACCOUNT_ID_LENGTH) problem = `Account name must be ${MAX_ACCOUNT_ID_LENGTH} characters or fewer.`;
     else if (CONTROL_CHARS.test(name)) problem = 'Account name must not contain control characters.';
-    else if (PROTECTED_ACCOUNT_IDS.includes(name.toLowerCase())) problem = `"${name}" is a reserved account name. Choose another.`;
+    else if (RESERVED_ACCOUNT_IDS.includes(name.toLowerCase())) problem = `"${name}" is a reserved account name. Choose another.`;
     else if (listedAccounts.some(a => a.is_active && a.marketplace === marketplace && a.account_id === name)) {
       problem = `${marketplaceLabel(marketplace)} already has an active account named "${name}".`;
     }
@@ -635,7 +638,7 @@ export default function AdminCenterPage() {
                   else { setAddOpen(true); setAddError(''); }
                 }}
                 aria-expanded={addOpen}
-                aria-controls="add-account-form"
+                aria-controls={addOpen ? 'add-account-form' : undefined}
                 className="px-3.5 py-2 bg-primary hover:bg-indigo-dark text-on-primary rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors"
               >
                 <span className="material-symbols-outlined text-sm" aria-hidden="true">add</span>
@@ -738,7 +741,7 @@ export default function AdminCenterPage() {
               const isConfigured = Boolean(card.login_id && card.has_password);
               const { uploadsTo, uploadsLabel } = card;
               const rateCardTo = rateCardConfigHref(card.marketplace, card.account_id);
-              const canDeactivate = Boolean(card.id) && !PROTECTED_ACCOUNT_IDS.includes(card.account_id);
+              const canDeactivate = Boolean(card.id) && !isProtectedAccount(card);
 
               return (
                 <div
@@ -761,7 +764,7 @@ export default function AdminCenterPage() {
                                 e.target.nextSibling.style.display = 'block';
                               }}
                             />
-                            <span className="material-symbols-outlined text-outline hidden text-2xl">storefront</span>
+                            <span className="material-symbols-outlined text-outline hidden text-2xl" aria-hidden="true">storefront</span>
                           </>
                         ) : (
                           <span className="material-symbols-outlined text-outline text-2xl" aria-hidden="true">storefront</span>
@@ -882,7 +885,7 @@ export default function AdminCenterPage() {
                 type="button"
                 onClick={() => setShowInactive(open => !open)}
                 aria-expanded={showInactive}
-                aria-controls="deactivated-accounts"
+                aria-controls={showInactive ? 'deactivated-accounts' : undefined}
                 className="w-full px-4 py-3 flex items-center justify-between gap-2 text-sm font-semibold text-ink hover:bg-surface-container-lowest rounded-xl transition-colors"
               >
                 <span>Deactivated accounts ({inactiveAccounts.length})</span>

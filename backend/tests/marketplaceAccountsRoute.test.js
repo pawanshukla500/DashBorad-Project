@@ -93,8 +93,8 @@ vi.mock('../db/index.js', () => ({
         return { rows: mockAccounts.filter(a => a.id === Number(params[0])) };
       }
       if (/FROM marketplace_accounts/i.test(sql)) {
-        const listed = /WHERE is_active = true OR account_id IN \('myntra_vb', 'myntra_ej'\)/.test(sql)
-          ? mockAccounts.filter(a => a.is_active || ['myntra_vb', 'myntra_ej'].includes(a.account_id))
+        const listed = /WHERE is_active = true OR \(marketplace = 'myntra' AND account_id IN \('myntra_vb', 'myntra_ej'\)\)/.test(sql)
+          ? mockAccounts.filter(a => a.is_active || (a.marketplace === 'myntra' && ['myntra_vb', 'myntra_ej'].includes(a.account_id)))
           : mockAccounts;
         return { rows: listed };
       }
@@ -293,6 +293,13 @@ describe('GET /api/marketplace-accounts access', () => {
     expect((await (await fetch(baseUrl)).json()).accounts.map(a => a.id)).toEqual([1, 2, 3]);
     const all = await (await fetch(`${baseUrl}?include_inactive=1`)).json();
     expect(all.accounts.find(a => a.id === 4)).toMatchObject({ account_id: 'FK Outlet', is_active: false });
+  });
+
+  // Only Myntra's VB / EJ stay listed while inactive; the same key elsewhere is an ordinary account.
+  it('hides an inactive non-Myntra account named myntra_vb from the plain list', async () => {
+    row(4).account_id = 'myntra_vb';
+    row(4).is_active = false;
+    expect((await (await fetch(baseUrl)).json()).accounts.map(a => a.id)).toEqual([1, 2, 3]);
   });
 });
 

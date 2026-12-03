@@ -169,6 +169,25 @@ describe('Deactivate and restore', () => {
       .toHaveBeenCalledWith({ marketplace: 'amazon', account_id: 'AMZ Old', display_name: 'AMZ Old' }));
     await waitFor(() => expect(spies.fetchMarketplaceCredentialAccounts).toHaveBeenCalledTimes(2));
   });
+
+  // Regression: protection is per marketplace, like the API; myntra_vb under Flipkart is an ordinary account.
+  it('treats a non-Myntra account named myntra_vb or myntra_ej as an ordinary account', async () => {
+    spies.fetchMarketplaceCredentialAccounts.mockResolvedValue({ accounts: [
+      ...ACCOUNTS,
+      account(13, 'flipkart', 'myntra_vb', 'FK VB brand'),
+      account(14, 'amazon', 'myntra_ej', 'AMZ EJ brand', { is_active: false }),
+    ] });
+    renderAt('/admin-center');
+    expect(await screen.findByRole('button', { name: 'Deactivate FK VB brand' })).toBeTruthy();
+    const toggle = screen.getByRole('button', { name: 'Deactivated accounts (2)' });
+    // aria-controls names the list only while it is rendered.
+    expect(toggle.getAttribute('aria-controls')).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-controls')).toBe('deactivated-accounts');
+    fireEvent.click(screen.getByRole('button', { name: 'Restore AMZ EJ brand' }));
+    await waitFor(() => expect(spies.saveMarketplaceAccount)
+      .toHaveBeenCalledWith({ marketplace: 'amazon', account_id: 'myntra_ej', display_name: 'AMZ EJ brand' }));
+  });
 });
 
 // Regression: closing the form or removing the clicked button dropped focus to
