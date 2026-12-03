@@ -23,6 +23,8 @@ import { parseSpreadsheet } from '../services/spreadsheetWorker.js';
 import { spreadsheetFileFilter } from '../utils/uploadSecurity.js';
 import { syncVbExportCatalog } from '../scripts/sync-vb-export-catalog.js';
 import { reportCacheMiddleware } from '../services/reportCache.js';
+import { rebuildAjioSorLedger } from '../services/sorMirror.js';
+import { clearSkuSettlementBenchmarkCache } from '../services/skuSettlementBenchmark.js';
 
 const router = express.Router();
 // /status aggregates every upload table; upload_log and the data tables are
@@ -1020,26 +1022,29 @@ router.get('/template/:type', (req, res) => {
 
 // ── GET /api/upload/status ─────────────────────────────────────────────────────
 // The only alias table between stored data and upload_log: each key is one
-// coverage tile, and logTypes are the upload_log.data_type values (for that
-// marketplace) that load it. The frontend keeps no copy of this mapping.
+// coverage tile, logTypes are the upload_log.data_type values (for that
+// marketplace) that load it, and dataset is the Uploads importer that writes
+// them (a key of the frontend DATA_TYPE_KEYS_BY_MARKETPLACE for that
+// marketplace). The frontend keeps no copy of this mapping.
 export const COVERAGE_SOURCES = Object.freeze({
-  orders:               { marketplace: 'flipkart', logTypes: ['orders'] },
-  returns:              { marketplace: 'flipkart', logTypes: ['returns'] },
-  fk_settlement_orders: { marketplace: 'flipkart', logTypes: ['fk_settlement_orders', 'fk_settlement'] },
-  amazon_sale_orders:   { marketplace: 'amazon', logTypes: ['amazon_sale_orders', 'amazon_order_summary', 'amazon_order_reports'] },
-  amazon_fba_returns:   { marketplace: 'amazon', logTypes: ['amazon_fba_returns'] },
-  amazon_flex_returns:  { marketplace: 'amazon', logTypes: ['amazon_flex_returns'] },
-  amazon_settlement:    { marketplace: 'amazon', logTypes: ['amazon_settlement'] },
-  myntra_ej_orders:     { marketplace: 'myntra', logTypes: ['myntra_ej_orders'] },
-  myntra_ej_returns:    { marketplace: 'myntra', logTypes: ['myntra_ej_returns'] },
-  myntra_ej_invoices:   { marketplace: 'myntra', logTypes: ['myntra_ej_invoices'] },
-  myntra_vb_orders:     { marketplace: 'myntra', logTypes: ['myntra_vb_orders'] },
-  myntra_vb_returns:    { marketplace: 'myntra', logTypes: ['myntra_vb_returns'] },
-  myntra_vb_invoices:   { marketplace: 'myntra', logTypes: ['myntra_vb_invoices'] },
-  meesho_orders:        { marketplace: 'meesho', logTypes: ['orders'] },
-  meesho_returns:       { marketplace: 'meesho', logTypes: ['returns'] },
-  meesho_settlement:    { marketplace: 'meesho', logTypes: ['meesho_settlements'] },
-  ajio_invoices:        { marketplace: 'ajio', logTypes: ['ajio_invoices', 'ajio_ledger'] },
+  orders:               { marketplace: 'flipkart', dataset: 'orders', logTypes: ['orders'] },
+  returns:              { marketplace: 'flipkart', dataset: 'returns', logTypes: ['returns'] },
+  fk_settlement_orders: { marketplace: 'flipkart', dataset: 'fk-settlement', logTypes: ['fk_settlement_orders', 'fk_settlement'] },
+  amazon_sale_orders:   { marketplace: 'amazon', dataset: 'amazon-sale-orders', logTypes: ['amazon_sale_orders', 'amazon_order_summary', 'amazon_order_reports'] },
+  amazon_fba_returns:   { marketplace: 'amazon', dataset: 'amazon-fba-returns', logTypes: ['amazon_fba_returns'] },
+  amazon_flex_returns:  { marketplace: 'amazon', dataset: 'amazon-flex-returns', logTypes: ['amazon_flex_returns'] },
+  amazon_settlement:    { marketplace: 'amazon', dataset: 'amazon-settlement', logTypes: ['amazon_settlement'] },
+  myntra_ej_orders:     { marketplace: 'myntra', dataset: 'myntra-orders', logTypes: ['myntra_ej_orders'] },
+  myntra_ej_returns:    { marketplace: 'myntra', dataset: 'myntra-returns', logTypes: ['myntra_ej_returns'] },
+  myntra_ej_invoices:   { marketplace: 'myntra', dataset: 'myntra-invoices', logTypes: ['myntra_ej_invoices'] },
+  myntra_vb_orders:     { marketplace: 'myntra', dataset: 'myntra-orders', logTypes: ['myntra_vb_orders'] },
+  myntra_vb_returns:    { marketplace: 'myntra', dataset: 'myntra-returns', logTypes: ['myntra_vb_returns'] },
+  myntra_vb_invoices:   { marketplace: 'myntra', dataset: 'myntra-invoices', logTypes: ['myntra_vb_invoices'] },
+  meesho_orders:        { marketplace: 'meesho', dataset: 'orders', logTypes: ['orders'] },
+  meesho_returns:       { marketplace: 'meesho', dataset: 'returns', logTypes: ['returns'] },
+  meesho_settlement:    { marketplace: 'meesho', dataset: 'meesho-settlement', logTypes: ['meesho_settlements'] },
+  // ajio_ledger is not listed: the ledger import writes mp_ledger_entries, not mp_invoices.
+  ajio_invoices:        { marketplace: 'ajio', dataset: 'mp-invoices', logTypes: ['ajio_invoices'] },
 });
 
 // One scoped calculation for rows, range and last upload, so tiles, chips and the checklist cannot disagree.
@@ -1085,7 +1090,8 @@ router.get('/status', async (req, res) => {
           (SELECT COUNT(*) FROM settlements)       AS settlements,
           (SELECT COUNT(*) FROM fk_spf_claims)     AS fk_spf_claims,
           (SELECT COUNT(*) FROM fk_storage_recall) AS fk_storage_recall,
-          (SELECT COUNT(*) FROM fk_ads)            AS fk_ads
+          (SELECT COUNT(*) FROM fk_ads)            AS fk_ads,
+          (SELECT COUNT(*) FROM fk_google_ads)     AS fk_google_ads
       `),
       pool.query(`
         SELECT LOWER(COALESCE(marketplace, 'flipkart')) AS marketplace, data_type, MAX(uploaded_at) AS last_uploaded
@@ -1244,6 +1250,10 @@ router.delete('/clear/:type', async (req, res) => {
     fk_storage_recall:    { tables: FK_TABLES,     logTypes: FK_LOGTYPES, scopeMp: false },
     fk_ads:               { tables: FK_TABLES,     logTypes: FK_LOGTYPES, scopeMp: false },
     fk_google_ads:        { tables: FK_TABLES,     logTypes: FK_LOGTYPES, scopeMp: false },
+    // Meesho payments: the table holds only Meesho rows; settlement totals are rebuilt below.
+    meesho_settlements:   { tables: ['meesho_settlement_items'], logTypes: ['meesho_settlements'], scopeMp: false, forceMp: 'meesho' },
+    // mp_invoices also holds Myntra, so this is scoped to AJIO; the SOR ledger is rebuilt after commit.
+    ajio_invoices:        { tables: ['mp_invoices'], logTypes: ['ajio_invoices'], scopeMp: true, scopeAllTables: true, forceMp: 'ajio' },
     // Every table here has a marketplace column. With a marketplace given, each
     // one is scoped: previously only orders/returns were, so clearing "all"
     // for Amazon also deleted every Flipkart settlement row.
@@ -1312,6 +1322,7 @@ router.delete('/clear/:type', async (req, res) => {
     }
     const refreshSettlementTotals = cfg.tables.includes('fk_settlement_orders')
       || cfg.tables.includes('amazon_settlement_lines')
+      || cfg.tables.includes('meesho_settlement_items')
       || clearsMyntraPayments
       || (cfg.tables.includes('orders') && (!mp || mp === 'amazon'));
     if (refreshSettlementTotals) await refreshOrderSettlementTotals(client);
@@ -1360,6 +1371,19 @@ router.delete('/clear/:type', async (req, res) => {
     deleted.upload_log = clearedLogs.rowCount;
     await client.query('COMMIT');
 
+    // The AJIO SOR ledger is a read model of mp_invoices: rebuild it from the
+    // committed rows, as DELETE /api/mp-settlement/invoices does.
+    let sor = null;
+    if (cfg.tables.includes('mp_invoices') && mp === 'ajio') {
+      clearSkuSettlementBenchmarkCache('ajio');
+      sor = await rebuildAjioSorLedger(pool)
+        .then(result => ({ mirrored: result.mirrored, removed: result.removed, errors: result.errors.length }))
+        .catch(error => {
+          console.warn('[sorMirror] AJIO rebuild after clear failed:', error.message);
+          return { mirrored: 0, removed: 0, errors: 1, failed: true };
+        });
+    }
+
     const retainedLogs = clearedLogs.rows.map(log => ({
       id: log.id,
       dataType: log.data_type,
@@ -1384,6 +1408,7 @@ router.delete('/clear/:type', async (req, res) => {
       marketplace: mp || null,
       clearReason,
       retainedUploadLogs: retainedLogs,
+      ...(sor ? { sor } : {}),
     });
   } catch (e) {
     await client?.query('ROLLBACK').catch(() => {});

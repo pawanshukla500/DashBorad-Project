@@ -457,8 +457,10 @@ bullet here.
   counts, coverage or last upload: Admin Center links to Uploads
   (`backend/tests/dataCoverage.test.js` fails if it calls `fetchUploadStatus`),
   and connection state stays in `ServiceStatusBanner`. A new importer
-  `data_type` goes into `COVERAGE_SOURCES.logTypes`. `counts` keeps only
-  `settlements`, `fk_spf_claims`, `fk_storage_recall` and `fk_ads`; its legacy
+  `data_type` goes into `COVERAGE_SOURCES.logTypes`; each entry's `dataset`
+  names its Uploads importer, which the Exception Inbox failed-upload link
+  opens. `counts` keeps only `settlements`, `fk_spf_claims`,
+  `fk_storage_recall`, `fk_ads` and `fk_google_ads`; its legacy
   keys are a one-release shortcut to remove after the 2026-12 release. The
   Status Board clear acts on the card's marketplace, never the selected source.
   Full contract: [`docs/DATA_CENTER_UPLOADS.md`](docs/DATA_CENTER_UPLOADS.md).
@@ -557,7 +559,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
   4. Merge with `gh pr merge <n> --squash` once all of these hold: every check passes, CodeAnt has reviewed the PR and rates it low risk or every finding is fixed or answered, no human review comment is unanswered, and the branch is mergeable. Stacked PRs merge bottom-up, each after the one below it.
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging is not deploying**: a push to `master` only runs CI. Production (Hostinger) deploys only through a manual `workflow_dispatch` of `.github/workflows/deploy-hostinger.yml`.
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-02 with the single-data-health-home PR: 111 files, 1013 tests, of which 2 files / 15 tests are skipped locally (109 files / 998 tests pass) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 11 files, 106 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-02 with the single-data-health-home PR: 111 files, 1018 tests, of which 2 files / 15 tests are skipped locally (109 files / 1003 tests pass) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 11 files, 113 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 

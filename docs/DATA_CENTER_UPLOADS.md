@@ -87,12 +87,18 @@ themselves.
   Level Payment Reco → Reliance Retail Ltd (AJIO) (the Invoice card's **Upload
   in Uploads**, `dataset=mp-invoices`; it keeps its template download for every
   role), and `EmptyState` when its `actionTo` is left at the default `/upload`
-  (the Outstanding Payments and Statements empty states; `actionTo={null}`
-  still hides the link). Admin Center's marketplace cards (admin only) use
+  (the Statements empty state; `actionTo={null}` hides the link, as on
+  Outstanding Payments, whose empty lists mean everything is settled or
+  filtered out). `EmptyState` reads only `title`, `message`, `marketplace`,
+  `uploadHint`, `actionTo` and `actionLabel`; `uploadLinks.test.jsx` fails on any
+  other prop, which would be dropped silently. Admin Center's marketplace cards (admin only) use
   `uploadHref` too. An Exception Inbox *Upload failed* item opens
   `failedUploadRoute()` (`backend/routes/exceptions.js`):
   `/upload?marketplace=<mp>` (a missing marketplace is Flipkart), plus
-  `&account=myntra_ej|myntra_vb` for Myntra log types. Files whose importer
+  `&account=myntra_ej|myntra_vb` for Myntra log types and `&dataset=<key>`, the
+  `dataset` of the `COVERAGE_SOURCES` entry whose marketplace and `logTypes`
+  match the log (a failed Flipkart `returns` file opens the Returns importer);
+  a log type no entry lists gets no `dataset`. Files whose importer
   lives elsewhere open that page instead: SOR uploads (`sor_invoice`) open
   `/sor/<portal>`, `statement_pdf` opens `/statement`, `return_tracking` and
   `returns_received` open `/return-tracking`, and `sku_master` /
@@ -161,7 +167,14 @@ The Upload Status Board lists cards from every marketplace, so its trash
 button clears the **card's** marketplace (`clearUploadData(type,
 <card marketplace>, reason)`), never the source selected on the page; the
 confirmation names that marketplace. Clearing a Meesho `orders` card while the
-Flipkart source is open deletes Meesho orders only.
+Flipkart source is open deletes Meesho orders only. The Meesho *Settlement
+(Payment)* tab lists `meesho_settlements` cards and the AJIO tab lists
+`ajio_invoices` cards. Clearing `meesho_settlements` deletes
+`meesho_settlement_items` and rebuilds the order settlement totals in the same
+transaction; clearing `ajio_invoices` deletes only AJIO `mp_invoices` rows
+(Myntra's stay) and, after the commit, rebuilds the SOR ledger
+(`rebuildAjioSorLedger`, reported as `sor` in the response), as
+`DELETE /api/mp-settlement/invoices?marketplace=ajio` does.
 
 The original filename, upload time, processed/updated/skipped counts, skipped
 row details, and upload remark remain unchanged. The **Upload Status Board**
@@ -195,7 +208,9 @@ The page distinguishes two dates:
 
 `backend/routes/upload.js` exports the frozen `COVERAGE_SOURCES`, the only
 alias table between stored data and `upload_log`; the frontend keeps no copy.
-Each key is one coverage tile:
+Each key is one coverage tile, and its `dataset` names the Uploads importer
+that writes it (a key of `DATA_TYPE_KEYS_BY_MARKETPLACE` for that marketplace;
+`dataCoverage.test.js` checks this):
 
 | Key | Marketplace | `upload_log.data_type` values | Stored rows (business date) |
 |---|---|---|---|
@@ -212,7 +227,11 @@ Each key is one coverage tile:
 | `meesho_orders` | meesho | `orders` | `orders` where `marketplace = 'meesho'` (`order_date`) |
 | `meesho_returns` | meesho | `returns` | `returns` where `marketplace = 'meesho'` (`return_requested_date`) |
 | `meesho_settlement` | meesho | `meesho_settlements` | `meesho_settlement_items` (`payment_date`) |
-| `ajio_invoices` | ajio | `ajio_invoices`, `ajio_ledger` | `mp_invoices` where `marketplace = 'ajio'` (`COALESCE(payment_date, invoice_date)`) |
+| `ajio_invoices` | ajio | `ajio_invoices` | `mp_invoices` where `marketplace = 'ajio'` (`COALESCE(payment_date, invoice_date)`) |
+
+`ajio_ledger` is not a log type of `ajio_invoices`: the ledger import
+(`POST /api/mp-settlement/ledger/upload`) writes `mp_ledger_entries`, not
+`mp_invoices`, so it must not date the AJIO Invoices tile.
 
 When an importer starts writing a new `upload_log.data_type`, add it to the
 matching `logTypes` here; when a new source gets a tile, add a key, a coverage
@@ -236,8 +255,8 @@ never dates the Flipkart Orders tile.
 The response is `{ configured: true, counts, logs, dataCoverage }` (without a
 database it stays `{ configured: false, logs: [], counts: {} }`). The old
 `lastUploads`, `fkSettlementPeriod` and `dbConnected` fields are gone.
-`counts` holds only the four tables no tile owns (`settlements`,
-`fk_spf_claims`, `fk_storage_recall`, `fk_ads`). For the 2026-12 release only
+`counts` holds only the five tables no tile owns (`settlements`,
+`fk_spf_claims`, `fk_storage_recall`, `fk_ads`, `fk_google_ads`). For the 2026-12 release only
 it also carries the legacy keys `orders`, `returns`, `fk_settlement_orders`,
 `amazon_orders`, `amazon_fba_returns`, `amazon_flex_returns`,
 `amazon_settlement_lines` and the six `myntra_*` keys, copied from the
@@ -245,6 +264,11 @@ it also carries the legacy keys `orders`, `returns`, `fk_settlement_orders`,
 release do not show `DB: 0 rows`. The endpoint goes through
 `reportCacheMiddleware`; `upload_log` and the data tables are version-tracked,
 so every import, clear, background job and SOR mirror write invalidates it.
+Its queries run on the pool, not in one transaction: importers write their rows
+and their `upload_log` record in separate transactions, so one read snapshot
+could not pair them anyway. The next refresh (the page refreshes after every
+upload, and the cache recomputes once the write counters move) shows the
+settled state.
 
 ### What reads `dataCoverage`
 
@@ -262,8 +286,11 @@ so every import, clear, background job and SOR mirror write invalidates it.
   the alert *Could not load data coverage: `<message>`* beside **Refresh
   dates** and keeps the last good tiles.
 - **Upload Status Board**: a card's *DB: `<rows>` rows* chip is the coverage
-  entry whose marketplace and `logTypes` match the card. The four tables
+  entry whose marketplace and `logTypes` match the card. The five tables
   without a tile use `counts`; any other card shows no chip.
+- **Refreshes**: `refreshStatus` numbers each request and drops an answer that a newer request
+  has superseded, so a slow older `/status` or the previous source's linkage
+  health never replaces newer data.
 - **Recon health checklist** (Flipkart and Amazon): a step is done when its
   coverage entry has a `lastUploadedAt` (`fk-settlement` reads
   `fk_settlement_orders`; other step keys map `-` to `_`). It no longer scans
@@ -301,9 +328,13 @@ the Meesho and AJIO branches and the `/status` cache predicate, and fail if
 `/status` brings back `fkSettlementPeriod`, `lastUploads:`, `dbConnected` or
 `neft_count`, or if `AdminCenterPage.jsx` calls `fetchUploadStatus` or shows
 *Database Health*. A mocked-pool `GET /status` test checks the response shape,
-the aux and legacy `counts`, and a cached repeat read, and the last cases check
-the Exception Inbox failed-upload link (Uploads sources, and the SOR,
-Statements, Return Tracking and Profit Analysis importers).
+the aux (including `fk_google_ads`) and legacy `counts`, and a cached repeat
+read. Further cases check that every source's `dataset` is allowed for its
+marketplace, that an `ajio_ledger` upload never dates AJIO Invoices, the
+Exception Inbox failed-upload link (Uploads source and importer, and the SOR,
+Statements, Return Tracking and Profit Analysis importers), and mocked-pool
+clears of `meesho_settlements` (totals rebuilt before commit) and
+`ajio_invoices` (AJIO-scoped delete, SOR ledger rebuilt after commit).
 
 ```powershell
 cd backend
@@ -317,8 +348,10 @@ Frontend tests cover `uploadHref`, the `UploadLink` role gate
 `?dataset=` preselection on Uploads (`uploadPageAjio.test.jsx`), and data
 health (`dataHealthHome.test.jsx`): coverage tiles with rows and last upload,
 the loading / failed / not-configured states, the Meesho and AJIO tiles,
-Status Board chips per card marketplace, the checklist read from coverage, the
-trash button clearing the card's marketplace, and Admin Center reading no
+Status Board chips per card marketplace (and the FK Google Ads count), the
+Meesho settlement and AJIO invoice cards and their clears, an older `/status`
+answer or the previous source's linkage arriving late, the checklist read from
+coverage, the trash button clearing the card's marketplace, and Admin Center reading no
 upload status while linking each card to its own uploader. Run them and build
 the UI after any Uploads-page change:
 

@@ -3,6 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import uploadPageSource from '../pages/UploadPage.jsx?raw';
+import outstandingPageSource from '../pages/OutstandingPaymentsPage.jsx?raw';
 import { DATA_TYPE_KEYS_BY_MARKETPLACE, uploadHref } from '../utils/uploadLinks';
 
 const auth = vi.hoisted(() => ({ role: 'operator' }));
@@ -10,6 +11,8 @@ vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: auth.
 
 const { default: UploadLink } = await import('../components/UploadLink');
 const { default: EmptyState } = await import('../components/EmptyState');
+const appSources = import.meta.glob(['../pages/**/*.jsx', '../components/**/*.jsx'], { query: '?raw', import: 'default', eager: true });
+const emptyStateBlocks = source => [...source.matchAll(/<EmptyState\b([\s\S]*?)\/>/g)].map(match => match[1]);
 
 afterEach(cleanup);
 
@@ -139,5 +142,22 @@ describe('UploadLink', () => {
       </MemoryRouter>,
     );
     expect(screen.queryByRole('link')).toBeNull();
+  });
+});
+
+describe('EmptyState callers', () => {
+  it('pass only the props EmptyState reads, so no message is silently dropped', () => {
+    const known = ['title', 'message', 'marketplace', 'uploadHint', 'actionTo', 'actionLabel'];
+    const unknown = Object.entries(appSources).flatMap(([file, source]) => emptyStateBlocks(source)
+      .flatMap(props => [...props.matchAll(/(?:^|\s)([A-Za-z]+)=(?=["{])/g)].map(match => match[1]))
+      .filter(name => !known.includes(name))
+      .map(name => `${file}: ${name}`));
+    expect(unknown).toEqual([]);
+  });
+
+  it('offers no Uploads link on Outstanding, whose empty lists mean settled or filtered out', () => {
+    const blocks = emptyStateBlocks(outstandingPageSource);
+    expect(blocks.length).toBeGreaterThan(0);
+    for (const props of blocks) expect(props).toContain('actionTo={null}');
   });
 });

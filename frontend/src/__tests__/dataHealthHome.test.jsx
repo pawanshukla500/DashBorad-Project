@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -42,13 +42,19 @@ const COVERAGE = {
   meesho_orders: entry('meesho', ['orders'], 56, { lastUploadedAt: '2026-12-02T09:00:00.000Z' }),
   meesho_returns: entry('meesho', ['returns'], 7),
   meesho_settlement: entry('meesho', ['meesho_settlements'], 8),
-  ajio_invoices: entry('ajio', ['ajio_invoices', 'ajio_ledger'], 9),
+  ajio_invoices: entry('ajio', ['ajio_invoices'], 9),
 };
 const ordersLog = (id, marketplace) => ({
   id, marketplace, data_type: 'orders', status: 'ok', filename: `${marketplace}-orders.xlsx`,
   uploaded_at: '2026-12-01T09:00:00.000Z', rows_inserted: 3, rows_updated: 0, rows_skipped: 0,
 });
 const status = (overrides = {}) => ({ configured: true, logs: [], counts: {}, dataCoverage: COVERAGE, ...overrides });
+const withOrderRows = rows => status({ dataCoverage: { ...COVERAGE, orders: { ...COVERAGE.orders, rows } } });
+const deferred = () => {
+  let resolve;
+  const promise = new Promise(res => { resolve = res; });
+  return { promise, resolve };
+};
 
 const renderAt = (url, page = <UploadPage />) => render(
   <MemoryRouter useTransitions={false} initialEntries={[url]}>{page}</MemoryRouter>,
@@ -102,6 +108,22 @@ describe('Uploads: current data coverage', () => {
     expect(screen.getByText('1,234 rows in database')).toBeTruthy();
   });
 
+  it('ignores an older status answer that arrives after a newer one', async () => {
+    renderAt('/upload');
+    await screen.findByText('1,234 rows in database');
+    const older = deferred();
+    const newer = deferred();
+    spies.fetchUploadStatus.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+    const refresh = screen.getByRole('button', { name: '↻ Refresh dates' });
+    fireEvent.click(refresh);
+    fireEvent.click(refresh);
+    await act(async () => newer.resolve(withOrderRows(2000)));
+    expect(await screen.findByText('2,000 rows in database')).toBeTruthy();
+    await act(async () => older.resolve(withOrderRows(1500)));
+    expect(screen.getByText('2,000 rows in database')).toBeTruthy();
+    expect(screen.queryByText('1,500 rows in database')).toBeNull();
+  });
+
   it('says when the database is not configured', async () => {
     spies.fetchUploadStatus.mockResolvedValue({ configured: false, logs: [], counts: {} });
     renderAt('/upload');
@@ -150,6 +172,42 @@ describe('Uploads: status board and checklist', () => {
     await waitFor(() => expect(steps[0].textContent).toContain('✓'));
     expect(steps[1].textContent).toContain('REQ');
     expect(steps[2].textContent).toContain('✓');
+  });
+
+  it('keeps the new source linkage when the previous source answers late', async () => {
+    const linkage = orders => ({ configured: true, orders, settledPct: 0, returnsMatchedPct: 0, checklist: [] });
+    const flipkart = deferred();
+    spies.fetchLinkageHealth.mockImplementation(mp => (mp === 'flipkart' ? flipkart.promise : Promise.resolve(linkage(222))));
+    renderAt('/upload');
+    fireEvent.click(screen.getByRole('button', { name: 'Amazon' }));
+    expect(await screen.findByRole('heading', { name: 'Amazon recon health' })).toBeTruthy();
+    expect(screen.getByText('222')).toBeTruthy();
+    await act(async () => flipkart.resolve(linkage(111)));
+    expect(screen.getByText('222')).toBeTruthy();
+    expect(screen.queryByText('111')).toBeNull();
+  });
+
+  it('shows the FK Google Ads card its stored row count', async () => {
+    spies.fetchUploadStatus.mockResolvedValue(status({
+      counts: { fk_google_ads: '12' },
+      logs: [{ ...ordersLog(3, 'flipkart'), data_type: 'fk_google_ads' }],
+    }));
+    renderAt('/upload?dataset=fk-settlement');
+    expect(await screen.findByText('DB: 12 rows')).toBeTruthy();
+  });
+
+  it.each([
+    ['/upload?marketplace=meesho&dataset=meesho-settlement', 'meesho', 'meesho_settlements', 'Meesho Settlement (Payment)', 'DB: 8 rows'],
+    ['/upload?marketplace=ajio', 'ajio', 'ajio_invoices', 'AJIO Invoices', 'DB: 9 rows'],
+  ])('shows %s its Status Board card and clears that marketplace', async (url, marketplace, dataType, label, chip) => {
+    spies.fetchUploadStatus.mockResolvedValue(status({ logs: [{ ...ordersLog(4, marketplace), data_type: dataType }] }));
+    vi.spyOn(window, 'prompt').mockReturnValue('Corrected file');
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.spyOn(window, 'alert').mockImplementation(() => {});
+    renderAt(url);
+    expect(await screen.findByText(chip)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: `Clear ${label} data for ${marketplace}` }));
+    await waitFor(() => expect(spies.clearUploadData).toHaveBeenCalledWith(dataType, marketplace, 'Corrected file'));
   });
 
   it('clears the card marketplace, not the selected source', async () => {

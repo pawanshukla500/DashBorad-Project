@@ -104,11 +104,16 @@ export default function UploadPage() {
   const [error, setError]             = useState(null);
   const [historyRefreshToken, setHistoryRefreshToken] = useState(0);
 
+  // Every refresh gets an id, so a slower older answer (or the previous
+  // source's linkage) can never overwrite a newer one when it lands late.
+  const statusRequestRef = useRef(0);
   const refreshStatus = useCallback(async () => {
+    const requestId = ++statusRequestRef.current;
     const [status, health] = await Promise.allSettled([
       fetchUploadStatus(),
       ['flipkart', 'amazon'].includes(marketplace) ? fetchLinkageHealth(marketplace) : Promise.resolve(null),
     ]);
+    if (requestId !== statusRequestRef.current) return;
     if (status.status === 'fulfilled') {
       setDbStatus(status.value);
     } else {
@@ -311,6 +316,7 @@ export default function UploadPage() {
     'amazon-fba-returns':    'amazon_fba_returns',
     'amazon-flex-returns':   'amazon_flex_returns',
     'amazon-settlement':     'amazon_settlement',
+    'meesho-settlement':     'meesho_settlements',
   };
   const logTypeKey = MYNTRA_DATA_TYPES.has(dataType)
     ? myntraLogType(sellerAccount, dataType)
@@ -1332,11 +1338,13 @@ const TYPE_LABEL = {
   myntra_vb_orders:     'Myntra (VB) Sales / Orders',
   myntra_vb_returns:    'Myntra (VB) Returns',
   myntra_vb_invoices:   'Myntra (VB) Invoice / Payment',
+  meesho_settlements:   'Meesho Settlement (Payment)',
+  ajio_invoices:        'AJIO Invoices',
 };
 
 // upload_log types whose table has no coverage source; /upload/status counts
 // them directly. Every other row count comes from dataCoverage.
-const AUX_COUNT_KEYS = new Set(['settlements', 'fk_spf_claims', 'fk_storage_recall', 'fk_ads']);
+const AUX_COUNT_KEYS = new Set(['settlements', 'fk_spf_claims', 'fk_storage_recall', 'fk_ads', 'fk_google_ads']);
 
 // Maps the active dataType tab → which upload_log.data_type values appear in
 // the Status Board + Upload Log for that tab. Keep this in sync with the
@@ -1352,6 +1360,8 @@ const TAB_DATA_TYPES = {
   'amazon-fba-returns':   ['amazon_fba_returns'],
   'amazon-flex-returns':  ['amazon_flex_returns'],
   'amazon-settlement':    ['amazon_settlement'],
+  'meesho-settlement':    ['meesho_settlements'],
+  'mp-invoices':          ['ajio_invoices'],
   'myntra-orders':        [],
   'myntra-returns':       [],
   'myntra-invoices':      [],

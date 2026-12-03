@@ -1309,15 +1309,15 @@ export default function OutstandingPaymentsPage() {
               </div>
             ) : orders.length === 0 ? (
               <EmptyState
-                icon="check_circle"
                 title={activeDrilldownTab === 'returns' ? 'No Returns or Cancellations' : 'No Outstanding Orders'}
-                description={
+                message={
                   orderSearch || agingFilter || statusFilter
                     ? 'No orders match your filter criteria.'
                     : activeDrilldownTab === 'returns'
                     ? 'No return records found for this selection.'
                     : 'All delivered orders for this selection are settled.'
                 }
+                actionTo={null}
               />
             ) : (
               <div className="overflow-x-auto">
@@ -1467,9 +1467,9 @@ export default function OutstandingPaymentsPage() {
               </div>
             ) : invoices.length === 0 ? (
               <EmptyState
-                icon="receipt_long"
                 title="No Pending Invoices"
-                description="All uploaded marketplace invoices are settled and paid."
+                message="All uploaded marketplace invoices are settled and paid."
+                actionTo={null}
               />
             ) : (
               <div className="overflow-x-auto">

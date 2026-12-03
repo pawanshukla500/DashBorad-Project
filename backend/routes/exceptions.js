@@ -1,6 +1,7 @@
 import express from 'express';
 import { getPool, isDbConfigured } from '../db/index.js';
 import { requireRole } from '../utils/authMiddleware.js';
+import { COVERAGE_SOURCES } from './upload.js';
 
 const router = express.Router();
 
@@ -31,13 +32,17 @@ const OTHER_UPLOAD_PAGES = Object.freeze({
 // marketplace = the portal id, which is its /sor/<portal> route. Otherwise it
 // opens Uploads on the file's source: upload_log stores a missing marketplace as
 // Flipkart (services/uploadLog.js), and Uploads only opens a Myntra source with
-// its account, which Myntra log types carry (myntra_ej_orders).
+// its account, which Myntra log types carry (myntra_ej_orders). The importer
+// (dataset) comes from COVERAGE_SOURCES; a log type it does not list gets none.
 export function failedUploadRoute({ marketplace, data_type: dataType }) {
   if (dataType === 'sor_invoice') return `/sor/${encodeURIComponent(String(marketplace || '').toLowerCase())}`;
   if (Object.hasOwn(OTHER_UPLOAD_PAGES, dataType)) return OTHER_UPLOAD_PAGES[dataType];
-  const params = new URLSearchParams({ marketplace: String(marketplace || 'flipkart').toLowerCase() });
+  const mp = String(marketplace || 'flipkart').toLowerCase();
+  const params = new URLSearchParams({ marketplace: mp });
   const account = /^(myntra_(?:ej|vb))_/.exec(dataType || '')?.[1];
   if (account) params.set('account', account);
+  const source = Object.values(COVERAGE_SOURCES).find(s => s.marketplace === mp && s.logTypes.includes(dataType));
+  if (source) params.set('dataset', source.dataset);
   return `/upload?${params}`;
 }
 

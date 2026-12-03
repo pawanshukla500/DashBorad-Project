@@ -2,17 +2,30 @@ import express from 'express';
 import fs from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// GET /status runs against a mocked pool; nothing reaches PostgreSQL.
-const mocks = vi.hoisted(() => ({ pool: { query: vi.fn() } }));
+// GET /status and DELETE /clear run against a mocked pool; nothing reaches PostgreSQL.
+const mocks = vi.hoisted(() => ({
+  pool: { query: vi.fn(), connect: vi.fn() },
+  refreshOrderSettlementTotals: vi.fn(),
+  rebuildAjioSorLedger: vi.fn(),
+}));
 vi.mock('../db/index.js', async (importOriginal) => ({
   ...(await importOriginal()),
   isDbConfigured: async () => true,
   getPool: () => mocks.pool,
 }));
+vi.mock('../services/orderSettlementTotals.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  refreshOrderSettlementTotals: mocks.refreshOrderSettlementTotals,
+}));
+vi.mock('../services/sorMirror.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  rebuildAjioSorLedger: mocks.rebuildAjioSorLedger,
+}));
 
 const { buildDataCoverage, COVERAGE_SOURCES, default: uploadRouter } = await import('../routes/upload.js');
 const { failedUploadRoute } = await import('../routes/exceptions.js');
 const { invalidateReportCache } = await import('../services/reportCache.js');
+const { DATA_TYPE_KEYS_BY_MARKETPLACE } = await import('../../frontend/src/utils/uploadLinks.js');
 
 const uploadRoutes = fs.readFileSync(new URL('../routes/upload.js', import.meta.url), 'utf8');
 const dataCenter = fs.readFileSync(new URL('../../frontend/src/pages/UploadPage.jsx', import.meta.url), 'utf8');
@@ -55,7 +68,13 @@ describe('buildDataCoverage', () => {
       });
     }
     expect(coverage.meesho_settlement).toMatchObject({ marketplace: 'meesho', logTypes: ['meesho_settlements'] });
-    expect(coverage.ajio_invoices).toMatchObject({ marketplace: 'ajio', logTypes: ['ajio_invoices', 'ajio_ledger'] });
+    expect(coverage.ajio_invoices).toMatchObject({ marketplace: 'ajio', logTypes: ['ajio_invoices'] });
+  });
+
+  it('names an Uploads importer that the marketplace allows for every source', () => {
+    for (const { marketplace, dataset } of Object.values(COVERAGE_SOURCES)) {
+      expect(DATA_TYPE_KEYS_BY_MARKETPLACE[marketplace]).toContain(dataset);
+    }
   });
 
   it('turns the SQL row count into a number and keeps the business-date range', () => {
@@ -80,10 +99,16 @@ describe('buildDataCoverage', () => {
       upload('amazon', 'amazon_sale_orders', '2026-10-01T10:00:00Z'),
       upload('amazon', 'amazon_order_summary', '2026-11-05T10:00:00Z'),
       upload('amazon', 'amazon_order_reports', '2026-11-02T10:00:00Z'),
-      upload('ajio', 'ajio_ledger', '2026-11-15T10:00:00Z'),
     ]);
     expect(coverage.amazon_sale_orders.lastUploadedAt).toBe('2026-11-05T10:00:00Z');
-    expect(coverage.ajio_invoices.lastUploadedAt).toBe('2026-11-15T10:00:00Z');
+  });
+
+  it('does not date AJIO invoices from a ledger import, which writes mp_ledger_entries', () => {
+    const coverage = buildDataCoverage([], [
+      upload('ajio', 'ajio_invoices', '2026-11-10T10:00:00Z'),
+      upload('ajio', 'ajio_ledger', '2026-11-15T10:00:00Z'),
+    ]);
+    expect(coverage.ajio_invoices.lastUploadedAt).toBe('2026-11-10T10:00:00Z');
   });
 
   it('only lets Myntra uploads load the Myntra account sources', () => {
@@ -104,6 +129,7 @@ describe('GET /api/upload/status source', () => {
     expect(statusRoute).toMatch(/SELECT 'meesho_settlement', payment_date\s+FROM meesho_settlement_items/);
     expect(statusRoute).toContain("FROM mp_invoices WHERE marketplace = 'ajio'");
     expect(statusRoute).not.toContain('WHERE data_date IS NOT NULL');
+    expect(statusRoute).toContain('(SELECT COUNT(*) FROM fk_google_ads)     AS fk_google_ads');
   });
 
   it('no longer returns the fields only the Admin data-health badge read', () => {
@@ -140,6 +166,7 @@ describe('GET /api/upload/status', () => {
 
   beforeAll(async () => {
     const app = express();
+    app.use(express.json());
     app.use('/api/upload', uploadRouter);
     server = app.listen(0);
     await new Promise(resolve => server.once('listening', resolve));
@@ -156,7 +183,7 @@ describe('GET /api/upload/status', () => {
       if (sql.includes('GROUP BY key')) return { rows: coverageRows };
       if (sql.includes('GROUP BY 1, 2')) return { rows: lastUploadRows };
       if (sql.includes('AS fk_spf_claims')) {
-        return { rows: [{ settlements: '9', fk_spf_claims: '3', fk_storage_recall: '2', fk_ads: '1' }] };
+        return { rows: [{ settlements: '9', fk_spf_claims: '3', fk_storage_recall: '2', fk_ads: '1', fk_google_ads: '4' }] };
       }
       if (sql.includes('FROM upload_log WHERE data_cleared_at IS NULL')) return { rows: [{ id: 1, data_type: 'orders' }] };
       throw new Error(`unexpected SQL: ${sql}`);
@@ -171,7 +198,7 @@ describe('GET /api/upload/status', () => {
     expect(body.dataCoverage.orders).toMatchObject({ rows: 1234, lastUploadedAt: '2026-12-01T09:00:00.000Z' });
     expect(body.dataCoverage.meesho_orders).toMatchObject({ rows: 56, lastUploadedAt: '2026-12-02T09:00:00.000Z' });
     expect(body.counts).toMatchObject({
-      settlements: '9', fk_spf_claims: '3', fk_storage_recall: '2', fk_ads: '1',
+      settlements: '9', fk_spf_claims: '3', fk_storage_recall: '2', fk_ads: '1', fk_google_ads: '4',
       orders: 1234, amazon_orders: 40, amazon_settlement_lines: 0, myntra_ej_invoices: 0,
     });
     expect(body.logs).toEqual([{ id: 1, data_type: 'orders' }]);
@@ -187,11 +214,23 @@ describe('GET /api/upload/status', () => {
 });
 
 describe('failed upload deep link', () => {
-  it('opens Uploads on the failed file source, with the Myntra account', () => {
-    expect(failedUploadRoute({ marketplace: 'Meesho', data_type: 'orders' })).toBe('/upload?marketplace=meesho');
-    expect(failedUploadRoute({ marketplace: null, data_type: 'fk_settlement' })).toBe('/upload?marketplace=flipkart');
+  it('opens Uploads on the failed file source and importer, with the Myntra account', () => {
+    expect(failedUploadRoute({ marketplace: 'Meesho', data_type: 'orders' })).toBe('/upload?marketplace=meesho&dataset=orders');
+    expect(failedUploadRoute({ marketplace: null, data_type: 'fk_settlement' }))
+      .toBe('/upload?marketplace=flipkart&dataset=fk-settlement');
+    expect(failedUploadRoute({ marketplace: 'flipkart', data_type: 'returns' })).toBe('/upload?marketplace=flipkart&dataset=returns');
+    expect(failedUploadRoute({ marketplace: 'meesho', data_type: 'meesho_settlements' }))
+      .toBe('/upload?marketplace=meesho&dataset=meesho-settlement');
+    expect(failedUploadRoute({ marketplace: 'amazon', data_type: 'amazon_order_summary' }))
+      .toBe('/upload?marketplace=amazon&dataset=amazon-sale-orders');
+    expect(failedUploadRoute({ marketplace: 'ajio', data_type: 'ajio_invoices' })).toBe('/upload?marketplace=ajio&dataset=mp-invoices');
     expect(failedUploadRoute({ marketplace: 'myntra', data_type: 'myntra_ej_returns' }))
-      .toBe('/upload?marketplace=myntra&account=myntra_ej');
+      .toBe('/upload?marketplace=myntra&account=myntra_ej&dataset=myntra-returns');
+  });
+
+  it('names no importer when the log type does not load that marketplace', () => {
+    expect(failedUploadRoute({ marketplace: 'meesho', data_type: 'fk_settlement' })).toBe('/upload?marketplace=meesho');
+    expect(failedUploadRoute({ marketplace: 'zepto', data_type: 'zepto_ledger' })).toBe('/upload?marketplace=zepto');
   });
 
   it('opens the importer page for files Uploads does not take', () => {
@@ -203,5 +242,78 @@ describe('failed upload deep link', () => {
     expect(failedUploadRoute({ marketplace: 'flipkart', data_type: 'returns_received' })).toBe('/return-tracking');
     expect(failedUploadRoute({ marketplace: 'all', data_type: 'sku_master' })).toBe('/profit-analysis');
     expect(failedUploadRoute({ marketplace: 'flipkart', data_type: 'constructor' })).toBe('/upload?marketplace=flipkart');
+  });
+});
+
+describe('DELETE /api/upload/clear for Meesho payments and AJIO invoices', () => {
+  let server;
+  let baseUrl;
+  let calls;
+
+  beforeAll(async () => {
+    const app = express();
+    app.use(express.json());
+    app.use('/api/upload', uploadRouter);
+    server = app.listen(0);
+    await new Promise(resolve => server.once('listening', resolve));
+    baseUrl = `http://127.0.0.1:${server.address().port}/api/upload`;
+  });
+
+  afterAll(() => new Promise(resolve => server.close(resolve)));
+
+  beforeEach(() => {
+    calls = [];
+    const client = {
+      query: vi.fn(async (sql, params = []) => {
+        calls.push({ sql: sql.replace(/\s+/g, ' ').trim(), params });
+        return { rows: [], rowCount: 2 };
+      }),
+      release: vi.fn(),
+    };
+    mocks.pool.connect.mockReset();
+    mocks.pool.connect.mockResolvedValue(client);
+    mocks.pool.query.mockReset();
+    mocks.pool.query.mockResolvedValue({ rows: [] });
+    mocks.refreshOrderSettlementTotals.mockReset();
+    mocks.refreshOrderSettlementTotals.mockImplementation(async () => { calls.push({ sql: 'refreshOrderSettlementTotals' }); });
+    mocks.rebuildAjioSorLedger.mockReset();
+    mocks.rebuildAjioSorLedger.mockImplementation(async () => {
+      calls.push({ sql: 'rebuildAjioSorLedger' });
+      return { mirrored: 0, removed: 3, errors: [] };
+    });
+  });
+
+  // The Status Board sends the card's own marketplace (UploadPage handleClear).
+  const clear = (type, marketplace) => fetch(`${baseUrl}/clear/${type}?marketplace=${marketplace}`, {
+    method: 'DELETE',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ reason: 'Corrected file' }),
+  });
+
+  it('clears Meesho payments, rebuilds settlement totals and keeps the upload records', async () => {
+    const res = await clear('meesho_settlements', 'meesho');
+    expect(res.status).toBe(200);
+    const sqls = calls.map(call => call.sql);
+    expect(sqls).toContain('DELETE FROM meesho_settlement_items');
+    expect(sqls.indexOf('refreshOrderSettlementTotals')).toBeGreaterThan(-1);
+    expect(sqls.indexOf('refreshOrderSettlementTotals')).toBeLessThan(sqls.indexOf('COMMIT'));
+    const logUpdate = calls.find(call => call.sql.startsWith('UPDATE upload_log'));
+    expect(logUpdate.sql).toContain('data_type IN ($5)');
+    expect(logUpdate.params.slice(4)).toEqual(['meesho_settlements']);
+    expect(mocks.rebuildAjioSorLedger).not.toHaveBeenCalled();
+  });
+
+  it('clears only AJIO invoices and rebuilds the SOR ledger after commit', async () => {
+    const res = await clear('ajio_invoices', 'ajio');
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    const deletes = calls.filter(call => call.sql.startsWith('DELETE FROM mp_invoices'));
+    expect(deletes).toEqual([{ sql: "DELETE FROM mp_invoices WHERE COALESCE(marketplace,'flipkart') = $1", params: ['ajio'] }]);
+    const logUpdate = calls.find(call => call.sql.startsWith('UPDATE upload_log'));
+    expect(logUpdate.params.slice(4)).toEqual(['ajio_invoices', 'ajio']);
+    const sqls = calls.map(call => call.sql);
+    expect(sqls.indexOf('rebuildAjioSorLedger')).toBeGreaterThan(sqls.indexOf('COMMIT'));
+    expect(mocks.refreshOrderSettlementTotals).not.toHaveBeenCalled();
+    expect(body).toMatchObject({ ok: true, marketplace: 'ajio', sor: { removed: 3, errors: 0 } });
   });
 });
