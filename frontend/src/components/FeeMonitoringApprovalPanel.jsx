@@ -9,7 +9,7 @@ const errorText = error => error?.response?.data?.error || error?.message || 'Re
  * Admin queue for fee-monitoring runs that need a decision: an anomaly, a future date, or an effective
  * date the marketplace never documented (the admin must then enter the verified date to approve).
  */
-export default function FeeMonitoringApprovalPanel() {
+export default function FeeMonitoringApprovalPanel({ onApproved }) {
   const [runs, setRuns] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
@@ -36,6 +36,7 @@ export default function FeeMonitoringApprovalPanel() {
     try {
       if (action === 'approve') {
         const result = await approveFeeMonitoringRun(run.id, needsDate(run) ? dates[run.id] : undefined);
+        onApproved?.();
         setMessage(`Approved run #${run.id}${result?.result?.versionName ? ` as ${result.result.versionName}` : ''}.`);
       } else {
         await rejectFeeMonitoringRun(run.id, 'Rejected in the approval queue');

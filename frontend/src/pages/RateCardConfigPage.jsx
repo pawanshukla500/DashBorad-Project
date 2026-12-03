@@ -3243,10 +3243,16 @@ export default function RateCardConfigPage() {
   const [tab, setTab] = useState(TABS[0]);
   const [coverage, setCoverage] = useState(undefined);
   const [coverageVer, setCoverageVer] = useState(0);
+  // Bumped when an approval changes live rates: remounts the fee tables and version history so they reload.
+  const [ratesVer, setRatesVer] = useState(0);
   const [showHelp, setShowHelp] = useState(false);
 
   const handleCoverageDirty = useCallback(() => {
     setCoverageVer(v => v + 1);
+  }, []);
+  const handleRatesApproved = useCallback(() => {
+    setCoverageVer(v => v + 1);
+    setRatesVer(v => v + 1);
   }, []);
 
   const handleMarketplaceChange = (mp) => {
@@ -3391,9 +3397,10 @@ export default function RateCardConfigPage() {
         <FlipkartAutomationPanel onSyncComplete={handleCoverageDirty} />
       )}
 
-      {isAdmin && <FeeMonitoringApprovalPanel />}
+      {isAdmin && <FeeMonitoringApprovalPanel onApproved={handleRatesApproved} />}
 
       <RateCardVersionPanel
+        key={`versions-${ratesVer}`}
         marketplace={marketplace}
         sellerAccount={sellerAccount}
         onRestored={handleCoverageDirty}
@@ -3438,7 +3445,7 @@ export default function RateCardConfigPage() {
         </div>
         <div className="p-4 sm:p-6">
           <FeeTypeView
-            key={`${tab}_${marketplace}_${sellerAccount}`}
+            key={`${tab}_${marketplace}_${sellerAccount}_${ratesVer}`}
             type={tab}
             marketplace={marketplace}
             sellerAccount={sellerAccount}

@@ -37,25 +37,29 @@ describe('Fee changes awaiting approval', () => {
   });
 
   it('cannot approve an undocumented effective date until the admin enters one, then sends it', async () => {
-    render(<FeeMonitoringApprovalPanel />);
+    const onApproved = vi.fn();
+    render(<FeeMonitoringApprovalPanel onApproved={onApproved} />);
     const approve = await screen.findByRole('button', { name: 'Approve and apply' });
     expect(approve.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Verified effective date'), { target: { value: '2026-11-01' } });
     expect(approve.disabled).toBe(false);
     fireEvent.click(approve);
     await waitFor(() => expect(api.approveFeeMonitoringRun).toHaveBeenCalledWith(12, '2026-11-01'));
+    expect(onApproved).toHaveBeenCalledTimes(1); // the page reloads the fee tables and version history
     expect(await screen.findByText(/Approved run #12 as rc-flipkart-1/)).toBeTruthy();
   });
 
   it('approves a documented date without asking for one, and rejects without changing rates', async () => {
     api.fetchFeeMonitoringRuns.mockResolvedValue({ runs: [run({ effective_date_source: 'documented' })] });
-    render(<FeeMonitoringApprovalPanel />);
+    const onApproved = vi.fn();
+    render(<FeeMonitoringApprovalPanel onApproved={onApproved} />);
     const approve = await screen.findByRole('button', { name: 'Approve and apply' });
     expect(screen.queryByLabelText('Verified effective date')).toBeNull();
     expect(approve.disabled).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
     await waitFor(() => expect(api.rejectFeeMonitoringRun).toHaveBeenCalledWith(12, expect.any(String)));
     expect(api.approveFeeMonitoringRun).not.toHaveBeenCalled();
+    expect(onApproved).not.toHaveBeenCalled();
   });
 
   it('shows the server message when the decision is refused', async () => {
