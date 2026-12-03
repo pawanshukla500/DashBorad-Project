@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { mountApiRoutes } from './routes/index.js';
+import { startRateCardAlertSweeper } from './services/rateCardAlerts.js';
 import { initDb, finishSorSchema, finishMarketplaceAnalysisSchema, schemaMigrationsEnabled } from './db/initDb.js';
 import {
   getDatabaseStatus,
@@ -272,6 +273,7 @@ async function initialiseDatabaseWhenReachable() {
     if (schemaMigrationsEnabled()) {
       void finishSorSchema(getPool()).catch(error => console.error('[db] SOR schema finish failed:', error.message));
       void finishMarketplaceAnalysisSchema(getPool()).catch(error => console.error('[db] Marketplace Analysis schema finish failed:', error.message));
+      startRateCardAlertSweeper(getPool());
     }
   } catch (error) {
     // waitForDatabase normally does not return until success. Keep this guard

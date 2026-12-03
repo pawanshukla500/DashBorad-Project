@@ -13,6 +13,7 @@
  * 5. Persists extraction snapshots to `rate_card_extractions`.
  */
 
+import { createHash } from 'node:crypto';
 import { getPool } from '../db/index.js';
 
 export const ANOMALY_THRESHOLDS = {
@@ -220,51 +221,19 @@ export function compareWithPreviousExtraction(currentCards, previousExtractionRe
     }
   }
 
-  // Build key-indexed slab maps for comparison
-  const buildSlabMap = (cards) => {
-    const map = new Map();
-    for (const card of cards) {
-      const mp = normalizeMarketplace(card.marketplace);
-      const cat = String(card.category || card.vertical || '').trim().toLowerCase();
-      const br = String(card.brand || card.brand_name || 'General').trim().toLowerCase();
-
-      // Commissions
-      for (const c of card.commissions || []) {
-        const key = `${mp}|commission|${cat}|${br}|₹${c.price_min}-₹${c.price_max}`;
-        map.set(key, { type: 'commission', marketplace: mp, category: cat, brand: br, slab: `₹${c.price_min}-₹${c.price_max}`, rate: num(c.rate), data: c });
-      }
-      // Fixed Fees
-      for (const ff of card.fixedFees || []) {
-        const fType = ff.fulfilment_type || 'All';
-        const key = `${mp}|fixed_fee|${cat}|${fType}|₹${ff.price_min}-₹${ff.price_max}`;
-        map.set(key, { type: 'fixed_fee', marketplace: mp, category: cat, brand: 'General', slab: `${fType}: ₹${ff.price_min}-₹${ff.price_max}`, rate: num(ff.rate), data: ff });
-      }
-      // Reverse Shipping
-      for (const rs of card.reverseShipping || []) {
-        const key = `${mp}|reverse_shipping|${cat}|${rs.weight_slab}|₹${rs.price_min}-₹${rs.price_max}`;
-        map.set(key, { type: 'reverse_shipping', marketplace: mp, category: cat, brand: 'General', slab: `${rs.weight_slab}: ₹${rs.price_min}-₹${rs.price_max}`,
-          local_fee: num(rs.local_fee), zonal_fee: num(rs.zonal_fee), national_fee: num(rs.national_fee), data: rs });
-      }
-      // Collection Fee
-      for (const cf of card.collectionFees || []) {
-        const fType = cf.fulfilment_type || 'All';
-        const key = `${mp}|collection_fee|${cat}|${fType}|₹${cf.price_min}-₹${cf.price_max}`;
-        map.set(key, { type: 'collection_fee', marketplace: mp, category: cat, brand: 'General', slab: `${fType}: ₹${cf.price_min}-₹${cf.price_max}`,
-          prepaid: num(cf.prepaid), postpaid: num(cf.postpaid), prepaid_type: cf.prepaid_type, postpaid_type: cf.postpaid_type, data: cf });
-      }
-      // Pick & Pack
-      for (const pp of card.pickPackFees || []) {
-        const fType = pp.fulfilment_type || 'FBF';
-        const key = `${mp}|pick_pack|${cat}|${fType}|${pp.weight_min}-${pp.weight_max}|₹${pp.price_min}-₹${pp.price_max}`;
-        map.set(key, { type: 'pick_pack', marketplace: mp, category: cat, brand: 'General', slab: `${fType}: ${pp.weight_min}-${pp.weight_max}kg · ₹${pp.price_min}-₹${pp.price_max}`,
-          rate: num(pp.rate ?? pp.local_fee), data: pp });
-      }
-    }
-    return map;
-  };
+  
 
   const currMap = buildSlabMap(currentCards);
   const prevMap = buildSlabMap(prevCards);
+  // A run limited to some categories/brands (scopedRun) only owns those: other categories are out of
+  // scope, and so are other brands' commissions inside an extracted category.
+  if (options.scopedRun) {
+    const ownCategories = new Set(currentCards.map(c => String(c.category || c.vertical || '').trim().toLowerCase()));
+    const ownBrands = new Set(currentCards.map(c => `${String(c.category || c.vertical || '').trim().toLowerCase()}|${String(c.brand || c.brand_name || 'General').trim().toLowerCase()}`));
+    for (const [key, item] of prevMap) {
+      if (!ownCategories.has(item.category) || (item.type === 'commission' && !ownBrands.has(`${item.category}|${item.brand}`))) prevMap.delete(key);
+    }
+  }
 
   const newParameters = [];
   const missingParameters = [];
@@ -362,7 +331,71 @@ export function compareWithPreviousExtraction(currentCards, previousExtractionRe
     missingParameters,
     modifiedParameters,
     unchangedParametersCount: unchangedCount,
+    partialExtraction: detectPartialExtraction(prevMap, missingParameters),
     hasChanges: (newParameters.length + missingParameters.length + modifiedParameters.length) > 0
+  };
+}
+
+export function buildSlabMap(cards) {
+  const map = new Map();
+  for (const card of cards) {
+    const mp = normalizeMarketplace(card.marketplace);
+    const cat = String(card.category || card.vertical || '').trim().toLowerCase();
+    const br = String(card.brand || card.brand_name || 'General').trim().toLowerCase();
+
+    // Commissions
+    for (const c of card.commissions || []) {
+      const key = `${mp}|commission|${cat}|${br}|₹${c.price_min}-₹${c.price_max}`;
+      map.set(key, { type: 'commission', marketplace: mp, category: cat, brand: br, slab: `₹${c.price_min}-₹${c.price_max}`, rate: num(c.rate), data: c });
+    }
+    // Fixed Fees
+    for (const ff of card.fixedFees || []) {
+      const fType = ff.fulfilment_type || 'All';
+      const key = `${mp}|fixed_fee|${cat}|${fType}|₹${ff.price_min}-₹${ff.price_max}`;
+      map.set(key, { type: 'fixed_fee', marketplace: mp, category: cat, brand: 'General', slab: `${fType}: ₹${ff.price_min}-₹${ff.price_max}`, rate: num(ff.rate), data: ff });
+    }
+    // Reverse Shipping
+    for (const rs of card.reverseShipping || []) {
+      const key = `${mp}|reverse_shipping|${cat}|${rs.weight_slab}|₹${rs.price_min}-₹${rs.price_max}`;
+      map.set(key, { type: 'reverse_shipping', marketplace: mp, category: cat, brand: 'General', slab: `${rs.weight_slab}: ₹${rs.price_min}-₹${rs.price_max}`,
+        local_fee: num(rs.local_fee), zonal_fee: num(rs.zonal_fee), national_fee: num(rs.national_fee), data: rs });
+    }
+    // Collection Fee
+    for (const cf of card.collectionFees || []) {
+      const fType = cf.fulfilment_type || 'All';
+      const key = `${mp}|collection_fee|${cat}|${fType}|₹${cf.price_min}-₹${cf.price_max}`;
+      map.set(key, { type: 'collection_fee', marketplace: mp, category: cat, brand: 'General', slab: `${fType}: ₹${cf.price_min}-₹${cf.price_max}`,
+        prepaid: num(cf.prepaid), postpaid: num(cf.postpaid), prepaid_type: cf.prepaid_type, postpaid_type: cf.postpaid_type, data: cf });
+    }
+    // Pick & Pack
+    for (const pp of card.pickPackFees || []) {
+      const fType = pp.fulfilment_type || 'FBF';
+      const key = `${mp}|pick_pack|${cat}|${fType}|${pp.weight_min}-${pp.weight_max}|₹${pp.price_min}-₹${pp.price_max}`;
+      map.set(key, { type: 'pick_pack', marketplace: mp, category: cat, brand: 'General', slab: `${fType}: ${pp.weight_min}-${pp.weight_max}kg · ₹${pp.price_min}-₹${pp.price_max}`,
+        rate: num(pp.rate ?? pp.local_fee), data: pp });
+    }
+  }
+  return map;
+}
+
+/** Fee-relevant content only (no order counts, sample SKUs, timestamps): identical fees = identical hash. */
+export function extractionContentHash(cards, discriminator = '') {
+  const entries = [...buildSlabMap(cards || [])].map(([key, { data, ...values }]) => [key, values])
+    .sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0));
+  return createHash('sha256').update(JSON.stringify([entries, discriminator])).digest('hex');
+}
+
+/** Share of previously validated parameters that vanish at which a run is treated as incomplete, not as removals. */
+export const PARTIAL_EXTRACTION_MISSING_RATIO = 0.3;
+
+function detectPartialExtraction(prevMap, missingParameters) {
+  if (prevMap.size < 5 || !missingParameters.length) return { suspected: false };
+  const ratio = missingParameters.length / prevMap.size;
+  if (ratio < PARTIAL_EXTRACTION_MISSING_RATIO) return { suspected: false, ratio };
+  return {
+    suspected: true,
+    ratio,
+    reason: `${missingParameters.length} of ${prevMap.size} (${(ratio * 100).toFixed(0)}%) previously validated fee parameters are missing from this run. This looks like an incomplete or mis-parsed extraction, not a marketplace change; nothing was updated.`
   };
 }
 
@@ -495,6 +528,18 @@ export function detectExtractionAnomalies(vsPrevious, vsDbChanges = [], options 
     });
   }
 
+  // The marketplace's own effective date is the only date a version may start on.
+  // Without it the run date is a guess, so an admin must confirm before versioning.
+  const effectiveDateSource = options.effectiveDateSource || (options.effectiveDate ? 'documented' : 'unknown');
+  if (vsDbChanges.length > 0 && effectiveDateSource !== 'documented') {
+    anomalies.push({
+      type: 'effective_date_unverified',
+      severity: 'medium',
+      reason: `The marketplace did not document when these fee changes take effect (${effectiveDate} is only the run date). An administrator must verify the effective date before a new rate card version is created.`,
+      effectiveDate
+    });
+  }
+
   const requiresAdminApproval = anomalies.length > 0;
   const autoUpdatable = anomalies.length === 0 && !futureEffectiveDateFlag;
 
@@ -502,6 +547,7 @@ export function detectExtractionAnomalies(vsPrevious, vsDbChanges = [], options 
     anomalies,
     anomalyCount: anomalies.length,
     futureEffectiveDateFlag,
+    effectiveDateSource,
     requiresAdminApproval,
     autoUpdatable
   };
@@ -525,7 +571,7 @@ export function compileDailyValidationReport({
   const anomalyScan = detectExtractionAnomalies(vsPrevious, activeDbChanges, options);
 
   let validationStatus = 'clean';
-  if (!completeness.valid) {
+  if (!completeness.valid || vsPrevious.partialExtraction?.suspected) {
     validationStatus = 'incomplete_extraction';
   } else if (anomalyScan.anomalyCount > 0) {
     validationStatus = 'anomalies_detected';
@@ -550,6 +596,8 @@ export function compileDailyValidationReport({
     validationStatus,
     requiresAdminApproval,
     autoUpdatable,
+    effectiveDateSource: anomalyScan.effectiveDateSource,
+    partialExtraction: vsPrevious.partialExtraction || { suspected: false },
     completeness,
     vsPreviousExtraction: vsPrevious,
     vsActiveDatabase: {
@@ -585,6 +633,7 @@ export async function getLastValidatedExtraction(pool, { marketplace = 'flipkart
       WHERE marketplace = $1 
         AND (seller_account = $2 OR ($2 = 'default' AND (seller_account IS NULL OR seller_account = 'default')))
         AND status IN ('validated', 'published')
+        AND COALESCE(parameters_summary->>'scopedRun', 'false') <> 'true'  -- a category-limited run is not a full baseline
     `;
     const params = [marketplace, sellerAccount];
     if (beforeDate) {
@@ -603,37 +652,60 @@ export async function getLastValidatedExtraction(pool, { marketplace = 'flipkart
 }
 
 /**
- * Saves an extraction snapshot record to `rate_card_extractions` in PostgreSQL.
+ * Saves an extraction run to `rate_card_extractions`. Idempotent: the same fees
+ * on the same day are one row (`duplicate: true` when it already existed).
+ * Falls back to the pre-monitoring columns on a database that has not applied
+ * `2026.12.ratecard-monitoring-1` yet. `strict` rethrows instead of warning.
  */
-export async function saveRateCardExtraction(pool, record) {
+export async function saveRateCardExtraction(pool = null, record = {}, { strict = false } = {}) {
   const p = pool || getPool();
+  const rateCards = record.rateCards || [];
+  const marketplace = record.marketplace || 'flipkart';
+  const sellerAccount = record.sellerAccount || 'default';
+  const extractionDate = record.extractionDate || new Date().toISOString().slice(0, 10);
+  const contentHash = record.contentHash
+    || extractionContentHash(rateCards, rateCards.length ? '' : `${record.status || ''}|${record.errorMessage || ''}`);
+  const base = [
+    marketplace, sellerAccount, extractionDate, record.status || 'staged', record.source || 'desktop_worker',
+    JSON.stringify(rateCards), JSON.stringify(record.parametersSummary || {}), JSON.stringify(record.dualComparison || {}),
+    JSON.stringify(record.anomalies || []), record.versionId || null, record.errorMessage || null
+  ];
   try {
     const res = await p.query(`
       INSERT INTO rate_card_extractions (
-        marketplace, seller_account, extraction_date, extracted_at,
-        status, source, rate_cards, parameters_summary, dual_comparison,
-        anomalies, version_id, error_message, created_at
-      ) VALUES (
-        $1, $2, $3::date, NOW(),
-        $4, $5, $6::jsonb, $7::jsonb, $8::jsonb,
-        $9::jsonb, $10, $11, NOW()
-      )
+        marketplace, seller_account, extraction_date, extracted_at, status, source, rate_cards,
+        parameters_summary, dual_comparison, anomalies, version_id, error_message, created_at,
+        content_hash, effective_date, effective_date_source, plan_fingerprint, approval_status, decision_log
+      ) VALUES ($1, $2, $3::date, NOW(), $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11, NOW(),
+        $12, $13::date, $14, $15, $16, $17::jsonb)
+      ON CONFLICT (marketplace, seller_account, extraction_date, content_hash) WHERE content_hash IS NOT NULL DO NOTHING
       RETURNING id, marketplace, seller_account, extraction_date, status, created_at;
-    `, [
-      record.marketplace || 'flipkart',
-      record.sellerAccount || 'default',
-      record.extractionDate || new Date().toISOString().slice(0, 10),
-      record.status || 'staged',
-      record.source || 'desktop_worker',
-      JSON.stringify(record.rateCards || []),
-      JSON.stringify(record.parametersSummary || {}),
-      JSON.stringify(record.dualComparison || {}),
-      JSON.stringify(record.anomalies || []),
-      record.versionId || null,
-      record.errorMessage || null
-    ]);
-    return res.rows[0];
+    `, [...base, contentHash, record.effectiveDate || null, record.effectiveDateSource || null,
+      record.planFingerprint || null, record.approvalStatus || null, JSON.stringify(record.decisionLog || [])]);
+    if (res.rows[0]) return res.rows[0];
+    const existing = await p.query(
+      `SELECT id, marketplace, seller_account, extraction_date, status, created_at FROM rate_card_extractions
+        WHERE marketplace = $1 AND seller_account = $2 AND extraction_date = $3::date AND content_hash = $4`,
+      [marketplace, sellerAccount, extractionDate, contentHash]);
+    return { ...existing.rows[0], duplicate: true };
   } catch (err) {
+    // 42703 undefined column / 42P10 no matching unique index: monitoring migration not applied yet.
+    if (err.code === '42703' || err.code === '42P10') {
+      try {
+        const legacy = await p.query(`
+          INSERT INTO rate_card_extractions (marketplace, seller_account, extraction_date, extracted_at, status, source,
+            rate_cards, parameters_summary, dual_comparison, anomalies, version_id, error_message, created_at)
+          VALUES ($1, $2, $3::date, NOW(), $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11, NOW())
+          RETURNING id, marketplace, seller_account, extraction_date, status, created_at;
+        `, base);
+        return legacy.rows[0];
+      } catch (legacyErr) {
+        if (strict) throw legacyErr;
+        console.warn('[rateCardDailyValidation] saveRateCardExtraction warning:', legacyErr.message);
+        return null;
+      }
+    }
+    if (strict) throw err;
     console.warn('[rateCardDailyValidation] saveRateCardExtraction warning:', err.message);
     return null;
   }

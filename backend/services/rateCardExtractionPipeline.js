@@ -1,0 +1,228 @@
+/**
+ * Extraction -> normalization -> comparison -> anomaly -> verification/approval
+ * -> rate-card update -> alerts -> audit, in one place.
+ *
+ * Rules this enforces (see docs/RATE_CARD_FEE_MONITORING.md):
+ *  - A failed or incomplete run is logged and alerted, never treated as a fee change.
+ *  - Every run is compared with BOTH the last validated run (not "yesterday") and
+ *    the active database rate card.
+ *  - No change = no new version. A repeat of the same fees on the same day is one row.
+ *  - Only a verified change (complete extraction, marketplace-documented effective
+ *    date, no anomaly) is applied automatically; anything uncertain waits for an
+ *    administrator, who also supplies the effective date when it is unknown.
+ *  - Every decision is appended to the run's `decision_log`.
+ */
+import { compareScrapedRatesWithActive } from './rateCardCanonicalEngine.js';
+import { validateRateObservations } from './rateCardObservationPlan.js';
+import { publishRateCardObservations } from './rateCardPublisher.js';
+import { sendAdminRateCardAlert } from './rateCardAlerts.js';
+import {
+  compileDailyValidationReport, extractionContentHash, getLastValidatedExtraction, parseRateNumber,
+  saveRateCardExtraction, validateExtractionCompleteness,
+} from './rateCardDailyValidation.js';
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const TABLE_TYPE = { rc_commission: 'commission', rc_fixed_fee: 'fixed_fee', rc_collection_fee: 'collection_fee', rc_reverse_shipping: 'reverse_shipping', rc_pick_pack: 'pick_pack' };
+const pipelineError = (status, code, message) => Object.assign(new Error(message), { status, code });
+const validDate = value => {
+  const parsed = ISO_DATE.test(value || '') ? new Date(`${value}T00:00:00Z`) : null;
+  return Boolean(parsed) && !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+};
+
+const decision = (action, detail = {}) => ({ at: new Date().toISOString(), action, ...detail });
+
+async function withClient(pool, fn) {
+  const client = await pool.connect();
+  try { return await fn(client); } finally { client.release(); }
+}
+
+/** Plan diffs without the raw database rows: what we store, alert on and show an admin. */
+export const slimDiff = d => ({
+  table: d.table, type: TABLE_TYPE[d.table] || d.table, category: d.category, brand_name: d.brand_name ?? null,
+  fulfilment_type: d.fulfilment_type ?? null, slab: d.slab, changeType: d.changeType, oldRate: d.oldRate, newRate: d.newRate,
+  difference: d.difference, diffAmount: d.diffAmount, diffPercent: d.diffPercent, anomaly: Boolean(d.anomaly), recommendation: d.recommendation,
+});
+
+async function markAlerted(pool, extractionId) {
+  if (extractionId != null) await pool.query('UPDATE rate_card_extractions SET alerted_at = NOW() WHERE id = $1', [extractionId]).catch(() => {});
+}
+
+async function setRunState(pool, id, { status, approvalStatus, error, log }) {
+  await pool.query(
+    `UPDATE rate_card_extractions SET status = $2, approval_status = COALESCE($3, approval_status),
+            error_message = COALESCE($4, error_message), decision_log = decision_log || $5::jsonb WHERE id = $1`,
+    [id, status, approvalStatus || null, error || null, JSON.stringify(log || [])]);
+}
+
+/**
+ * Process one extraction run. `cards` are the normalized Seller Hub observations.
+ * Never throws for a bad extraction (that is an outcome); throws only for bad input.
+ */
+export async function processRateCardExtraction(pool, input = {}) {
+  const marketplace = String(input.marketplace || 'flipkart').toLowerCase();
+  const sellerAccount = String(input.sellerAccount || 'default').trim() || 'default';
+  const extractionDate = input.extractionDate || new Date().toISOString().slice(0, 10);
+  const source = input.source || 'desktop_worker';
+  const actor = input.actor || 'rate-card-pipeline';
+  if (!validDate(extractionDate)) throw pipelineError(400, 'INVALID_EXTRACTION_DATE', 'extractionDate must be a real YYYY-MM-DD date.');
+  if (input.effectiveDate != null && !validDate(input.effectiveDate)) throw pipelineError(400, 'INVALID_EFFECTIVE_DATE', 'effectiveDate must be a real YYYY-MM-DD date.');
+  const cards = Array.isArray(input.cards) ? input.cards : [];
+  const effectiveDate = input.effectiveDate || extractionDate;
+  // Only a date the marketplace documented may start a version; the run date is a placeholder.
+  const effectiveDateSource = input.effectiveDate ? (input.effectiveDateSource || 'documented') : 'unknown';
+  // The same fees read as a category-limited run mean something different, so scope is part of the identity.
+  const contentHash = cards.length ? extractionContentHash(cards, input.scopedRun ? 'scoped' : '') : undefined;
+  const scope = { marketplace, sellerAccount, extractionDate, effectiveDate, effectiveDateSource, contentHash };
+
+  const finishWithoutChange = async ({ status, error, log, outcome, validationStatus = 'incomplete_extraction' }) => {
+    const saved = await saveRateCardExtraction(pool, {
+      ...scope, status, source, rateCards: cards, errorMessage: error, decisionLog: [...log],
+      parametersSummary: input.jobId != null ? { jobId: String(input.jobId) } : {},
+    }, { strict: true });
+    if (saved.duplicate) return { outcome: 'duplicate', extractionId: saved.id, status: saved.status };
+    await sendAdminRateCardAlert(pool, { ...scope, validationStatus, error, anomalies: [], changes: [], extractionId: saved.id });
+    await markAlerted(pool, saved.id);
+    return { outcome, extractionId: saved.id, status, error };
+  };
+
+  // 1. A run that produced nothing is a failure, not "all fees removed".
+  if (input.runError || !cards.length) {
+    const error = String(input.runError || 'No rate cards were extracted.').slice(0, 500);
+    return finishWithoutChange({ status: 'failed', error, outcome: 'failed', log: [decision('run_failed', { error })] });
+  }
+
+  // 2. Normalize and cross-check against the source report (portal response evidence).
+  const observations = cards.map(card => ({ ...card, effectiveDate }));
+  const completeness = validateExtractionCompleteness(cards);
+  let sourceError = null;
+  try { validateRateObservations(observations, { marketplace, sellerAccount, complete: true }); } catch (e) { sourceError = e.message; }
+  if (!completeness.valid || sourceError) {
+    const error = [...completeness.errors, sourceError].filter(Boolean).join('; ').slice(0, 500);
+    return finishWithoutChange({ status: 'incomplete', error, outcome: 'incomplete', log: [decision('incomplete_extraction', { error })] });
+  }
+
+  // 3. A repeat of the same fees on the same day changes nothing.
+  const repeat = await pool.query(
+    `SELECT id, status FROM rate_card_extractions WHERE marketplace = $1 AND seller_account = $2 AND extraction_date = $3::date AND content_hash = $4`,
+    [marketplace, sellerAccount, extractionDate, contentHash]);
+  if (repeat.rows[0]) return { outcome: 'duplicate', extractionId: repeat.rows[0].id, status: repeat.rows[0].status };
+
+  // 4. Dual comparison: last validated run (gap-aware) + active database rates.
+  const previous = await getLastValidatedExtraction(pool, { marketplace, sellerAccount, beforeDate: extractionDate });
+  const plan = await withClient(pool, client => compareScrapedRatesWithActive(observations, { marketplace, sellerAccount, effectiveDate, dbClient: client }));
+  const detection = plan.diffs.map(d => ({ ...d, type: TABLE_TYPE[d.table] || d.table, oldRate: parseRateNumber(d.oldRate), newRate: parseRateNumber(d.newRate) }));
+  const report = compileDailyValidationReport({
+    currentCards: cards, previousExtractionRecord: previous, activeDbChanges: detection,
+    options: { marketplace, sellerAccount, currentDate: extractionDate, effectiveDate, effectiveDateSource, scopedRun: Boolean(input.scopedRun) },
+  });
+  const changes = plan.diffs.map(slimDiff);
+  const log = [decision('compared', {
+    previousValidated: report.vsPreviousExtraction.previousDate || null, skippedDays: report.summary.skippedDaysCount,
+    dbChanges: plan.diffCount, anomalies: report.anomalyCount, status: report.validationStatus, effectiveDateSource,
+  })];
+  const record = {
+    ...scope, source, rateCards: cards, planFingerprint: plan.fingerprint,
+    parametersSummary: { ...report.summary, scopedRun: Boolean(input.scopedRun), jobId: input.jobId != null ? String(input.jobId) : undefined }, anomalies: report.anomalies,
+    dualComparison: { vsPrevious: report.vsPreviousExtraction, vsActiveDb: { diffs: changes, summary: plan.summary }, effectiveDateSource },
+  };
+
+  // 5a. Looks like a partial/mis-parsed run: not a fee change.
+  if (report.validationStatus === 'incomplete_extraction') {
+    const error = report.partialExtraction?.reason || 'Extraction is incomplete.';
+    return finishWithoutChange({ status: 'incomplete', error, outcome: 'incomplete', log: [...log, decision('partial_extraction', { error })] });
+  }
+
+  // 5b. Nothing differs from the active rate card: record the run, create no version, send no alert.
+  if (!plan.hasChanges) {
+    const saved = await saveRateCardExtraction(pool, { ...record, status: 'validated', decisionLog: [...log, decision('no_change')] }, { strict: true });
+    return { outcome: saved.duplicate ? 'duplicate' : 'unchanged', extractionId: saved.id, status: 'validated' };
+  }
+
+  // 5c. Changes that are not fully verified wait for an administrator.
+  if (report.requiresAdminApproval || !report.autoUpdatable) {
+    const saved = await saveRateCardExtraction(pool, {
+      ...record, status: 'anomalies_detected', approvalStatus: 'pending',
+      decisionLog: [...log, decision('approval_required', { reasons: report.anomalies.map(a => a.type) })],
+    }, { strict: true });
+    if (saved.duplicate) return { outcome: 'duplicate', extractionId: saved.id, status: saved.status };
+    await sendAdminRateCardAlert(pool, {
+      ...scope, validationStatus: report.validationStatus, anomalies: report.anomalies, changes,
+      previousVersionName: 'Active rate card', proposedVersionName: 'Pending approval',
+      autoApplied: false, requiresApproval: true, extractionId: saved.id,
+    });
+    await markAlerted(pool, saved.id);
+    return { outcome: 'pending_approval', extractionId: saved.id, status: 'anomalies_detected', anomalies: report.anomalies, changes: changes.length };
+  }
+
+  // 5d. Verified change: version it. The publisher closes the old rows/version atomically.
+  const saved = await saveRateCardExtraction(pool, { ...record, status: 'validated', decisionLog: [...log, decision('verified')] }, { strict: true });
+  if (saved.duplicate) return { outcome: 'duplicate', extractionId: saved.id, status: saved.status };
+  try {
+    const published = await publishRateCardObservations(observations, {
+      pool, marketplace, sellerAccount, effectiveDate, publishedBy: actor, reviewFingerprint: plan.fingerprint, extractionId: saved.id,
+    });
+    return { outcome: published.published ? 'published' : 'unchanged', extractionId: saved.id, status: published.published ? 'published' : 'validated',
+      versionId: published.versionId, versionName: published.versionName, summary: published.summary };
+  } catch (error) {
+    // Nothing was written (the publish is one transaction): hand the run to an administrator.
+    await setRunState(pool, saved.id, { status: 'anomalies_detected', approvalStatus: 'pending', error: String(error.message).slice(0, 500), log: [decision('auto_apply_failed', { error: error.message })] });
+    await sendAdminRateCardAlert(pool, {
+      ...scope, validationStatus: 'anomalies_detected', error: `Automatic update failed: ${error.message}`, anomalies: [], changes,
+      autoApplied: false, requiresApproval: true, extractionId: saved.id,
+    });
+    await markAlerted(pool, saved.id);
+    return { outcome: 'pending_approval', extractionId: saved.id, status: 'anomalies_detected', error: error.message };
+  }
+}
+
+/**
+ * Approve a run that is waiting for an administrator and publish it. When the
+ * marketplace never documented the effective date the administrator must supply it.
+ */
+export async function approveRateCardExtraction(pool, id, { approvedBy, effectiveDate } = {}) {
+  if (!approvedBy) throw pipelineError(400, 'APPROVER_REQUIRED', 'An authenticated administrator is required.');
+  if (effectiveDate != null && !validDate(effectiveDate)) throw pipelineError(400, 'INVALID_EFFECTIVE_DATE', 'effectiveDate must be a real YYYY-MM-DD date.');
+  const { rows } = await pool.query('SELECT * FROM rate_card_extractions WHERE id = $1', [id]);
+  const run = rows[0];
+  if (!run) throw pipelineError(404, 'EXTRACTION_NOT_FOUND', 'Extraction run not found.');
+  if (run.status !== 'anomalies_detected') throw pipelineError(409, 'NOT_AWAITING_APPROVAL', 'Only a run awaiting approval can be approved.');
+  const newer = await pool.query(
+    `SELECT 1 FROM rate_card_extractions WHERE marketplace = $1 AND seller_account = $2 AND id > $3
+        AND status IN ('validated','published','anomalies_detected') LIMIT 1`, [run.marketplace, run.seller_account, id]);
+  if (newer.rowCount) throw pipelineError(409, 'SUPERSEDED', 'A newer extraction exists for this marketplace account; review that run instead.');
+  const runDate = String(run.effective_date || '').slice(0, 10);
+  if (run.effective_date_source !== 'documented' && !effectiveDate) {
+    throw pipelineError(400, 'EFFECTIVE_DATE_REQUIRED', 'The marketplace did not document the effective date. Supply the verified effective date to approve.');
+  }
+  const effective = effectiveDate || runDate;
+  const observations = (run.rate_cards || []).map(card => ({ ...card, effectiveDate: effective }));
+  const plan = await withClient(pool, client => compareScrapedRatesWithActive(observations, { marketplace: run.marketplace, sellerAccount: run.seller_account, effectiveDate: effective, dbClient: client }));
+  if (effective === runDate && run.plan_fingerprint && plan.fingerprint !== run.plan_fingerprint) {
+    throw pipelineError(409, 'REVIEW_STALE', 'Rates changed since this run was reviewed. Re-run the extraction and review it again.');
+  }
+  await pool.query(
+    `UPDATE rate_card_extractions SET effective_date = $2::date, effective_date_source = $3, decision_log = decision_log || $4::jsonb WHERE id = $1`,
+    [id, effective, effectiveDate ? 'admin_verified' : run.effective_date_source,
+      JSON.stringify([decision('approval_granted', { by: approvedBy, effectiveDate: effective, effectiveDateSource: effectiveDate ? 'admin_verified' : run.effective_date_source })])]);
+  try {
+    const published = await publishRateCardObservations(observations, {
+      pool, marketplace: run.marketplace, sellerAccount: run.seller_account, effectiveDate: effective,
+      publishedBy: approvedBy, approvedBy, reviewFingerprint: plan.fingerprint, extractionId: id,
+    });
+    return { approved: true, ...published };
+  } catch (error) {
+    await setRunState(pool, id, { status: 'anomalies_detected', error: String(error.message).slice(0, 500), log: [decision('approval_publish_failed', { by: approvedBy, error: error.message })] });
+    throw error;
+  }
+}
+
+export async function rejectRateCardExtraction(pool, id, { rejectedBy, reason } = {}) {
+  if (!rejectedBy) throw pipelineError(400, 'APPROVER_REQUIRED', 'An authenticated administrator is required.');
+  const res = await pool.query(
+    `UPDATE rate_card_extractions SET status = 'rejected', approval_status = 'rejected', approved_by = $2, approved_at = NOW(),
+            decision_log = decision_log || $3::jsonb WHERE id = $1 AND status = 'anomalies_detected' RETURNING id`,
+    [id, rejectedBy, JSON.stringify([decision('rejected', { by: rejectedBy, reason: String(reason || '').slice(0, 300) || null })])]);
+  if (!res.rowCount) throw pipelineError(409, 'NOT_AWAITING_APPROVAL', 'Only a run awaiting approval can be rejected.');
+  return { rejected: true, id };
+}
+

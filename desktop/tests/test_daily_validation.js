@@ -4,6 +4,7 @@ import {
   compareWithPreviousExtraction,
   detectExtractionAnomalies,
   compileDailyValidationReport,
+  extractionContentHash,
   dayBefore
 } from '../rateCardDailyValidation.js';
 
@@ -76,5 +77,34 @@ assert.strictEqual(dayBefore('2026-03-01'), '2026-02-28');
 assert.strictEqual(dayBefore('2024-03-01'), '2024-02-29');
 console.log('[Test] dayBefore handles months and leap years accurately ... ✓ PASS');
 
-console.log('\nAll 6 Desktop Daily Validation Regression Tests Passed!\n');
+// 7. An undocumented effective date needs admin verification (the run date is never assumed)
+const reverseChange = { type: 'reverse_shipping', table: 'rc_reverse_shipping', category: 'kurta', changeType: 'MODIFIED', anomaly: false };
+const undocumented = compileDailyValidationReport({
+  currentCards: [card()], previousExtractionRecord: { extraction_date: '2026-11-05', rate_cards: [card()] },
+  activeDbChanges: [reverseChange], options: { currentDate: '2026-11-06', marketplace: 'flipkart' }
+});
+assert(undocumented.anomalies.some(a => a.type === 'effective_date_unverified'));
+assert.strictEqual(undocumented.autoUpdatable, false);
+const documented = compileDailyValidationReport({
+  currentCards: [card()], previousExtractionRecord: { extraction_date: '2026-11-05', rate_cards: [card()] },
+  activeDbChanges: [reverseChange], options: { currentDate: '2026-11-06', effectiveDate: '2026-11-01', marketplace: 'flipkart' }
+});
+assert.strictEqual(documented.autoUpdatable, true);
+console.log('[Test] undocumented effective date requires verification; documented date auto-applies ... ✓ PASS');
+
+// 8. A run missing most previously validated parameters is incomplete, not a removal
+const previousAll = ['kurta', 'saree', 'lehenga'].map(category => card({ category }));
+const partial = compileDailyValidationReport({
+  currentCards: [card()], previousExtractionRecord: { extraction_date: '2026-11-05', rate_cards: previousAll },
+  activeDbChanges: [], options: { currentDate: '2026-11-06', marketplace: 'flipkart' }
+});
+assert.strictEqual(partial.validationStatus, 'incomplete_extraction');
+console.log('[Test] partial extraction is classified incomplete instead of removed fees ... ✓ PASS');
+
+// 9. Content hash ignores volatile card metadata
+assert.strictEqual(extractionContentHash([card({ order_count: 1 })]), extractionContentHash([card({ order_count: 500 })]));
+assert.notStrictEqual(extractionContentHash([card()]), extractionContentHash([card({ commissions: [{ price_min: 0, price_max: 500, rate: 0.13 }] })]));
+console.log('[Test] extraction content hash identifies repeat runs by fees only ... ✓ PASS');
+
+console.log('\nAll 9 Desktop Daily Validation Regression Tests Passed!\n');
 

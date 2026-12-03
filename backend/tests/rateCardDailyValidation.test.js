@@ -9,7 +9,7 @@ import {
   getLastValidatedExtraction,
   saveRateCardExtraction
 } from '../services/rateCardDailyValidation.js';
-import { sendAdminRateCardAlert } from '../services/rateCardNotifications.js';
+import { sendAdminRateCardAlert } from '../services/rateCardAlerts.js';
 
 function createMockRateCard(overrides = {}) {
   return {
@@ -292,8 +292,8 @@ describe('Rate Card Daily Validation & Anomaly Detection Workflow', () => {
 
     // Alert execution should not throw!
     expect(alertResult).toBeDefined();
-    expect(alertResult.email).toBeDefined();
-    expect(alertResult.whatsapp).toBeDefined();
+    expect(alertResult.queued.email).toBeDefined();
+    expect(alertResult.queued.whatsapp).toBeDefined();
     // Notification log audit insert should have executed
     expect(mockQuery).toHaveBeenCalled();
     const sqlCalls = mockQuery.mock.calls.map(([sql]) => sql);
