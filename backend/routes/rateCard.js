@@ -1157,7 +1157,7 @@ router.get('/reconcile', async (req, res) => {
     const { rows } = await pool.query(`
       SELECT o.order_item_id as "orderItemId", o.order_date as "orderDate", o.category, o.final_invoice_amount as price,
              -- orders has no payment_type column (selecting it failed every
-             -- request); order_type carries prepaid/COD as in /platform/summary.
+             -- request); order_type carries prepaid/COD as in /order/:id.
              o.fulfilment_type as "fulfilmentType", o.brand as "brandName", o.order_type as "paymentType",
              o.shipping_zone as zone,
              COALESCE(s.commission, ost.commission, 0) as commission,

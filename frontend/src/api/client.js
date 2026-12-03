@@ -260,7 +260,6 @@ export const fetchAmazonFcMaster = ()         => api.get('/amazon-fc').then(r =>
 export const saveAmazonFc = (body)            => api.post('/amazon-fc', body).then(r => r.data);
 export const removeAmazonFc = (code)          => api.delete(`/amazon-fc/${encodeURIComponent(code)}`).then(r => r.data);
 export const fetchSummary            = (f) => api.get('/summary',             { params: p(f) }).then(r => r.data);
-export const fetchMarketplaceSummary = (f) => api.get('/marketplace-summary', { params: p(f) }).then(r => r.data);
 export const fetchSalesTrend  = (f)           => api.get('/sales-trend', { params: pWithGroupBy(f) }).then(r => r.data);
 export const fetchReturnTrend = (f)           => api.get('/return-trend', { params: pWithGroupBy(f) }).then(r => r.data);
 export const fetchTopProducts = (f, limit=10) => api.get('/top-products', { params: { ...p(f), limit } }).then(r => r.data);
@@ -268,12 +267,10 @@ export const fetchReturnReasons     = (f)       => api.get('/return-reasons',   
 export const fetchSkuReturnSummary  = (f, skuView = 'listing') => api.get('/sku-return-summary', { params: { ...p(f), skuView } }).then(r => r.data);
 export const fetchSkuOrders         = (sku, page=1) => api.get('/sku-orders', { params: { sku, page } }).then(r => r.data);
 export const fetchReturnTypes   = (f)         => api.get('/return-types', { params: p(f) }).then(r => r.data);
-export const fetchCategoryBreakdown = (f)     => api.get('/category-breakdown', { params: p(f) }).then(r => r.data);
 export const fetchFeeBreakdown  = (f)         => api.get('/fee-breakdown', { params: p(f) }).then(r => r.data);
 export const fetchFilters       = (refreshToken) => api.get('/filters', { params: refreshToken ? { _refresh: refreshToken } : {} }).then(r => r.data);
 export const fetchOrders  = (f, page=1)       => api.get('/orders', { params: { ...p(f), page } }).then(r => r.data);
 export const fetchReturns = (f, page=1)       => api.get('/returns', { params: { ...p(f), page } }).then(r => r.data);
-export const fetchPlatformSummary = (f)       => api.get('/platform/summary', { params: p(f) }).then(r => r.data);
 
 // Single order detail (SQL order + return + settlement rows merged)
 export const fetchOrderDetail = (orderItemId) => api.get(`/order/${orderItemId}`).then(r => r.data);

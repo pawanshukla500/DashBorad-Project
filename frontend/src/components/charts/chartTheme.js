@@ -34,7 +34,6 @@ export const GRID_PROPS = {
 };
 
 export const AXIS_TICK = { fontSize: 11, fill: '#64748B', fontWeight: 500, fontFamily: 'Inter, sans-serif' };
-export const AXIS_TICK_SM = { fontSize: 10, fill: '#94A3B8', fontFamily: 'Inter, sans-serif' };
 
 export const LEGEND_STYLE = { fontSize: 11, paddingTop: 14, fontWeight: 500, color: '#334155', fontFamily: 'Inter, sans-serif' };
 

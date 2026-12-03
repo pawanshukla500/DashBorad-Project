@@ -1,0 +1,267 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// Sales Analysis (/sales) owns the sales reports; the Dashboard keeps a
+// values-only snapshot of the same /api/summary plus returns health.
+const api = vi.hoisted(() => ({
+  fetchSummary: vi.fn(),
+  fetchSalesTrend: vi.fn(),
+  fetchTopProducts: vi.fn(),
+  fetchReturnReasons: vi.fn(),
+  fetchBrandSales: vi.fn(),
+  fetchBrandTopSkus: vi.fn(),
+  fetchOrders: vi.fn(),
+  fetchAllOrders: vi.fn(),
+  fetchOrderDetail: vi.fn(),
+  searchOrder: vi.fn(),
+  // useFetch's refetch clears the client read cache.
+  invalidateApiReadCache: vi.fn(),
+}));
+const session = vi.hoisted(() => ({ filters: {} }));
+
+vi.mock('../api/client', () => api);
+// The real client (read at the end with vi.importActual) imports Firebase.
+vi.mock('../api/firebase', () => ({ auth: { currentUser: null }, signOut: vi.fn() }));
+vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: 'admin', email: 'admin@example.test' } }) }));
+vi.mock('../context/FilterContext', () => ({ useFilters: () => ({ filters: session.filters, refreshKey: 0 }) }));
+vi.mock('recharts', async () => {
+  const { createElement: h } = await import('react');
+  const Wrap = ({ children }) => h('div', null, children);
+  const Nothing = () => null;
+  return {
+    ResponsiveContainer: Wrap, ComposedChart: Wrap, BarChart: Wrap, Bar: Nothing, Line: Nothing, Area: Nothing,
+    CartesianGrid: Nothing, XAxis: Nothing, YAxis: Nothing, Tooltip: Nothing, Legend: Nothing, Cell: Nothing,
+  };
+});
+
+const { default: Dashboard } = await import('../pages/Dashboard');
+const { default: SalesPage } = await import('../pages/SalesPage');
+const { default: ReportError } = await import('../components/ReportError');
+
+const SUMMARY = {
+  totalOrders: 1234, totalRevenue: 456789, bankReceived: 321000, myShare: 321000, avgOrderValue: 370,
+  returnCount: 100, returnRate: 8.1, customerReturns: 60, courierReturns: 40, totalRefunds: 12000,
+  goodReturns: 3, badReturns: 1, totalFees: 5000, unsettledCount: 7,
+};
+const SNAPSHOT_TITLES = ['Total Orders', 'Gross Revenue', 'Bank Received'];
+
+const renderAt = (url, page) => render(
+  <MemoryRouter useTransitions={false} initialEntries={[url]}>{page}</MemoryRouter>,
+);
+const kpiValue = title => screen.getByRole('group', { name: title }).querySelector('p.tabular-nums').textContent;
+const snapshotValues = () => Object.fromEntries(SNAPSHOT_TITLES.map(title => [title, kpiValue(title)]));
+
+beforeEach(() => {
+  // KPI values count up unless reduced motion is preferred; jsdom has no matchMedia.
+  window.matchMedia = query => ({
+    matches: String(query).includes('prefers-reduced-motion'),
+    media: query,
+    onchange: null,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+    dispatchEvent() { return false; },
+  });
+  session.filters = {};
+  api.fetchSummary.mockResolvedValue(SUMMARY);
+  api.fetchSalesTrend.mockResolvedValue([]);
+  api.fetchTopProducts.mockResolvedValue([]);
+  api.fetchReturnReasons.mockResolvedValue([]);
+  api.fetchBrandSales.mockResolvedValue({ combined: [], byMarketplace: [] });
+  api.fetchBrandTopSkus.mockResolvedValue({});
+  api.fetchOrders.mockResolvedValue({ data: [], total: 0 });
+  api.fetchAllOrders.mockResolvedValue([]);
+  api.fetchOrderDetail.mockResolvedValue(null);
+  api.searchOrder.mockResolvedValue({ orders: [], settlements: [], returns: [] });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe('Test 1: the Dashboard keeps a values-only sales snapshot and returns health', () => {
+  it('reads only /summary and links to Sales Analysis for the sales reports', async () => {
+    renderAt('/', <Dashboard />);
+    const snapshot = await screen.findByRole('region', { name: 'Sales snapshot' });
+    await within(snapshot).findByRole('group', { name: 'Total Orders' });
+    expect(screen.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeTruthy();
+
+    expect(api.fetchSummary).toHaveBeenCalledTimes(1);
+    expect(api.fetchSalesTrend).not.toHaveBeenCalled();
+    expect(api.fetchTopProducts).not.toHaveBeenCalled();
+    expect(api.fetchReturnReasons).not.toHaveBeenCalled();
+
+    for (const title of SNAPSHOT_TITLES) expect(within(snapshot).getByRole('group', { name: title })).toBeTruthy();
+    expect(within(snapshot).queryByRole('group', { name: 'Return Rate' })).toBeNull();
+    expect(within(snapshot).getByRole('link', { name: 'Open Sales Analysis' }).getAttribute('href')).toBe('/sales');
+
+    const returns = screen.getByRole('region', { name: 'Returns health' });
+    expect(within(returns).getByRole('group', { name: 'Return Rate' })).toBeTruthy();
+    expect(within(within(returns).getByRole('group', { name: 'Recovery Rate' })).getByText('75.0%')).toBeTruthy();
+
+    for (const gone of ['Sales Trend', 'Top Products', 'Category Breakdown', 'Return Reasons', 'Fees Paid']) {
+      expect(screen.queryByText(new RegExp(gone, 'i')), gone).toBeNull();
+    }
+    expect(screen.getByText('Combined view across all marketplaces')).toBeTruthy();
+  });
+
+  it('links unsettled orders to Outstanding Payments for the selected Myntra account', async () => {
+    session.filters = { marketplace: 'myntra_ej' };
+    renderAt('/', <Dashboard />);
+    const link = await screen.findByRole('link', { name: 'Outstanding Payments' });
+    expect(link.getAttribute('href')).toBe('/outstanding-payments?channel=myntra&account=myntra_ej');
+    expect(screen.getByText('Showing data for Myntra (EJ)')).toBeTruthy();
+  });
+
+  it('shows ReportError with Retry inside the cards and keeps the header usable', async () => {
+    api.fetchSummary.mockRejectedValueOnce(new Error('summary unavailable'));
+    renderAt('/', <Dashboard />);
+
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText('summary unavailable')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Sales snapshot' })).getByRole('alert')).toBe(alert);
+    expect(screen.getByRole('combobox', { name: 'Search order by ID or item ID' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Sales Analysis' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Outstanding Payments' })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Total Orders' })).toBeNull();
+
+    // A keyboard user activates the focused Retry; the skeleton replaces the
+    // button, so focus must land on the snapshot heading, never <body>.
+    const retry = within(alert).getByRole('button', { name: 'Retry' });
+    retry.focus();
+    fireEvent.click(retry);
+    const heading = screen.getByRole('heading', { name: 'Sales snapshot' });
+    expect(document.activeElement).toBe(heading);
+    await screen.findByRole('group', { name: 'Total Orders' });
+    expect(api.fetchSummary).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(document.activeElement).toBe(heading);
+  });
+});
+
+describe('Test 2: Sales Analysis owns the KPIs, with loading and error states', () => {
+  it('shows the same Total Orders, Gross Revenue and Bank Received strings as the Dashboard snapshot', async () => {
+    renderAt('/sales', <SalesPage />);
+    await screen.findByRole('group', { name: 'Total Orders' });
+    const sales = snapshotValues();
+    cleanup();
+
+    renderAt('/', <Dashboard />);
+    await screen.findByRole('group', { name: 'Total Orders' });
+    expect(snapshotValues()).toEqual(sales);
+    expect(sales).toEqual({ 'Total Orders': '1,234', 'Gross Revenue': '₹4.57L', 'Bank Received': '₹3.21L' });
+  });
+
+  it('shows a 4-card skeleton while /summary is pending, never zeros', async () => {
+    api.fetchSummary.mockReturnValue(new Promise(() => {}));
+    const { container } = renderAt('/sales', <SalesPage />);
+    await waitFor(() => expect(api.fetchOrders).toHaveBeenCalled());
+
+    const busy = container.querySelector('[aria-busy="true"]');
+    expect(busy.children).toHaveLength(4);
+    expect(screen.queryByRole('group', { name: 'Total Orders' })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/₹0(?![\d.])/);
+    expect(document.body.textContent).not.toContain('0.0%');
+  });
+
+  it('shows ReportError with Retry on a /summary rejection, never ₹0', async () => {
+    api.fetchSummary.mockRejectedValue(new Error('summary unavailable'));
+    renderAt('/sales', <SalesPage />);
+
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByRole('button', { name: 'Retry' })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Total Orders' })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/₹0(?![\d.])/);
+    expect(document.body.textContent).not.toContain('0.0%');
+  });
+
+  it('keeps keyboard focus in the KPI region when Retry fails again', async () => {
+    api.fetchSummary.mockRejectedValue(new Error('summary unavailable'));
+    renderAt('/sales', <SalesPage />);
+
+    const retry = within(await screen.findByRole('alert')).getByRole('button', { name: 'Retry' });
+    retry.focus();
+    fireEvent.click(retry);
+    const region = screen.getByRole('region', { name: 'Sales KPIs' });
+    expect(document.activeElement).toBe(region);
+    await waitFor(() => expect(api.fetchSummary).toHaveBeenCalledTimes(2));
+    expect(await within(region).findByRole('alert')).toBeTruthy();
+    expect(document.activeElement).toBe(region);
+  });
+
+  it('names the filtered marketplace in the subtitle', async () => {
+    session.filters = { marketplace: 'flipkart' };
+    renderAt('/sales', <SalesPage />);
+    expect(await screen.findByText('Showing data for Flipkart')).toBeTruthy();
+    expect(screen.queryByText('Order details · all marketplaces')).toBeNull();
+  });
+});
+
+describe('Test 3: a filter change never shows the previous selection\'s totals', () => {
+  it.each([
+    ['Dashboard snapshot', '/', () => <Dashboard />],
+    ['Sales Analysis KPIs', '/sales', () => <SalesPage />],
+  ])('%s: skeleton while the new selection loads, then its values', async (_name, url, page) => {
+    const view = renderAt(url, page());
+    await screen.findByRole('group', { name: 'Total Orders' });
+    expect(kpiValue('Total Orders')).toBe('1,234');
+
+    let resolveNext;
+    api.fetchSummary.mockReturnValueOnce(new Promise(resolve => { resolveNext = resolve; }));
+    session.filters = { marketplace: 'flipkart' };
+    view.rerender(<MemoryRouter useTransitions={false} initialEntries={[url]}>{page()}</MemoryRouter>);
+
+    expect(await screen.findByText('Showing data for Flipkart')).toBeTruthy();
+    expect(api.fetchSummary).toHaveBeenLastCalledWith(expect.objectContaining({ marketplace: 'flipkart' }));
+    expect(screen.queryByRole('group', { name: 'Total Orders' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Return Rate' })).toBeNull();
+    expect(screen.queryByText('1,234')).toBeNull();
+    expect(document.querySelector('[aria-busy="true"]')).toBeTruthy();
+
+    await act(async () => { resolveNext({ ...SUMMARY, totalOrders: 42 }); });
+    await waitFor(() => expect(kpiValue('Total Orders')).toBe('42'));
+  });
+});
+
+describe('Test 3b: ReportError blames connectivity only for network and server failures', () => {
+  it.each([
+    [403, false], [401, false], [404, false], [undefined, false], [0, true], [500, true], [503, true],
+  ])('status %s: connectivity hint %s', (status, hint) => {
+    render(<ReportError msg="Request failed" status={status} />);
+    const alert = screen.getByRole('alert');
+    expect(within(alert).getByText('Could not load this report.')).toBeTruthy();
+    expect(within(alert).getByText('Request failed')).toBeTruthy();
+    expect(/database is reachable/i.test(alert.textContent)).toBe(hint);
+  });
+
+  it('shows the server message for a 403 and the hint for a network error on the Dashboard', async () => {
+    api.fetchSummary.mockRejectedValueOnce(Object.assign(new Error('Request failed with status code 403'), {
+      response: { status: 403, data: { error: 'Insufficient role' } },
+    }));
+    renderAt('/', <Dashboard />);
+    const denied = await screen.findByRole('alert');
+    expect(within(denied).getByText('Insufficient role')).toBeTruthy();
+    expect(denied.textContent).not.toMatch(/database|connection/i);
+    cleanup();
+
+    api.fetchSummary.mockRejectedValueOnce(Object.assign(new Error('Network Error'), { request: {} }));
+    renderAt('/', <Dashboard />);
+    const offline = await screen.findByRole('alert');
+    expect(within(offline).getByText('Network Error')).toBeTruthy();
+    expect(offline.textContent).toMatch(/database is reachable/i);
+  });
+});
+
+describe('Test 4: the removed dashboard-only client calls stay removed', () => {
+  it('has no fetchCategoryBreakdown, fetchMarketplaceSummary or fetchPlatformSummary', async () => {
+    const client = await vi.importActual('../api/client');
+    expect(client).not.toHaveProperty('fetchCategoryBreakdown');
+    expect(client).not.toHaveProperty('fetchMarketplaceSummary');
+    expect(client).not.toHaveProperty('fetchPlatformSummary');
+    expect(typeof client.fetchInsightsMarketplaceSummary).toBe('function');
+  });
+});

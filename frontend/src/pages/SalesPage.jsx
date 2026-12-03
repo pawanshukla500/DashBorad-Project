@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useFilters } from '../context/FilterContext';
 import useFetch from '../hooks/useFetch';
 import useResettingPage from '../hooks/useResettingPage';
@@ -7,10 +7,13 @@ import ExportButton from '../components/ExportButton';
 import PageHeader from '../components/PageHeader';
 import { buildSalesExport } from '../utils/exportXlsx';
 import KPICard from '../components/KPICard';
+import ReportError from '../components/ReportError';
+import { SkeletonKpiCard } from '../components/Skeleton';
 import SalesTrendChart from '../components/charts/SalesTrendChart';
 import TopProductsChart from '../components/charts/TopProductsChart';
 import OrderDetailDrawer, { OrderIdCell } from '../components/OrderDetailDrawer';
 import { currency, pct, num, toNum } from '../utils/format';
+import { marketplaceLabel } from '../utils/marketplaceLabels';
 
 export default function SalesPage() {
   const { filters, refreshKey } = useFilters();
@@ -20,25 +23,41 @@ export default function SalesPage() {
   const [selectedId, setSelectedId] = useState(null);
   const [showRc, setShowRc] = useState(false);
 
-  const { data: summary }    = useFetch(() => fetchSummary(reportFilters), dep);
+  const { data: summary, loading: summaryFirstLoad, stale: summaryStale, error: summaryError, errorStatus: summaryErrorStatus, refetch: refetchSummary } = useFetch(() => fetchSummary(reportFilters), dep);
+  // After a filter change the old KPIs belong to the previous selection.
+  const summaryLoading = summaryFirstLoad || summaryStale;
   const { data: trend }      = useFetch(() => fetchSalesTrend(reportFilters), dep);
   const { data: products }   = useFetch(() => fetchTopProducts(reportFilters, 10), dep);
   const { data: brandSales } = useFetch(() => fetchBrandSales(reportFilters), dep);
   const { data: brandSkus }  = useFetch(() => fetchBrandTopSkus(reportFilters), dep);
   const { data: orders, loading: lo } = useFetch(() => fetchOrders(reportFilters, page), [...dep, page]);
+  const kpiRegionRef = useRef(null);
 
   return (
     <>
     <div className="space-y-6 max-w-[1600px]">
-      <PageHeader title="Sales Analysis" subtitle="Order details · all marketplaces" />
+      <PageHeader title="Sales Analysis" subtitle={marketplaceLabel(filters.marketplace)} />
 
-      {/* KPIs */}
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-        <KPICard title="Total Orders"    value={num(summary?.totalOrders)} sub={`Avg ₹${toNum(summary?.avgOrderValue).toFixed(0)} / order`} color="indigo" icon={<OrderIcon />} />
-        <KPICard title="Gross Revenue"   value={currency(summary?.totalRevenue)}  sub="Customer invoice total" color="sky"    icon={<RevIcon />} />
-        <KPICard title="Bank Received"   value={currency(summary?.bankReceived ?? summary?.myShare)} sub="Net settlement to bank"  color="emerald" icon={<ShareIcon />} />
-        <KPICard title="Return Rate"     value={pct(summary?.returnRate)}          sub={`${num(summary?.returnCount)} of ${num(summary?.totalOrders)} orders`} color="rose" icon={<RetIcon />} />
-      </div>
+      {/* KPIs: a skeleton or the error, never zeros, until /summary answers.
+          The region stays mounted so ReportError's Retry can keep focus here. */}
+      <section ref={kpiRegionRef} tabIndex={-1} aria-label="Sales KPIs">
+        {summaryError ? (
+          <ReportError msg={summaryError} status={summaryErrorStatus} onRetry={refetchSummary} focusRef={kpiRegionRef} />
+        ) : (
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-4" aria-busy={summaryLoading || undefined}>
+            {summaryLoading ? (
+              Array.from({ length: 4 }).map((_, i) => <SkeletonKpiCard key={i} />)
+            ) : (
+              <>
+                <KPICard title="Total Orders"    value={num(summary?.totalOrders)} sub={`Avg ₹${toNum(summary?.avgOrderValue).toFixed(0)} / order`} color="indigo" icon={<OrderIcon />} />
+                <KPICard title="Gross Revenue"   value={currency(summary?.totalRevenue)}  sub="Customer invoice total" color="sky"    icon={<RevIcon />} />
+                <KPICard title="Bank Received"   value={currency(summary?.bankReceived ?? summary?.myShare)} sub="Net settlement to bank"  color="emerald" icon={<ShareIcon />} />
+                <KPICard title="Return Rate"     value={pct(summary?.returnRate)}          sub={`${num(summary?.returnCount)} of ${num(summary?.totalOrders)} orders`} color="rose" icon={<RetIcon />} />
+              </>
+            )}
+          </div>
+        )}
+      </section>
 
       {/* Charts */}
       <SalesTrendChart data={trend || []} />

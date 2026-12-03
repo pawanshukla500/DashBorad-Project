@@ -114,7 +114,7 @@ remain in [docs/MYNTRA_HANDOFF.md](docs/MYNTRA_HANDOFF.md).
 
 - **Gross Revenue** — invoice / sale amount  
 - **Bank Received** — net settlement credited (legacy UI may still say “My Share”)  
-- **Fees Paid** — marketplace fee deductions  
+- **Marketplace Fees** — the order-level settlement fees in `SETT_FEE_SQL` (commission, fixed, collection, pick & pack, shipping, reverse shipping, franchise, TCS, TDS, GST on fees); ads, storage, EMI and other non-order deductions are not in it; see Analytics › Profit & Loss  
 - **Unsettled** — orders with no settlement row  
 
 ## Production
