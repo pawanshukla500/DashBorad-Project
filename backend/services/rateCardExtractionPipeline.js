@@ -194,12 +194,23 @@ export async function approveRateCardExtraction(pool, id, { approvedBy, effectiv
   if (run.effective_date_source !== 'documented' && !effectiveDate) {
     throw pipelineError(400, 'EFFECTIVE_DATE_REQUIRED', 'The marketplace did not document the effective date. Supply the verified effective date to approve.');
   }
+  // A run recorded without a reviewable plan (the desktop CLI preview) cannot prove the rates it was
+  // compared with are still the live ones; approving it could overwrite later edits with older rates.
+  if (!run.plan_fingerprint) {
+    throw pipelineError(409, 'NO_REVIEW_FINGERPRINT', 'This run has no reviewable comparison plan. Review it in the desktop app or submit the extraction again through the monitoring pipeline.');
+  }
   const effective = effectiveDate || runDate;
-  const observations = (run.rate_cards || []).map(card => ({ ...card, effectiveDate: effective }));
-  const plan = await withClient(pool, client => compareScrapedRatesWithActive(observations, { marketplace: run.marketplace, sellerAccount: run.seller_account, effectiveDate: effective, dbClient: client }));
-  if (effective === runDate && run.plan_fingerprint && plan.fingerprint !== run.plan_fingerprint) {
+  const planFor = date => withClient(pool, client => compareScrapedRatesWithActive(
+    (run.rate_cards || []).map(card => ({ ...card, effectiveDate: date })),
+    { marketplace: run.marketplace, sellerAccount: run.seller_account, effectiveDate: date, dbClient: client }));
+  // Staleness is judged against the plan the run was reviewed with (its own date), even when the admin
+  // then publishes from a different verified date.
+  const reviewed = await planFor(runDate);
+  if (reviewed.fingerprint !== run.plan_fingerprint) {
     throw pipelineError(409, 'REVIEW_STALE', 'Rates changed since this run was reviewed. Re-run the extraction and review it again.');
   }
+  const observations = (run.rate_cards || []).map(card => ({ ...card, effectiveDate: effective }));
+  const plan = effective === runDate ? reviewed : await planFor(effective);
   await pool.query(
     `UPDATE rate_card_extractions SET effective_date = $2::date, effective_date_source = $3, decision_log = decision_log || $4::jsonb WHERE id = $1`,
     [id, effective, effectiveDate ? 'admin_verified' : run.effective_date_source,
@@ -226,3 +237,16 @@ export async function rejectRateCardExtraction(pool, id, { rejectedBy, reason } 
   return { rejected: true, id };
 }
 
+
+/** Recent extraction runs with their decision trail and change list (the approval queue and audit view). */
+export async function listExtractionRuns(pool, { status, limit } = {}) {
+  const params = [Math.min(Math.max(Number.parseInt(limit, 10) || 50, 1), 200)];
+  let where = '';
+  if (status) { params.push(String(status)); where = 'WHERE status = $2'; }
+  const { rows } = await pool.query(
+    `SELECT id, marketplace, seller_account, extraction_date, status, source, effective_date, effective_date_source,
+            approval_status, approved_by, approved_at, version_id, error_message, parameters_summary, anomalies, decision_log, alerted_at, created_at,
+            dual_comparison->'vsActiveDb'->'diffs' AS changes, (plan_fingerprint IS NOT NULL) AS approvable
+       FROM rate_card_extractions ${where} ORDER BY extraction_date DESC, id DESC LIMIT $1`, params);
+  return rows;
+}

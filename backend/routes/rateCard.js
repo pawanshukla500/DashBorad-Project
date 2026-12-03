@@ -28,7 +28,7 @@ import {
   parseRateNumber
 } from '../services/rateCardDailyValidation.js';
 import { dispatchRateCardAlerts, sendAdminRateCardAlert, sweepExtractionAlerts } from '../services/rateCardAlerts.js';
-import { approveRateCardExtraction, processRateCardExtraction, rejectRateCardExtraction } from '../services/rateCardExtractionPipeline.js';
+import { approveRateCardExtraction, listExtractionRuns, processRateCardExtraction, rejectRateCardExtraction } from '../services/rateCardExtractionPipeline.js';
 import { rollbackPublishedVersion } from '../services/rateCardRollback.js';
 import { reportCacheMiddleware } from '../services/reportCache.js';
 
@@ -1976,14 +1976,7 @@ router.post('/daily-validation/process', async (req, res) => {
 /** GET /api/rate-card/daily-validation/runs — recent runs with their decision trail (audit). */
 router.get('/daily-validation/runs', async (req, res) => {
   try {
-    const params = [Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 50, 1), 200)];
-    let where = '';
-    if (req.query.status) { params.push(String(req.query.status)); where = 'WHERE status = $2'; }
-    const { rows } = await getPool().query(
-      `SELECT id, marketplace, seller_account, extraction_date, status, source, effective_date, effective_date_source,
-              approval_status, approved_by, approved_at, version_id, error_message, parameters_summary, anomalies, decision_log, alerted_at, created_at
-         FROM rate_card_extractions ${where} ORDER BY extraction_date DESC, id DESC LIMIT $1`, params);
-    res.json({ success: true, runs: rows });
+    res.json({ success: true, runs: await listExtractionRuns(getPool(), { status: req.query.status, limit: req.query.limit }) });
   } catch (error) {
     pipelineFailure(res, error, 'daily-validation/runs');
   }

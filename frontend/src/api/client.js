@@ -383,6 +383,13 @@ export const fetchRateCardNotificationStatus = () =>
   api.get('/rate-card/notifications').then(r => r.data);
 export const sendRateCardNotificationTest = () =>
   api.post('/rate-card/notifications/test').then(r => r.data);
+// Fee monitoring: runs awaiting an administrator, and the approve / reject decisions (admin only).
+export const fetchFeeMonitoringRuns = (status, limit) =>
+  api.get('/rate-card/daily-validation/runs', { params: { ...(status ? { status } : {}), ...(limit ? { limit } : {}) } }).then(r => r.data);
+export const approveFeeMonitoringRun = (id, effectiveDate) =>
+  api.post(`/rate-card/daily-validation/${id}/approve`, effectiveDate ? { effectiveDate } : {}).then(r => r.data);
+export const rejectFeeMonitoringRun = (id, reason) =>
+  api.post(`/rate-card/daily-validation/${id}/reject`, { reason }).then(r => r.data);
 export const fetchRateCardConfigStatus = (marketplace = 'flipkart', sellerAccount = 'default', refreshToken) =>
   api.get('/rate-card/config-status', { params: { marketplace, seller_account: sellerAccount, ...(refreshToken ? { _refresh: refreshToken } : {}) } }).then(r => r.data);
 export const fetchMpInvoiceRateAudit = (marketplace = 'myntra', sellerAccount = '') =>
