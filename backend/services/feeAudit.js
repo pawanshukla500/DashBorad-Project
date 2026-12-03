@@ -91,8 +91,10 @@ export function toAuditOrder(row = {}) {
     weight: parseWeightKg(pick(row, 'weightSlab', 'weight_slab', 'weight')),
     fulfilmentType: pick(row, 'fulfilmentType', 'fulfilment_type'),
     zone: String(pick(row, 'shippingZone', 'shipping_zone') || 'national').toLowerCase(),
-    // shortcut: order_type passes through unchanged (COD is not mapped to postpaid);
-    // map it once the pre-merge SELECT DISTINCT order_type check confirms the values.
+    // Flipkart order_type is Prepaid / Postpaid / PartPaid (no COD value is stored);
+    // calculateFees lowercases it, so only 'postpaid' takes the postpaid collection rate.
+    // shortcut: PartPaid is priced at the prepaid rate (as calculateFees always did), map it
+    // once a rate card publishes a separate part-paid collection fee.
     paymentType: pick(row, 'orderType', 'order_type') || 'prepaid',
     qty: num(pick(row, 'qty')),
     invoiceAmount: num(pick(row, 'finalInvoiceAmount', 'final_invoice_amount')),

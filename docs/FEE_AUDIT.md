@@ -102,9 +102,13 @@ category. No user value is interpolated.
   `backend/services/categorySql.js`.
 - Brand is `COALESCE(NULLIF(o.brand, ''), o.brand_name)`. Weight is the upper
   bound of an `a-b` slab in kg (`parseWeightKg()`, 0.5 when unknown).
-- `order_type` is passed through as the payment type. COD is not yet mapped to
-  `postpaid` (a `shortcut:` comment in the code); map it once a read-only
-  `SELECT DISTINCT order_type` per marketplace confirms the values.
+- `order_type` is passed through as the payment type and `calculateFees()`
+  lowercases it, so only `postpaid` takes the postpaid collection rate. A
+  read-only check of production (2026-12-03) found Flipkart stores `Prepaid`,
+  `Postpaid` and `PartPaid` (no COD value), Myntra `PPMP` / `SJIT` and Amazon
+  `standard` / `exchange`. `PartPaid` is priced at the prepaid rate, as
+  `calculateFees()` always did (a `shortcut:` comment in the code); map it once
+  a rate card publishes a separate part-paid collection fee.
 
 ### Price base and quantity
 
