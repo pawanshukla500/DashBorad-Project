@@ -1086,8 +1086,7 @@ router.get('/profit-analysis', async (req, res) => {
         SELECT
           ${MASTER_SKU_SQL} AS "vbExportSku",
           MAX(${CANONICAL_CATEGORY_SQL}) AS category,
-          COALESCE(vsm.weight_slab, sm_all.weight_slab, sm_mp.weight_slab) AS "weightSlab",
-          COALESCE(vsm.cogs, sm_all.cogs, sm_mp.cogs, 0) AS "cogsPerUnit",
+          MAX(COALESCE(vsm.weight_slab, sm_all.weight_slab, sm_mp.weight_slab)) AS "weightSlab",
           COUNT(*)                                              AS orders,
           SUM(COALESCE(o.qty,1))                                AS units,
           COALESCE(SUM(o.final_invoice_amount),0)               AS revenue,
@@ -1104,10 +1103,9 @@ router.get('/profit-analysis', async (req, res) => {
         LEFT JOIN order_returns ret   ON ret.order_item_id = o.order_item_id
         ${COGS_JOINS}
         WHERE 1=1 ${where}${acctWhere}
-        GROUP BY
-          ${MASTER_SKU_SQL},
-          COALESCE(vsm.weight_slab, sm_all.weight_slab, sm_mp.weight_slab),
-          COALESCE(vsm.cogs, sm_all.cogs, sm_mp.cogs, 0)
+        -- One row per VB EXPORT SKU (the table keys rows by it). Grouping by a
+        -- unit COGS or slab split a SKU whose listings differ into duplicate rows.
+        GROUP BY ${MASTER_SKU_SQL}
         ORDER BY revenue DESC
         LIMIT 100
       `, values),
@@ -1205,7 +1203,8 @@ router.get('/profit-analysis', async (req, res) => {
         fkTotalFees: +r.fkTotalFees,
         returns: +r.returns,
         gpPerUnit: +r.units > 0 ? +(row.grossProfit / +r.units).toFixed(2) : 0,
-        cogsPerUnit: +r.cogsPerUnit || (+r.units > 0 ? +(+r.cogs / +r.units).toFixed(2) : 0),
+        // Same COGS as the row total (COGS_TOTAL_SQL), so unit and total never disagree.
+        cogsPerUnit: +r.units > 0 ? +(+r.cogs / +r.units).toFixed(2) : 0,
         marginPct: +r.revenue > 0 ? +((row.grossProfit / +r.revenue) * 100).toFixed(1) : 0,
         hasCogs: +r.cogs > 0,
         listingCount: +r.listingCount || 1,

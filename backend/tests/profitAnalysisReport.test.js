@@ -192,6 +192,27 @@ describe('GET /profit-analysis money', () => {
     for (const sql of netBankQueries) expect(sql).toContain(`SUM(${NET_CASH_SQL})`);
   });
 
+  it('gives one row per VB EXPORT SKU whose unit COGS is its total COGS / units', async () => {
+    const answer = mocks.answer;
+    mocks.answer = async (sql) => {
+      const res = await answer(sql);
+      // Two units of one VB SKU; a stale per-row unit COGS must not be used.
+      if (/AS "vbExportSku"/.test(sql)) res.rows = [{ ...res.rows[0], units: '2', cogsPerUnit: '999' }];
+      return res;
+    };
+    try {
+      const { body } = await report();
+      expect(body.byVbSku).toHaveLength(1);
+      expect(body.byVbSku[0]).toMatchObject({ units: 2, cogs: 300, cogsPerUnit: 150 });
+      const vbSql = mocks.sql.find(sql => /AS "vbExportSku"/.test(sql));
+      expect(vbSql).not.toMatch(/AS "cogsPerUnit"/);
+      const groupBy = vbSql.slice(vbSql.indexOf('GROUP BY') + 'GROUP BY'.length, vbSql.indexOf('ORDER BY'));
+      expect(groupBy).not.toMatch(/cogs|weight_slab/);
+    } finally {
+      mocks.answer = answer;
+    }
+  });
+
   it('resolves COGS with the shared COGS_TOTAL_SQL in every grouping, as order_items_summary does', async () => {
     await report();
     // order_items_summary.net_profit uses the same constants (schemaInitLocking.test.js), so the two cannot drift.
