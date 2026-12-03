@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import DataHealthPanel from '../components/DataHealthPanel';
 import { fetchUploadStatus, fetchUploadHistory, downloadTemplate, uploadDataFile, uploadFkSettlement, pollFkProgress, saveUploadRemark, clearUploadData, fetchSkippedRows, pushSettlementReport, uploadAmazonSettlement, pollAmazonSettlementProgress, uploadMeeshoSettlement, fetchLinkageHealth, downloadMpInvoiceTemplate, uploadMpInvoices, downloadMyntraTemplate, uploadMyntraData, invalidateApiReadCache } from '../api/client';
 import { DATA_TYPE_KEYS_BY_MARKETPLACE } from '../utils/uploadLinks';
+import { formatUploadTime, num } from '../utils/format';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 const DATA_TYPES = [
@@ -79,8 +80,7 @@ const myntraLogType = (sellerAccount, dataType) => {
 };
 
 export default function UploadPage() {
-  const [dbStatus, setDbStatus] = useState(null);
-  const [loading, setLoading]   = useState(true);
+  const [dbStatus, setDbStatus] = useState(null); // null until the first /status answer
   const [linkage, setLinkage]   = useState(null);
 
   // Read ?marketplace= from the URL so deep links like
@@ -104,19 +104,25 @@ export default function UploadPage() {
   const [error, setError]             = useState(null);
   const [historyRefreshToken, setHistoryRefreshToken] = useState(0);
 
+  // Every refresh gets an id, so a slower older answer (or the previous
+  // source's linkage) can never overwrite a newer one when it lands late.
+  const statusRequestRef = useRef(0);
   const refreshStatus = useCallback(async () => {
-    try {
-      const [d, h] = await Promise.all([
-        fetchUploadStatus(),
-        ['flipkart', 'amazon'].includes(marketplace) ? fetchLinkageHealth(marketplace) : Promise.resolve(null),
-      ]);
-      setDbStatus(d);
-      setLinkage(h);
-    } catch {
-      setDbStatus({ configured: false, logs: [], counts: {} });
+    const requestId = ++statusRequestRef.current;
+    const [status, health] = await Promise.allSettled([
+      fetchUploadStatus(),
+      ['flipkart', 'amazon'].includes(marketplace) ? fetchLinkageHealth(marketplace) : Promise.resolve(null),
+    ]);
+    if (requestId !== statusRequestRef.current) return;
+    if (status.status === 'fulfilled') {
+      setDbStatus(status.value);
+    } else {
+      // A failed refresh keeps the last good coverage on screen next to the error.
+      const msg = status.reason?.response?.data?.error || status.reason?.message || 'Request failed';
+      setDbStatus(prev => ({ ...(prev || { logs: [], counts: {}, dataCoverage: {} }), error: msg }));
     }
+    if (health.status === 'fulfilled') setLinkage(health.value);
     setHistoryRefreshToken(token => token + 1);
-    setLoading(false);
   }, [marketplace]);
 
   useEffect(() => { refreshStatus(); }, [refreshStatus]);
@@ -310,6 +316,7 @@ export default function UploadPage() {
     'amazon-fba-returns':    'amazon_fba_returns',
     'amazon-flex-returns':   'amazon_flex_returns',
     'amazon-settlement':     'amazon_settlement',
+    'meesho-settlement':     'meesho_settlements',
   };
   const logTypeKey = MYNTRA_DATA_TYPES.has(dataType)
     ? myntraLogType(sellerAccount, dataType)
@@ -344,15 +351,8 @@ export default function UploadPage() {
           </div>
           <ol className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2">
             {(linkage.checklist || []).map((step, i) => {
-              const done = (dbStatus?.logs || []).some(l =>
-                (l.marketplace || '').toLowerCase() === marketplace &&
-                (l.data_type || '').replace(/-/g, '_') === (step.key || '').replace(/-/g, '_') &&
-                l.status === 'ok'
-              ) || (dbStatus?.logs || []).some(l =>
-                (l.marketplace || '').toLowerCase() === marketplace &&
-                String(l.data_type).includes(step.key.split('-').pop()) &&
-                l.status === 'ok'
-              );
+              const coverageKey = step.key === 'fk-settlement' ? 'fk_settlement_orders' : String(step.key).replace(/-/g, '_');
+              const done = Boolean(dbStatus?.dataCoverage?.[coverageKey]?.lastUploadedAt);
               return (
                 <li key={step.key}
                   className={`rounded-lg border px-3 py-2 text-xs ${done ? 'border-emerald-200 bg-emerald-50' : 'border-slate-150 bg-surface-container-low'}`}>
@@ -514,8 +514,11 @@ export default function UploadPage() {
 
       <DataCoveragePanel
         coverage={dbStatus?.dataCoverage}
+        loading={dbStatus === null}
+        error={dbStatus?.error}
+        configured={dbStatus?.configured}
         marketplace={marketplace}
-        sellerAccount={sellerAccount}
+        account={sellerAccount}
         onRefresh={refreshStatus}
       />
 
@@ -523,7 +526,7 @@ export default function UploadPage() {
 
       {/* Upload status board — filtered to current tab */}
       {dbStatus?.logs?.length > 0 && (
-        <UploadHistory logs={dbStatus.logs} counts={dbStatus.counts} onRemarkSaved={refreshStatus} activeTab={dataType} marketplace={marketplace} sellerAccount={sellerAccount} />
+        <UploadHistory logs={dbStatus.logs} counts={dbStatus.counts} dataCoverage={dbStatus.dataCoverage} onRemarkSaved={refreshStatus} activeTab={dataType} sellerAccount={sellerAccount} />
       )}
 
     </div>
@@ -1335,30 +1338,13 @@ const TYPE_LABEL = {
   myntra_vb_orders:     'Myntra (VB) Sales / Orders',
   myntra_vb_returns:    'Myntra (VB) Returns',
   myntra_vb_invoices:   'Myntra (VB) Invoice / Payment',
+  meesho_settlements:   'Meesho Settlement (Payment)',
+  ajio_invoices:        'AJIO Invoices',
 };
 
-// Live DB table count key for each upload_log data_type (must match /upload/status counts)
-const DB_COUNT_KEY = {
-  orders:               'orders',
-  returns:              'returns',
-  settlements:          'settlements',
-  fk_settlement_orders: 'fk_settlement_orders',
-  fk_settlement:        'fk_settlement_orders',
-  fk_spf_claims:        'fk_spf_claims',
-  fk_storage_recall:    'fk_storage_recall',
-  fk_ads:               'fk_ads',
-  amazon_order_summary: 'amazon_orders',
-  amazon_sale_orders:   'amazon_orders',
-  amazon_fba_returns:   'amazon_fba_returns',
-  amazon_flex_returns:  'amazon_flex_returns',
-  amazon_settlement:    'amazon_settlement_lines',
-  myntra_ej_orders:     'myntra_ej_orders',
-  myntra_ej_returns:    'myntra_ej_returns',
-  myntra_ej_invoices:   'myntra_ej_invoices',
-  myntra_vb_orders:     'myntra_vb_orders',
-  myntra_vb_returns:    'myntra_vb_returns',
-  myntra_vb_invoices:   'myntra_vb_invoices',
-};
+// upload_log types whose table has no coverage source; /upload/status counts
+// them directly. Every other row count comes from dataCoverage.
+const AUX_COUNT_KEYS = new Set(['settlements', 'fk_spf_claims', 'fk_storage_recall', 'fk_ads', 'fk_google_ads']);
 
 // Maps the active dataType tab → which upload_log.data_type values appear in
 // the Status Board + Upload Log for that tab. Keep this in sync with the
@@ -1374,12 +1360,14 @@ const TAB_DATA_TYPES = {
   'amazon-fba-returns':   ['amazon_fba_returns'],
   'amazon-flex-returns':  ['amazon_flex_returns'],
   'amazon-settlement':    ['amazon_settlement'],
+  'meesho-settlement':    ['meesho_settlements'],
+  'mp-invoices':          ['ajio_invoices'],
   'myntra-orders':        [],
   'myntra-returns':       [],
   'myntra-invoices':      [],
 };
 
-function UploadHistory({ logs, counts = {}, onRemarkSaved, activeTab, marketplace, sellerAccount }) {
+function UploadHistory({ logs, counts = {}, dataCoverage = {}, onRemarkSaved, activeTab, sellerAccount }) {
   const [editId, setEditId]     = useState(null);
   const [editText, setEditText] = useState('');
   const [saving, setSaving]     = useState(false);
@@ -1422,7 +1410,9 @@ function UploadHistory({ logs, counts = {}, onRemarkSaved, activeTab, marketplac
     }
   };
 
-  const handleClear = async (type, label) => {
+  // Clears the card's own marketplace: the board also lists other
+  // marketplaces' cards, so the page's selected source must never be used.
+  const handleClear = async (type, label, mpId) => {
     const reason = window.prompt(
       `Why are you clearing "${label}" data?\n\nThe original filename, upload counts, your remark, this reason, and the deletion time will remain in Upload History.`,
       `Replacing ${label} with a corrected file`,
@@ -1432,10 +1422,10 @@ function UploadHistory({ logs, counts = {}, onRemarkSaved, activeTab, marketplac
       alert('A clear reason is required so the deleted upload can be traced later.');
       return;
     }
-    if (!window.confirm(`Clear "${label}" data${marketplace ? ` for ${marketplace}` : ''} from the database?\n\nThe uploaded file record and its remark will be kept in All upload history.`)) return;
-    setClearing(type);
+    if (!window.confirm(`Clear "${label}" data for ${mpId} from the database?\n\nThe uploaded file record and its remark will be kept in All upload history.`)) return;
+    setClearing(`${mpId}_${type}`);
     try {
-      const result = await clearUploadData(type, marketplace, reason.trim());
+      const result = await clearUploadData(type, mpId, reason.trim());
       await onRemarkSaved?.();
       alert(`Data cleared. ${result.retainedUploadLogs?.length || 0} upload record(s) were retained in All upload history.`);
     }
@@ -1459,8 +1449,9 @@ function UploadHistory({ logs, counts = {}, onRemarkSaved, activeTab, marketplac
           const isEditing = editId === log.id;
           const dtStr = new Date(log.uploaded_at).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
           const typeLabel = TYPE_LABEL[log.data_type] || log.data_type;
-          const dbKey = DB_COUNT_KEY[log.data_type];
-          const liveCount = dbKey != null ? Number(counts[dbKey] || 0) : null;
+          const coverage = Object.values(dataCoverage).find(e => e.marketplace === mpId && e.logTypes?.includes(log.data_type));
+          const liveCount = coverage ? coverage.rows
+            : AUX_COUNT_KEYS.has(log.data_type) ? Number(counts[log.data_type] || 0) : null;
           return (
             <div key={log.id} className={`flex items-start gap-4 px-5 py-4 hover:bg-surface-container-low/40 border-l-4 transition-colors ${MP_BORDER[mpId] || 'border-l-slate-300'}`}>
               {/* Left: type + meta */}
@@ -1472,8 +1463,8 @@ function UploadHistory({ logs, counts = {}, onRemarkSaved, activeTab, marketplac
                     {isOk ? '✅ OK' : '❌ Error'}
                   </span>
                   {liveCount != null && (
-                    <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-surface-container text-secondary" title="Live row count in database">
-                      DB: {liveCount.toLocaleString('en-IN')} rows
+                    <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-surface-container text-secondary tabular-nums" title="Live row count in database">
+                      {`DB: ${num(liveCount)} rows`}
                     </span>
                   )}
                 </div>
@@ -1545,12 +1536,14 @@ function UploadHistory({ logs, counts = {}, onRemarkSaved, activeTab, marketplac
                   </div>
                 )}
                 <button
-                  onClick={() => handleClear(log.data_type, typeLabel)}
+                  type="button"
+                  onClick={() => handleClear(log.data_type, typeLabel, mpId)}
                   disabled={!!clearing}
                   title="Clear data — retain file, counts, remark, and audit history"
+                  aria-label={`Clear ${typeLabel} data for ${mpId}`}
                   className="p-1.5 text-outline hover:text-rose-500 hover:bg-rose-50 rounded-lg disabled:opacity-40 transition-colors"
                 >
-                  {clearing === log.data_type ? (
+                  {clearing === `${mpId}_${log.data_type}` ? (
                     <svg className="w-4 h-4 animate-spin text-rose-400" viewBox="0 0 24 24" fill="none">
                       <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
                       <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4l3-3-3-3v4a8 8 0 00-8 8h4z"/>
@@ -1573,50 +1566,56 @@ function UploadHistory({ logs, counts = {}, onRemarkSaved, activeTab, marketplac
 // ── Current business-data coverage ───────────────────────────────────────────
 // Upload time answers "when was the file received?"; this panel answers the
 // operational question "up to which business date is the database updated?".
-function DataCoveragePanel({ coverage = {}, marketplace, sellerAccount, onRefresh }) {
+// Tiles per upload source; each key is a backend COVERAGE_SOURCES key.
+const COVERAGE_TILES = {
+  flipkart: [
+    ['orders', 'Sales / Orders'],
+    ['returns', 'Returns'],
+    ['fk_settlement_orders', 'FK Settlement Report'],
+  ],
+  amazon: [
+    ['amazon_sale_orders', 'Sale Orders'],
+    ['amazon_fba_returns', 'FBA Returns'],
+    ['amazon_flex_returns', 'Flex Returns'],
+    ['amazon_settlement', 'Settlement (Payment)'],
+  ],
+  meesho: [
+    ['meesho_orders', 'Sales / Orders'],
+    ['meesho_returns', 'Returns'],
+    ['meesho_settlement', 'Settlement (Payment)'],
+  ],
+  ajio: [['ajio_invoices', 'AJIO Invoices']],
+};
+
+function coverageTiles(marketplace, account) {
+  if (marketplace !== 'myntra') return COVERAGE_TILES[marketplace] || [];
+  // Myntra EJ and VB are separate ledgers; without an account there is nothing to show.
+  return account ? [
+    [`${account}_orders`, 'Sales / Orders'],
+    [`${account}_returns`, 'Returns'],
+    [`${account}_invoices`, 'Invoice / Payment'],
+  ] : [];
+}
+
+function DataCoveragePanel({ coverage = {}, loading, error, configured, marketplace, account, onRefresh }) {
   const fmtDate = (value) => value && new Date(`${value}T00:00:00`).toLocaleDateString('en-IN', {
     day: '2-digit', month: 'short', year: 'numeric',
   });
-  const account = sellerAccount || '';
-  const items = marketplace === 'amazon'
-    ? [
-        ['amazon_sale_orders', 'Sale Orders'],
-        ['amazon_fba_returns', 'FBA Returns'],
-        ['amazon_flex_returns', 'Flex Returns'],
-        ['amazon_settlement', 'Settlement (Payment)'],
-      ]
-    : marketplace === 'myntra' && account
-      ? [
-          [`${account}_orders`, 'Sales / Orders'],
-          [`${account}_returns`, 'Returns'],
-          [`${account}_invoices`, 'Invoice / Payment'],
-        ]
-      : [
-          ['orders', 'Sales / Orders'],
-          ['returns', 'Returns'],
-          ['fk_settlement_orders', 'FK Settlement Report'],
-        ];
+  const items = coverageTiles(marketplace, account);
+  // Tiles only ever show an answer the server gave; a failed first load shows none.
+  const hasCoverage = Object.keys(coverage).length > 0;
 
-  return (
-    <section className="rounded-xl border border-sky-200 bg-sky-50/60 px-5 py-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-semibold text-sky-900">Current data coverage</h3>
-          <p className="mt-0.5 text-2xs text-sky-700">Business dates currently stored in the database — use this to know data is updated through which date.</p>
-        </div>
-        <button
-          type="button"
-          onClick={onRefresh}
-          className="rounded-lg border border-sky-300 bg-surface px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-100"
-        >
-          ↻ Refresh dates
-        </button>
-      </div>
+  let content = null;
+  if (loading) content = <p className="text-xs text-secondary">Loading coverage…</p>;
+  else if (configured === false) content = <p className="text-xs text-secondary">Database not configured: coverage is unavailable</p>;
+  else if (!items.length) content = <p className="text-xs text-secondary">Coverage is not tracked for this source</p>;
+  else if (hasCoverage) {
+    content = (
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         {items.map(([key, label]) => {
-          const period = coverage[key];
-          const through = fmtDate(period?.periodEnd);
-          const start = fmtDate(period?.periodStart);
+          const entry = coverage[key];
+          const through = fmtDate(entry?.periodEnd);
+          const start = fmtDate(entry?.periodStart);
           return (
             <div key={key} className="rounded-lg border border-sky-100 bg-surface px-3 py-2.5">
               <p className="text-2xs font-semibold uppercase tracking-wide text-secondary">{label}</p>
@@ -1624,10 +1623,38 @@ function DataCoveragePanel({ coverage = {}, marketplace, sellerAccount, onRefres
                 <p className="mt-1 text-sm font-bold text-ink">Updated through {through}</p>
                 <p className="mt-0.5 text-2xs text-secondary">Range: {start || through} → {through}</p>
               </> : <p className="mt-1 text-xs text-outline">No business date has been imported yet</p>}
+              <p className="mt-0.5 text-2xs text-secondary tabular-nums" data-numeric>{`${num(entry?.rows)} rows in database`}</p>
+              <p className="mt-0.5 text-2xs text-secondary">
+                {entry?.lastUploadedAt
+                  ? `Last successful upload ${formatUploadTime(entry.lastUploadedAt)}`
+                  : 'No active successful upload (cleared uploads excluded)'}
+              </p>
             </div>
           );
         })}
       </div>
+    );
+  }
+
+  return (
+    <section className="rounded-xl border border-sky-200 bg-sky-50/60 px-5 py-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold text-sky-900">Current data coverage</h3>
+          <p className="mt-0.5 text-2xs text-sky-700">Business dates, rows and the last successful upload stored in the database for this source.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {error && <p role="alert" className="text-xs text-danger">Could not load data coverage: {error}</p>}
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="rounded-lg border border-sky-300 bg-surface px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-100"
+          >
+            ↻ Refresh dates
+          </button>
+        </div>
+      </div>
+      {content}
     </section>
   );
 }

@@ -1,6 +1,7 @@
 import express from 'express';
 import { getPool, isDbConfigured } from '../db/index.js';
 import { requireRole } from '../utils/authMiddleware.js';
+import { COVERAGE_SOURCES } from './upload.js';
 
 const router = express.Router();
 
@@ -16,6 +17,33 @@ function exception({
   createdAt = null,
 }) {
   return { key, type, severity, title, detail, count: +count || 0, marketplace, route, createdAt };
+}
+
+// Log types whose importer lives on another page, not on Uploads.
+const OTHER_UPLOAD_PAGES = Object.freeze({
+  statement_pdf: '/statement',
+  return_tracking: '/return-tracking',
+  returns_received: '/return-tracking',
+  sku_master: '/profit-analysis',
+  catalog_cogs: '/profit-analysis',
+});
+
+// Opens the page that re-uploads the failed file. SOR rows are mirrored in with
+// marketplace = the portal id, which is its /sor/<portal> route. Otherwise it
+// opens Uploads on the file's source: upload_log stores a missing marketplace as
+// Flipkart (services/uploadLog.js), and Uploads only opens a Myntra source with
+// its account, which Myntra log types carry (myntra_ej_orders). The importer
+// (dataset) comes from COVERAGE_SOURCES; a log type it does not list gets none.
+export function failedUploadRoute({ marketplace, data_type: dataType }) {
+  if (dataType === 'sor_invoice') return `/sor/${encodeURIComponent(String(marketplace || '').toLowerCase())}`;
+  if (Object.hasOwn(OTHER_UPLOAD_PAGES, dataType)) return OTHER_UPLOAD_PAGES[dataType];
+  const mp = String(marketplace || 'flipkart').toLowerCase();
+  const params = new URLSearchParams({ marketplace: mp });
+  const account = /^(myntra_(?:ej|vb))_/.exec(dataType || '')?.[1];
+  if (account) params.set('account', account);
+  const source = Object.values(COVERAGE_SOURCES).find(s => s.marketplace === mp && s.logTypes.includes(dataType));
+  if (source) params.set('dataset', source.dataset);
+  return `/upload?${params}`;
 }
 
 function inputError(message) {
@@ -98,7 +126,7 @@ router.get('/', async (req, res) => {
         title: `Upload failed: ${row.filename || row.data_type}`,
         detail: row.error_msg || 'The file could not be processed.',
         marketplace: row.marketplace,
-        route: '/upload',
+        route: failedUploadRoute(row),
         createdAt: row.uploaded_at,
       })),
       ...unmapped.rows.map(row => exception({

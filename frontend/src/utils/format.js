@@ -56,6 +56,17 @@ export function formatDateShort(value) {
   return new Date(value).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
 }
 
+/** Upload timestamp with its age, e.g. "02 Dec 2026, 10:30 am (3 h ago)". */
+export function formatUploadTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  const minutes = Math.round((Date.now() - date.getTime()) / 60000);
+  const ago = minutes < 60 ? `${Math.max(minutes, 0)} min ago`
+    : minutes < 48 * 60 ? `${Math.round(minutes / 60)} h ago`
+      : `${Math.round(minutes / 1440)} days ago`;
+  return `${date.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} (${ago})`;
+}
+
 export function formatDateFull(value) {
   if (!value) return '—';
   return new Date(value).toLocaleDateString('en-IN', {
