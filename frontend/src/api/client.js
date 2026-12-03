@@ -246,7 +246,7 @@ function p(filters = {}) {
   return params;
 }
 
-// Only these reports read groupBy (/sales-trend, /return-trend, /profit-loss,
+// Only these reports read groupBy (/sales-trend, /return-trend,
 // /profit-analysis, /settlement/trend). Sending it to every report made each
 // Daily/Weekly/Monthly switch miss both caches for reports it cannot change.
 function pWithGroupBy(filters = {}) {
@@ -281,9 +281,6 @@ export const fetchOrderDetail = (orderItemId) => api.get(`/order/${orderItemId}`
 // Save reconciliation report snapshot to SQL
 export const pushSettlementReport = () => api.post('/settlement/push-report').then(r => r.data);
 
-// Full P&L from SQL orders, returns, and settlements
-export const fetchProfitLoss = (f) => api.get('/profit-loss', { params: pWithGroupBy(f) }).then(r => r.data);
-
 // Monthly Statement (PDF upload + SQL save). Uploading only parses the PDF and
 // returns a preview; nothing is written until the preview is committed.
 export const uploadStatement      = (formData) => api.post('/statement/upload', formData, { headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data);
@@ -296,8 +293,6 @@ export const fetchMonthlyStatement = (filters = {})    => api.get('/settlement/m
 export const fetchRecoStatement     = (filters = {})    => api.get('/settlement/reco-statement', { params: p(filters) }).then(r => r.data);
 // Sale Statement: order-date based view — sale, returns, FK fees, bank received, carry forward
 export const fetchSaleStatement     = (filters = {})    => api.get('/settlement/sale-statement', { params: p(filters) }).then(r => r.data);
-// Month P&L: order-month grouped — sale, returns, all fees, bank received, carry forward, pending
-export const fetchMonthPL = (marketplace) => api.get('/settlement/month-pl', { params: marketplace && marketplace !== 'all' ? { marketplace } : {} }).then(r => r.data);
 // Non-order NEFT charge drilldown (storage, ads, google_ads, spf) for a given payment month
 export const fetchNonOrderDetail = (source, month, marketplace) =>
   api.get('/settlement/non-order-detail', { params: { source, month, ...(marketplace ? { marketplace } : {}) } }).then(r => r.data);

@@ -68,6 +68,74 @@ New mutation endpoints must be placed below an appropriate access guard.
 
 Report library at `/marketplace-analysis`: imported files are stored in `mp_analysis_reports` / `mp_analysis_report_rows`, analysed by the pure rules in `backend/services/marketplaceAnalysis.js`, and served by `backend/routes/marketplaceAnalysis.js` (`/api/mp-analysis`). It is isolated from the order-level tables. See [MARKETPLACE_ANALYSIS.md](MARKETPLACE_ANALYSIS.md).
 
+## Profit & Loss
+
+Analytics → **Profit & Loss** (`/profit-analysis`, `frontend/src/pages/ProfitAnalysisPage.jsx`) is the only P&L page and the Analytics landing path. The old P&L Summary route `/profit-loss` redirects to it. The page reads one report, `GET /api/profit-analysis` (`backend/routes/data.js`, report-cached), and every money expression it uses lives once in `backend/services/settlementSql.js`:
+
+| Figure | Definition (settlement alias `s`, orders alias `o`) |
+|---|---|
+| Bank Received | `SUM(s.net_bank)`: the settled amount as each marketplace reports it. Never overwritten. |
+| Refund Debited | `SUM(s.refund_amount)`, shown for reference. |
+| Marketplace Fees | `SUM(SETT_FEE_SQL)`: commission, fixed, collection, pick & pack, shipping, reverse shipping, franchise, TCS, TDS and GST on fees. This is the same total as `/summary`. |
+| Net Bank Receipt | `SUM(NET_CASH_SQL)`, where `NET_CASH_SQL` = `COALESCE(s.net_bank,0) - CASE WHEN o.marketplace = 'myntra' THEN COALESCE(s.refund_amount,0) ELSE 0 END`. Only Myntra refunds are deducted. |
+| Gross Profit | Net Bank Receipt − COGS, where COGS is `SUM(COGS_TOTAL_SQL)`: unit COGS from `COGS_UNIT_SQL` (listing mapping, then master SKU, then catalog COGS, via `COGS_JOINS`) × qty. |
+
+The same definitions apply to every grouping: summary, trend, By Category (master category from `backend/services/categorySql.js`), top listing SKUs, VB EXPORT SKUs, By Account and By Zone. Bank Recv. − Refunds equals Net Bank only for Myntra rows, so the Refunds columns in the tables are for reference and carry the same note as the KPI. `summary` also returns `netMarginPct` (Net Bank / revenue), `fkTotalFees` and `fees.franchiseFee`.
+
+**Charges adjustment.** The report reads `charges_config` as its ninth query. The pure `applyChargesConfig(totals, rows)` returns `summary.chargesAdjustment`:
+
+- A seeded fee row with `enabled = false` and a non-zero amount is hidden, and its amount is added back to net bank.
+- A custom row counts only when `source = 'custom'`, `enabled = true` and `custom_value > 0`. `per_order` is value × orders, `pct_revenue` is value % of revenue, and `fixed_monthly` or a NULL or unknown type is a flat value applied once. That is a known shortcut: a fixed monthly charge is applied once per report whatever the date range or seller account.
+- The result has `applied`, `available`, `hiddenFees`, `hiddenAmount`, `customByType`, `customCount`, `customAmount`, the adjusted `feeTotal`, `netBank`, `netMarginPct`, `grossProfit` and `profitMarginPct`, all rounded to 2 places. Custom-charge labels are never returned, because the report cache cannot vary by role.
+- If the `charges_config` read fails, the report still answers 200 with `{ applied: false, available: false }`, logs a warning, and is not cached (`res.locals.reportCacheSkip`). The page then shows "Charges settings unavailable".
+
+Headline KPIs, tables and the trend always show settlement figures. Adjusted figures appear only in four places: the "Adjusted:" sub-lines on the Fees, Net Bank and Gross Profit KPIs, the amber `role="status"` banner, the profit flow and the fee breakdown. With a single seller account selected, the banner adds that fixed monthly charges are not split per account.
+
+**Page.** The page keeps exactly 6 tabs (`Overview`, `By Category`, `By SKU`, `By Account`, `By Zone`, `COGS & Weight Slabs`) in a labelled `role="tablist"`. The selected tab is the only one in the Tab order and controls the `role="tabpanel"`; ArrowLeft / ArrowRight (wrapping), Home and End move focus and select.
+
+- **KPIs**: two labelled groups.
+  - Settlement KPIs: Gross Revenue, Bank Received, Refund Debited and Net Bank Receipt. Refund Debited shows a return-risk band from `returnRiskBand()` in `frontend/src/utils/returnRisk.js`: Critical ≥ 25 %, High ≥ 15 %, Watch ≥ 8 %. Net Bank Receipt's sub-line says that Flipkart and Amazon refunds are already netted in bank received and Myntra refunds are deducted separately.
+  - Profit KPIs: Marketplace Fees, Total COGS and Gross Profit.
+- **Overview**:
+  - The profit flow shows Refund Debited as an information row and deducts only "− Myntra refunds".
+  - The trend has a Profit / Settlement toggle (`aria-pressed`).
+  - The fee breakdown drops hidden fees and adds custom charges by type.
+  - A link goes to Outstanding Payments for unsettled orders and ageing, built by `outstandingHref()` in `frontend/src/utils/outstandingLinks.js`. Myntra accounts become `channel=myntra&account=<id>`.
+- **Tables**: By Category adds Refunds, Net Bank and Net % columns and a totals row. The listing-SKU and VB SKU tables add Refunds and Net Bank. Every Return % cell (all five tables, and the totals rows of the four that have one) uses `returnRiskBand()`, so one rate gets one band on every tab.
+- **Header**: "Configure Charges" links to `/charges` (admin only), which names the settlement fees whose toggles change the P&L (the labels of `PROFIT_FEE_COMPONENTS`, the frontend mirror of `CHARGE_FEE_KEYS`) next to enabled custom charges; the other seeded settings have no settlement column and change nothing. "Export P&L" builds `buildProfitAnalysisExport()` (`Profit_Analysis_<date>`) with 4 sheets: Summary, Fee Breakdown, Category P&L and Monthly Trend. Viewers see the export button as "Export (analyst+)".
+
+Removed in the same change: `GET /api/profit-loss` and the uncalled `GET /api/settlement/month-pl` (both now 404), `ProfitLossPage.jsx`, `fetchProfitLoss`, `fetchMonthPL` and `buildProfitLossExport`. Unsettled amounts live only in Outstanding Payments. `GET /api/platform/summary`, the push-report snapshot (`reconciliation_reports.net_settlement`) and the `order_items_summary` view (`net_profit = NET_CASH_SQL − COGS_TOTAL_SQL`, with the same `COGS_JOINS`) also take their net bank from `NET_CASH_SQL`, so no SQL subtracts refunds from Flipkart or Amazon bank settlement. Tests: `backend/tests/profitAnalysisReport.test.js` (a mocked pool that evaluates the real SELECT SQL), `frontend/src/__tests__/profitAnalysisPage.test.jsx`, `profitLossMerge.test.js` and `navigation.test.js`.
+
+### Net Bank check (production, read-only, 2026-12-02)
+
+The question was whether `bank_settlement` already includes the refund on refund rows. The check covered `unified_settlements` rows with `refund < 0`:
+
+| marketplace | rows | bank = components + refund | bank = components only |
+|---|---|---|---|
+| flipkart | 69,253 | 69,253 (100%) | 0 |
+| amazon | 16,308 | 607 (component formula differs for Amazon) | 0 |
+| myntra | 62,089 | 33 | 35 |
+
+The totals over those refund rows agree:
+
+- Flipkart: bank = sale + refund − fees, an exact component match. The refund is **included**.
+- Amazon: bank = sale + refund − fees. The refund is **included**.
+- Myntra: bank = sale − fees, with the refund kept separately. The refund is **not included**.
+
+So the old `netBank = bankReceived − refunds` subtracted refunds twice for Flipkart and Amazon and was correct only for Myntra. Gross profit was understated by the same amounts. The owner approved `NET_CASH_SQL` on 2026-12-03.
+
+### Release notes (2026-12, Profit & Loss merge)
+
+- Net Bank Receipt and gross profit rise for Flipkart and Amazon, because their refunds are no longer subtracted twice. Myntra is unchanged. The same applies to `order_items_summary.net_profit` (`GET /api/order-items-summary`) and to `net_settlement` in the next push-report snapshot.
+- Marketplace fees rise by `franchise_fee` and now match `/summary`.
+- `order_items_summary` (`cogs_per_unit`, `cogs_total`, `net_profit`) now resolves COGS like Profit & Loss: the listing's COGS before the master SKU's, and catalog (FSN) COGS when neither is set. Rows whose sources disagree, or that only have catalog COGS, change.
+- Listing-SKU and VB SKU gross profit used bank received without any refund. It now uses Net Bank Receipt, so Myntra SKUs fall by their refunds, and SKU figures now agree with By Category.
+- The charges adjustment used to apply only for admins, because the old P&L Summary read the admin-only `/api/charges`. It also replaced the headline figures. It is now computed on the server and every role sees it, but only as "Adjusted" sub-lines; the headline figures stay settlement figures.
+- The Analytics landing now loads the heavier 9-query report. It is report-cached.
+- The P&L Summary's Unsettled figure and the export's unsettled rows are gone. Use Outstanding Payments, which uses a different definition.
+- The old export's Category and Trend sheets were blank because of a key mismatch. The new sheets are filled.
+- External callers of `GET /api/profit-loss` and `GET /api/settlement/month-pl` now get 404.
+
 ## Frontend Reliability
 
 1. **Build-time correctness gate**: `npm run build` runs `eslint . && vite build`. `frontend/eslint.config.js` errors on undeclared identifiers/components, hook-order violations, missing keys and other definite runtime defects (the 2026-12-01 `colorBgMap is not defined` crash class). Unit and render tests run with `npm test` (Vitest, jsdom per file).

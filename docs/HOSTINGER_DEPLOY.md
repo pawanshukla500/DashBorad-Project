@@ -314,8 +314,8 @@ access to `3001` should not be required.
 - The API keeps a bounded pool with TCP keepalive, retries safe reads after
   transient socket failures, recreates stale pools in the background, and
   returns `503` instead of empty business data while PostgreSQL is unavailable.
-- Read-only report responses (dashboard, sales, P&L, profit analysis,
-  settlement statements, filters) share one server cache
+- Read-only report responses (dashboard, sales, Profit & Loss
+  (`/api/profit-analysis`), settlement statements, filters) share one server cache
   (`backend/services/reportCache.js`). An entry is dropped after every
   successful API write, at the end of background import jobs, and whenever
   PostgreSQL's per-table write counters change (so writes from another

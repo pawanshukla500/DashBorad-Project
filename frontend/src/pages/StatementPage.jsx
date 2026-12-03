@@ -107,8 +107,8 @@ export default function StatementPage() {
       {/* Related tools — previously duplicated as Statement tabs */}
       <div className="flex flex-wrap gap-2 rounded-xl border border-stone-200 bg-surface px-4 py-3 text-xs text-stone-600">
         <span className="font-semibold text-stone-500 mr-1 self-center">Also see:</span>
-        <Link to="/profit-loss" className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 font-semibold hover:border-[#902A4A]/30 hover:text-[#902A4A]">
-          P&amp;L Summary
+        <Link to="/profit-analysis" className="rounded-lg border border-border bg-surface-container-low px-2.5 py-1.5 font-semibold text-secondary transition-colors hover:text-primary">
+          Profit &amp; Loss
         </Link>
         <Link to="/rate-audit" className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 font-semibold hover:border-[#902A4A]/30 hover:text-[#902A4A]">
           Rate Audit (fee leaks)

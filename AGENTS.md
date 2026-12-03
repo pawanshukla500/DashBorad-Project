@@ -235,11 +235,11 @@ Whenever modifying, extending, or debugging data ingestion, orders, returns, set
    - Outstanding calculations strictly adhere to: `Total Orders - Returns - Marketplace Fees - Payment Received = Outstanding`.
 5. **VB EXPORT SKU & Product Category Normalization Architecture**:
    - Master Product Key: `vb_export_sku` (e.g. `EJ1201-16001`) is our primary master product identifier across all marketplace channels.
-   - Master Product Category: Disparate marketplace category taxonomies (e.g. Flipkart's "Women Kurtas", Myntra's "Kurta Sets", Amazon's "Apparel") must NEVER fragment the dashboard or reports. All category breakdowns, filters, and reports across Dashboard, Sales, and Profit Analysis must select, group, and filter by `COALESCE(o.vb_export_category, o.category, 'Uncategorized')`.
+   - Master Product Category: Disparate marketplace category taxonomies (e.g. Flipkart's "Women Kurtas", Myntra's "Kurta Sets", Amazon's "Apparel") must NEVER fragment the dashboard or reports. All category breakdowns, filters, and reports across Dashboard, Sales, and Profit & Loss must select, group, and filter by the master category from `backend/services/categorySql.js`: `MASTER_CATEGORY_SQL` with `MASTER_CATEGORY_JOINS` in grouped queries, `masterCategoryScalarSql(alias)` in scalar queries and filters. It resolves `vb_sku_master.category`, then `sku_master.category`, before falling back to `COALESCE(o.vb_export_category, o.category, 'Uncategorized')`. Never write that raw `COALESCE` in a route (`backend/tests/codeantFollowup.test.js` fails on it in `data.js`).
    - Master Catalog Management in `vb_sku_master`: COGS price and Weight Slabs are configured against the master `vb_export_sku` and cascade automatically to `sku_master` and `orders`.
    - Unmerged Listings Trigger: Any marketplace listing in `orders.sku` lacking a mapping to a `vb_export_sku` automatically triggers an alert banner and appears in the Unmerged Listings review queue with a 1-click merge workflow.
    - Master Catalog Upload Template: Downloadable template format strictly has columns: `Marketplace SKU`, `VB EXPORT SKU's`, `VB Export Product Category`, `Weight Slab (kg)`, `COGS (₹)`, `Marketplace`.
-   - UI Layout & Anti-Clutter Rule: Strictly maintain 6 clean top-level tabs on Profit Analysis (`Overview`, `By Category`, `By SKU`, `By Account`, `By Zone`, `COGS & Weight Slabs`). Do NOT create redundant top-level tabs; use in-tab toggles or sub-tabs instead.
+   - UI Layout & Anti-Clutter Rule: Strictly maintain 6 clean top-level tabs on Analytics → Profit & Loss (`/profit-analysis`, `ProfitAnalysisPage.jsx`: `Overview`, `By Category`, `By SKU`, `By Account`, `By Zone`, `COGS & Weight Slabs`). Do NOT create redundant top-level tabs; use in-tab toggles or sub-tabs instead.
 
 ## Skills Roster (adopted from `msitarzewski/agency-agents`)
 
@@ -493,6 +493,41 @@ bullet here.
   `backend/tests/marketplaceAccountsRoute.test.js` fails if any backend or
   `desktop/` source matches `DELETE FROM marketplace_accounts`. Contract:
   [`MARKETPLACE_DATA_UPLOAD_SPEC.md` §11.5](MARKETPLACE_DATA_UPLOAD_SPEC.md).
+- **Single Profit & Loss home.** Analytics → Profit & Loss (`/profit-analysis`,
+  `frontend/src/pages/ProfitAnalysisPage.jsx`, the Analytics landing path) is
+  the only P&L page, and `GET /api/profit-analysis` the only P&L report.
+  `/profit-loss` redirects there (`<Navigate replace>`); `GET /api/profit-loss`
+  and the uncalled `GET /api/settlement/month-pl` are deleted (404). Every
+  grouping (summary, trend, category, top listing SKUs, VB EXPORT SKUs,
+  account, zone) uses the same money from `backend/services/settlementSql.js`:
+  fees are `SUM(SETT_FEE_SQL)` (10 components, `franchise_fee` included, the
+  same total as `/summary`); Net Bank Receipt is `SUM(NET_CASH_SQL)`, which is
+  `net_bank` less `refund_amount` for Myntra rows only, because only Myntra
+  keeps the refunded principal out of `net_bank` (Flipkart and Amazon
+  `bank_settlement` already nets it: production check and owner approval
+  2026-12-03); gross profit is Net Bank − COGS.
+  `bankReceived` stays the raw settled amount. No route, view or snapshot keeps
+  `bankReceived − refunds` for non-Myntra rows: `/platform/summary`, the
+  push-report `reconciliation_reports.net_settlement` and the
+  `order_items_summary.net_profit` view column use `NET_CASH_SQL` too, and the view takes
+  COGS from the same `COGS_UNIT_SQL` / `COGS_JOINS` (listing, master SKU, then catalog COGS) as
+  every P&L grouping. Admin charges (`charges_config`) are applied
+  server-side by the pure `applyChargesConfig()` into
+  `summary.chargesAdjustment`: hidden seeded fees are added back, enabled custom
+  charges are deducted, and no custom-charge labels are returned (the report
+  cache cannot vary by role). Headline KPIs, tables and trend show settlement
+  figures; adjusted figures appear only as "Adjusted" sub-lines, the amber
+  banner, the profit flow and the fee breakdown. A failed `charges_config`
+  read gives `{ applied: false, available: false }` and is not cached
+  (`res.locals.reportCacheSkip`). Unsettled amounts and ageing live only in
+  Outstanding Payments, linked with `outstandingHref()`
+  (`frontend/src/utils/outstandingLinks.js`); every P&L return rate (the Refund
+  Debited KPI and each table's Return % cell) takes its severity from
+  `returnRiskBand()` (`frontend/src/utils/returnRisk.js`, 8 / 15 / 25 %).
+  `backend/tests/profitAnalysisReport.test.js` pins the Net Bank rule
+  (Flipkart `net_bank` 1000 with refund 200 gives 1000, Myntra gives 800, in
+  every grouping). Design and the production evidence:
+  [`docs/ARCHITECTURE.md` § Profit & Loss](docs/ARCHITECTURE.md#profit--loss).
 
 ## Brand colour & contrast
 
@@ -589,7 +624,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
   4. Merge with `gh pr merge <n> --squash` once all of these hold: every check passes, CodeAnt has reviewed the PR and rates it low risk or every finding is fixed or answered, no human review comment is unanswered, and the branch is mergeable. Stacked PRs merge bottom-up, each after the one below it.
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging is not deploying**: a push to `master` only runs CI. Production (Hostinger) deploys only through a manual `workflow_dispatch` of `.github/workflows/deploy-hostinger.yml`.
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-02 with the single-seller-account-registry PR: 111 files, 1033 tests, of which 2 files / 15 tests are skipped locally (109 files / 1018 tests pass) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 12 files, 129 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-03 with the single-Profit-&-Loss-home PR: 112 files, 1052 tests, of which 2 files / 15 tests are skipped locally (110 files / 1037 tests pass) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 15 files, 170 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 

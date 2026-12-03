@@ -87,12 +87,12 @@ describe('report query shape', () => {
     expect(push.indexOf("client.query('BEGIN')")).toBeLessThan(push.indexOf("client.query('DELETE FROM reconciliation_reports')"));
   });
 
-  it('month-pl matches rate cards once and reports failed sections', () => {
-    const monthPl = data.slice(data.indexOf("router.get('/settlement/month-pl'"), data.indexOf("router.get('/settlement/non-order-detail'"));
-    expect(monthPl).toContain('WITH base AS MATERIALIZED');
-    expect(monthPl).not.toContain('FROM rc_commission rc\n            WHERE LOWER(rc.category) = REGEXP_REPLACE');
-    expect(monthPl).not.toContain('.catch(() => ({ rows: [] }))');
-    expect(monthPl).toContain('res.json({ months, marketplaces, data, warnings })');
+  it('has no third P&L calculation: /settlement/month-pl and /profit-loss are gone', () => {
+    // Profit & Loss lives only in GET /profit-analysis (set 1 of the duplicate merges).
+    expect(data).not.toContain("router.get('/settlement/month-pl'");
+    expect(data).not.toContain("'/settlement/month-pl'");
+    expect(data).not.toContain("router.get('/profit-loss'");
+    expect(source('../frontend/src/api/client.js')).not.toMatch(/fetchMonthPL|fetchProfitLoss/);
   });
 
   it('splits Myntra VB / EJ cash by seller_account', () => {
@@ -283,11 +283,7 @@ describe('third pass: search index, month-pl totals, fee-leaks netting, Myntra r
     expect(initDb).toContain('await ensureSearchTrigramIndexes(pool);');
   });
 
-  it('month-pl reads per-order fees from order_settlement_totals with its own paid-row rules', () => {
-    const monthPl = data.slice(data.indexOf("router.get('/settlement/month-pl'"), data.indexOf("router.get('/settlement/non-order-detail'"));
-    expect(monthPl).toContain('settled_reverse_shipping AS reverse_shipping');
-    expect(monthPl).toContain('settled_protection_fund  AS protection_fund');
-    expect(monthPl).not.toContain('FROM unified_settlements fk\n        GROUP BY fk.order_item_id');
+  it('order_settlement_totals keeps the paid-row reverse shipping and SPF columns', () => {
     const totals = source('services/orderSettlementTotals.js');
     expect(totals).toContain('ELSE 0 END) AS settled_reverse_shipping');
     expect(totals).toContain("['settled_protection_fund', 'NUMERIC(14,2) NOT NULL DEFAULT 0']");

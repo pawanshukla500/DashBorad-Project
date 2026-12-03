@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest';
+import { ADMIN_WORKSPACE, ROUTE_FILTERS, WORKSPACES, workspaceForPath } from '../navigation';
+
+// Sidebar contract for the "one home per report" merges. Later merges extend
+// this file with their own workspace and redirect expectations.
+const ALL_WORKSPACES = [...WORKSPACES, ADMIN_WORKSPACE];
+
+describe('Analytics: Profit & Loss is the only P&L home', () => {
+  const analytics = WORKSPACES.find(workspace => workspace.key === 'profitability');
+
+  it('lands on /profit-analysis, labelled Profit & Loss', () => {
+    expect(analytics.path).toBe('/profit-analysis');
+    expect(analytics.paths[0]).toBe('/profit-analysis');
+    expect(analytics.tabs[0]).toEqual({ path: '/profit-analysis', label: 'Profit & Loss' });
+    expect(workspaceForPath('/profit-analysis').key).toBe('profitability');
+  });
+
+  it('has no /profit-loss tab, workspace path, old label or filter contract', () => {
+    for (const workspace of ALL_WORKSPACES) {
+      expect(workspace.paths).not.toContain('/profit-loss');
+      expect(workspace.tabs.map(tab => tab.path)).not.toContain('/profit-loss');
+      expect(workspace.tabs.map(tab => tab.label)).not.toContain('P&L Summary');
+      expect(workspace.tabs.map(tab => tab.label)).not.toContain('SKU Profitability');
+    }
+    expect(ROUTE_FILTERS).not.toHaveProperty('/profit-loss');
+    expect(ROUTE_FILTERS['/profit-analysis']).toEqual({ marketplace: true, dates: true, groupBy: false, advanced: true });
+  });
+});

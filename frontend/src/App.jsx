@@ -17,7 +17,6 @@ const Dashboard = lazy(() => import('./pages/Dashboard'));
 const SalesPage = lazy(() => import('./pages/SalesPage'));
 const ReturnsPage = lazy(() => import('./pages/ReturnsPage'));
 const ReturnTrackingPage = lazy(() => import('./pages/ReturnTrackingPage'));
-const ProfitLossPage = lazy(() => import('./pages/ProfitLossPage'));
 const ProfitAnalysisPage = lazy(() => import('./pages/ProfitAnalysisPage'));
 const MarketplaceAnalysisPage = lazy(() => import('./pages/MarketplaceAnalysisPage'));
 const CashFlowPage = lazy(() => import('./pages/CashFlowPage'));
@@ -195,7 +194,8 @@ function AppRoutes({ user }) {
         path="/return-tracking"
         element={hasRole(user.role, OPS_ROLES) ? <ReturnTrackingPage /> : <Navigate to="/returns" replace />}
       />
-      <Route path="/profit-loss" element={<ProfitLossPage />} />
+      {/* P&L Summary merged into Profit & Loss (/profit-analysis). */}
+      <Route path="/profit-loss" element={<Navigate to="/profit-analysis" replace />} />
       <Route path="/profit-analysis" element={<ProfitAnalysisPage />} />
       <Route path="/marketplace-analysis" element={<MarketplaceAnalysisPage />} />
       <Route path="/cash-flow" element={<CashFlowPage />} />

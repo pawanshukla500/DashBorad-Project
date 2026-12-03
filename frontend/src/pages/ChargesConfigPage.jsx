@@ -1,6 +1,10 @@
 import { useState, useCallback } from 'react';
 import useFetch from '../hooks/useFetch';
 import { fetchCharges, updateCharge, addCustomCharge, deleteCustomCharge } from '../api/client';
+import { PROFIT_FEE_COMPONENTS } from '../utils/exportXlsx';
+
+// The settlement fees applyChargesConfig() can hide (backend CHARGE_FEE_KEYS); other seeded keys have no settlement column.
+const P_AND_L_FEE_LABELS = PROFIT_FEE_COMPONENTS.map(component => component.label).join(', ');
 
 const CATEGORY_META = {
   marketplace_fee: { label: 'Marketplace Fees',    color: 'indigo' },
@@ -37,7 +41,10 @@ export default function ChargesConfigPage() {
       <div>
         <h1 className="font-display text-headline-lg font-semibold text-ink">Charges Configuration</h1>
         <p className="text-sm text-outline mt-0.5">
-          Control which fees and deductions appear in your P&L and Statement analysis. Toggle off charges you want to exclude from calculations.
+          Control which fees and deductions adjust Analytics › Profit &amp; Loss. Toggle off charges you want to exclude from calculations.
+        </p>
+        <p className="text-xs text-outline mt-1">
+          Only enabled custom charges and these settlement fees change the P&amp;L: {P_AND_L_FEE_LABELS}. Other settings have no settlement column, so toggling them changes nothing there.
         </p>
       </div>
 

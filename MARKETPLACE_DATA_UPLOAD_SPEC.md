@@ -653,9 +653,9 @@ Any order row where `orders.vb_export_sku` is NULL or `orders.sku` does not have
 - Inline modal with auto-suggested VB EXPORT SKU based on prefix/suffix stripping to merge the listing SKU into the master catalog in 1 click.
 
 ### 10.5 UI Layout & Anti-Clutter Invariant
-Profit Analysis strictly maintains 6 top-level tabs:
-1. `Overview`: P&L trend, profit waterfall, marketplace fee pie chart, and fee summary.
-2. `By Category`: Breakdown grouped by consolidated VB Export Category.
+Analytics → Profit & Loss (`/profit-analysis`, the only P&L page; `/profit-loss` redirects to it) strictly maintains 6 top-level tabs:
+1. `Overview`: profit flow (Net Bank Receipt deducts only Myntra refunds), trend with an in-tab Profit / Settlement toggle, marketplace fee breakdown (hidden fees dropped, custom charges added), and a link to Outstanding Payments for unsettled orders and ageing.
+2. `By Category`: Breakdown grouped by the master category (`backend/services/categorySql.js`), with Refunds, Net Bank, Net %, a return-risk Return % and a totals row; Gross Profit = Net Bank Receipt (`NET_CASH_SQL`) − COGS, as in every other grouping.
 3. `By SKU`: Master product profitability with in-tab toggle between `⭐ Master SKU (VB EXPORT)` and `Marketplace Listing SKU`.
 4. `By Account`: Brand and seller account comparison (e.g. Myntra VB vs Myntra EJ).
 5. `By Zone`: Shipping zone profitability.
@@ -671,6 +671,11 @@ master mapping:
 - `sku`, `vb_export_sku`, `canonical_category`, `cogs_per_unit`, `cogs_total`
 - `orders_status`, `return_type`, `return_reason`, `return_date`
 - `net_bank`, `commission`, `fixed_fee`, `shipping_fee`, `net_profit`
+- `net_profit` is the Profit & Loss gross profit: `NET_CASH_SQL` (net bank,
+  less `refund_amount` for Myntra rows only) − COGS × qty. `cogs_per_unit`,
+  `cogs_total` and `net_profit` use the same `COGS_UNIT_SQL` / `COGS_JOINS`
+  (`backend/services/settlementSql.js`: listing mapping, then master SKU, then
+  catalog COGS) as Profit & Loss.
 - Queryable via `GET /api/order-items-summary` with filtering by marketplace,
   date range, category, seller account, and order_id.
 

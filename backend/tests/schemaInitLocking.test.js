@@ -18,6 +18,7 @@ import {
   replaceViewIfChanged,
 } from '../db/initDb.js';
 import { ensureOrderSettlementTotals } from '../services/orderSettlementTotals.js';
+import { COGS_JOINS, COGS_TOTAL_SQL, COGS_UNIT_SQL, NET_CASH_SQL } from '../services/settlementSql.js';
 
 const normalize = sql => String(sql).replace(/\s+/g, ' ').trim();
 
@@ -393,6 +394,11 @@ describe('initDb session, advisory lock and timeouts', () => {
     const replacement = texts.filter(text => text.startsWith('DROP VIEW IF EXISTS order_items_summary'));
     expect(replacement).toHaveLength(1);
     expect(replacement[0]).toMatch(/^DROP VIEW IF EXISTS order_items_summary; CREATE OR REPLACE VIEW order_items_summary AS SELECT o\.order_id/);
+    // net_profit is Profit & Loss gross profit: Net Bank Receipt (refunds deducted for Myntra only) - COGS,
+    // with COGS resolved exactly as Profit & Loss does (catalog COGS included).
+    expect(replacement[0]).toContain(normalize(`${NET_CASH_SQL} - ${COGS_TOTAL_SQL} AS net_profit`));
+    expect(replacement[0]).toContain(normalize(`${COGS_UNIT_SQL} AS cogs_per_unit, ${COGS_TOTAL_SQL} AS cogs_total`));
+    expect(replacement[0]).toContain(normalize(COGS_JOINS));
   });
 
   it('polls for a lock another backend holds, never blocking inside a statement, before any DDL', async () => {
