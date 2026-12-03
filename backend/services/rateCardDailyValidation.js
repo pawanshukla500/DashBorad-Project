@@ -225,10 +225,14 @@ export function compareWithPreviousExtraction(currentCards, previousExtractionRe
 
   const currMap = buildSlabMap(currentCards);
   const prevMap = buildSlabMap(prevCards);
-  // A run limited to some categories/brands (scopedRun) only owns those categories.
+  // A run limited to some categories/brands (scopedRun) only owns those: other categories are out of
+  // scope, and so are other brands' commissions inside an extracted category.
   if (options.scopedRun) {
     const ownCategories = new Set(currentCards.map(c => String(c.category || c.vertical || '').trim().toLowerCase()));
-    for (const [key, item] of prevMap) if (!ownCategories.has(item.category)) prevMap.delete(key);
+    const ownBrands = new Set(currentCards.map(c => `${String(c.category || c.vertical || '').trim().toLowerCase()}|${String(c.brand || c.brand_name || 'General').trim().toLowerCase()}`));
+    for (const [key, item] of prevMap) {
+      if (!ownCategories.has(item.category) || (item.type === 'commission' && !ownBrands.has(`${item.category}|${item.brand}`))) prevMap.delete(key);
+    }
   }
 
   const newParameters = [];

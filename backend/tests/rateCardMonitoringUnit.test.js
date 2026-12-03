@@ -55,6 +55,17 @@ describe('partial extraction vs real removal', () => {
     expect(report.vsPreviousExtraction.missingParameters).toEqual([]);
   });
 
+  it('a brand-limited run does not treat other brands\' commissions in the same category as removed', () => {
+    const youthnic = card('kurta', { brand: 'Youthnic' });
+    const sangria = card('kurta', { brand: 'Sangria', fixedFees: [], reverseShipping: [], collectionFees: [], pickPackFees: [] });
+    const previous = previousRun([youthnic, sangria, card('saree'), card('lehenga')]);
+    const scoped = compileDailyValidationReport({ currentCards: [youthnic], previousExtractionRecord: previous, options: { currentDate: '2026-11-04', scopedRun: true, effectiveDate: '2026-11-01' } });
+    expect(scoped.vsPreviousExtraction.missingParameters).toEqual([]);
+    expect(scoped.partialExtraction.suspected).toBe(false);
+    const unscoped = compileDailyValidationReport({ currentCards: [youthnic], previousExtractionRecord: previous, options: { currentDate: '2026-11-04', effectiveDate: '2026-11-01' } });
+    expect(unscoped.vsPreviousExtraction.missingParameters.length).toBeGreaterThan(0);
+  });
+
   it('a few vanished slabs are a flagged removal, not an incomplete run', () => {
     const trimmed = card('kurta', { commissions: [{ price_min: 0, price_max: 500, rate: 0.12 }] });
     const report = compileDailyValidationReport({ currentCards: [trimmed, card('saree'), card('lehenga')], previousExtractionRecord: previousRun(full), options: { currentDate: '2026-11-04', effectiveDate: '2026-11-01' } });
