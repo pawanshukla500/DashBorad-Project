@@ -404,7 +404,9 @@ bullet here.
   `bankReceived` stays the raw settled amount. No route, view or snapshot keeps
   `bankReceived − refunds` for non-Myntra rows: `/platform/summary`, the
   push-report `reconciliation_reports.net_settlement` and the
-  `order_items_summary.net_profit` view column use `NET_CASH_SQL` too. Admin charges (`charges_config`) are applied
+  `order_items_summary.net_profit` view column use `NET_CASH_SQL` too, and the view takes
+  COGS from the same `COGS_UNIT_SQL` / `COGS_JOINS` (listing, master SKU, then catalog COGS) as
+  every P&L grouping. Admin charges (`charges_config`) are applied
   server-side by the pure `applyChargesConfig()` into
   `summary.chargesAdjustment`: hidden seeded fees are added back, enabled custom
   charges are deducted, and no custom-charge labels are returned (the report
@@ -414,7 +416,8 @@ bullet here.
   read gives `{ applied: false, available: false }` and is not cached
   (`res.locals.reportCacheSkip`). Unsettled amounts and ageing live only in
   Outstanding Payments, linked with `outstandingHref()`
-  (`frontend/src/utils/outstandingLinks.js`); return-rate severity comes from
+  (`frontend/src/utils/outstandingLinks.js`); every P&L return rate (the Refund
+  Debited KPI and each table's Return % cell) takes its severity from
   `returnRiskBand()` (`frontend/src/utils/returnRisk.js`, 8 / 15 / 25 %).
   `backend/tests/profitAnalysisReport.test.js` pins the Net Bank rule
   (Flipkart `net_bank` 1000 with refund 200 gives 1000, Myntra gives 800, in
@@ -489,7 +492,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
   4. Merge with `gh pr merge <n> --squash` once all of these hold: every check passes, CodeAnt has reviewed the PR and rates it low risk or every finding is fixed or answered, no human review comment is unanswered, and the branch is mergeable. Stacked PRs merge bottom-up, each after the one below it.
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging is not deploying**: a push to `master` only runs CI. Production (Hostinger) deploys only through a manual `workflow_dispatch` of `.github/workflows/deploy-hostinger.yml`.
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-03 with the single-Profit-&-Loss-home PR: 112 files, 1049 tests, of which 2 files / 15 tests are skipped locally (110 files / 1034 tests pass) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 15 files, 167 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-03 with the single-Profit-&-Loss-home PR: 112 files, 1051 tests, of which 2 files / 15 tests are skipped locally (110 files / 1036 tests pass) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 15 files, 170 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 

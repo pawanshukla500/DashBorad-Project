@@ -1,4 +1,5 @@
-// Return-rate severity bands shared by every page that colours a return rate.
+// Return-rate severity bands for Profit & Loss (ProfitAnalysisPage): the Refund
+// Debited KPI and every Return % cell use these, so one rate gets one band.
 // Classes keep text at >= 4.5:1 contrast on their own background.
 const BANDS = {
   critical: { level: 'critical', label: 'Critical', className: 'bg-rose-700 text-white' },

@@ -16,7 +16,7 @@ vi.mock('../db/index.js', async (importOriginal) => ({
 }));
 
 const { default: dataRouter, PUSH_REPORT_SQL } = await import('../routes/data.js');
-const { NET_CASH_SQL, applyChargesConfig } = await import('../services/settlementSql.js');
+const { CHARGE_FEE_KEYS, COGS_JOINS, COGS_TOTAL_SQL, NET_CASH_SQL, applyChargesConfig } = await import('../services/settlementSql.js');
 const { invalidateReportCache } = await import('../services/reportCache.js');
 
 const MONEY_ALIASES = [
@@ -192,6 +192,17 @@ describe('GET /profit-analysis money', () => {
     for (const sql of netBankQueries) expect(sql).toContain(`SUM(${NET_CASH_SQL})`);
   });
 
+  it('resolves COGS with the shared COGS_TOTAL_SQL in every grouping, as order_items_summary does', async () => {
+    await report();
+    // order_items_summary.net_profit uses the same constants (schemaInitLocking.test.js), so the two cannot drift.
+    const cogsQueries = mocks.sql.filter(sql => /AS "?(?:totalCogs|cogs)"?[\s,]/.test(sql));
+    expect(cogsQueries).toHaveLength(7);
+    for (const sql of cogsQueries) {
+      expect(sql).toContain(`SUM(${COGS_TOTAL_SQL})`);
+      expect(sql).toContain(COGS_JOINS);
+    }
+  });
+
   it('reports net margin as net bank over revenue', async () => {
     const { body } = await report();
     expect(body.summary.netMarginPct).toBe(66.67);
@@ -278,6 +289,17 @@ describe('applyChargesConfig', () => {
   it('ignores seeded keys without a settlement column', () => {
     const result = applyChargesConfig(totals, [seeded('fk_ads', false), seeded('no_cost_emi', false)]);
     expect(result).toMatchObject({ applied: false, hiddenFees: [], hiddenAmount: 0 });
+  });
+
+  it('hides exactly the fees the Charges page lists as changing the P&L (PROFIT_FEE_COMPONENTS)', () => {
+    const source = fs.readFileSync(new URL('../../frontend/src/utils/exportXlsx.js', import.meta.url), 'utf8');
+    const components = [...source.matchAll(/chargeKey: '(\w+)',\s*feeKey: '(\w+)'/g)].map(([, chargeKey, feeKey]) => ({ chargeKey, feeKey }));
+    expect(components).toHaveLength(10);
+    // Both directions: a key added on only one side fails here.
+    expect(Object.fromEntries(components.map(({ chargeKey, feeKey }) => [chargeKey, feeKey]))).toEqual(CHARGE_FEE_KEYS);
+    const fees = Object.fromEntries(components.map(({ feeKey }) => [feeKey, 1]));
+    const result = applyChargesConfig({ ...totals, fees }, components.map(({ chargeKey }) => seeded(chargeKey, false)));
+    expect(result.hiddenFees.map(fee => fee.key)).toEqual(components.map(({ chargeKey }) => chargeKey));
   });
 
   it('ignores negative, zero and null custom values and disabled custom rows', () => {

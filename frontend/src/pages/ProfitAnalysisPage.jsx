@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, useId } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, Legend,
@@ -27,6 +27,7 @@ import {
 import { buildProfitAnalysisExport, CUSTOM_CHARGE_TYPE_LABELS, PROFIT_FEE_COMPONENTS } from '../utils/exportXlsx';
 import { returnRiskBand } from '../utils/returnRisk';
 import { outstandingHref } from '../utils/outstandingLinks';
+import { CHART_PALETTE } from '../components/charts/chartTheme';
 
 // ── Formatters ──────────────────────────────────────────────────────────────────
 const fmtK = (v) => currencyCompact(v, '—');
@@ -128,21 +129,22 @@ function ProfitFlow({ s, adjustment }) {
     <div className="space-y-2">
       {rows.map(it => (
         <div key={it.label} className="flex items-center gap-3">
-          <div className="w-40 shrink-0 text-right">
+          {/* Narrower columns below sm and the % on its own line keep the flow inside a 375px viewport. */}
+          <div className="w-28 sm:w-40 shrink-0 text-right">
             <p className={`text-xs ${it.total ? 'font-semibold text-ink' : 'text-secondary'}`}>{it.label}</p>
             {it.info && <p className="text-2xs text-outline">{it.info}</p>}
           </div>
-          <div className="flex-1 relative h-6 bg-surface-container rounded overflow-hidden">
+          <div className="flex-1 min-w-0 relative h-6 bg-surface-container rounded overflow-hidden">
             <div
               className={`h-full ${it.color} rounded transition-[width] ${it.info ? 'opacity-50' : ''}`}
               style={{ width: `${max > 0 ? (Math.abs(it.value) / max) * 100 : 0}%` }}
             />
           </div>
-          <div className="w-32 text-xs font-semibold text-right shrink-0 tabular-nums">
+          <div className="w-24 sm:w-32 text-xs font-semibold text-right shrink-0 tabular-nums">
             <span className={it.info ? 'text-outline' : it.value < 0 ? 'text-rose-700' : 'text-ink'}>
               {it.value < 0 ? '−' : ''}₹{fmt(Math.abs(it.value), 0)}
             </span>
-            <span className="text-outline ml-1">({revenue > 0 ? Math.abs((it.value / revenue) * 100).toFixed(1) : '0.0'}%)</span>
+            <span className="block text-outline sm:inline sm:ml-1">({revenue > 0 ? Math.abs((it.value / revenue) * 100).toFixed(1) : '0.0'}%)</span>
           </div>
         </div>
       ))}
@@ -171,12 +173,16 @@ function ChartTooltip({ active, payload, label }) {
 }
 
 // ── Tab pill ────────────────────────────────────────────────────────────────────
-function Tab({ label, active, onClick, badge }) {
+// Roving focus: only the selected tab is in the Tab order; arrows move between tabs.
+function Tab({ id, panelId, label, active, onClick, badge }) {
   return (
     <button
       type="button"
       role="tab"
+      id={id}
       aria-selected={active}
+      aria-controls={active ? panelId : undefined}
+      tabIndex={active ? 0 : -1}
       onClick={onClick}
       className={`relative px-4 py-2 rounded-lg text-sm font-medium transition flex items-center gap-2 whitespace-nowrap ${
         active ? 'bg-primary text-white shadow-sm' : 'text-secondary hover:text-ink hover:bg-surface-container'
@@ -270,8 +276,6 @@ function TrendChart({ data }) {
 }
 
 // ── Fee breakdown: settlement components minus hidden ones, plus custom charges ───
-const FEE_COLORS = ['#902A4A','#f43f5e','#f59e0b','#10b981','#8b5cf6','#0ea5e9','#ec4899','#14b8a6','#f97316','#64748b'];
-
 function FeeBreakdown({ fees, adjustment, isAdmin }) {
   const hidden = new Set((adjustment?.hiddenFees || []).map(fee => fee.key));
   const items = [
@@ -307,7 +311,7 @@ function FeeBreakdown({ fees, adjustment, isAdmin }) {
           <div aria-hidden="true" className="shrink-0">
             <PieChart width={140} height={140}>
               <Pie data={items} dataKey="value" nameKey="name" cx={65} cy={65} innerRadius={38} outerRadius={62} paddingAngle={2} strokeWidth={0}>
-                {items.map((item, i) => <Cell key={item.key} fill={FEE_COLORS[i % FEE_COLORS.length]} />)}
+                {items.map((item, i) => <Cell key={item.key} fill={CHART_PALETTE[i % CHART_PALETTE.length]} />)}
               </Pie>
               <Tooltip formatter={(v) => `₹${fmt(v, 0)}`} />
             </PieChart>
@@ -315,7 +319,7 @@ function FeeBreakdown({ fees, adjustment, isAdmin }) {
           <ul className="w-full flex-1 space-y-1.5">
             {items.map((item, i) => (
               <li key={item.key} className="flex items-center gap-2 text-2xs">
-                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: FEE_COLORS[i % FEE_COLORS.length] }} aria-hidden="true" />
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: CHART_PALETTE[i % CHART_PALETTE.length] }} aria-hidden="true" />
                 <span className="truncate text-secondary">{item.name}</span>
                 {item.isCustom && <span className="shrink-0 rounded bg-emerald-100 px-1 font-medium text-emerald-700">custom</span>}
                 <span className="ml-auto font-semibold text-ink tabular-nums">₹{fmt(item.value, 0)}</span>
@@ -823,9 +827,7 @@ function VbSkuTable({ data = [], onEditSku }) {
                     </div>
                   </Td>
                   <GpCell value={r.grossProfit} />
-                  <Td right color={+r.returnRate > 20 ? 'text-rose-600 font-bold' : 'text-secondary'}>
-                    {pct(r.returnRate)}
-                  </Td>
+                  <ReturnRateCell value={r.returnRate} />
                   <MarginCell value={r.marginPct} />
                   <Td right>
                     <button
@@ -854,7 +856,7 @@ function VbSkuTable({ data = [], onEditSku }) {
               <Td right bold>₹{fmt(tot.netBank, 0)}</Td>
               <Td right bold color="text-orange-600">₹{fmt(tot.cogs, 0)}</Td>
               <GpCell value={tot.grossProfit} />
-              <Td right bold color={totReturnRate > 20 ? 'text-rose-600' : 'text-secondary'}>{pct(totReturnRate)}</Td>
+              {tot.orders > 0 ? <ReturnRateCell value={totReturnRate} /> : <Td right bold>—</Td>}
               <MarginCell value={totMargin} />
               <Td right>—</Td>
             </tr>
@@ -1423,6 +1425,7 @@ export default function ProfitAnalysisPage() {
   const [cogsSubTab,    setCogsSubTab]    = useState('vb_catalog'); // 'vb_catalog' | 'listings' | 'unmerged'
   const [sellerAccount, setSellerAccount] = useState('all');
   const [editingVbSku,  setEditingVbSku]  = useState(null);
+  const tabIdPrefix = useId();
 
   const reportFilters = useMemo(
     () => ({ ...filters, _refresh: refreshKey || undefined }),
@@ -1460,6 +1463,23 @@ export default function ProfitAnalysisPage() {
     { key: 'zone',       label: 'By Zone' },
     { key: 'cogsconfig', label: 'COGS & Weight Slabs', badge: unmergedCount > 0 ? unmergedCount : undefined },
   ];
+  const tabId = key => `${tabIdPrefix}-${key}`;
+  const panelId = `${tabIdPrefix}-panel`;
+
+  // WAI-ARIA tabs keyboard pattern: arrows wrap, Home / End jump; selection follows focus.
+  function handleTabKeyDown(event) {
+    const index = tabs.findIndex(t => t.key === tab);
+    const next = {
+      ArrowRight: (index + 1) % tabs.length,
+      ArrowLeft: (index - 1 + tabs.length) % tabs.length,
+      Home: 0,
+      End: tabs.length - 1,
+    }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    setTab(tabs[next].key);
+    document.getElementById(tabId(tabs[next].key))?.focus();
+  }
 
   return (
     <div className="space-y-6">
@@ -1615,13 +1635,26 @@ export default function ProfitAnalysisPage() {
 
       {/* Main Container with Tabs */}
       <div className="bg-surface rounded-xl border border-border shadow-sm">
-        <div className="flex items-center gap-1 px-4 pt-4 pb-0 border-b border-border overflow-x-auto" role="tablist" aria-label="Profit & Loss views">
+        <div
+          className="flex items-center gap-1 px-4 pt-4 pb-0 border-b border-border overflow-x-auto"
+          role="tablist"
+          aria-label="Profit & Loss views"
+          onKeyDown={handleTabKeyDown}
+        >
           {tabs.map(t => (
-            <Tab key={t.key} label={t.label} active={tab === t.key} onClick={() => setTab(t.key)} badge={t.badge} />
+            <Tab
+              key={t.key}
+              id={tabId(t.key)}
+              panelId={panelId}
+              label={t.label}
+              active={tab === t.key}
+              onClick={() => setTab(t.key)}
+              badge={t.badge}
+            />
           ))}
         </div>
 
-        <div className="p-6">
+        <div className="p-6" role="tabpanel" id={panelId} aria-labelledby={tabId(tab)} tabIndex={0}>
           {loading && !data ? (
             <div className="flex items-center justify-center py-16">
               <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin" />
@@ -1901,7 +1934,7 @@ function SkuTable({ data }) {
                 <Td right color="text-secondary">₹{fmt(r.refunds, 0)}</Td>
                 <Td right bold>₹{fmt(r.netBank, 0)}</Td>
                 <Td right color="text-orange-600">{r.hasCogs ? `₹${fmt(r.cogsPerUnit, 0)}` : <span className="text-outline">—</span>}</Td>
-                <Td right color={+r.returnRate > 20 ? 'text-rose-600' : 'text-secondary'}>{pct(r.returnRate)}</Td>
+                <ReturnRateCell value={r.returnRate} />
                 <GpCell value={r.grossProfit} />
               </tr>
             ))}
@@ -1949,7 +1982,7 @@ function AccountTable({ data }) {
                 <Td bold>{r.sellerAccount}</Td>
                 <Td right>{fmt(r.orders)}</Td>
                 <Td right>{fmt(r.returns)}</Td>
-                <Td right color={+r.returnRate > 20 ? 'text-rose-600' : 'text-secondary'}>{pct(r.returnRate)}</Td>
+                <ReturnRateCell value={r.returnRate} />
                 <Td right>₹{fmt(r.revenue, 0)}</Td>
                 <Td right>₹{fmt(r.bankReceived, 0)}</Td>
                 <Td right color="text-amber-700">₹{fmt(r.fkTotalFees, 0)}</Td>
@@ -1966,7 +1999,7 @@ function AccountTable({ data }) {
               <Td bold>Total</Td>
               <Td right bold>{fmt(tot.orders)}</Td>
               <Td right bold>{fmt(tot.returns)}</Td>
-              <Td right bold>{tot.orders > 0 ? pct((tot.returns/tot.orders)*100) : '—'}</Td>
+              {tot.orders > 0 ? <ReturnRateCell value={(tot.returns / tot.orders) * 100} /> : <Td right bold>—</Td>}
               <Td right bold>₹{fmt(tot.revenue, 0)}</Td>
               <Td right bold>₹{fmt(tot.bankReceived, 0)}</Td>
               <Td right bold color="text-amber-700">₹{fmt(tot.fkTotalFees, 0)}</Td>
@@ -2019,7 +2052,7 @@ function ZoneTable({ data }) {
                 <Td bold>{r.shippingZone}</Td>
                 <Td right>{fmt(r.orders)}</Td>
                 <Td right>{fmt(r.returns)}</Td>
-                <Td right color={+r.returnRate > 20 ? 'text-rose-600' : 'text-secondary'}>{pct(r.returnRate)}</Td>
+                <ReturnRateCell value={r.returnRate} />
                 <Td right>₹{fmt(r.revenue, 0)}</Td>
                 <Td right>₹{fmt(r.bankReceived, 0)}</Td>
                 <Td right color="text-amber-700">₹{fmt(r.fkTotalFees, 0)}</Td>
@@ -2035,7 +2068,7 @@ function ZoneTable({ data }) {
             <Td>Total</Td>
             <Td right>{fmt(tot.orders)}</Td>
             <Td right>{fmt(tot.returns)}</Td>
-            <Td right>{pct(tot.orders > 0 ? (tot.returns/tot.orders)*100 : 0)}</Td>
+            {tot.orders > 0 ? <ReturnRateCell value={(tot.returns / tot.orders) * 100} /> : <Td right>—</Td>}
             <Td right>₹{fmt(tot.revenue, 0)}</Td>
             <Td right>₹{fmt(tot.bankReceived, 0)}</Td>
             <Td right color="text-amber-700">₹{fmt(tot.fkTotalFees, 0)}</Td>

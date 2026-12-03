@@ -12,7 +12,7 @@ import { amazonReportingRollupUnifiedSelect, ensureAmazonSettlementReportingRoll
 import { myntraInvoicesUnifiedSelect } from '../services/myntraSettlementReportingRollups.js';
 import { meeshoSettlementUnifiedSelect } from '../services/meeshoSettlementReportingRollups.js';
 import { ensureOrderSettlementTotals } from '../services/orderSettlementTotals.js';
-import { NET_CASH_SQL } from '../services/settlementSql.js';
+import { COGS_JOINS, COGS_TOTAL_SQL, COGS_UNIT_SQL, NET_CASH_SQL } from '../services/settlementSql.js';
 import { AMAZON_SALE_ORDER_SHIPMENTS_DDL } from '../services/amazonSaleOrderShipments.js';
 import { MYNTRA_SYNTHESIZED_RETURN_REASONS } from '../services/myntraSettlementReportingRollups.js';
 import { featureUnavailable, setFeatureReadiness } from '../services/featureReadiness.js';
@@ -3985,8 +3985,9 @@ SELECT
   o.vb_export_sku,
   o.vb_export_category,
   COALESCE(vsm.category, sm_all.category, sm_mp.category, NULLIF(o.vb_export_category, ''), NULLIF(o.category, ''), 'Uncategorized') AS canonical_category,
-  COALESCE(vsm.cogs, sm_all.cogs, sm_mp.cogs, 0) AS cogs_per_unit,
-  COALESCE(vsm.cogs, sm_all.cogs, sm_mp.cogs, 0) * COALESCE(o.qty, 1) AS cogs_total,
+  -- Same COGS resolution as Profit & Loss (COGS_UNIT_SQL + COGS_JOINS).
+  ${COGS_UNIT_SQL} AS cogs_per_unit,
+  ${COGS_TOTAL_SQL} AS cogs_total,
   -- Master tables store the slab as NUMERIC, orders as TEXT. Mixing them in
   -- one COALESCE is a type error that made this CREATE fail on every boot.
   COALESCE(vsm.weight_slab::text, sm_all.weight_slab::text, sm_mp.weight_slab::text, NULLIF(o.weight_slab, '')) AS weight_slab,
@@ -4017,15 +4018,12 @@ SELECT
   -- Same definition as Profit & Loss gross profit: Net Bank Receipt
   -- (NET_CASH_SQL: refunds deducted for Myntra only) - COGS. Bank received is
   -- already net of marketplace fees, so fees are not subtracted again.
-  ${NET_CASH_SQL} - COALESCE(vsm.cogs, sm_all.cogs, sm_mp.cogs, 0) * COALESCE(o.qty, 1) AS net_profit,
+  ${NET_CASH_SQL} - ${COGS_TOTAL_SQL} AS net_profit,
   o.uploaded_at
 FROM orders o
 LEFT JOIN order_returns ret ON ret.order_item_id = o.order_item_id
 LEFT JOIN order_settlement_totals s ON s.order_item_id = o.order_item_id
-LEFT JOIN sku_master sm_mp ON sm_mp.listing_sku = o.sku AND sm_mp.marketplace = o.marketplace
-LEFT JOIN sku_master sm_all ON sm_all.listing_sku = o.sku AND sm_all.marketplace = 'all'
-LEFT JOIN vb_sku_master vsm ON vsm.vb_export_sku = COALESCE(sm_mp.master_sku, sm_all.master_sku, o.vb_export_sku)
-`;
+${COGS_JOINS}`;
   // DROP first: CREATE OR REPLACE cannot change a column's type (weight_slab
   // once did). Both statements go in one query, i.e. one transaction, so the
   // view never disappears for readers and a failed CREATE keeps the old one.

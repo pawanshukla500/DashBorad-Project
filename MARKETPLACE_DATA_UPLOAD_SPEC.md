@@ -672,7 +672,10 @@ master mapping:
 - `orders_status`, `return_type`, `return_reason`, `return_date`
 - `net_bank`, `commission`, `fixed_fee`, `shipping_fee`, `net_profit`
 - `net_profit` is the Profit & Loss gross profit: `NET_CASH_SQL` (net bank,
-  less `refund_amount` for Myntra rows only) − COGS × qty.
+  less `refund_amount` for Myntra rows only) − COGS × qty. `cogs_per_unit`,
+  `cogs_total` and `net_profit` use the same `COGS_UNIT_SQL` / `COGS_JOINS`
+  (`backend/services/settlementSql.js`: listing mapping, then master SKU, then
+  catalog COGS) as Profit & Loss.
 - Queryable via `GET /api/order-items-summary` with filtering by marketplace,
   date range, category, seller account, and order_id.
 

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const spies = vi.hoisted(() => ({ fetchProfitAnalysis: vi.fn() }));
+const spies = vi.hoisted(() => ({ fetchProfitAnalysis: vi.fn(), fetchCharges: vi.fn() }));
 const session = vi.hoisted(() => ({ role: 'admin', filters: {} }));
 
 vi.mock('../api/client', () => new Proxy({}, {
@@ -35,6 +35,8 @@ vi.mock('recharts', async () => {
 });
 
 const { default: ProfitAnalysisPage } = await import('../pages/ProfitAnalysisPage');
+const { default: ChargesConfigPage } = await import('../pages/ChargesConfigPage');
+const { PROFIT_FEE_COMPONENTS } = await import('../utils/exportXlsx');
 
 const ADJUSTMENT = {
   applied: true, available: true,
@@ -61,8 +63,14 @@ const report = (chargesAdjustment = { applied: false, available: true }) => ({
     returnRate: 20, marginPct: 40, gpPerUnit: 600, cogsPerUnit: 300, hasCogs: true, listingCount: 1, listingSkus: ['EJ1201-16001-M'],
   }],
   bySkuTop: [],
-  byAccount: [{ sellerAccount: 'default' }],
-  byZone: [],
+  byAccount: [{
+    sellerAccount: 'default', orders: 100, returns: 20, returnRate: 20, revenue: 150000, bankReceived: 100000,
+    fkTotalFees: 23500, cogs: 30000, grossProfit: 60000,
+  }],
+  byZone: [{
+    shippingZone: 'Local', orders: 100, returns: 20, returnRate: 20, revenue: 150000, bankReceived: 100000,
+    fkTotalFees: 23500, cogs: 30000, grossProfit: 60000,
+  }],
   unmergedSummary: { unmergedSkuCount: 0 },
 });
 
@@ -75,6 +83,7 @@ beforeEach(() => {
   session.role = 'admin';
   session.filters = {};
   spies.fetchProfitAnalysis.mockResolvedValue(report());
+  spies.fetchCharges.mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -91,6 +100,34 @@ describe('Profit & Loss page layout', () => {
       'Overview', 'By Category', 'By SKU', 'By Account', 'By Zone', 'COGS & Weight Slabs',
     ]);
     expect(screen.getByRole('heading', { name: 'Profit & Loss' })).toBeTruthy();
+  });
+
+  it('links the selected tab to its panel and moves between tabs with arrows, Home and End', async () => {
+    renderPage();
+    await settlementKpis();
+    const tablist = screen.getByRole('tablist', { name: 'Profit & Loss views' });
+    const tab = name => within(tablist).getByRole('tab', { name });
+    const expectSelected = name => {
+      const tabs = within(tablist).getAllByRole('tab');
+      expect(tabs.filter(t => t.getAttribute('aria-selected') === 'true')).toEqual([tab(name)]);
+      expect(tabs.filter(t => t.tabIndex === 0)).toEqual([tab(name)]);
+      expect(document.activeElement).toBe(tab(name));
+      const panel = screen.getByRole('tabpanel', { name });
+      expect(panel.getAttribute('aria-labelledby')).toBe(tab(name).id);
+      expect(tab(name).getAttribute('aria-controls')).toBe(panel.id);
+    };
+
+    tab('Overview').focus();
+    fireEvent.keyDown(tab('Overview'), { key: 'ArrowRight' });
+    expectSelected('By Category');
+    fireEvent.keyDown(document.activeElement, { key: 'End' });
+    expectSelected('COGS & Weight Slabs');
+    fireEvent.keyDown(document.activeElement, { key: 'ArrowRight' });
+    expectSelected('Overview');
+    fireEvent.keyDown(document.activeElement, { key: 'ArrowLeft' });
+    expectSelected('COGS & Weight Slabs');
+    fireEvent.keyDown(document.activeElement, { key: 'Home' });
+    expectSelected('Overview');
   });
 
   it('shows four settlement and three profit KPIs, with Net Bank Receipt and Refund Debited', async () => {
@@ -263,6 +300,32 @@ describe('Tables', () => {
     const netPct = within(total).getByText('60.0%');
     expect(netPct.className).toContain('text-emerald-700');
     expect(within(total).getByText('₹60,000').className).toContain('text-emerald-700');
+  });
+});
+
+describe('Return risk', () => {
+  it('gives the same return rate the same risk band on every P&L tab', async () => {
+    renderPage();
+    await settlementKpis();
+    const band = (tabName, rowText) => {
+      fireEvent.click(screen.getByRole('tab', { name: tabName }));
+      const cell = within(screen.getByText(rowText).closest('tr')).getByText('20.0%');
+      return [cell.getAttribute('title'), cell.className];
+    };
+    const category = band('By Category', 'Kurtas');
+    expect(category).toEqual(['High', expect.stringContaining('bg-orange-100 text-orange-800')]);
+    expect(band('By SKU', 'EJ1201-16001')).toEqual(category);
+    expect(band('By Account', 'default')).toEqual(category);
+    expect(band('By Zone', 'Local')).toEqual(category);
+  });
+});
+
+describe('Charges page', () => {
+  it('names the settlement fees that change the P&L', async () => {
+    render(<MemoryRouter useTransitions={false}><ChargesConfigPage /></MemoryRouter>);
+    const note = await screen.findByText(/^Only enabled custom charges and these settlement fees change the P&L/);
+    for (const { label } of PROFIT_FEE_COMPONENTS) expect(note.textContent).toContain(label);
+    expect(note.textContent).toContain('Other settings have no settlement column');
   });
 });
 

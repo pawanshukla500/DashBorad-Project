@@ -5,7 +5,9 @@ import { attachRcFees } from '../services/orderFeeService.js';
 // first threw a ReferenceError (HTTP 500) whenever settled orders existed and
 // the second always reported null expected fees.
 import { calculateFees, getRateCard } from '../services/rateCard.js';
-import { NET_CASH_SQL, SETT_CTE as SHARED_SETT_CTE, SETT_FEE_SQL, applyChargesConfig } from '../services/settlementSql.js';
+import {
+  COGS_JOINS, COGS_TOTAL_SQL, COGS_UNIT_SQL, NET_CASH_SQL, SETT_CTE as SHARED_SETT_CTE, SETT_FEE_SQL, applyChargesConfig,
+} from '../services/settlementSql.js';
 import { ORDER_SETTLEMENT_TOTALS_TABLE } from '../services/orderSettlementTotals.js';
 import { forEachDbBatch } from '../utils/dbBatch.js';
 import { optionalQueryText, pagination, positiveInt } from '../utils/requestParams.js';
@@ -175,16 +177,7 @@ const LIST_MAX_PAGE_SIZE = 10_000;
 
 const SETT_CTE = SHARED_SETT_CTE;
 
-const COGS_UNIT_SQL = `COALESCE(sm_mp.cogs, sm_all.cogs, vsm.cogs, cc_mp.cogs, cc_all.cogs, 0)`;
-const COGS_TOTAL_SQL = `(${COGS_UNIT_SQL} * COALESCE(o.qty,1))`;
 const MASTER_SKU_SQL = `COALESCE(sm_mp.master_sku, sm_all.master_sku, o.vb_export_sku, o.sku)`;
-const COGS_JOINS = `
-        LEFT JOIN sku_master sm_mp  ON sm_mp.listing_sku = o.sku AND sm_mp.marketplace = o.marketplace
-        LEFT JOIN sku_master sm_all ON sm_all.listing_sku = o.sku AND sm_all.marketplace = 'all'
-        LEFT JOIN vb_sku_master vsm ON vsm.vb_export_sku = COALESCE(sm_mp.master_sku, sm_all.master_sku, o.vb_export_sku)
-        LEFT JOIN catalog_cogs cc_mp  ON cc_mp.catalog_id = o.fsn AND cc_mp.marketplace = o.marketplace
-        LEFT JOIN catalog_cogs cc_all ON cc_all.catalog_id = o.fsn AND cc_all.marketplace = 'all'
-`;
 const CANONICAL_CATEGORY_SQL = MASTER_CATEGORY_SQL;
 // The joins CANONICAL_CATEGORY_SQL reads (each matches at most one row).
 const CATEGORY_JOINS = MASTER_CATEGORY_JOINS;
