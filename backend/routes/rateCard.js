@@ -1981,7 +1981,8 @@ router.get('/daily-validation/runs', async (req, res) => {
     if (req.query.status) { params.push(String(req.query.status)); where = 'WHERE status = $2'; }
     const { rows } = await getPool().query(
       `SELECT id, marketplace, seller_account, extraction_date, status, source, effective_date, effective_date_source,
-              approval_status, approved_by, approved_at, version_id, error_message, parameters_summary, anomalies, decision_log, alerted_at, created_at
+              approval_status, approved_by, approved_at, version_id, error_message, parameters_summary, anomalies, decision_log, alerted_at, created_at,
+              dual_comparison->'vsActiveDb'->'diffs' AS changes
          FROM rate_card_extractions ${where} ORDER BY extraction_date DESC, id DESC LIMIT $1`, params);
     res.json({ success: true, runs: rows });
   } catch (error) {

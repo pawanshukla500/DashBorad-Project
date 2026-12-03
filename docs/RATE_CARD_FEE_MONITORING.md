@@ -61,6 +61,8 @@ answers 409 instead of reporting success.
 
 ## Approval and audit
 
+Admins decide in Rate Cards → "Fee changes awaiting approval" (`frontend/src/components/FeeMonitoringApprovalPanel.jsx`): it lists runs in `anomalies_detected` with the anomaly reasons and each fee's old/new value, requires a verified effective date when the marketplace did not document one, and calls approve / reject.
+
 | Route (admin only) | Purpose |
 |---|---|
 | `POST /api/rate-card/daily-validation/process` | Run the whole chain for one extraction. |
@@ -119,8 +121,6 @@ drift guard; `desktop/tests/test_daily_validation.js` covers the desktop copy.
 
 ## Known limits
 
-- There is no approval screen yet: approval is the API above and the desktop job
-  review. A dedicated admin UI for `daily-validation/runs` is future work.
 - The desktop CLI worker (`worker.js`) is a preview path that reads the published
   database; the real extraction is the Electron job flow.
 - WhatsApp needs a provider webhook; without one the channel logs `skipped`.

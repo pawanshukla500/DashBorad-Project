@@ -136,6 +136,9 @@ describe.skipIf(!url)('Fee monitoring pipeline on real PostgreSQL', () => {
     const queued = (await alerts()).filter(a => a.event_type === 'rate_anomaly_detected');
     expect(queued).toHaveLength(1);
     expect((await runRow(pendingId)).alerted_at).not.toBeNull();
+    // The approval queue (GET /daily-validation/runs) reads the change list with this expression.
+    const listed = await q("SELECT dual_comparison->'vsActiveDb'->'diffs' AS changes FROM rate_card_extractions WHERE id = $1", [pendingId]);
+    expect(listed.rows[0].changes.find(c => c.type === 'reverse_shipping')).toMatchObject({ category: 'kurta', difference: expect.stringContaining('+₹29') });
   });
 
   it('5 Nov: the same unresolved change is flagged again but the admin is not alerted twice', async () => {

@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { RATE_CARD_MARKETPLACES, rateCardSelectionFromParams, withRateCardSelection } from '../utils/rateCardLinks';
 import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/PageHeader';
+import FeeMonitoringApprovalPanel from '../components/FeeMonitoringApprovalPanel';
 import Modal, { ConfirmDialog } from '../components/Modal';
 import {
   fetchRateCardConfig, fetchRateCardCategoryList, saveRateCardPeriod, closeRateCardPeriod,
@@ -3389,6 +3390,8 @@ export default function RateCardConfigPage() {
       {marketplace === 'flipkart' && (
         <FlipkartAutomationPanel onSyncComplete={handleCoverageDirty} />
       )}
+
+      {isAdmin && <FeeMonitoringApprovalPanel />}
 
       <RateCardVersionPanel
         marketplace={marketplace}
