@@ -30,7 +30,9 @@ export default function FeeMonitoringApprovalPanel({ onApproved }) {
 
   useEffect(() => { void refresh(); }, [refresh]);
 
+  // One decision at a time for the whole queue: a second click must not race the first.
   async function decide(run, action) {
+    if (busyId !== null) return;
     setBusyId(run.id);
     setMessage('');
     try {
@@ -105,6 +107,9 @@ export default function FeeMonitoringApprovalPanel({ onApproved }) {
                 </table>
               </div>
             )}
+            {run.approvable === false && (
+              <p className="text-xs text-amber-800">This run was recorded without a reviewable comparison (desktop CLI preview). Review it in the desktop app or submit the extraction again; it can only be rejected here.</p>
+            )}
             <div className="flex flex-wrap items-end gap-3">
               {needsDate(run) && (
                 <label className="text-xs text-secondary flex flex-col gap-1">
@@ -114,11 +119,11 @@ export default function FeeMonitoringApprovalPanel({ onApproved }) {
                 </label>
               )}
               <button type="button" onClick={() => decide(run, 'approve')}
-                disabled={busyId === run.id || (needsDate(run) && !dateValid(run))}
+                disabled={busyId !== null || run.approvable === false || (needsDate(run) && !dateValid(run))}
                 className="px-3 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold hover:bg-indigo-dark transition-colors disabled:opacity-50">
                 Approve and apply
               </button>
-              <button type="button" onClick={() => decide(run, 'reject')} disabled={busyId === run.id}
+              <button type="button" onClick={() => decide(run, 'reject')} disabled={busyId !== null}
                 className="px-3 py-2 rounded-lg border border-border text-xs font-semibold text-ink hover:bg-surface-container transition-colors disabled:opacity-50">
                 Reject
               </button>

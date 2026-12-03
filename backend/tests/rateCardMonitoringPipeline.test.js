@@ -283,4 +283,20 @@ describe.skipIf(!url)('Fee monitoring pipeline on real PostgreSQL', () => {
     expect(await sweepExtractionAlerts(pool)).toEqual([]);
     expect((await alerts()).filter(a => a.event_type === 'extraction_failed').length).toBeGreaterThanOrEqual(2);
   });
+  it('refuses to approve a run with no reviewable plan, or when live rates changed since review (even with an admin-chosen date)', async () => {
+    const odd = buildCards();
+    odd.find(card => card.category === 'kurta').reverseShipping[0].local_fee = 90;
+    const cliRun = await q(`INSERT INTO rate_card_extractions (marketplace, seller_account, extraction_date, status, source, rate_cards)
+      VALUES ('flipkart','default','2026-12-04','anomalies_detected','desktop_worker_cli',$1::jsonb) RETURNING id`, [JSON.stringify(odd)]);
+    await expect(approveRateCardExtraction(pool, cliRun.rows[0].id, { approvedBy: 'admin@test', effectiveDate: '2026-12-01' })).rejects.toMatchObject({ code: 'NO_REVIEW_FINGERPRINT' });
+    expect((await listExtractionRuns(pool, { status: 'anomalies_detected' })).find(r => String(r.id) === String(cliRun.rows[0].id)).approvable).toBe(false);
+    await q("UPDATE rate_card_extractions SET status = 'rejected' WHERE id = $1", [cliRun.rows[0].id]);
+
+    const pending = await run(odd, '2026-12-05');
+    expect(pending.outcome).toBe('pending_approval');
+    expect((await listExtractionRuns(pool, { status: 'anomalies_detected' })).find(r => String(r.id) === String(pending.extractionId)).approvable).toBe(true);
+    await q("UPDATE rc_reverse_shipping SET local_fee = 20 WHERE category = 'kurta' AND start_date = '2026-11-08'"); // an admin edit after review
+    await expect(approveRateCardExtraction(pool, pending.extractionId, { approvedBy: 'admin@test', effectiveDate: '2026-12-01' })).rejects.toMatchObject({ code: 'REVIEW_STALE' });
+    expect(await activeReverse('2026-12-10')).toEqual([expect.objectContaining({ local_fee: 20 })]); // nothing overwritten
+  });
 });

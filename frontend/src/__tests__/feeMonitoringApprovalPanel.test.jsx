@@ -77,6 +77,29 @@ describe('Fee changes awaiting approval', () => {
     expect(api.fetchFeeMonitoringRuns).toHaveBeenCalledWith('anomalies_detected', 200);
   });
 
+  it('locks the whole queue while one decision is in flight, so a second click cannot race it', async () => {
+    let finish;
+    api.approveFeeMonitoringRun.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    api.fetchFeeMonitoringRuns.mockResolvedValue({ runs: [run({ id: 1, effective_date_source: 'documented' }), run({ id: 2, effective_date_source: 'documented' })] });
+    render(<FeeMonitoringApprovalPanel />);
+    const approves = await screen.findAllByRole('button', { name: 'Approve and apply' });
+    fireEvent.click(approves[0]);
+    await waitFor(() => expect(api.approveFeeMonitoringRun).toHaveBeenCalledTimes(1));
+    for (const button of [...screen.getAllByRole('button', { name: 'Approve and apply' }), ...screen.getAllByRole('button', { name: 'Reject' })]) expect(button.disabled).toBe(true);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reject' })[0]);
+    expect(api.rejectFeeMonitoringRun).not.toHaveBeenCalled();
+    finish({ result: {} });
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Reject' })[0].disabled).toBe(false));
+  });
+
+  it('cannot approve a run recorded without a reviewable comparison, only reject it', async () => {
+    api.fetchFeeMonitoringRuns.mockResolvedValue({ runs: [run({ effective_date_source: 'documented', approvable: false })] });
+    render(<FeeMonitoringApprovalPanel />);
+    expect((await screen.findByRole('button', { name: 'Approve and apply' })).disabled).toBe(true);
+    expect(screen.getByText(/without a reviewable comparison/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Reject' }).disabled).toBe(false);
+  });
+
   it('says so when nothing is waiting', async () => {
     api.fetchFeeMonitoringRuns.mockResolvedValue({ runs: [] });
     render(<FeeMonitoringApprovalPanel />);
