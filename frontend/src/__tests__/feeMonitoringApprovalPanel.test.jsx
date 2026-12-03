@@ -66,6 +66,13 @@ describe('Fee changes awaiting approval', () => {
     expect(await screen.findByText(/newer extraction exists/)).toBeTruthy();
   });
 
+  it('asks for the largest page and warns when the queue is truncated', async () => {
+    api.fetchFeeMonitoringRuns.mockResolvedValue({ runs: Array.from({ length: 200 }, (_, i) => run({ id: i + 1 })) });
+    render(<FeeMonitoringApprovalPanel />);
+    expect(await screen.findByText(/Showing the newest 200 runs/)).toBeTruthy();
+    expect(api.fetchFeeMonitoringRuns).toHaveBeenCalledWith('anomalies_detected', 200);
+  });
+
   it('says so when nothing is waiting', async () => {
     api.fetchFeeMonitoringRuns.mockResolvedValue({ runs: [] });
     render(<FeeMonitoringApprovalPanel />);

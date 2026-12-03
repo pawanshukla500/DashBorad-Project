@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { approveFeeMonitoringRun, fetchFeeMonitoringRuns, rejectFeeMonitoringRun } from '../api/client';
 
 const fmt = value => (value === null || value === undefined || value === '' ? '—' : String(value));
+const QUEUE_LIMIT = 200; // the server's maximum page
 const errorText = error => error?.response?.data?.error || error?.message || 'Request failed';
 
 /**
@@ -18,7 +19,7 @@ export default function FeeMonitoringApprovalPanel() {
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchFeeMonitoringRuns('anomalies_detected');
+      const data = await fetchFeeMonitoringRuns('anomalies_detected', QUEUE_LIMIT);
       setRuns(Array.isArray(data?.runs) ? data.runs : []);
     } catch (error) {
       setMessage(errorText(error));
@@ -64,6 +65,7 @@ export default function FeeMonitoringApprovalPanel() {
         </button>
       </div>
       {message && <p role="status" className="px-5 py-2 text-xs text-secondary bg-surface-container-low/70">{message}</p>}
+      {runs.length >= QUEUE_LIMIT && <p role="status" className="px-5 py-2 text-xs text-amber-800">Showing the newest {QUEUE_LIMIT} runs; decide these, then refresh to see older ones.</p>}
       {!loading && runs.length === 0 && <p className="px-5 py-4 text-xs text-secondary">No fee changes are waiting for a decision.</p>}
       <ul className="divide-y divide-border">
         {runs.map(run => (

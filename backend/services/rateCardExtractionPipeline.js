@@ -226,3 +226,16 @@ export async function rejectRateCardExtraction(pool, id, { rejectedBy, reason } 
   return { rejected: true, id };
 }
 
+
+/** Recent extraction runs with their decision trail and change list (the approval queue and audit view). */
+export async function listExtractionRuns(pool, { status, limit } = {}) {
+  const params = [Math.min(Math.max(Number.parseInt(limit, 10) || 50, 1), 200)];
+  let where = '';
+  if (status) { params.push(String(status)); where = 'WHERE status = $2'; }
+  const { rows } = await pool.query(
+    `SELECT id, marketplace, seller_account, extraction_date, status, source, effective_date, effective_date_source,
+            approval_status, approved_by, approved_at, version_id, error_message, parameters_summary, anomalies, decision_log, alerted_at, created_at,
+            dual_comparison->'vsActiveDb'->'diffs' AS changes
+       FROM rate_card_extractions ${where} ORDER BY extraction_date DESC, id DESC LIMIT $1`, params);
+  return rows;
+}
