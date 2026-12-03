@@ -1087,9 +1087,9 @@ function ResultPanel({ result, dataType, marketplace, sellerAccount, onReset, on
         </div>
       )}
       {dataType === 'amazon-settlement' && (
-        <a href="/amazon-reconciliation" className="rounded-lg bg-amber-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-amber-700">
+        <Link to="/payments?mp=amazon" className="rounded-lg bg-amber-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-amber-800">
           Review Amazon payment parameters
-        </a>
+        </Link>
       )}
       <button onClick={onReset}
         className="text-sm text-primary hover:text-primary font-semibold underline">

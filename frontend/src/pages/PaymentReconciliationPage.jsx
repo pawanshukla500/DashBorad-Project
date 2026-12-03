@@ -1,25 +1,28 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/PageHeader';
 import ExportButton from '../components/ExportButton';
 import UploadLink from '../components/UploadLink';
 import { useAnimatedDisplayValue } from '../hooks/useAnimatedDisplayValue';
 import useFetch from '../hooks/useFetch';
+import useResettingPage from '../hooks/useResettingPage';
 import {
+  fetchAllMpInvoices,
+  fetchMarketplaceAccounts,
   fetchMpConfig,
   fetchMpInvoices,
-  fetchRateCardConfigStatus,
   fetchMpLedger,
   fetchMpLedgerSummary,
   fetchSkuSettlementBenchmark,
   sendSkuSettlementBenchmarkNotification,
 } from '../api/client';
-import { AmazonReconciliationPanel } from './AmazonReconciliationPage';
-import { FlipkartFeeAudit } from './RateAuditPage';
+import { AmazonReconciliationPanel } from './AmazonReconciliationPanel';
+import { FeeAuditPanel } from './FeeAuditPanel';
 import { MyntraReconciliationPanel } from './MyntraReconciliationPanel';
 import { MeeshoReconciliationPanel } from './MeeshoReconciliationPanel';
 import { rateCardConfigHref } from '../utils/rateCardLinks';
+import { FEE_AUDIT_STATUSES, FEE_AUDIT_VIEWS } from '../utils/paymentCheckLinks';
 
 // Rate Cards is an admin-only route; for anyone else the link would bounce to
 // the Dashboard, so it is not shown.
@@ -44,6 +47,9 @@ const BENCHMARK_MARKETS = [
   { key: 'meesho', label: 'Meesho' },
   { key: 'myntra', label: 'Myntra' },
 ];
+const MYNTRA_ACCOUNTS = ['myntra_vb', 'myntra_ej'];
+const SUB_TAB_MARKETS = ['myntra', 'meesho'];
+const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 function downloadInvoiceExceptions(marketplace, summary, rows) {
   return {
@@ -117,59 +123,71 @@ function LoadingPanel({ label }) {
   return <div className="rounded-xl border border-border bg-surface p-10 text-center text-sm text-secondary">Loading {label} payment data…</div>;
 }
 
+const INVOICE_PAGE_SIZE = 50;
+// Payment Exceptions are the unpaid statuses the invoice importer writes.
+const INVOICE_VIEWS = [
+  { id: 'exceptions', label: 'Payment Exceptions', status: 'Pending,Partial,Disputed', rateStatus: '' },
+  { id: 'rate_audit', label: 'Rate Discrepancies', status: '', rateStatus: 'discrepancy' },
+  { id: 'all', label: 'All Invoices', status: '', rateStatus: '' },
+];
+
 function InvoicePaymentPanel({ market }) {
-  const [viewTab, setViewTab] = useState('exceptions'); // 'exceptions' | 'rate_audit' | 'all'
-  const { data, loading, error } = useFetch(
-    () => fetchMpInvoices(market.marketplace, '', 1, 500),
-    [market.marketplace]
-  );
-  const { data: rateCardStatus } = useFetch(
-    () => fetchRateCardConfigStatus(market.marketplace, 'default'),
-    [market.marketplace]
+  const mp = market.marketplace;
+  const [viewTab, setViewTab] = useState('exceptions');
+  const view = INVOICE_VIEWS.find(item => item.id === viewTab);
+  const [page, setPage] = useResettingPage(`${mp}|${viewTab}`);
+  // The overview request carries the payment summary and the rate check
+  // (rate_audit) over every invoice, not only the rows on screen.
+  const { data, loading, error } = useFetch(() => fetchMpInvoices(mp, '', 1, 1, '', undefined, { includeRateAudit: true }), [mp]);
+  const { data: list, error: listError } = useFetch(
+    () => fetchMpInvoices(mp, view.status, page, INVOICE_PAGE_SIZE, '', undefined, { rateStatus: view.rateStatus }),
+    [mp, viewTab, page],
   );
 
   const summary = data?.summary?.[0] || {};
-  const allRows = data?.data || [];
-  const paymentExceptions = allRows.filter(row => row.status !== 'Paid');
-  const rateDiscrepancies = allRows.filter(row => row.rate_card_status === 'overcharged' || row.rate_card_status === 'undercharged');
-  const rateOvercharges = rateDiscrepancies.filter(row => row.rate_card_status === 'overcharged');
-  const totalOvercharge = rateOvercharges.reduce((sum, row) => sum + Math.max(0, Number(row.commission_variance || 0)), 0);
-  const matchedRateRows = allRows.filter(row => row.rate_card_status === 'matched').length;
-  // Invoice audit currently applies the legacy commission table, so a fixed or
-  // shipping rule alone must not be presented as an active commission audit.
-  const commissionRuleCount = Number(rateCardStatus?.breakdown?.commission || 0);
-  const rateCardConfigured = commissionRuleCount > 0;
-
-  const displayedRows = viewTab === 'rate_audit'
-    ? rateDiscrepancies
-    : viewTab === 'all'
-    ? allRows
-    : paymentExceptions;
+  const audit = data?.rate_audit || {};
+  const counts = {
+    exceptions: ['pending_count', 'partial_count', 'disputed_count'].reduce((sum, key) => sum + Number(summary[key] || 0), 0),
+    rate_audit: Number(audit.discrepancy || 0),
+    all: Number(data?.total || 0),
+  };
+  // The invoice check applies commission rules only, so a fixed or shipping
+  // rule alone is not presented as an active commission audit.
+  const commissionRuleCount = Number(audit.rulesCount || 0);
+  const rateCardConfigured = Boolean(audit.configured);
+  const overchargedCount = Number(audit.overcharged || 0);
+  const listTotal = Number(list?.total || 0);
+  const pages = Math.max(1, Math.ceil(listTotal / INVOICE_PAGE_SIZE));
+  const buildExport = async () => downloadInvoiceExceptions(
+    market.display_name,
+    summary,
+    await fetchAllMpInvoices(mp, { status: view.status, rateStatus: view.rateStatus }),
+  );
 
   if (loading) return <LoadingPanel label={market.display_name} />;
   if (error) return <ProblemPanel message={error} />;
 
   return <section className="space-y-4">
     {/* Rate Card Integration Status Banner */}
-    <div className={`rounded-xl border p-4 transition ${!rateCardStatus ? 'border-border bg-surface-container-low/70' : rateCardConfigured ? 'border-primary/20 bg-primary-container/40' : 'border-amber-200 bg-amber-50/70'}`}>
+    <div className={`rounded-xl border p-4 transition ${rateCardConfigured ? 'border-primary/20 bg-primary-container/40' : 'border-amber-200 bg-amber-50/70'}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl font-bold text-lg ${!rateCardStatus ? 'bg-surface-container-highest text-secondary' : rateCardConfigured ? 'bg-primary text-on-primary shadow-sm' : 'bg-amber-500 text-white'}`}>
-            {!rateCardStatus ? '…' : rateCardConfigured ? '✓' : '⚠️'}
+          <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl font-bold text-lg ${rateCardConfigured ? 'bg-primary text-on-primary shadow-sm' : 'bg-amber-700 text-white'}`}>
+            {rateCardConfigured ? '✓' : '⚠️'}
           </div>
           <div>
             <div className="flex items-center gap-2">
               <h3 className="text-sm font-bold text-ink">
-                Rate Card Integration: {!rateCardStatus ? 'Checking configured rules…' : rateCardConfigured ? `${commissionRuleCount} Active Commission Rule${commissionRuleCount > 1 ? 's' : ''}` : 'No Commission Rules Configured'}
+                Rate Card Integration: {rateCardConfigured ? `${commissionRuleCount} Active Commission Rule${commissionRuleCount > 1 ? 's' : ''}` : 'No Commission Rules Configured'}
               </h3>
-              <span className={`inline-flex rounded-full px-2 py-0.5 text-2xs font-bold ${!rateCardStatus ? 'bg-surface-container-high text-secondary' : rateCardConfigured ? 'bg-primary-container text-primary' : 'bg-amber-100 text-amber-800'}`}>
-                {!rateCardStatus ? 'Checking' : rateCardConfigured ? 'Active Audit' : 'Action Needed'}
+              <span className={`inline-flex rounded-full px-2 py-0.5 text-2xs font-bold ${rateCardConfigured ? 'bg-primary-container text-primary' : 'bg-amber-100 text-amber-800'}`}>
+                {rateCardConfigured ? 'Active Audit' : 'Action Needed'}
               </span>
             </div>
             <p className="mt-0.5 text-xs text-secondary">
               {rateCardConfigured
                 ? `Auditing invoice commission deductions against verified commercial rate card for ${market.display_name}.`
-                : rateCardStatus ? `Add commission percentage slabs in Rate Card Config to automatically detect and flag overcharged invoices.` : 'Verifying the active rate-card configuration.'}
+                : 'Add commission percentage slabs in Rate Card Config to automatically detect and flag overcharged invoices.'}
             </p>
           </div>
         </div>
@@ -181,10 +199,10 @@ function InvoicePaymentPanel({ market }) {
           <span>Configure {market.display_name} Rate Card</span>
         </RateCardLink>
       </div>
-      {rateCardConfigured && rateOvercharges.length > 0 && (
+      {rateCardConfigured && overchargedCount > 0 && (
         <div className="mt-3 flex items-center gap-2 rounded-lg bg-rose-100/80 px-3 py-2 text-xs font-semibold text-rose-800">
           <span>🚨</span>
-          <span><b>{rateOvercharges.length} invoice{rateOvercharges.length > 1 ? 's have' : ' has'} commission overcharges</b> totaling <b>{money(totalOvercharge)}</b> above contracted rates.</span>
+          <span><b>{overchargedCount} invoice{overchargedCount > 1 ? 's have' : ' has'} commission overcharges</b> totaling <b>{money(audit.totalOvercharge)}</b> above contracted rates.</span>
         </div>
       )}
     </div>
@@ -197,29 +215,19 @@ function InvoicePaymentPanel({ market }) {
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex rounded-lg border border-border bg-surface-container p-0.5 text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => setViewTab('exceptions')}
-            className={`rounded-md px-3 py-1.5 transition ${viewTab === 'exceptions' ? 'bg-surface text-ink shadow-sm' : 'text-secondary hover:text-ink'}`}
-          >
-            Payment Exceptions ({paymentExceptions.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewTab('rate_audit')}
-            className={`rounded-md px-3 py-1.5 transition ${viewTab === 'rate_audit' ? 'bg-surface text-ink shadow-sm' : 'text-secondary hover:text-ink'}`}
-          >
-            Rate Discrepancies ({rateDiscrepancies.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewTab('all')}
-            className={`rounded-md px-3 py-1.5 transition ${viewTab === 'all' ? 'bg-surface text-ink shadow-sm' : 'text-secondary hover:text-ink'}`}
-          >
-            All Invoices ({allRows.length})
-          </button>
+          {INVOICE_VIEWS.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setViewTab(item.id)}
+              aria-pressed={viewTab === item.id}
+              className={`rounded-md px-3 py-1.5 transition ${viewTab === item.id ? 'bg-surface text-ink shadow-sm' : 'text-secondary hover:text-ink'}`}
+            >
+              {item.label} ({counts[item.id]})
+            </button>
+          ))}
         </div>
-        <ExportButton label="Download exception file" disabled={!displayedRows.length} buildExport={() => downloadInvoiceExceptions(market.display_name, summary, displayedRows)} />
+        <ExportButton label="Download exception file" disabled={!listTotal} buildExport={buildExport} />
       </div>
     </div>
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -228,12 +236,19 @@ function InvoicePaymentPanel({ market }) {
       <Metric label="Outstanding" value={money(summary.total_pending)} tone="rose" />
       <Metric
         label="Rate Overcharges"
-        value={money(totalOvercharge)}
-        sub={`${rateOvercharges.length} invoice overcharges · ${matchedRateRows} matched`}
-        tone={rateOvercharges.length ? 'rose' : 'emerald'}
+        value={money(audit.totalOvercharge)}
+        sub={`${overchargedCount} invoice overcharges · ${audit.matched || 0} matched`}
+        tone={overchargedCount ? 'rose' : 'emerald'}
       />
     </div>
-    <ExceptionTable rows={displayedRows} type="invoice" />
+    {!list ? (listError ? <ProblemPanel message={listError} /> : <LoadingPanel label={market.display_name} />) : <ExceptionTable rows={list.data} type="invoice" />}
+    {pages > 1 && (
+      <div className="flex items-center justify-end gap-2">
+        <button type="button" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page <= 1} className="rounded-lg border border-border px-3 py-1.5 text-xs text-secondary hover:bg-surface-container-low disabled:opacity-40">Previous</button>
+        <span className="text-xs tabular-nums text-secondary">Page {page} of {pages}</span>
+        <button type="button" onClick={() => setPage(p => p + 1)} disabled={page >= pages} className="rounded-lg border border-border px-3 py-1.5 text-xs text-secondary hover:bg-surface-container-low disabled:opacity-40">Next</button>
+      </div>
+    )}
     </>}
   </section>;
 }
@@ -461,6 +476,23 @@ function SettlementBenchmarkPanel() {
   </section>;
 }
 
+// Flipkart's fee audit covers every seller account unless one is picked.
+function FlipkartFeeAuditTab({ account, onAccountChange, feeAudit }) {
+  const { data } = useFetch(() => fetchMarketplaceAccounts('flipkart'), []);
+  const accounts = data?.accounts || [];
+  return <section className="space-y-4">
+    <label className="flex w-fit items-center gap-2 text-xs font-semibold text-secondary">
+      Seller account
+      <select value={account} onChange={event => onAccountChange(event.target.value)} className="rounded-lg border border-border bg-surface px-3 py-2 text-xs font-semibold text-ink outline-none focus:border-primary">
+        <option value="all">All accounts</option>
+        {accounts.map(item => <option key={item.account_id} value={item.account_id}>{item.display_name || item.account_id}</option>)}
+        {account !== 'all' && !accounts.some(item => item.account_id === account) && <option value={account}>{account}</option>}
+      </select>
+    </label>
+    <FeeAuditPanel marketplace="flipkart" account={account} {...feeAudit} />
+  </section>;
+}
+
 export default function PaymentReconciliationPage() {
   const { data: config, loading: configLoading, error: configError } = useFetch(fetchMpConfig, []);
   const markets = useMemo(() => {
@@ -473,27 +505,64 @@ export default function PaymentReconciliationPage() {
     const priority = ['flipkart', 'amazon', 'myntra', 'meesho'];
     return all.sort((a, b) => (priority.indexOf(a.marketplace) + 1 || 99) - (priority.indexOf(b.marketplace) + 1 || 99));
   }, [config]);
-  const [activeKey, setActiveKey] = useState('flipkart');
+  // URL contract (utils/paymentCheckLinks.js):
+  // ?mp=&account=&sub=&view=breakdown|monthly|issues&month=YYYY-MM&status=
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeKey = searchParams.get('mp') || 'flipkart';
   const active = markets.find(market => market.marketplace === activeKey) || markets[0];
-  // The Myntra panel can be switched to one account (VB or EJ); the header's
-  // rate-card link then opens that account's card, not the default VB one.
-  // This page owns the account and passes it to the panel, which unmounts on
-  // every tab switch: with the panel holding its own copy, coming back showed
-  // 'All Accounts' while this link still opened the last account's card.
-  const [myntraAccount, setMyntraAccount] = useState('all');
+  const rawAccount = (searchParams.get('account') || '').trim();
+  // The page owns the account (the panels unmount on every tab switch), so the
+  // header's rate-card link and the panel always show the same account.
+  const account = !rawAccount || (activeKey === 'myntra' && !MYNTRA_ACCOUNTS.includes(rawAccount)) ? 'all' : rawAccount;
+  const view = FEE_AUDIT_VIEWS.includes(searchParams.get('view')) ? searchParams.get('view') : '';
+  const month = MONTH_PATTERN.test(searchParams.get('month') || '') ? searchParams.get('month') : '';
+  const issueStatus = FEE_AUDIT_STATUSES.includes(searchParams.get('status')) ? searchParams.get('status') : 'issues';
+  // A fee-audit view on Myntra / Meesho lives on their 'rate' sub-tab.
+  const sub = view && SUB_TAB_MARKETS.includes(activeKey) ? 'rate' : (searchParams.get('sub') || '');
+  // Each marketplace's last account, restored when its tab is opened again.
+  const accountsByMarket = useRef({});
+
+  const updateParams = changes => setSearchParams(previous => {
+    const next = new URLSearchParams(previous);
+    Object.entries(changes).forEach(([key, value]) => (value && value !== 'all' ? next.set(key, value) : next.delete(key)));
+    return next;
+  }, { replace: true });
+  const selectMarket = id => {
+    accountsByMarket.current[activeKey] = account;
+    updateParams({ mp: id, account: accountsByMarket.current[id], sub: '', view: '', month: '', status: '' });
+  };
+  const selectAccount = id => updateParams({ account: id });
+  // Leaving the rate sub-tab drops its view, which would force 'rate' back.
+  const selectSub = id => updateParams(id === 'rate' ? { sub: id } : { sub: id, view: '', month: '', status: '' });
+  const feeAudit = {
+    view: view || 'breakdown',
+    month,
+    status: issueStatus,
+    onViewChange: next => updateParams({ view: next }),
+    onMonthChange: next => updateParams({ month: next }),
+    onStatusChange: next => updateParams({ status: next === 'issues' ? '' : next }),
+  };
+
   // The SKU Benchmark tab picks its own marketplace, and some configured
   // marketplaces have no Rate Cards page: both open the Rate Cards page itself
   // rather than a card for the wrong marketplace.
   const rateCardHref = activeKey === 'sku-benchmark'
     ? rateCardConfigHref()
-    : rateCardConfigHref(
-      active?.marketplace || 'flipkart',
-      active?.marketplace === 'myntra' && myntraAccount !== 'all' ? myntraAccount : '',
-    ) ?? rateCardConfigHref();
+    : rateCardConfigHref(active?.marketplace || 'flipkart', account !== 'all' ? account : '') ?? rateCardConfigHref();
 
+  // Only once mp_config has answered (or failed): before that a configured
+  // marketplace such as ?mp=cocoblu is not in the list yet.
   useEffect(() => {
-    if (activeKey !== 'sku-benchmark' && markets.length && !markets.some(market => market.marketplace === activeKey)) setActiveKey(markets[0].marketplace);
-  }, [markets, activeKey]);
+    if (configLoading || activeKey === 'sku-benchmark' || !markets.length) return;
+    if (!markets.some(market => market.marketplace === activeKey)) {
+      setSearchParams(previous => {
+        const next = new URLSearchParams(previous);
+        next.set('mp', markets[0].marketplace);
+        ['account', 'sub', 'view', 'month', 'status'].forEach(key => next.delete(key));
+        return next;
+      }, { replace: true });
+    }
+  }, [configLoading, markets, activeKey, setSearchParams]);
 
   return <div className="space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-4">
@@ -509,9 +578,9 @@ export default function PaymentReconciliationPage() {
     <div className="rounded-xl border border-border bg-surface-container-low px-4 py-3 text-xs leading-relaxed text-secondary"><b>Safe discrepancy rule:</b> a fee is called a potential leak only when an imported payment charge exceeds a verified rate-card rule. Missing rate cards and return credits stay visible but are not labelled as an overcharge.</div>
     {configError && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">Marketplace configuration could not be refreshed. Showing the core payment tabs.</div>}
     <div className="flex gap-2 overflow-x-auto rounded-xl border border-border bg-surface p-2" role="tablist" aria-label="Marketplace payment checks">
-      <button type="button" onClick={() => setActiveKey('sku-benchmark')} role="tab" aria-selected={activeKey === 'sku-benchmark'} className={`shrink-0 rounded-lg px-4 py-2 text-sm font-bold transition ${activeKey === 'sku-benchmark' ? 'bg-primary text-on-primary shadow-sm' : 'text-secondary hover:bg-surface-container-low'}`}>SKU Benchmark</button>
-      {markets.map(market => <button key={market.marketplace} type="button" onClick={() => setActiveKey(market.marketplace)} role="tab" aria-selected={activeKey === market.marketplace} className={`shrink-0 rounded-lg px-4 py-2 text-sm font-bold transition ${activeKey === market.marketplace ? 'bg-primary text-on-primary shadow-sm' : 'text-secondary hover:bg-surface-container-low'}`}>{market.display_name}{market.reco_type === 'setup' && <span className="ml-1.5 text-2xs font-medium opacity-70">Setup</span>}</button>)}
+      <button type="button" onClick={() => selectMarket('sku-benchmark')} role="tab" aria-selected={activeKey === 'sku-benchmark'} className={`shrink-0 rounded-lg px-4 py-2 text-sm font-bold transition ${activeKey === 'sku-benchmark' ? 'bg-primary text-on-primary shadow-sm' : 'text-secondary hover:bg-surface-container-low'}`}>SKU Benchmark</button>
+      {markets.map(market => <button key={market.marketplace} type="button" onClick={() => selectMarket(market.marketplace)} role="tab" aria-selected={activeKey === market.marketplace} className={`shrink-0 rounded-lg px-4 py-2 text-sm font-bold transition ${activeKey === market.marketplace ? 'bg-primary text-on-primary shadow-sm' : 'text-secondary hover:bg-surface-container-low'}`}>{market.display_name}{market.reco_type === 'setup' && <span className="ml-1.5 text-2xs font-medium opacity-70">Setup</span>}</button>)}
     </div>
-    {configLoading && !config ? <LoadingPanel label="marketplace configuration" /> : activeKey === 'sku-benchmark' ? <SettlementBenchmarkPanel /> : active?.marketplace === 'flipkart' ? <FlipkartFeeAudit embedded /> : active?.marketplace === 'amazon' ? <AmazonReconciliationPanel embedded /> : active?.marketplace === 'myntra' ? <MyntraReconciliationPanel market={active} embedded account={myntraAccount} onAccountChange={setMyntraAccount} /> : active?.marketplace === 'meesho' ? <MeeshoReconciliationPanel market={active} embedded /> : active?.reco_type === 'invoice' ? <InvoicePaymentPanel market={active} /> : active?.reco_type === 'ledger' ? <LedgerPaymentPanel market={active} /> : <SetupPanel market={active || PRESET_MARKETS[0]} />}
+    {configLoading && !config ? <LoadingPanel label="marketplace configuration" /> : activeKey === 'sku-benchmark' ? <SettlementBenchmarkPanel /> : active?.marketplace === 'flipkart' ? <FlipkartFeeAuditTab account={account} onAccountChange={selectAccount} feeAudit={feeAudit} /> : active?.marketplace === 'amazon' ? <AmazonReconciliationPanel /> : active?.marketplace === 'myntra' ? <MyntraReconciliationPanel market={active} embedded account={account} onAccountChange={selectAccount} sub={sub} onSubChange={selectSub} feeAudit={feeAudit} /> : active?.marketplace === 'meesho' ? <MeeshoReconciliationPanel market={active} embedded sub={sub} onSubChange={selectSub} feeAudit={feeAudit} /> : active?.reco_type === 'invoice' ? <InvoicePaymentPanel market={active} /> : active?.reco_type === 'ledger' ? <LedgerPaymentPanel market={active} /> : <SetupPanel market={active || PRESET_MARKETS[0]} />}
   </div>;
 }

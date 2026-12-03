@@ -6,12 +6,21 @@ import {
 } from '../api/client';
 import { exportXlsx } from '../utils/exportXlsx';
 import UploadLink from '../components/UploadLink';
+import { FeeAuditPanel } from './FeeAuditPanel';
+
+const SUB_TABS = ['orders', 'claims', 'rate'];
 
 const MONEY = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const money = value => MONEY.format(Number(value || 0));
 
-export function MeeshoReconciliationPanel({ market, embedded = false }) {
-  const [tab, setTab] = useState('orders'); // 'orders' | 'claims'
+export function MeeshoReconciliationPanel({ market, embedded = false, sub, onSubChange, feeAudit }) {
+  // Payment Check owns the sub-tab (?sub=) so a link can open 'rate'.
+  const [ownTab, setOwnTab] = useState('orders');
+  const tab = sub === undefined ? ownTab : (SUB_TABS.includes(sub) ? sub : 'orders');
+  const setTab = id => {
+    if (sub === undefined) setOwnTab(id);
+    onSubChange?.(id);
+  };
   const [summary, setSummary] = useState(null);
   const [items, setItems] = useState([]);
   const [nonOrderData, setNonOrderData] = useState({ meeshoClaims: [] });
@@ -144,9 +153,10 @@ export function MeeshoReconciliationPanel({ market, embedded = false }) {
       </div>
 
       {/* Sub-Tabs */}
-      <div className="flex gap-2 border-b border-border pb-2">
+      <div className="flex gap-2 border-b border-border pb-2" role="group" aria-label="Meesho payment views">
         <button
           type="button"
+          aria-pressed={tab === 'orders'}
           onClick={() => setTab('orders')}
           className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
             tab === 'orders'
@@ -158,6 +168,7 @@ export function MeeshoReconciliationPanel({ market, embedded = false }) {
         </button>
         <button
           type="button"
+          aria-pressed={tab === 'claims'}
           onClick={() => setTab('claims')}
           className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
             tab === 'claims'
@@ -167,9 +178,23 @@ export function MeeshoReconciliationPanel({ market, embedded = false }) {
         >
           🛡️ Claims & Compensations ({nonOrderData.meeshoClaims?.length || 0})
         </button>
+        <button
+          type="button"
+          aria-pressed={tab === 'rate'}
+          onClick={() => setTab('rate')}
+          className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+            tab === 'rate'
+              ? 'bg-emerald-700 text-white shadow-xs'
+              : 'text-secondary hover:bg-surface-container-low'
+          }`}
+        >
+          Rate card check
+        </button>
       </div>
 
-      {tab === 'orders' ? (
+      {tab === 'rate' ? (
+        <FeeAuditPanel marketplace="meesho" {...feeAudit} />
+      ) : tab === 'orders' ? (
         <div className="overflow-x-auto rounded-xl border border-border bg-surface shadow-xs">
           <table className="w-full min-w-[1050px] text-left text-xs">
             <thead className="bg-surface-container-low text-secondary border-b border-border">

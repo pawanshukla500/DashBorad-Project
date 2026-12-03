@@ -1,10 +1,24 @@
-import { describe, expect, it } from 'vitest';
-import {
+import express from 'express';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import mpSettlementRouter, {
   auditInvoiceRow,
   invoiceSourceFingerprint,
   parseInvoiceUploadRow,
   validateMyntraInvoiceSellerIds,
 } from '../routes/mpSettlement.js';
+import { invalidateReportCache } from '../services/reportCache.js';
+
+// GET /invoices runs against a mocked pool and a fixed 10% commission card.
+const mocks = vi.hoisted(() => ({ pool: { query: vi.fn() }, invoices: [] }));
+vi.mock('../db/index.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  isDbConfigured: async () => true,
+  getPool: () => mocks.pool,
+}));
+vi.mock('../services/rateCard.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getRateCard: async () => ({ commission: [{ rate: 0.1, startDate: null, endDate: null, priceMin: 0, priceMax: 999999 }] }),
+}));
 
 // Realistic Myntra payment-export row (VB layout, seller id 10708).
 const VB_PAYMENT_FORWARD = {
@@ -307,5 +321,94 @@ describe('invoice rate card auditing', () => {
     expect(() => validateMyntraInvoiceSellerIds([VB_PAYMENT_FORWARD], 'myntra_ej'))
       .toThrow('Wrong Myntra account selected');
     expect(() => validateMyntraInvoiceSellerIds([VB_PAYMENT_FORWARD], 'myntra_vb')).not.toThrow();
+  });
+});
+
+describe('GET /invoices rate check over every matching invoice', () => {
+  // 650 invoices (more than one 500-row page): 600 matched, 30 overcharged by
+  // ₹70 (350 vs 280), 20 undercharged by ₹80 (200 vs 280).
+  const invoice = (id, invoiceAmount, commission) => ({
+    id, marketplace: 'cocoblu', invoice_amount: invoiceAmount, quantity: 1, selling_price: null,
+    invoice_date: '2026-10-01', commission_pct: 0, commission_amount: commission, status: 'Pending',
+  });
+
+  function respond(sql, params = []) {
+    if (/pg_stat_user_tables/.test(sql)) return { rows: [{ version: '7' }] };
+    if (/^SELECT id, invoice_amount/.test(sql.trim())) return { rows: mocks.invoices };
+    if (/WHERE id = ANY\(\$1\)/.test(sql)) return { rows: mocks.invoices.filter(row => params[0].includes(row.id)) };
+    if (/LIMIT \$\d+ OFFSET/.test(sql)) {
+      const [limit, offset] = params.slice(-2);
+      return { rows: mocks.invoices.slice(offset, offset + limit) };
+    }
+    if (/COUNT\(\*\) AS cnt/.test(sql)) return { rows: [{ cnt: mocks.invoices.length }] };
+    return { rows: [] };
+  }
+
+  async function get(path) {
+    const app = express();
+    app.use('/', mpSettlementRouter);
+    const server = app.listen(0);
+    try {
+      const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`);
+      return { status: response.status, body: await response.json() };
+    } finally {
+      server.close();
+    }
+  }
+
+  beforeEach(() => {
+    mocks.invoices = [
+      ...Array.from({ length: 600 }, (_, i) => invoice(i + 1, 1000, 100)),
+      ...Array.from({ length: 30 }, (_, i) => invoice(601 + i, 2800, 350)),
+      ...Array.from({ length: 20 }, (_, i) => invoice(631 + i, 2800, 200)),
+    ];
+    mocks.pool.query.mockReset();
+    mocks.pool.query.mockImplementation(async (sql, params) => respond(sql, params));
+    // A new generation empties the per-version invoice audit memo between tests.
+    invalidateReportCache();
+  });
+
+  const auditPasses = () => mocks.pool.query.mock.calls.filter(([sql]) => /^SELECT id, invoice_amount/.test(sql.trim())).length;
+
+  it('summarizes the rate check over all invoices, not the first page', async () => {
+    const { status, body } = await get('/invoices?marketplace=cocoblu&page=1&pageSize=500&includeRateAudit=1');
+    expect(status).toBe(200);
+    expect(body.data).toHaveLength(500);
+    expect(body.total).toBe(650);
+    expect(body.rate_audit).toMatchObject({
+      total: 650, matched: 600, overcharged: 30, undercharged: 20, notConfigured: 0, discrepancy: 50,
+      totalOvercharge: 2100, totalUndercharge: 1600, configured: true, rulesCount: 1,
+    });
+  });
+
+  it('audits only when asked: a plain list page, page 1 included, skips the full pass', async () => {
+    const { body } = await get('/invoices?marketplace=cocoblu&page=1&pageSize=50');
+    expect(body.data).toHaveLength(50);
+    expect(body).not.toHaveProperty('rate_audit');
+    expect(auditPasses()).toBe(0);
+  });
+
+  it('filters and pages by rate status on the server from one audit pass per data version', async () => {
+    const first = await get('/invoices?marketplace=cocoblu&rate_status=overcharged&page=1&pageSize=20');
+    const second = await get('/invoices?marketplace=cocoblu&rate_status=overcharged&page=2&pageSize=20');
+    expect(first.body.data).toHaveLength(20);
+    expect(second.body.data).toHaveLength(10);
+    expect(first.body.total).toBe(30);
+    expect([...first.body.data, ...second.body.data].every(row => row.rate_card_status === 'overcharged')).toBe(true);
+    expect((await get('/invoices?marketplace=cocoblu&rate_status=discrepancy&pageSize=100')).body.total).toBe(50);
+    // Same invoices and data version: the pages and the other status reuse one pass.
+    expect(auditPasses()).toBe(1);
+    // A write (new generation) audits again.
+    invalidateReportCache();
+    await get('/invoices?marketplace=cocoblu&rate_status=overcharged&page=1&pageSize=20');
+    expect(auditPasses()).toBe(2);
+  });
+
+  it('rejects an unknown rate status and binds the status list as one array', async () => {
+    expect((await get('/invoices?marketplace=cocoblu&rate_status=bogus')).status).toBe(400);
+    await get('/invoices?marketplace=cocoblu&status=Pending,Partial');
+    const [sql, values] = mocks.pool.query.mock.calls.find(([text]) => /COUNT\(\*\) AS cnt/.test(text));
+    expect(sql).toContain('status = ANY($2::text[])');
+    expect(values).toEqual(['cocoblu', ['Pending', 'Partial']]);
   });
 });

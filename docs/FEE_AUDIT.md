@@ -1,0 +1,353 @@
+# Fee audit (Payment Check)
+
+Reconciliation → **Payment Check** (`/payments`,
+`frontend/src/pages/PaymentReconciliationPage.jsx`) is the only page that shows
+marketplace fees **charged vs expected** from the rate card. Every order-grain
+expected fee comes from one engine, `backend/services/feeAudit.js`, served by
+`GET /api/rate-card/reconcile`. Other pages show either the rate-card estimate
+(Sales) or a drill-down of the same engine (the order drawer), and link here.
+
+This document is the contract for that page, its engine and the endpoints it
+replaced (duplicate set 2 of 11, 2026-12).
+
+## 1. Where each check lives
+
+| Marketplace | What Payment Check shows | Engine |
+|---|---|---|
+| Flipkart | `FeeAuditPanel` (Fee breakdown · By month · Order issues) with a seller-account picker; default is all accounts | `feeAudit.js` |
+| Myntra (VB / EJ) | Sub-tabs Month-Wise Settlement Summary (`monthly`) · Reconciled Orders (`orders`) · Non-Order Deductions & Credits (`nod`) · **Rate card check** (`rate`). The rate card check needs one account; on All Accounts it asks for one | `feeAudit.js` |
+| Meesho | Sub-tabs Sub-Orders (`orders`) · Claims & Compensations (`claims`) · **Rate card check** (`rate`) | `feeAudit.js` |
+| Amazon | `AmazonReconciliationPanel`: settlement charges vs `amazon_rate_card_rules`. The rules are edited on Rate Cards → Amazon, not here | Amazon rules engine (unchanged) |
+| Invoice marketplaces | Payment Exceptions · Rate Discrepancies · All Invoices: invoice-grain commission check | `auditInvoiceRow()` in `backend/routes/mpSettlement.js` |
+| Ledger marketplaces, SKU Benchmark | Unchanged | — |
+
+`FeeAuditPanel` is never rendered for Amazon or for invoice / ledger marketplaces.
+
+## 2. URL contract
+
+```text
+/payments?mp=<id>&account=<seller_account>&sub=<panel sub-tab>&view=breakdown|monthly|issues&month=YYYY-MM&status=overcharged|undercharged|no_rule
+```
+
+- `mp`: a `mp_config` marketplace id, or `sku-benchmark`. A configured id such as
+  `?mp=cocoblu` survives the first render: the fallback to the first marketplace
+  runs only after `mp_config` has loaded (or failed) and the id is not in it.
+- `account`: the seller account. Myntra accepts only `myntra_vb` / `myntra_ej`;
+  anything else, or no value, means all accounts.
+- `sub`: the Myntra / Meesho panel sub-tab. A valid `view` on Myntra or Meesho
+  forces `sub=rate`.
+- `view` must be `breakdown`, `monthly` or `issues`, and `month` must be
+  `YYYY-MM`; anything else is ignored.
+- `status` is the Order issues filter (`FEE_AUDIT_STATUSES`); absent or unknown
+  means all issues, which is never written to the URL. The Exception Inbox
+  opens `view=issues&status=no_rule`.
+- A `month` with no orders inside the selected dates (Statements ignore the
+  date filter) shows a "No orders in <month> within the selected dates" notice:
+  no KPIs, and both month exports stay disabled.
+- Tab clicks rewrite the URL with `replace`, drop `sub` / `view` / `month` /
+  `status`, and restore the account last used on that marketplace's tab.
+- `ROUTE_FILTERS['/payments']` is dates only: the marketplace comes from `?mp=`,
+  not the global FilterBar.
+
+Build links only with `frontend/src/utils/paymentCheckLinks.js`:
+
+- `paymentCheckHref(marketplace, { view, month, sub, account })` takes a FilterBar
+  marketplace id. `myntra_vb` / `myntra_ej` become `mp=myntra&account=<id>`.
+  `view` and `month` are kept only for `flipkart`, `myntra_vb`, `myntra_ej` and
+  `meesho`; Amazon and invoice / ledger marketplaces get `?mp=<id>` only.
+- `hasFeeAudit(marketplace)` says whether a row may show a fee-audit link.
+- `legacyFeeAuditHref(globalMarketplace)` maps an old `/rate-audit` bookmark:
+  All / Flipkart / Shopsy → `mp=flipkart&view=breakdown`; Myntra accounts →
+  `mp=myntra&account=<id>&sub=rate&view=issues`; Meesho →
+  `mp=meesho&sub=rate&view=issues`; anything else → `mp=<id>`.
+
+Redirects (`frontend/src/App.jsx`): `/rate-audit` → `LegacyFeeAuditRedirect`
+(reads the global marketplace filter); `/amazon-reconciliation` →
+`/payments?mp=amazon`. Both were removed from the Payment Check nav aliases.
+
+## 3. The engine (`backend/services/feeAudit.js`)
+
+### Rate cards
+
+- `loadRateCards()` loads one card per (marketplace, seller account) through
+  `loadFromDb()` in `backend/services/rateCard.js`: that account's rows, then
+  the `default` account's. It never falls back to the Flipkart Excel workbook.
+- Myntra orders without an account are `myntra_vb`; other marketplaces use
+  `default` (`ACCOUNT_SQL`, shared with `routes/export.js` and
+  `routes/exceptions.js`).
+- A marketplace with no DB rules is "not configured": every settled order is
+  `no_rule`, `rulesConfigured` is false, and the page shows a "Rate card not
+  configured" banner instead of claiming there are no discrepancies. The
+  request never fails because rules are missing.
+- A card that could not be read (`loadFromDb()` returns `null` only when a
+  query failed) makes `loadRateCards()` throw: the request answers 500 and
+  nothing is memoised or cached, so a connection reset is never reported as
+  "not configured". The Exception Inbox fails the same way rather than raising
+  a "Missing rate card" item for every category.
+
+### Inputs
+
+`buildFeeAuditQuery()` is one parameterised query: `orders` LEFT JOIN
+`order_settlement_totals` (paid-row fee columns, `net_bank`, `refund_amount`,
+`settled_row_count`, `settled_sale_amount`, `settled_quantity`), plus a
+`fee_disputes` CTE (`jsonb_object_agg(fee_type, dispute_status)` per order line).
+Filters: marketplace, optional seller account (absent = all accounts),
+`YYYY-MM-DD` dates on `order_date` (malformed dates are ignored) and an optional
+category. No user value is interpolated.
+
+- **Rate category vs master category.** The rate lookup uses the marketplace
+  category `o.category` (`rate_category`, shown as the rate-card category key
+  after `normalizeCategory()`). The category filter and the displayed category
+  use the master category, `MASTER_CATEGORY_SQL` + `MASTER_CATEGORY_JOINS` from
+  `backend/services/categorySql.js`.
+- Brand is `COALESCE(NULLIF(o.brand, ''), o.brand_name)`. Weight is the upper
+  bound of an `a-b` slab in kg (`parseWeightKg()`, 0.5 when unknown).
+- `order_type` is passed through as the payment type. COD is not yet mapped to
+  `postpaid` (a `shortcut:` comment in the code); map it once a read-only
+  `SELECT DISTINCT order_type` per marketplace confirms the values.
+
+### Price base and quantity
+
+| | Rule |
+|---|---|
+| `feeBase()` | Myntra: `total_share_amount`, else `final_invoice_amount` (orders has no seller price). Others: `settled_sale_amount` when > 0, else `final_invoice_amount` |
+| `feeQuantity()` | `settled_quantity`, else `qty`, else 1 |
+| `calculateFees(rc, { …, price, quantity })` | Price bands are looked up on the unit price (`price / quantity`); percentage fees apply to the line total; flat fees (fixed, franchise, flat collection, pick & pack, reverse shipping) are multiplied by the quantity. At quantity 1 the output is unchanged. GST is 18% of commission + fixed + franchise, as before |
+
+`order_settlement_totals` carries the two new inputs, both over paid rows
+(`bank_settlement > 0`):
+
+- `settled_sale_amount = COALESCE(MAX(sale_amount), 0)`: `MAX`, not `SUM`, so a
+  re-settlement that repeats the sale line never doubles the base.
+- `settled_quantity = MAX(quantity)`.
+
+They are `LATER_COLUMNS` (`NUMERIC(14,2) NOT NULL DEFAULT 0` and `INTEGER`):
+the next migrating start adds whichever is missing and rebuilds the model once,
+on both startup paths, with no `CURRENT_SCHEMA_VERSION` bump. `ALTER TABLE`
+takes an ACCESS EXCLUSIVE lock on a table every report joins, so deploy off-peak.
+
+### Comparison
+
+| Fee line (`key` = `fee_disputes.fee_type`) | Expected | Charged |
+|---|---|---|
+| `commission`, `fixed_fee`, `collection_fee`, `pick_pack`, `franchise_fee` | `calculateFees()` | paid-row column |
+| `shipping_fee`, `reverse_shipping` | not compared (no forward-order rule) | paid-row column (`reverse_shipping` over all rows) |
+| GST on fees | 18% × (commission + fixed + franchise) | `gst_on_mp_fees` |
+| TCS / TDS | 1% / 0.1% of the fee base | `tcs` / `tds` |
+
+The Fee breakdown also shows a separately labelled "Statutory check: 18% of
+actual MP fees".
+
+`auditOrder(rc, order)`:
+
+- `diff = charged − expected` per compared line, on the rounded expected value
+  so line, month and fee totals agree to the paisa. A line whose charged amount
+  is 0 (not itemised on the paid row) is not compared.
+- A line is an **issue** when `|diff| > ₹2` (`FEE_AUDIT_TOLERANCE`). An issue
+  carries `{ key, fee, expected, actual, diff, overcharged, disputeStatus }`.
+- Status: `no_settlement` (no paid row), `no_rule` (no DB rules, no marketplace
+  category, a zero fee base, or no commission, fixed, collection or pick & pack
+  rule for the category: a franchise row can be generic `all`, so it alone does
+  not count), `ok`, `overcharged` (any positive issue) or `undercharged`.
+- The result also carries `feeBase`, `quantity`, `invoiceAmount`,
+  `rateCategory` and `rateCategoryKey`.
+
+### Aggregation (`aggregateFeeAudit()`)
+
+- **Actual totals** (net settled, refunds, fee charges, deductions) cover every
+  order with an `order_settlement_totals` row, the same universe as the Sale
+  Statement; there is no `final_invoice_amount > 0` condition.
+- **Expected and variance** cover comparable settled orders only (`ok`,
+  `overcharged`, `undercharged`).
+- `summary` keeps the old keys (`totalOrders`, `checkedOrders`, `issueCount`,
+  `overchargedCount`, `underchargedCount`, `totalOvercharged`,
+  `totalUndercharged`, `issuePct` = issues / checked orders) and adds
+  `ordersWithSettlement`, `settledOrders`, `noRuleOrders`, `saleValue` (fee
+  base), `invoiceValue`, `netSettlement`, `refunds`, `returnOrders`,
+  `totalDeducted`, `deductionPct`, `feeVariance` and `expectedNet`.
+- **Fee variance** is Σ(charged − expected) over every compared MP fee line,
+  including lines inside the ±₹2 tolerance. **Expected net** = net settled +
+  fee variance.
+- A return is an order with `refund_amount > 0.01`.
+- `byFee`: charged, expected, charged on compared orders, variance, coverage %,
+  % of sales (of the fee base) and % of total deductions.
+- `byMonth` (order month `YYYY-MM`): orders, settled / checked / issue / return
+  counts, return amount, settled sale (fee base), gross invoice, net settled,
+  deducted, fee variance, expected net and effective rate %.
+
+### Caching
+
+`computeFeeAudit()` memoises up to 6 audits keyed by the report-cache
+generation (`reportCacheGeneration()`), the data version and the scope, so issue
+pages, status filters and the export reuse one computation. Each call first
+drops entries of an older generation or version, which can never be served
+again. Nothing is memoised when the data version cannot be read.
+
+## 4. API
+
+`GET /api/rate-card/reconcile` reads explicit params only: `startDate`,
+`endDate`, `marketplace` (`myntra_vb` / `myntra_ej` become `myntra` + that
+account), `seller_account` (absent or `all` = all accounts), `category` (master),
+`status` (`issues` | `overcharged` | `undercharged` | `no_rule`; anything else is
+400), `issuesPage`, `issuesPageSize` (≤ 200, default 50) and `export=1`.
+
+Response: `{ marketplace, sellerAccount, rulesConfigured, summary, byFee,
+statutoryGst, byMonth, issues: { rows, total, page, pageSize, status } }`.
+
+- It goes through `reportCacheMiddleware` and its concurrency gate.
+- `export=1` returns every issue row and is analyst+ (`requireRole`), checked
+  **before** the cache, because cache hits never reach the handler. It runs
+  under the concurrency gate but is not stored in the report cache
+  (`res.locals.reportCacheSkip`): the memo already holds the full list.
+- Every successful mutation, including a dispute status change, invalidates the
+  whole report cache.
+
+Other callers of the engine:
+
+- `GET /api/order/:orderItemId` returns `rcAudit` (status, configured, fee base,
+  quantity, invoice amount, rate-card category key, tolerance 2, lines, issues,
+  totals) from the same query and `auditOrder()`. It is `null` for Amazon.
+- `orderFeeService.attachRcFees()` (the Sales "Rate-card estimate" columns) calls
+  `expectedFeesForOrder()`. `GET /api/orders` selects `settledSaleAmount` and
+  `settledQuantity` for it.
+- The Exception Inbox `missing_rate_card` item groups orders by (marketplace,
+  stored account, category) and keeps those `hasCommissionRule()` cannot price
+  with the same DB-only card (looked up under the normalised account). Its key
+  stays `rate:<mp>:<stored account>:<category>` (a NULL account reads `null`),
+  so saved resolutions still match. It links to
+  `/payments?mp=<mp>[&account=]&view=issues&status=no_rule`. Amazon links admins
+  to `/rate-card-config?marketplace=amazon[&account=]` and every other role to
+  `/payments?mp=amazon`, because Amazon's Payment Check reads
+  `amazon_rate_card_rules`, not `rc_*`, and Rate Cards is admin only.
+
+`backend/tests/feeAuditSingleEngine.test.js` fails if `routes/data.js` joins
+an `rc_*` table, if a removed route returns, if any route other than
+`POST /api/rate-card/calculate` and `/compare` calls `calculateFees(`, if the Sales
+estimate or the drawer stop using the feeAudit exports, or if the export role
+check moves after the cache.
+
+## 5. The page
+
+`FeeAuditPanel({ marketplace, account, view, onViewChange, month, onMonthChange, status, onStatusChange })`
+(`frontend/src/pages/FeeAuditPanel.jsx`) makes one `fetchRateCardReconcile()`
+request with explicit params (marketplace, account, the global dates, status,
+page) that serves all three views. Payment Check owns `view`, `month` and
+`status` in the URL. The palette leads with brand `#902A4A`.
+
+- **Fee breakdown**: KPIs (Settled sale (fee base), Total deducted, MP fees,
+  Taxes, Net settlement, Fee variance with expected net), a composition bar, the fee table (Charged / Expected / Variance / Coverage), the
+  tax lines and the statutory GST check.
+- **By month**: month chips (`aria-pressed`, `?month=`), KPIs, the month table
+  (settled sale (fee base) kept apart from gross invoice, returns, effective
+  rate), "Export month", and the analyst+ "Detailed Monthly Report" for the
+  selected chip (`GET /api/export/monthly-detailed` with `seller_account`, so
+  Myntra VB and EJ never mix; its fee columns are labelled as raw settlement
+  ledger values: signed, all rows). The report is enabled only for a listed
+  month chip. Links go to Outstanding Payments (`outstandingHref()`) for
+  payments still due, to Cash Flow for SPF, and to Statements (Bank Receipts by
+  Payment Month) for storage and ads.
+- **Order issues**: status filter (All issues, Overcharged, Undercharged, No
+  rule) with counts, 50-row server paging, master category and rate-card key,
+  invoice amount and "Sale price (fee base)", the order drawer on the order id,
+  and "Export issues" (`export=1`, file
+  `<Marketplace>[_<Account>]_Fee_Audit_<status>_<date>`). Operators and admins
+  (`OPS_ROLES`) get a dispute `<select>` that updates optimistically and
+  reverts with an alert if the save fails; other roles see a read-only chip.
+- Exports use `ExportButton`, which viewers see as "Export (analyst+)".
+
+### Amazon
+
+`AmazonReconciliationPanel` (named export, `frontend/src/pages/AmazonReconciliationPanel.jsx`)
+only reports. Its rules are edited by `AmazonRateCardEditor`, mounted on Rate
+Cards → Amazon under "Payment Check rules (amazon_rate_card_rules)", above the
+`rc_*` grid labelled "Sales estimate / Calculator (rate-card grid)". The editor
+adds a "Valid to" date and a priority, and builds its tabs from the API's
+`feeCatalog`. Payment Check → Amazon reads the `default`-account rules. The two
+Amazon rate stores are not merged.
+
+### Invoice marketplaces
+
+`GET /api/mp-settlement/invoices` returns `rate_audit` (`matched`,
+`overcharged`, `undercharged`, `notConfigured`, `discrepancy`,
+`totalOvercharge`, `totalUndercharge`, per-status `counts`, `configured`,
+`rulesCount`) over **every** matching invoice, only with `includeRateAudit=1`
+(the panel's overview request) or when `rate_status` filters the list. The
+audited set is memoised per report-cache generation, data version and filter
+(up to 4 entries, older versions dropped; never when the card could not be
+loaded), so every `rate_status` page and the export reuse one pass instead of
+re-auditing all invoices per page. `rate_status`
+(`matched` | `overcharged` | `undercharged` | `not_configured` | `discrepancy`)
+filters the list server-side; `status` accepts a comma list. The panel reads its
+banner, KPI and tab counts from one overview request, pages each view 50 rows at
+a time, and "Download exception file" pages through every invoice
+(`fetchAllMpInvoices`, 500 per request). "Payment Exceptions" is
+`status=Pending,Partial,Disputed`. The invoice check still loads its card with
+`getRateCard()`, which keeps the Excel fallback.
+
+### Other entry points
+
+- **Statements** (`/statement`): the Reconciliation tab is gone. The Sale
+  Statement's MP Fees is `totalMpFees`, the paid-row fees of settled orders from
+  `order_settlement_totals`. Each Flipkart / Myntra account / Meesho row has a
+  "Fee audit" link to `view=monthly&month=<monthKey>` (`monthKey` is `YYYY-MM`
+  from SQL, so there is no client-side UTC month shift); the link is hidden for
+  All, Amazon and invoice marketplaces. "Also see" links to "Fee audit (Payment
+  Check)"; its Return Tracking link shows only to `OPS_ROLES`, who can open it.
+- **Sales**: the Orders table keeps the "Rate-card estimate" columns, without
+  the charged-vs-estimate marker, and adds an "Audit fees" link to
+  `view=issues`.
+- **Order drawer**: "Charged vs rate card" renders `rcAudit` (±₹2, fee base,
+  invoice amount, quantity, rate-card key, status banner). Taxes and shipping
+  are not compared there.
+- **Uploads**: "Review Amazon payment parameters" goes to `/payments?mp=amazon`.
+
+## 6. Removed
+
+All now answer 404 (API) or redirect (pages):
+
+| Removed | Replaced by |
+|---|---|
+| `GET /api/rate-card/fee-summary`, `/intelligence`, `/rc-entry-reco`, `/rc-entry-orders` | `GET /api/rate-card/reconcile` |
+| `GET /api/settlement/reco-statement`, `/order-fee-compare`, `/order-fee-detail`, `/fee-leaks` | Payment Check views |
+| `GET /api/settlement/orders` | Nothing: no page called it |
+| `GET /api/reconcile/rate-audit` | `GET /api/rate-card/reconcile` |
+| `GET /api/mp-settlement/invoices/rate-audit` | `rate_audit` on `GET /api/mp-settlement/invoices` |
+| `reconcileOrder()` in `services/rateCard.js` | `auditOrder()` |
+| `RateAuditPage.jsx`, `AmazonReconciliationPage.jsx`, `FeeAlertBanner.jsx` | `FeeAuditPanel.jsx`, `AmazonReconciliationPanel.jsx` |
+| Client helpers `fetchRateCardFeeSummary`, `fetchFeeIntelligence`, `fetchRcEntryReco`, `fetchRcEntryOrders`, `fetchRecoStatement`, `fetchOrderFeeCompare`, `fetchOrderFeeDetail`, `fetchFeeLeaks`, `fetchRateAudit`, `fetchMpInvoiceRateAudit`, `fetchSettlementOrders`, `fetchAllSettlement` | `fetchRateCardReconcile` (explicit params), `fetchMpInvoices` / `fetchAllMpInvoices` |
+| `/rate-audit`, `/amazon-reconciliation` pages | Redirects (section 2) |
+
+## 7. Number changes
+
+- **% of sales** and the effective rate use the settled sale amount (fee base),
+  not the invoice.
+- **Sale Statement MP Fees** sums paid-row fees from `order_settlement_totals`;
+  the old `ABS()` over every ledger row counted a fee and its reversal twice.
+- **Myntra expected fees** use `total_share_amount` as the base.
+- **Multi-unit lines** look up bands on the unit price and multiply flat fees by
+  the quantity.
+- **Expected net** is net settled + fee variance.
+- **Flipkart** includes every seller account unless one is picked (the old
+  report read the `default` account unless one was passed).
+- **Return orders** are a real count: orders with a refund above ₹0.01.
+- **Invoice marketplaces**: Payment Exceptions, Rate Discrepancies and the
+  export cover every invoice, not the first 500.
+- **Order drawer** flags a fee at more than ±₹2 (was ±₹0.5) and no longer shows
+  Net to Seller or tax comparison rows.
+- **Detailed Monthly Report** for a Myntra account no longer includes the other
+  account.
+- Viewers lose the old Reconciliation-tab CSV; the fee-audit exports are
+  analyst+.
+
+## 8. Tests
+
+- Backend: `feeAudit.test.js` (engine), `feeAuditRoute.test.js` (route and
+  params), `feeAuditSingleEngine.test.js` (source guard), plus
+  `invoiceRateAudit`, `orderFeeService`, `schemaInitLocking`,
+  `settlementReadModels`, `rateCardInputValidation`, `exportValidation`,
+  `dataOptimizationFollowups` and `parseMarketplaceFilter` (was
+  `orderFeeDetailQuery`).
+- Frontend: `feeAuditPanel.test.jsx`, `paymentCheckLinks.test.js`,
+  `paymentCheckRouting.test.jsx`, `feeAuditEntryPoints.test.jsx`,
+  `rateCardLinks.test.js` and `navigation.test.js`. Every `MemoryRouter` uses
+  `useTransitions={false}`.

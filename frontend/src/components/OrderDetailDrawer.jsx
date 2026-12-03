@@ -67,7 +67,7 @@ export function OrderIdCell({ id, onOpen }) {
 
 // ─── Main content ─────────────────────────────────────────────────────────────
 function DetailContent({ data }) {
-  const { order, returnInfo, settlementRows, bankReceived, refundAmount, settlementStatus, rcFees } = data;
+  const { order, returnInfo, settlementRows, bankReceived, refundAmount, settlementStatus, rcAudit } = data;
 
   return (
     <div className="divide-y divide-border">
@@ -155,8 +155,8 @@ function DetailContent({ data }) {
 
       {/* RC Fee Comparison */}
       {order && (
-        <Section icon="calculate" title="FK Charged vs Our Rate Card">
-          <RcFeeComparison rcFees={rcFees} settlementRows={settlementRows} order={order} />
+        <Section icon="calculate" title="Charged vs rate card">
+          <RcFeeComparison rcAudit={rcAudit} order={order} />
         </Section>
       )}
 
@@ -173,28 +173,22 @@ function DetailContent({ data }) {
   );
 }
 
-// ─── RC Fee Comparison ────────────────────────────────────────────────────────
-function RcFeeComparison({ rcFees, settlementRows, order }) {
-  // FK actual fees: sum over forward settlement rows (bankSettlement > 0)
-  const fwd = settlementRows.filter(r => +(r.bankSettlement || 0) > 0);
-  const fkSum = key => fwd.reduce((s, r) => s + Math.abs(+(r[key] || 0)), 0);
+// ─── Rate-card check ──────────────────────────────────────────────────────────
+// Renders the server's rcAudit: the same feeAudit engine, fee base and ±₹2 rule
+// as Payment Check, so the drawer never disagrees with the Order issues list.
+const AUDIT_BANNERS = {
+  ok:            { cls: 'bg-emerald-50 border-emerald-200 text-emerald-800', text: a => `Fees match the rate card (every compared fee within ±₹${a.tolerance}).` },
+  overcharged:   { cls: 'bg-rose-50 border-rose-200 text-rose-800',          text: a => `Charged ₹${a.totalOvercharge.toFixed(2)} above the rate card. Raise a dispute from Payment Check → Order issues.` },
+  undercharged:  { cls: 'bg-sky-50 border-sky-200 text-sky-800',             text: a => `Charged ₹${a.totalUndercharge.toFixed(2)} below the rate card.` },
+  no_rule:       { cls: 'bg-surface-container-low border-border text-secondary', text: () => 'No rate-card rule matches this order, so nothing is compared.' },
+  no_settlement: { cls: 'bg-amber-50 border-amber-200 text-amber-800',       text: () => 'Not settled yet: there is no charged fee to compare.' },
+};
 
-  const fkComm    = fkSum('commission');
-  const fkFixed   = fkSum('fixedFee');
-  const fkColl    = fkSum('collectionFee');
-  const fkPP      = fkSum('pickPackFee');
-  const fkFranch  = fkSum('franchiseFee');
-  const fkGst     = fkSum('gstOnMpFees');
-  const fkTcs     = fkSum('tcs');
-  const fkTds     = fkSum('tds');
-  const fkTotal   = fkComm + fkFixed + fkColl + fkPP + fkFranch + fkGst + fkTcs + fkTds;
-
-  const price     = +(order?.finalInvoiceAmount || 0);
-
-  // When there are no forward settlement rows yet, FK actuals will all be 0
-  const hasSettled = fwd.length > 0;
-
-  if (!rcFees?.configured) {
+function RcFeeComparison({ rcAudit, order }) {
+  if (!rcAudit) {
+    return <p className="text-xs text-secondary">The rate-card check does not cover this marketplace here.</p>;
+  }
+  if (!rcAudit.configured) {
     return (
       <div className="bg-surface-container-low border border-border rounded-xl p-4 text-center">
         <p className="text-secondary text-sm font-medium">Rate Card not configured</p>
@@ -202,154 +196,56 @@ function RcFeeComparison({ rcFees, settlementRows, order }) {
       </div>
     );
   }
-
-  const rc = rcFees;
-  const rcTotal = (rc.commission||0) + (rc.fixedFee||0) + (rc.collectionFee||0) + (rc.pickPack||0) + (rc.gstOnFees||0) + (rc.tcs||0) + (rc.tds||0);
-
-  // Commission rate from settlement row (what FK reported)
-  const fkCommRate = fwd.find(r => +(r.commissionRate||0) > 0)?.commissionRate;
-  const fkCommRatePct = fkCommRate ? (+(fkCommRate) * 100).toFixed(1) : null;
-  const rcCommRatePct = rc.commissionRate != null ? (rc.commissionRate * 100).toFixed(1) : null;
-
-  const lines = [
-    {
-      label:   'Commission',
-      fkLabel: fkCommRatePct   ? `FK rate ${fkCommRatePct}%`  : null,
-      rcLabel: rcCommRatePct   ? `RC rate ${rcCommRatePct}%` : null,
-      fk: fkComm,
-      rc: rc.commission,
-    },
-    { label: 'Fixed Fee',      fk: fkFixed,  rc: rc.fixedFee      },
-    { label: 'Collection Fee', fk: fkColl,   rc: rc.collectionFee },
-    { label: 'Pick & Pack',    fk: fkPP,     rc: rc.pickPack      },
-    { label: 'Franchise Fee',  fk: fkFranch, rc: rc.franchiseFee ?? null },
-    { label: 'GST on Fees',    fk: fkGst,    rc: rc.gstOnFees     },
-    { label: 'TCS (1%)',       fk: fkTcs,    rc: rc.tcs           },
-    { label: 'TDS (0.1%)',     fk: fkTds,    rc: rc.tds           },
-  ].filter(l => l.fk > 0.005 || (l.rc != null && l.rc > 0.005));
-
-  const totalVariance = hasSettled ? fkTotal - rcTotal : null;
-
-  const fmtAmt = v => v == null ? <span className="text-outline">—</span> : `₹${Math.abs(+v).toFixed(2)}`;
-  const fmtVar = v => {
-    if (v == null) return <span className="text-outline">—</span>;
-    const abs = Math.abs(v);
-    if (abs < 0.5) return <span className="text-emerald-600 font-semibold">✓ match</span>;
-    if (v > 0) return <span className="text-rose-600 font-semibold">+₹{abs.toFixed(2)} ⚠</span>;
-    return <span className="text-emerald-600 font-semibold">−₹{abs.toFixed(2)}</span>;
-  };
+  const tolerance = rcAudit.tolerance ?? 2;
+  const audit = { ...rcAudit, tolerance, totalOvercharge: +(rcAudit.totalOvercharge || 0), totalUndercharge: +(rcAudit.totalUndercharge || 0) };
+  const banner = AUDIT_BANNERS[rcAudit.status] || AUDIT_BANNERS.no_rule;
+  const lines = rcAudit.lines || [];
+  const money = v => `₹${(+v || 0).toFixed(2)}`;
 
   return (
     <div className="space-y-3">
-      {!hasSettled && (
-        <div className="text-2xs text-amber-600 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
-          Order not yet settled — FK column shows ₹0. RC column shows expected fees based on your rate card.
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-secondary bg-surface-container-low rounded-lg px-3 py-2">
+        <span>Sale price (fee base): <strong className="tabular-nums text-ink">{money(rcAudit.feeBase)}</strong></span>
+        <span>Invoice amount: <strong className="tabular-nums text-ink">{money(rcAudit.invoiceAmount)}</strong></span>
+        <span>Quantity: <strong className="tabular-nums text-ink">{rcAudit.quantity ?? order?.qty ?? '—'}</strong></span>
+        <span>Rate card: <strong className="text-ink">{rcAudit.rateCategoryKey || '—'}</strong></span>
+      </div>
+
+      <div className={`rounded-xl border px-4 py-3 text-xs font-semibold ${banner.cls}`}>{banner.text(audit)}</div>
+
+      {lines.length > 0 && (
+        <div className="rounded-xl border border-border overflow-hidden">
+          <table className="w-full text-xs tabular-nums">
+            <thead>
+              <tr className="bg-surface-container-low border-b border-border">
+                <th className="text-left px-4 py-2.5 text-secondary font-semibold">Fee line</th>
+                <th className="text-right px-4 py-2.5 text-secondary font-semibold">Charged</th>
+                <th className="text-right px-4 py-2.5 text-primary font-semibold">Expected</th>
+                <th className="text-right px-4 py-2.5 text-secondary font-semibold">Variance</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {lines.map(line => {
+                const issue = Math.abs(line.diff) > tolerance;
+                return (
+                  <tr key={line.key} className={issue ? (line.diff > 0 ? 'bg-rose-50/60' : 'bg-sky-50/60') : ''}>
+                    <td className="px-4 py-2.5 text-secondary">{line.fee}</td>
+                    <td className="px-4 py-2.5 text-right font-mono text-ink">{money(line.actual)}</td>
+                    <td className="px-4 py-2.5 text-right font-mono text-primary">{money(line.expected)}</td>
+                    <td className={`px-4 py-2.5 text-right font-semibold ${!issue ? 'text-emerald-700' : line.diff > 0 ? 'text-rose-700' : 'text-sky-700'}`}>
+                      {!issue ? `within ±₹${tolerance}` : `${line.diff > 0 ? '+' : '−'}${money(Math.abs(line.diff))}`}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
-
-      {/* Price context */}
-      <div className="flex items-center gap-4 text-xs text-secondary bg-surface-container-low rounded-lg px-3 py-2">
-        <span>Sale Price: <strong className="text-ink">₹{price.toFixed(2)}</strong></span>
-        <span className="text-surface">|</span>
-        <span>Category: <strong className="text-ink">{order.category || '—'}</strong></span>
-        <span className="text-surface">|</span>
-        <span>Type: <strong className="text-ink">{order.fulfilmentType || '—'}</strong></span>
-      </div>
-
-      {/* Comparison table */}
-      <div className="rounded-xl border border-border overflow-hidden">
-        <table className="w-full text-xs">
-          <thead>
-            <tr className="bg-surface-container-low border-b border-border">
-              <th className="text-left px-4 py-2.5 text-secondary font-semibold">Fee Line</th>
-              <th className="text-right px-4 py-2.5 text-secondary font-semibold">FK Charged</th>
-              <th className="text-right px-4 py-2.5 text-primary font-semibold">Our RC</th>
-              <th className="text-right px-4 py-2.5 text-secondary font-semibold">Variance</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {lines.map(l => {
-              const variance = (hasSettled && l.rc != null) ? l.fk - l.rc : null;
-              return (
-                <tr key={l.label} className="hover:bg-surface-container-low/60 transition-colors">
-                  <td className="px-4 py-2.5 text-secondary">
-                    {l.label}
-                    {(l.fkLabel || l.rcLabel) && (
-                      <div className="flex gap-2 mt-0.5">
-                        {l.fkLabel && <span className="text-2xs text-outline">{l.fkLabel}</span>}
-                        {l.rcLabel && <span className="text-2xs text-primary/70">{l.rcLabel}</span>}
-                      </div>
-                    )}
-                  </td>
-                  <td className="px-4 py-2.5 text-right font-mono text-ink">{fmtAmt(l.fk)}</td>
-                  <td className="px-4 py-2.5 text-right font-mono text-primary">{fmtAmt(l.rc)}</td>
-                  <td className="px-4 py-2.5 text-right">{fmtVar(variance)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-          {/* Total row */}
-          <tfoot>
-            <tr className="bg-surface-container border-t-2 border-border font-semibold text-2xs">
-              <td className="px-4 py-3 text-ink font-bold">Total Fees</td>
-              <td className="px-4 py-3 text-right font-mono text-ink">{hasSettled ? `₹${fkTotal.toFixed(2)}` : '—'}</td>
-              <td className="px-4 py-3 text-right font-mono text-primary">₹{rcTotal.toFixed(2)}</td>
-              <td className="px-4 py-3 text-right">{fmtVar(totalVariance)}</td>
-            </tr>
-            <tr className="bg-surface-container-low border-t border-border text-2xs">
-              <td className="px-4 py-2.5 text-secondary">Net to Seller</td>
-              <td className="px-4 py-2.5 text-right font-mono text-emerald-700">{hasSettled ? `₹${(price - fkTotal).toFixed(2)}` : '—'}</td>
-              <td className="px-4 py-2.5 text-right font-mono text-primary">₹{(rc.netToSeller || 0).toFixed(2)}</td>
-              <td className="px-4 py-2.5 text-right">
-                {hasSettled && (() => {
-                  const diff = (price - fkTotal) - (rc.netToSeller || 0);
-                  return fmtVar(-diff); // net: negative variance in fees = positive for seller
-                })()}
-              </td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
-
-      {/* Verdict banner */}
-      {hasSettled && totalVariance != null && (() => {
-        const abs = Math.abs(totalVariance);
-        if (abs < 0.5) {
-          return (
-            <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3">
-              <span className="text-lg">✅</span>
-              <div>
-                <p className="text-emerald-700 font-semibold text-sm">Fees match our Rate Card</p>
-                <p className="text-emerald-600 text-xs">Total variance &lt; ₹0.50 — within acceptable rounding tolerance.</p>
-              </div>
-            </div>
-          );
-        }
-        if (totalVariance > 0) {
-          return (
-            <div className="flex items-center gap-2 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3">
-              <span className="text-lg">⚠️</span>
-              <div>
-                <p className="text-rose-700 font-semibold text-sm">FK overcharged by ₹{abs.toFixed(2)}</p>
-                <p className="text-rose-600 text-xs">FK deducted more than our Rate Card expects. Consider raising a dispute.</p>
-              </div>
-            </div>
-          );
-        }
-        return (
-          <div className="flex items-center gap-2 bg-sky-50 border border-sky-200 rounded-xl px-4 py-3">
-            <span className="text-lg">ℹ️</span>
-            <div>
-              <p className="text-sky-700 font-semibold text-sm">FK charged ₹{abs.toFixed(2)} less than RC</p>
-              <p className="text-sky-600 text-xs">FK deducted less than expected — could be a discount, promo, or rate card mismatch.</p>
-            </div>
-          </div>
-        );
-      })()}
+      <p className="text-2xs text-outline">Taxes (GST on fees, TCS, TDS) and shipping are shown in the NEFT cycles above, not compared.</p>
     </div>
   );
 }
-
 // ─── NEFT Cycle Breakdown Table (FK-portal style) ────────────────────────────
 function NeftCycleTable({ rows }) {
   const n = rows.length;

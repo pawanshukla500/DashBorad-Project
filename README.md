@@ -11,6 +11,10 @@ marketplace reports (sales, returns, settlement, ads, inventory, traffic), each
 with key insights, recommendations and an action plan — see
 [`docs/MARKETPLACE_ANALYSIS.md`](docs/MARKETPLACE_ANALYSIS.md).
 
+**Payment Check** (Reconciliation) is the one place that compares charged
+marketplace fees with the rate card, per marketplace and seller account — see
+[`docs/FEE_AUDIT.md`](docs/FEE_AUDIT.md).
+
 ## Stack
 
 - **Frontend:** React 18 + Vite + Tailwind (`frontend/`)
@@ -115,6 +119,7 @@ remain in [docs/MYNTRA_HANDOFF.md](docs/MYNTRA_HANDOFF.md).
 - **Gross Revenue** — invoice / sale amount  
 - **Bank Received** — net settlement credited (legacy UI may still say “My Share”)  
 - **Marketplace Fees** — the order-level settlement fees in `SETT_FEE_SQL` (commission, fixed, collection, pick & pack, shipping, reverse shipping, franchise, TCS, TDS, GST on fees); ads, storage, EMI and other non-order deductions are not in it; see Analytics › Profit & Loss  
+- **Fee variance** — charged minus rate-card expected marketplace fees on settled orders a DB rate card covers (positive = overcharged); a fee line is an issue only beyond ±₹2. Shown only in Reconciliation › Payment Check ([`docs/FEE_AUDIT.md`](docs/FEE_AUDIT.md))
 - **Unsettled** — orders with no settlement row  
 
 ## Production

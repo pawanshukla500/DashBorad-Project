@@ -1,6 +1,5 @@
 import express from 'express';
 import { getPool, isDbConfigured } from '../db/index.js';
-import { getRateCard, calculateFees, normalizeCategory } from '../services/rateCard.js';
 import { ORDER_SETTLEMENT_TOTALS_TABLE } from '../services/orderSettlementTotals.js';
 import { pagination } from '../utils/requestParams.js';
 import { classifyMyntraNod, summarizeMyntraNod } from '../services/myntraNodClassification.js';
@@ -23,7 +22,6 @@ const RECONCILE_CACHE_PATHS = new Set([
   '/outstanding/summary',
   '/outstanding/config',
   '/non-order',
-  '/rate-audit',
 ]);
 router.use(reportCacheMiddleware(req => RECONCILE_CACHE_PATHS.has(req.path)));
 
@@ -766,128 +764,6 @@ router.get('/non-order', async (req, res) => {
       myntraNodSummary,
       meeshoClaims: meeshoClaims.rows,
     });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-// ── GET /api/reconcile/rate-audit ─────────────────────────────────────────────
-router.get('/rate-audit', async (req, res) => {
-  if (!(await isDbConfigured())) return res.json({ configured: false, data: [] });
-  try {
-    const pool = getPool();
-    const { where, values } = buildFilters(req.query);
-    const limitValues = [...values, 500];
-    const limitParam  = `$${values.length + 1}`;
-
-    const mp = req.query.marketplace || 'flipkart';
-    const sa = req.query.seller_account || 'default';
-    let rc = null;
-    try { rc = await getRateCard(mp, sa); } catch { /* rate card unavailable */ }
-
-    const { rows } = await pool.query(`
-      SELECT
-        fko.order_item_id, fko.order_id, fko.order_date, fko.payment_date,
-        fko.seller_sku, fko.product_sub_category AS category,
-        COALESCE(o.category, fko.product_sub_category) AS rc_category,
-        fko.fulfilment_type, fko.shipping_zone, fko.quantity,
-        fko.sale_amount, fko.commission_rate,
-        fko.commission, fko.fixed_fee, fko.collection_fee, fko.pick_pack_fee,
-        fko.shipping_fee, fko.reverse_shipping, fko.tcs, fko.tds, fko.gst_on_mp_fees,
-        (${DEDUCTIONS_SQL}) AS actual_total_deductions,
-        fko.bank_settlement
-      FROM unified_settlements fko
-      LEFT JOIN orders o ON o.order_item_id = fko.order_item_id
-      WHERE fko.sale_amount > 0 ${where}
-      ORDER BY fko.payment_date DESC, fko.order_item_id
-      LIMIT ${limitParam}
-    `, limitValues);
-
-    const THRESH = 2;
-
-    const data = rows.map(row => {
-      let expected = null;
-      let issues   = [];
-      let variance = 0;
-
-      if (rc) {
-        try {
-          expected = calculateFees(rc, {
-            category:       row.rc_category || row.category,
-            price:          +row.sale_amount,
-            fulfilmentType: row.fulfilment_type || 'NON_FBF',
-            zone:           row.shipping_zone || 'national',
-            orderDate:      row.order_date,
-          });
-
-          const actComm = Math.abs(+row.commission || 0);
-          const expComm = expected.commission || 0;
-          const commDiff = actComm - expComm;
-          if (Math.abs(commDiff) > THRESH) {
-            issues.push({ field: 'commission', actual: actComm, expected: expComm, diff: +commDiff.toFixed(2) });
-          }
-
-          const actFixed = Math.abs(+row.fixed_fee || 0);
-          const expFixed = expected.fixedFee || 0;
-          const fixedDiff = actFixed - expFixed;
-          if (Math.abs(fixedDiff) > THRESH) {
-            issues.push({ field: 'fixed_fee', actual: actFixed, expected: expFixed, diff: +fixedDiff.toFixed(2) });
-          }
-
-          const actColl = Math.abs(+row.collection_fee || 0);
-          const expColl = expected.collectionFee || 0;
-          const collDiff = actColl - expColl;
-          if (Math.abs(collDiff) > THRESH) {
-            issues.push({ field: 'collection_fee', actual: actColl, expected: expColl, diff: +collDiff.toFixed(2) });
-          }
-
-          variance = issues.reduce((s, i) => s + i.diff, 0);
-        } catch { /* skip if calc fails for this row */ }
-      }
-
-      return {
-        order_item_id:   row.order_item_id,
-        order_id:        row.order_id,
-        order_date:      row.order_date,
-        payment_date:    row.payment_date,
-        seller_sku:      row.seller_sku,
-        category:        row.category,
-        fulfilment_type: row.fulfilment_type,
-        sale_amount:     +row.sale_amount,
-        commission_rate: +row.commission_rate,
-        bank_settlement: +row.bank_settlement,
-        actual: {
-          commission:     Math.abs(+row.commission || 0),
-          fixed_fee:      Math.abs(+row.fixed_fee   || 0),
-          collection_fee: Math.abs(+row.collection_fee || 0),
-          pick_pack_fee:  Math.abs(+row.pick_pack_fee  || 0),
-          shipping_fee:   Math.abs(+row.shipping_fee   || 0),
-          tcs:            Math.abs(+row.tcs || 0),
-          tds:            Math.abs(+row.tds || 0),
-          gst_on_mp:      Math.abs(+row.gst_on_mp_fees || 0),
-          total:          Math.abs(+row.actual_total_deductions || 0),
-        },
-        expected: expected ? {
-          commission:      expected.commission    || 0,
-          commission_rate: expected.commissionRate,
-          fixed_fee:       expected.fixedFee      || 0,
-          collection_fee:  expected.collectionFee || 0,
-          gst_on_fees:     expected.gstOnFees     || 0,
-          tcs:             expected.tcs           || 0,
-          total:           expected.totalFees     || 0,
-        } : null,
-        issues,
-        variance: +variance.toFixed(2),
-        status: variance > THRESH ? 'overcharged' : variance < -THRESH ? 'undercharged' : 'ok',
-        rateCardAvailable: !!rc,
-      };
-    });
-
-    const overcharged   = data.filter(d => d.status === 'overcharged').length;
-    const undercharged  = data.filter(d => d.status === 'undercharged').length;
-    const totalVariance = +data.reduce((s, d) => s + d.variance, 0).toFixed(2);
-
-    res.json({ data, overcharged, undercharged, totalVariance, rateCardAvailable: !!rc });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }

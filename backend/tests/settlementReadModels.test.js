@@ -42,12 +42,22 @@ describe('settlement reporting read models', () => {
     expect(upsert).toContain('ON CONFLICT (order_item_id) DO UPDATE SET');
     expect(upsert).toContain('IS DISTINCT FROM');
     // Every stored metric is compared and updated, so the end state equals a full rebuild.
-    for (const column of ['net_bank', 'refund_amount', 'payment_date', 'settled_row_count', 'gst_on_mp_fees']) {
+    for (const column of ['net_bank', 'refund_amount', 'payment_date', 'settled_row_count', 'gst_on_mp_fees', 'settled_sale_amount', 'settled_quantity']) {
       expect(upsert).toContain(`${column} = EXCLUDED.${column}`);
       expect(upsert).toContain(`EXCLUDED.${column}`);
     }
+    // The fee-audit base columns compare at their stored types.
+    expect(upsert).toContain('fresh.settled_sale_amount::NUMERIC(14,2)');
+    expect(upsert).toContain('fresh.settled_quantity::INTEGER');
+    expect(upsert).toContain('fresh.settled_row_count::BIGINT');
     // The lock precedes every write.
     expect(texts.indexOf(create)).toBeGreaterThan(0);
+  });
+
+  it('takes the fee-audit price base and units from paid rows with MAX, never SUM', () => {
+    const select = ORDER_SETTLEMENT_TOTALS_SELECT.replace(/\s+/g, ' ');
+    expect(select).toContain('COALESCE(MAX(CASE WHEN bank_settlement > 0 THEN sale_amount END), 0) AS settled_sale_amount');
+    expect(select).toContain('MAX(CASE WHEN bank_settlement > 0 THEN quantity END) AS settled_quantity');
   });
 
   it('opens and commits a transaction when called with a pool', async () => {

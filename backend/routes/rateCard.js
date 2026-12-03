@@ -29,13 +29,22 @@ import {
 } from '../services/rateCardDailyValidation.js';
 import { sendAdminRateCardAlert } from '../services/rateCardNotifications.js';
 import { reportCacheMiddleware } from '../services/reportCache.js';
+import { computeFeeAudit, filterIssueRows, ISSUE_FILTERS, parseFeeAuditQuery } from '../services/feeAudit.js';
+import { requireRole } from '../utils/authMiddleware.js';
 
 const router = express.Router();
 
-// The fee summary scans every settlement source (~1 M Amazon lines included)
-// and timed out under load; cache it with the other reports. Rate-card writes
+// The full issue export is analyst+. Checked before the cache, whose hits
+// never reach the route handler.
+router.use('/reconcile', (req, res, next) => (
+  req.method === 'GET' && req.query.export === '1'
+    ? requireRole('analyst', 'operator', 'admin')(req, res, next)
+    : next()
+));
+// The fee audit aggregates every order of a marketplace; cache it with the
+// other reports, under the shared concurrency gate. Rate-card writes
 // invalidate the cache through the mutation hook in routes/index.js.
-router.use(reportCacheMiddleware(req => req.path === '/fee-summary'));
+router.use(reportCacheMiddleware(req => req.path === '/reconcile'));
 const RATE_CARD_PUBLISH_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext('rate_card_publish_lock'))";
 
 async function withRateCardPublishLock(pool, work) {
@@ -224,20 +233,6 @@ export function resolveMarketplaceAndAccount(rawMarketplace, rawSellerAccount) {
     sellerAccount = 'myntra_vb';
   }
   return { marketplace, sellerAccount };
-}
-
-export function parseRcEntryOrdersQuery(query = {}) {
-  const rcIdText = String(query.rc_id || '').trim();
-  if (!/^[1-9]\d*$/.test(rcIdText)) throw new Error('rc_id must be a positive whole number');
-  const resolved = resolveMarketplaceAndAccount(query.marketplace, query.seller_account);
-  const marketplace = resolved.marketplace;
-  const sellerAccount = resolved.sellerAccount;
-  if (!/^[a-z0-9_-]+$/.test(marketplace)) throw new Error('Marketplace may contain only letters, numbers, underscores, and hyphens');
-  const feeType = String(query.fee_type || 'commission').trim().toLowerCase();
-  resolveTable(feeType);
-  const page = Math.max(1, Number.parseInt(query.page, 10) || 1);
-  const pageSize = Math.min(200, Math.max(1, Number.parseInt(query.pageSize, 10) || 50));
-  return { feeType, rcId: Number(rcIdText), marketplace, sellerAccount, page, pageSize };
 }
 
 // ── FIXED-ROUTE HANDLERS (must come BEFORE parameterized routes) ────────────
@@ -1137,94 +1132,45 @@ router.get('/accounts', async (req, res) => {
   }
 });
 
-// GET /api/rate-card/reconcile
+// GET /api/rate-card/reconcile — Payment Check's order-grain fee audit
+// (services/feeAudit.js). Explicit params only: startDate, endDate,
+// marketplace, seller_account (absent = all accounts), category (master),
+// status, issuesPage, issuesPageSize (≤ 200) and export=1 (analyst+, all rows).
 router.get('/reconcile', async (req, res) => {
   try {
     if (!(await isDbConfigured())) return res.status(503).json({ error: 'Database not configured' });
-
-    const pool = getPool();
-    // The filter bar sends Myntra as its account id (myntra_vb / myntra_ej).
-    const requestedMp = String(req.query.marketplace || 'flipkart').trim().toLowerCase();
-    const mp = requestedMp.startsWith('myntra_') ? 'myntra' : requestedMp;
-    const sa = req.query.seller_account || (requestedMp.startsWith('myntra_') ? requestedMp : 'default');
-    const isDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
-    const startDate = isDate(req.query.startDate) ? req.query.startDate : null;
-    const endDate = isDate(req.query.endDate) ? req.query.endDate : null;
-
-    const { getRateCard, reconcileOrder } = await import('../services/rateCard.js');
-    const rc = await getRateCard(mp, sa);
-
-    const { rows } = await pool.query(`
-      SELECT o.order_item_id as "orderItemId", o.order_date as "orderDate", o.category, o.final_invoice_amount as price,
-             -- orders has no payment_type column (selecting it failed every
-             -- request); order_type carries prepaid/COD as in /order/:id.
-             o.fulfilment_type as "fulfilmentType", o.brand as "brandName", o.order_type as "paymentType",
-             o.shipping_zone as zone,
-             COALESCE(s.commission, ost.commission, 0) as commission,
-             COALESCE(s.fixed_fee, ost.fixed_fee, 0) as "fixedFee",
-             COALESCE(s.collection_fee, ost.collection_fee, 0) as "collectionFee",
-             COALESCE(s.bank_settlement, ost.net_bank, 0) as "bankSettlement"
-      FROM orders o
-      LEFT JOIN fk_settlement_orders s ON o.order_item_id = s.order_item_id
-      LEFT JOIN order_settlement_totals ost ON o.order_item_id = ost.order_item_id
-      WHERE o.marketplace = $1 AND COALESCE(o.seller_account, 'default') = $2
-        AND o.final_invoice_amount > 0
-        AND ($3::date IS NULL OR o.order_date >= $3::date)
-        AND ($4::date IS NULL OR o.order_date <= $4::date)
-    `, [mp, sa, startDate, endDate]);
-
-    const orderMap = new Map();
-    for (const row of rows) {
-      if (!orderMap.has(row.orderItemId)) {
-        // reconcileOrder() reads finalInvoiceAmount/shippingZone; passing
-        // price/zone made it return null for every order (an always-empty report).
-        orderMap.set(row.orderItemId, {
-          orderItemId: row.orderItemId,
-          orderDate: row.orderDate,
-          category: row.category,
-          finalInvoiceAmount: row.price == null ? null : Number(row.price),
-          fulfilmentType: row.fulfilmentType,
-          brandName: row.brandName,
-          paymentType: row.paymentType,
-          shippingZone: row.zone,
-          settlementRows: []
-        });
-      }
-      if (row.bankSettlement !== null) {
-        orderMap.get(row.orderItemId).settlementRows.push({
-          bankSettlement: row.bankSettlement,
-          commission: row.commission,
-          fixedFee: row.fixedFee,
-          collectionFee: row.collectionFee
-        });
-      }
+    const scope = parseFeeAuditQuery(req.query);
+    const status = String(req.query.status || 'issues').trim();
+    if (!ISSUE_FILTERS.includes(status)) {
+      return res.status(400).json({ error: `status must be one of ${ISSUE_FILTERS.join(', ')}` });
     }
+    const page = Math.max(1, Number.parseInt(req.query.issuesPage, 10) || 1);
+    const pageSize = Math.min(200, Math.max(1, Number.parseInt(req.query.issuesPageSize, 10) || 50));
 
-    const allOrders = [...orderMap.values()];
-    const results = allOrders.map(o => reconcileOrder(rc, o)).filter(Boolean);
-
-    const withIssues = results.filter(r => r.issues.length > 0);
-    const overcharged = withIssues.filter(r => r.status === 'overcharged');
-    const undercharged = withIssues.filter(r => r.status === 'undercharged');
-    const totalOver = +overcharged.reduce((s, r) => s + r.totalOvercharge, 0).toFixed(2);
-    const totalUnder = +undercharged.reduce((s, r) => s + r.totalUndercharge, 0).toFixed(2);
-
+    const audit = await computeFeeAudit(getPool(), scope);
+    const rows = filterIssueRows(audit, status);
+    const isExport = req.query.export === '1';
+    // Still gated, but not stored: the memo already holds every issue row.
+    if (isExport) res.locals.reportCacheSkip = true;
     res.json({
-      summary: {
-        totalOrders: results.length,
-        checkedOrders: results.filter(r => r.status !== 'no_settlement').length,
-        issueCount: withIssues.length,
-        overchargedCount: overcharged.length,
-        underchargedCount: undercharged.length,
-        totalOvercharged: totalOver,
-        totalUndercharged: totalUnder,
-        issuePct: results.length > 0 ? +((withIssues.length / results.length) * 100).toFixed(1) : 0,
+      marketplace: scope.marketplace,
+      sellerAccount: scope.sellerAccount || 'all',
+      rulesConfigured: audit.rulesConfigured,
+      summary: audit.summary,
+      byFee: audit.byFee,
+      statutoryGst: audit.statutoryGst,
+      byMonth: audit.byMonth,
+      issues: {
+        rows: isExport ? rows : rows.slice((page - 1) * pageSize, page * pageSize),
+        total: rows.length,
+        page: isExport ? 1 : page,
+        pageSize: isExport ? rows.length : pageSize,
+        status,
       },
-      issues: withIssues.sort((a, b) => (b.totalOvercharge + b.totalUndercharge) - (a.totalOvercharge + a.totalUndercharge))
     });
   } catch (err) {
-    console.error('[rate-card/reconcile]', err);
-    res.status(500).json({ error: err.message });
+    if (!err.status) console.error('[rate-card/reconcile]', err);
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
@@ -1263,165 +1209,7 @@ router.post('/compare', async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// GET /api/rate-card/fee-summary
-router.get('/fee-summary', async (req, res) => {
-  try {
-    if (!(await isDbConfigured())) {
-      return res.json({
-        grossSales: 0,
-        netSettlement: 0,
-        saleOrders: 0,
-        returnOrders: 0,
-        totalDeducted: 0,
-        deductionPct: 0,
-        fees: [],
-        mpFees: [],
-        taxFees: [],
-        nonOrderFees: [],
-        spfFees: [],
-        spfClaimRows: [],
-      });
-    }
-
-    const pool = getPool();
-    const mp = req.query.marketplace || 'flipkart';
-    const sa = req.query.seller_account || req.query.sellerAccount;
-    const { startDate, endDate, category, month } = req.query;
-
-    const conds = [`o.marketplace = $1`];
-    const vals = [mp];
-
-    if (sa && sa !== 'all') {
-      conds.push(`COALESCE(o.seller_account, 'default') = $${vals.push(sa)}`);
-    }
-    if (category) {
-      conds.push(`o.category = $${vals.push(category)}`);
-    }
-    if (month) {
-      conds.push(`TO_CHAR(o.order_date, 'YYYY-MM') = $${vals.push(month)}`);
-    }
-    if (startDate) {
-      conds.push(`o.order_date >= $${vals.push(startDate)}`);
-    }
-    if (endDate) {
-      conds.push(`o.order_date <= $${vals.push(endDate)}`);
-    }
-
-    const whereClause = conds.join(' AND ');
-
-    const sql = `
-      SELECT
-        COUNT(DISTINCT o.order_item_id) AS total_orders,
-        COALESCE(SUM(o.final_invoice_amount), 0) AS gross_sales,
-        COALESCE(SUM(s.net_bank), 0) AS net_settlement,
-        COALESCE(SUM(s.refund_amount), 0) AS refunds,
-        COALESCE(SUM(s.commission), 0) AS commission,
-        COALESCE(SUM(s.fixed_fee), 0) AS fixed_fee,
-        COALESCE(SUM(s.collection_fee), 0) AS collection_fee,
-        COALESCE(SUM(s.pick_pack_fee), 0) AS pick_pack_fee,
-        COALESCE(SUM(s.shipping_fee), 0) AS shipping_fee,
-        COALESCE(SUM(s.reverse_shipping), 0) AS reverse_shipping,
-        COALESCE(SUM(s.franchise_fee), 0) AS franchise_fee,
-        COALESCE(SUM(s.tcs), 0) AS tcs,
-        COALESCE(SUM(s.tds), 0) AS tds,
-        COALESCE(SUM(s.gst_on_mp_fees), 0) AS gst_on_mp_fees
-      FROM orders o
-      JOIN order_settlement_totals s ON o.order_item_id = s.order_item_id
-      WHERE ${whereClause}
-    `;
-
-    const { rows } = await pool.query(sql, vals);
-    const r = rows[0] || {};
-    const grossSales = +r.gross_sales || 0;
-    const netSettlement = +r.net_settlement || 0;
-    const saleOrders = +r.total_orders || 0;
-    const returnOrders = +r.refunds > 0 ? 1 : 0;
-
-    const mpFeeDefs = [
-      { key: 'commission', label: 'Commission Fee', amount: +r.commission || 0 },
-      { key: 'fixedFee', label: 'Fixed Fee', amount: +r.fixed_fee || 0 },
-      { key: 'collectionFee', label: 'Collection Fee', amount: +r.collection_fee || 0 },
-      { key: 'pickPackFee', label: 'Pick & Pack Fee', amount: +r.pick_pack_fee || 0 },
-      { key: 'shippingFee', label: 'Shipping Fee', amount: +r.shipping_fee || 0 },
-      { key: 'reverseShipping', label: 'Reverse Shipping Fee', amount: +r.reverse_shipping || 0 },
-      { key: 'franchiseFee', label: 'Franchise Fee', amount: +r.franchise_fee || 0 },
-    ];
-
-    const totalMp = mpFeeDefs.reduce((s, f) => s + f.amount, 0);
-
-    const taxFeeDefs = [
-      {
-        key: 'gstOnMpFees',
-        label: 'GST on Marketplace Fees (18%)',
-        amount: +r.gst_on_mp_fees || 0,
-        group: 'tax',
-        statutory: '18% GST',
-        expected: +(totalMp * 0.18).toFixed(2),
-        variance: +(+r.gst_on_mp_fees - (totalMp * 0.18)).toFixed(2),
-        overcharged: (+r.gst_on_mp_fees || 0) > (totalMp * 0.18) + 2,
-      },
-      {
-        key: 'tcs',
-        label: 'TCS (Tax Collected at Source - 1%)',
-        amount: +r.tcs || 0,
-        group: 'tax',
-        statutory: '1% IGST/CGST',
-        expected: +(grossSales * 0.01).toFixed(2),
-        variance: +(+r.tcs - (grossSales * 0.01)).toFixed(2),
-        overcharged: (+r.tcs || 0) > (grossSales * 0.01) + 2,
-      },
-      {
-        key: 'tds',
-        label: 'TDS (u/s 194-O - 0.1%)',
-        amount: +r.tds || 0,
-        group: 'tax',
-        statutory: '0.1% IT-TDS',
-        expected: +(grossSales * 0.001).toFixed(2),
-        variance: +(+r.tds - (grossSales * 0.001)).toFixed(2),
-        overcharged: (+r.tds || 0) > (grossSales * 0.001) + 2,
-      },
-    ];
-
-    const totalTax = taxFeeDefs.reduce((s, f) => s + f.amount, 0);
-    const totalDeducted = +(totalMp + totalTax).toFixed(2);
-
-    const mpFees = mpFeeDefs.map(f => ({
-      ...f,
-      group: 'mp',
-      pctOfSales: grossSales > 0 ? +((f.amount / grossSales) * 100).toFixed(2) : 0,
-      pctOfTotal: totalDeducted > 0 ? +((f.amount / totalDeducted) * 100).toFixed(1) : 0,
-    }));
-
-    const taxFees = taxFeeDefs.map(f => ({
-      ...f,
-      pctOfSales: grossSales > 0 ? +((f.amount / grossSales) * 100).toFixed(2) : 0,
-      pctOfTotal: totalDeducted > 0 ? +((f.amount / totalDeducted) * 100).toFixed(1) : 0,
-    }));
-
-    const fees = [...mpFees, ...taxFees];
-
-    res.json({
-      grossSales,
-      netSettlement,
-      saleOrders,
-      returnOrders,
-      totalDeducted,
-      deductionPct: grossSales > 0 ? +((totalDeducted / grossSales) * 100).toFixed(1) : 0,
-      fees,
-      mpFees,
-      taxFees,
-      nonOrderFees: [],
-      spfFees: [],
-      spfClaimRows: [],
-    });
-  } catch (err) {
-    console.error('[rate-card/fee-summary]', err);
-    res.status(500).json({ error: err.message });
-  }
-});
-
 router.post('/refresh', (req, res) => res.json({ ok: true }));
-router.get('/intelligence', (req, res) => res.json({ orderFees: [], nonOrderFees: [], alerts: [] }));
 
 // ── AI Screenshot Parser (Gemini Vision) ─────────────────────────────────────
 // Accepts a base64-encoded screenshot of a marketplace rate card page and
@@ -1535,9 +1323,6 @@ Rules:
     res.status(err.status || 500).json({ error: err.message, slabs: [], count: 0 });
   }
 });
-
-router.get('/rc-entry-reco', (req, res) => res.json({ commission: [], fixed_fee: [], pick_pack: [], franchise_fee: [] }));
-router.get('/rc-entry-orders', (req, res) => res.json({ orders: [], total: 0 }));
 
 // ── Flipkart Rate Card Automation Endpoints ─────────────────────────────────────
 

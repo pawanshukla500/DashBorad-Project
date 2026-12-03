@@ -9,9 +9,24 @@ describe('monthly detailed export query validation', () => {
     expect(parseMonthlyDetailedQuery({ month: '2026-02', marketplace: 'Amazon' })).toEqual({
       month: '2026-02',
       marketplace: 'amazon',
+      sellerAccount: null,
       startDate: '2026-02-01',
       endDate: '2026-03-01',
     });
+  });
+
+  it('scopes a Myntra account without mixing VB and EJ', () => {
+    const vb = parseMonthlyDetailedQuery({ month: '2026-06', marketplace: 'myntra_vb' });
+    expect(vb).toMatchObject({ marketplace: 'myntra', sellerAccount: 'myntra_vb' });
+    const sql = buildMonthlyDetailedSql(vb);
+    expect(sql.values).toEqual(['myntra', 'myntra_vb', '2026-06-01', '2026-07-01']);
+    expect(sql.text).toContain("COALESCE(NULLIF(TRIM(o.seller_account), ''), 'myntra_vb')");
+    expect(sql.text).toMatch(/END = \$2/);
+
+    const ej = parseMonthlyDetailedQuery({ month: '2026-06', marketplace: 'myntra', seller_account: 'myntra_ej' });
+    expect(buildMonthlyDetailedSql(ej).values).toEqual(['myntra', 'myntra_ej', '2026-06-01', '2026-07-01']);
+    expect(parseMonthlyDetailedQuery({ month: '2026-06', marketplace: 'flipkart', seller_account: 'all' }).sellerAccount)
+      .toBeNull();
   });
 
   it('accepts the all-marketplaces view without treating all as a database value', () => {

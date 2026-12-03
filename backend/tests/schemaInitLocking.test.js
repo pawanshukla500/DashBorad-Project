@@ -237,6 +237,11 @@ describe('replaceViewIfChanged', () => {
   });
 });
 
+const ALL_TOTALS_COLUMNS = [
+  'settled_row_count', 'negative_bank_amount', 'settled_reverse_shipping', 'settled_protection_fund',
+  'settled_sale_amount', 'settled_quantity',
+];
+
 describe('ensureOrderSettlementTotals schema guard', () => {
   function settlementTotalsStubs(existing) {
     const columns = text => (
@@ -257,7 +262,7 @@ describe('ensureOrderSettlementTotals schema guard', () => {
   }
 
   it('runs no ALTER on the hot table when every metric column exists', async () => {
-    const { ddl, pool } = settlementTotalsStubs(['settled_row_count', 'negative_bank_amount', 'settled_reverse_shipping', 'settled_protection_fund']);
+    const { ddl, pool } = settlementTotalsStubs(ALL_TOTALS_COLUMNS);
 
     await ensureOrderSettlementTotals(pool, ddl);
 
@@ -267,7 +272,7 @@ describe('ensureOrderSettlementTotals schema guard', () => {
   });
 
   it('adds only the missing column, on the DDL session, then rebuilds through the pool', async () => {
-    const { ddl, pool, refreshClient } = settlementTotalsStubs(['settled_row_count', 'settled_reverse_shipping', 'settled_protection_fund']);
+    const { ddl, pool, refreshClient } = settlementTotalsStubs(ALL_TOTALS_COLUMNS.filter(column => column !== 'negative_bank_amount'));
 
     await ensureOrderSettlementTotals(pool, ddl);
 
@@ -280,8 +285,20 @@ describe('ensureOrderSettlementTotals schema guard', () => {
     expect(refreshClient.texts()[0]).toBe('BEGIN');
   });
 
+  it('adds the fee-audit base columns and rebuilds the model once', async () => {
+    const { ddl, pool } = settlementTotalsStubs(ALL_TOTALS_COLUMNS.slice(0, 4));
+
+    await ensureOrderSettlementTotals(pool, ddl);
+
+    expect(ddl.texts().filter(text => text.startsWith('ALTER TABLE'))).toEqual([
+      'ALTER TABLE order_settlement_totals ADD COLUMN IF NOT EXISTS settled_sale_amount NUMERIC(14,2) NOT NULL DEFAULT 0',
+      'ALTER TABLE order_settlement_totals ADD COLUMN IF NOT EXISTS settled_quantity INTEGER',
+    ]);
+    expect(pool.connect).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the single-queryable signature working', async () => {
-    const { pool } = settlementTotalsStubs(['settled_row_count', 'negative_bank_amount', 'settled_reverse_shipping', 'settled_protection_fund']);
+    const { pool } = settlementTotalsStubs(ALL_TOTALS_COLUMNS);
 
     await ensureOrderSettlementTotals(pool);
 
@@ -321,7 +338,7 @@ describe('initDb session, advisory lock and timeouts', () => {
       if (text.startsWith('SELECT COUNT(*) AS count')) return { rows: [{ count: 1, settled_rows: 1 }] };
       if (text.startsWith('WITH missing AS')) return { rows: [{ healed_count: 0 }] };
       if (text.startsWith('SELECT column_name FROM information_schema.columns')) {
-        return { rows: ['settled_row_count', 'negative_bank_amount', 'settled_reverse_shipping', 'settled_protection_fund'].map(column_name => ({ column_name })) };
+        return { rows: ALL_TOTALS_COLUMNS.map(column_name => ({ column_name })) };
       }
       if (text.startsWith('SELECT pg_get_viewdef')) return { rows: [{ unchanged: viewUnchanged }] };
       return catalogResponder(catalog)(text);
