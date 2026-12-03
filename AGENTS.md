@@ -464,6 +464,35 @@ bullet here.
   keys are a one-release shortcut to remove after the 2026-12 release. The
   Status Board clear acts on the card's marketplace, never the selected source.
   Full contract: [`docs/DATA_CENTER_UPLOADS.md`](docs/DATA_CENTER_UPLOADS.md).
+- **Single seller-account registry.** Administration → Marketplace Accounts
+  (`/admin-center?tab=marketplace`, `frontend/src/pages/AdminCenterPage.jsx`,
+  admin only) is the only page that adds, deactivates or restores
+  `marketplace_accounts` rows, and `/api/marketplace-accounts`
+  (`backend/routes/marketplaceAccounts.js`) is the only API that writes them.
+  The Admin tab lives in `?tab=user|marketplace|org|security` (anything else
+  opens `marketplace`) and `?marketplace=` preselects the Add account form.
+  Rate Cards keeps only its read-only account picker (`GET
+  /api/rate-card/accounts`) and a "Manage accounts" link to
+  `/admin-center?tab=marketplace&marketplace=<id>` (no `marketplace` for
+  Myntra); its old `POST` / `DELETE /api/rate-card/accounts` writes are gone
+  and answer 404. Nothing hard-deletes an account: `DELETE /:id` (admin) is a
+  soft `is_active = false` that keeps the row, its encrypted credentials and its
+  rate card / order data, and answers 400 for an id that is not a positive
+  integer, 404 for an unknown id and 409 for the protected accounts (`default`
+  on every marketplace, Myntra `myntra_vb` / `myntra_ej`). `POST` and `PUT`
+  cannot change `is_active`: `POST` (operator+ in the API, admin only in the UI)
+  always writes `true`, so adding the same account again restores it, and on
+  conflict keeps the stored `display_name`, `portal_url`, `logo_url`,
+  `auth_type` and `metadata` when they are omitted; `PUT` leaves it untouched and refuses a
+  blank display name. `POST` refuses a marketplace key outside
+  `^[a-z0-9_]{1,32}$` (a format check, not an allow-list, so Automated
+  Marketplace Discovery still works), any `myntra*` key other than `myntra`,
+  and any Myntra account other than `myntra_vb` / `myntra_ej`. `GET` is
+  analyst+ (rows carry login and seller ids); `?include_inactive=1` adds
+  deactivated rows for the Admin restore list.
+  `backend/tests/marketplaceAccountsRoute.test.js` fails if any backend or
+  `desktop/` source matches `DELETE FROM marketplace_accounts`. Contract:
+  [`MARKETPLACE_DATA_UPLOAD_SPEC.md` §11.5](MARKETPLACE_DATA_UPLOAD_SPEC.md).
 
 ## Brand colour & contrast
 
@@ -520,6 +549,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
    - Enforced contrast compliance: `text-on-primary-container` on light pink containers; `text-on-primary` on dark burgundy surfaces.
 9. **Marketplace Accounts Center & Desktop Scraper**:
    - Added AES-256-GCM encrypted credential storage for marketplace portals in `backend/routes/marketplaceAccounts.js`.
+   - Administration → Marketplace Accounts is the single seller-account registry (see "One home per report"): accounts are never hard-deleted, only an admin `DELETE` deactivates one, `POST` / `PUT` cannot change `is_active`, `default` and Myntra `myntra_vb` / `myntra_ej` cannot be deactivated, Myntra accepts only VB / EJ, and `GET /api/marketplace-accounts` is analyst+.
    - Integrated official SVG brand logos via Brandfetch MCP (Amazon, Cocoblu, Myntra, Flipkart, Reliance Retail / AJIO, Meesho, Shopify).
    - Built standalone Windows installer in `released/ReconCentral-RateCard-Worker-Setup.exe` (and portable build `ReconCentral-RateCard-Worker-Portable.exe`) with secure session management, role verification, and zero hardcoded database credentials.
 10. **Cloudflare-Aligned API Security & Resilience Suite**:
@@ -559,7 +589,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
   4. Merge with `gh pr merge <n> --squash` once all of these hold: every check passes, CodeAnt has reviewed the PR and rates it low risk or every finding is fixed or answered, no human review comment is unanswered, and the branch is mergeable. Stacked PRs merge bottom-up, each after the one below it.
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging is not deploying**: a push to `master` only runs CI. Production (Hostinger) deploys only through a manual `workflow_dispatch` of `.github/workflows/deploy-hostinger.yml`.
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-02 with the single-data-health-home PR: 111 files, 1018 tests, of which 2 files / 15 tests are skipped locally (109 files / 1003 tests pass) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 11 files, 113 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-02 with the single-seller-account-registry PR: 111 files, 1033 tests, of which 2 files / 15 tests are skipped locally (109 files / 1018 tests pass) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 12 files, 129 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 

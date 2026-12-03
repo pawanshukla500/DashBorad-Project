@@ -111,7 +111,7 @@ export const WORKSPACES = [
   {
     key: 'data',
     label: 'Data & Setup',
-    description: 'Uploads, accounts, and rate cards',
+    description: 'Uploads and rate cards',
     job: 'Keep marketplace data and charge rules correct',
     path: '/upload',
     roles: OPS_ROLES,
@@ -147,8 +147,8 @@ export const WORKSPACES = [
 export const ADMIN_WORKSPACE = {
   key: 'admin',
   label: 'Administration',
-  description: 'Users and financial settings',
-  job: 'Users, charges, audit',
+  description: 'Users, marketplace accounts and financial settings',
+  job: 'Users, accounts, charges, audit',
   path: '/admin-center',
   paths: ['/admin-center', '/charges', '/audit-log', '/settings/amazon-fc'],
   tabs: [

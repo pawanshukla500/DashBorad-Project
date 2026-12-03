@@ -1,15 +1,18 @@
 import express from 'express';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Both APIs that create accounts must refuse ids the Rate Cards URL parser
-// (frontend/src/utils/rateCardLinks.js: no control characters, <= 256 chars)
-// cannot carry back; otherwise the account is created but can never be selected.
+// POST /api/marketplace-accounts, the only API that creates accounts, must
+// refuse ids the Rate Cards URL parser (frontend/src/utils/rateCardLinks.js:
+// no control characters, <= 256 chars) cannot carry back; otherwise the account
+// is created but can never be selected. Rate Cards only reads accounts.
 let inserts;
+let queries;
 
 vi.mock('../db/index.js', () => ({
   isDbConfigured: async () => true,
   getPool: () => ({
     query: vi.fn(async (sql, params) => {
+      queries.push(sql);
       if (/INSERT INTO marketplace_accounts/i.test(sql)) {
         inserts.push(params);
         return { rows: [{ id: inserts.length, marketplace: params[0], account_id: params[1], display_name: params[2] }] };
@@ -47,10 +50,10 @@ afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(() => {
   inserts = [];
+  queries = [];
 });
 
 const APIS = [
-  ['POST /api/rate-card/accounts', '/api/rate-card/accounts'],
   ['POST /api/marketplace-accounts', '/api/marketplace-accounts'],
 ];
 
@@ -98,20 +101,28 @@ describe.each(APIS)('%s account id validation', (_label, path) => {
   });
 });
 
-describe('blank account ids', () => {
-  it('Rate Cards "Add Account" requires an id', async () => {
-    for (const account_id of [undefined, '', '   ']) {
-      const res = await fetch(`${baseUrl}/api/rate-card/accounts`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ marketplace: 'amazon', account_id, display_name: 'Test account' }),
-      });
-      expect(res.status).toBe(400);
-      expect(await res.json()).toEqual({ error: 'Account id is required' });
-    }
-    expect(inserts).toEqual([]);
+describe('Rate Cards account endpoints are read-only', () => {
+  it('no longer accepts account writes', async () => {
+    const add = await fetch(`${baseUrl}/api/rate-card/accounts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ marketplace: 'amazon', account_id: 'Indo Era', display_name: 'Indo Era' }),
+    });
+    expect(add.status).toBe(404);
+    // The removed handler hard-deleted the row, encrypted credentials included.
+    const remove = await fetch(`${baseUrl}/api/rate-card/accounts/x?marketplace=amazon`, { method: 'DELETE' });
+    expect(remove.status).toBe(404);
+    expect(queries.filter(sql => /\b(INSERT|DELETE|UPDATE)\b/i.test(sql))).toEqual([]);
   });
 
+  it('still lists accounts for the picker, with the synthetic default', async () => {
+    const res = await fetch(`${baseUrl}/api/rate-card/accounts?marketplace=amazon`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ accounts: [{ account_id: 'default', display_name: 'Default Account' }] });
+  });
+});
+
+describe('blank account ids', () => {
   it('the Marketplace Accounts centre saves a blank id as "default", never as an empty id', async () => {
     for (const account_id of [undefined, '', '   ']) {
       const res = await fetch(`${baseUrl}/api/marketplace-accounts`, {

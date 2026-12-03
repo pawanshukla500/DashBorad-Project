@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { RATE_CARD_MARKETPLACES, rateCardSelectionFromParams, withRateCardSelection } from '../utils/rateCardLinks';
 import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/PageHeader';
@@ -8,7 +8,7 @@ import {
   fetchRateCardConfig, fetchRateCardCategoryList, saveRateCardPeriod, closeRateCardPeriod,
   autoCloseSupersededPeriods,
   deleteRateCardRow, seedRateCard, parseRateCardImage,
-  fetchMarketplaceAccounts, createMarketplaceAccount, deleteMarketplaceAccount,
+  fetchMarketplaceAccounts,
   fetchFilters, backfillBrands, fetchRateCardVersions, createRateCardVersion,
   publishRateCardVersion, rollbackRateCardVersion,
   fetchRateCardNotificationStatus, sendRateCardNotificationTest,
@@ -2257,32 +2257,26 @@ function RatePeriodDrawer({
   );
 }
 
-/* ─── Account manager pill strip ─────────────────────────────── */
+/* ─── Account picker pill strip ──────────────────────────────── */
+// Picks one of the marketplace's accounts. Accounts are added, deactivated and
+// restored only under Administration → Marketplace Accounts ("Manage accounts").
 function AccountStrip({ marketplace, value, onChange }) {
   const [accounts, setAccounts]   = useState([]);
   const [loading, setLoading]     = useState(false);
-  const [showAdd, setShowAdd]     = useState(false);
-  const [newName, setNewName]     = useState('');
-  const [adding, setAdding]       = useState(false);
-  const [addErr, setAddErr]       = useState(null);
-  // Styled confirm dialog state for destructive flows.
-  const [confirm, setConfirm]     = useState(null);
-  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const mpMeta    = MARKETPLACES.find(m => m.id === marketplace) || MARKETPLACES[0];
   const isMyntra  = marketplace === 'myntra' || marketplace === 'myntra_vb' || marketplace === 'myntra_ej';
-  const isDedicatedMyntra = marketplace === 'myntra_vb' || marketplace === 'myntra_ej';
   const accountLabel = isMyntra ? 'Myntra account' : 'Account';
+  // Myntra has only its fixed VB / EJ accounts, so the Admin add form gets no preselection.
+  const manageHref = `/admin-center?tab=marketplace${isMyntra ? '' : `&marketplace=${marketplace}`}`;
 
-  // Only the newest request may apply its result: a slow response for the
-  // marketplace the user just left must not replace the new selection.
+  // Loads the picker list for this marketplace. Only the newest request may
+  // apply its result: a slow response for the marketplace the user just left
+  // must not replace the new selection.
   const loadSeq = useRef(0);
   const currentMarketplace = useRef(marketplace);
   currentMarketplace.current = marketplace;
   const load = useCallback(async () => {
-    // A load from an old render's closure (handleAdd / handleRemove finishing
-    // after a marketplace switch) is stale: it must not claim the newest slot.
-    if (marketplace !== currentMarketplace.current) return;
     const seq = ++loadSeq.current;
     setLoading(true);
     try {
@@ -2303,122 +2297,31 @@ function AccountStrip({ marketplace, value, onChange }) {
 
   useEffect(() => { load(); }, [load]);
 
-  async function handleAdd() {
-    if (!newName.trim()) return;
-    setAdding(true); setAddErr(null);
-    try {
-      await createMarketplaceAccount({ marketplace, account_id: newName.trim(), display_name: newName.trim() });
-      setNewName(''); setShowAdd(false);
-      await load();
-    } catch (e) {
-      setAddErr(e.response?.data?.error || e.message);
-    }
-    setAdding(false);
-  }
-
-  async function handleRemove(account) {
-    if (account.account_id === 'default' || account.account_id === 'myntra_vb' || account.account_id === 'myntra_ej') return;
-    setConfirm({
-      title: `Remove ${accountLabel}?`,
-      description: `Remove "${account.display_name}" from ${mpMeta.label}.\n\nRate card data for this account is NOT deleted — only the account label is removed.`,
-      variant: 'danger',
-      confirmLabel: 'Remove account',
-      action: async () => {
-        setConfirmBusy(true);
-        try {
-          // The /accounts GET returns { account_id, display_name } only.
-          // There is no `id` field, so passing account.id would hit the
-          // backend as /accounts/undefined and silently no-op. Pass
-          // account_id (the business key) and the marketplace so the
-          // server can scope the DELETE correctly when the user is on a
-          // non-default marketplace.
-          await deleteMarketplaceAccount(account.account_id, marketplace);
-          if (value === account.account_id) onChange('default', marketplace);
-          await load();
-          setConfirm(null);
-        } catch (e) {
-          setAddErr(e.response?.data?.error || e.message);
-        } finally {
-          setConfirmBusy(false);
-        }
-      },
-    });
-  }
-
   if (loading) return <div className="h-8 bg-surface-container rounded-full animate-pulse w-40" />;
 
   return (
     <div className="flex items-center gap-2 flex-wrap">
       <span className="text-2xs font-bold text-outline uppercase tracking-widest mr-1">{accountLabel}:</span>
       {accounts.map(a => (
-        <div key={a.account_id} className="relative group">
-          <button
-            onClick={() => onChange(a.account_id, marketplace)}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
-              value === a.account_id
-                ? 'bg-primary text-white border-primary shadow-sm'
-                : 'bg-surface text-secondary border-border hover:border-primary hover:text-primary'
-            }`}
-          >
-            {a.account_id === 'default' ? `${mpMeta.emoji} ${a.display_name}` : `${isMyntra ? '🏷️' : '🏢'} ${a.display_name}`}
-          </button>
-          {a.account_id !== 'default' && a.account_id !== 'myntra_vb' && a.account_id !== 'myntra_ej' && (
-            <button
-              onClick={() => handleRemove(a)}
-              className="absolute -top-1 -right-1 w-4 h-4 bg-rose-500 text-white rounded-full text-2xs hidden group-hover:flex items-center justify-center leading-none hover:bg-rose-600"
-              title={`Remove ${accountLabel}`}
-            >×</button>
-          )}
-        </div>
+        <button
+          key={a.account_id}
+          onClick={() => onChange(a.account_id, marketplace)}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
+            value === a.account_id
+              ? 'bg-primary text-white border-primary shadow-sm'
+              : 'bg-surface text-secondary border-border hover:border-primary hover:text-primary'
+          }`}
+        >
+          {a.account_id === 'default' ? `${mpMeta.emoji} ${a.display_name}` : `${isMyntra ? '🏷️' : '🏢'} ${a.display_name}`}
+        </button>
       ))}
-
-      {/* Add account/brand */}
-      {!isDedicatedMyntra && (
-        showAdd ? (
-          <div className="flex items-center gap-1.5">
-            <input
-              autoFocus
-              value={newName}
-              onChange={e => setNewName(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && handleAdd()}
-              placeholder={`${accountLabel} name…`}
-              className="text-xs border-2 border-primary rounded-full px-3 py-1.5 w-36 outline-none focus:border-primary"
-            />
-            <button type="button" onClick={handleAdd} disabled={adding} aria-busy={adding}
-              className="inline-flex items-center justify-center rounded-full bg-primary px-2.5 py-1.5 text-xs font-bold text-white hover:bg-primary disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2">
-              <span className={`material-symbols-outlined text-[14px] ${adding ? 'animate-spin' : ''}`} aria-hidden="true">
-                {adding ? 'progress_activity' : 'check'}
-              </span>
-            </button>
-            <button type="button" onClick={() => { setShowAdd(false); setNewName(''); setAddErr(null); }}
-              aria-label="Cancel adding account"
-              className="inline-flex items-center justify-center border border-border rounded-full px-2.5 py-1.5 text-xs text-secondary hover:bg-surface-container-low focus-visible:ring-2 focus-visible:ring-primary/40">
-              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">close</span>
-            </button>
-            {addErr && <span className="text-2xs text-rose-600">{addErr}</span>}
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setShowAdd(true)}
-            className="flex items-center gap-1 rounded-full border-2 border-dashed border-border px-3 py-1.5 text-xs font-semibold text-outline transition-colors hover:border-primary hover:text-primary focus-visible:ring-2 focus-visible:ring-primary/40"
-          >
-            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">add</span>
-            Add {accountLabel}
-          </button>
-        )
-      )}
-
-      <ConfirmDialog
-        open={!!confirm}
-        busy={confirmBusy}
-        title={confirm?.title}
-        description={confirm?.description}
-        confirmLabel={confirm?.confirmLabel}
-        variant={confirm?.variant}
-        onClose={() => { if (!confirmBusy) setConfirm(null); }}
-        onConfirm={async () => { await confirm?.action?.(); }}
-      />
+      <Link
+        to={manageHref}
+        className="inline-flex items-center gap-1 rounded-full px-2 py-1.5 text-xs font-semibold text-primary underline hover:no-underline focus-visible:ring-2 focus-visible:ring-primary/40"
+      >
+        <span className="material-symbols-outlined text-[14px]" aria-hidden="true">manage_accounts</span>
+        Manage accounts
+      </Link>
     </div>
   );
 }
@@ -3302,7 +3205,8 @@ export default function RateCardConfigPage() {
     [searchParams],
   );
   // Written by the same helper the parser is tested against, so any account id
-  // the account strip offers (spaces, '&', non-Latin text) reads back intact.
+  // the account picker offers (Admin → Marketplace Accounts stores free text:
+  // spaces, '&', non-Latin text) reads back intact.
   // react-router 6.30 hands a functional setSearchParams the params of the
   // render that created it, so two writes in one tick both start from the same
   // old URL and the later one silently undoes the earlier. Every write here

@@ -1,14 +1,15 @@
-// Account ids are free text. Rate Cards' "Add Account" and the Marketplace
-// Accounts centre store whatever the admin typed (trimmed), so real ids look
-// like "VB Exports", "A&B (North)" or a name in Hindi. URLSearchParams encodes and
-// decodes every one of them, so the URL may carry any id the account strip can
-// write; a character whitelist here made such accounts unselectable (the click
-// fell back to "default"). Only values no real account can have are rejected:
-// control characters and absurd lengths. Whether the id actually exists is
-// checked by the Rate Cards account strip against the marketplace's account
-// list, which moves to the first account when it does not.
-// Both account APIs refuse ids over 128 characters; keep this limit at or above
-// theirs, or a saved account can never be selected.
+// Account ids are free text. Administration → Marketplace Accounts stores
+// whatever the admin typed (trimmed), so real ids look like "VB Exports",
+// "A&B (North)" or a name in Hindi. URLSearchParams encodes and decodes every
+// one of them, so the URL may carry any id the account picker can offer; a
+// character whitelist here made such accounts unselectable (the click fell back
+// to "default"). Only values no real account can have are rejected: control
+// characters and absurd lengths. Whether the id actually exists is checked by
+// the Rate Cards account picker against the marketplace's account list, which
+// moves to the first account when it does not.
+// The account API (POST /api/marketplace-accounts) refuses ids over 128
+// characters; keep this limit at or above it, or a saved account can never be
+// selected.
 const MAX_ACCOUNT_LENGTH = 256;
 
 /**

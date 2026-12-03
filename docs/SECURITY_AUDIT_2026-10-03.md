@@ -258,6 +258,27 @@ still applies to every upload path until the SheetJS upgrade.
 
 ---
 
+## Seller-account registry review — 2026-12-02
+
+Skills: AppSec Engineer, Code Reviewer. Scope: the two writers of
+`marketplace_accounts` (Rate Cards' `/api/rate-card/accounts` and
+`/api/marketplace-accounts`), merged into one registry in the
+duplicate-merge PR "single seller-account registry". Contract:
+[`MARKETPLACE_DATA_UPLOAD_SPEC.md` §11.5](../MARKETPLACE_DATA_UPLOAD_SPEC.md).
+
+| # | Severity | Finding | Status |
+|---|---|---|---|
+| M1 | Medium | Rate Cards' `DELETE /api/rate-card/accounts/:id` (admin, the account strip's × button) ran the only hard `DELETE FROM marketplace_accounts`, destroying the account's AES-256-GCM encrypted password, login ID and seller ID while its dialog said only the label was removed. It had no protected-account check, and `POST /api/rate-card/accounts` was a second writer that skipped the Myntra VB / EJ rules. | **Fixed:** both routes removed (404). `/api/marketplace-accounts` is the only writer; its admin `DELETE /:id` is a soft `is_active = false` that keeps the row and credentials. A source guard in `backend/tests/marketplaceAccountsRoute.test.js` fails if any backend or `desktop/` file runs `DELETE FROM marketplace_accounts`. Accounts hard-deleted before this fix cannot be recovered. |
+| M2 | Medium | `GET /api/marketplace-accounts` had no role gate, so a viewer could read every account's `login_id` and `seller_id` (passwords were already masked). | **Fixed:** analyst, operator or admin (viewer 403). Consumers checked: Admin Center (admin), `desktop/main.js` and `desktop/desktopServer.mjs` proxy with the signed-in user's token (analyst+); the desktop direct-database fallback stays behind `requireDesktopAuth`. |
+| M3 | Medium | Operators could deactivate any account, including Myntra `myntra_vb` / `myntra_ej` that Myntra uploads require, by sending `is_active: false` to `PUT /:id` or `POST /`, although `DELETE` (deactivate) is admin only. `DELETE /:id` itself had no protected-account check and answered success for unknown ids. | **Fixed:** `POST` always writes `is_active = true` and `PUT` no longer accepts it; only admin `DELETE` deactivates. `DELETE` answers 400 for an id that is not a positive integer, 404 for an unknown id and 409 for `default` and Myntra VB / EJ. `POST` also refuses a malformed marketplace key, any `myntra*` key other than `myntra` and any Myntra account other than VB / EJ. |
+
+Unchanged and re-checked: AES-256-GCM encryption, the audited
+`GET /:id/reveal` (operator / admin, `REVEAL_CREDENTIAL` audit row) and the
+Myntra seller-ID lock (`myntra_vb` → `10708`, `myntra_ej` → `45833`). No schema
+change or migration.
+
+---
+
 ## Re-test cadence
 
 - **After each fix PR:** targeted test (`tests/*`) must pass.
