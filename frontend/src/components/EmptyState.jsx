@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import UploadLink from './UploadLink';
+import UploadLink, { useCanOpenUploads } from './UploadLink';
 
 const UPLOADS_PATH = '/upload';
 
@@ -17,6 +17,7 @@ export default function EmptyState({
   actionTo = UPLOADS_PATH,
   actionLabel = 'Open Data Hub',
 }) {
+  const canOpenUploads = useCanOpenUploads();
   const mp = (marketplace || '').toLowerCase();
   const hint = uploadHint || (
     mp === 'amazon'
@@ -39,7 +40,10 @@ export default function EmptyState({
         <span className="material-symbols-outlined text-[24px]" aria-hidden="true">database_upload</span>
       </div>
       <h3 className="text-sm font-semibold text-ink">{title}</h3>
-      <p className="mt-1.5 text-xs text-secondary max-w-md mx-auto">{message || hint}</p>
+      <p className="mt-1.5 text-xs text-secondary max-w-md mx-auto">
+        {message || hint}
+        {!message && actionTo === UPLOADS_PATH && !canOpenUploads && ' Ask an operator or admin to upload these files.'}
+      </p>
       {actionTo === UPLOADS_PATH ? (
         <UploadLink marketplace={marketplace ?? ''} className={actionClass}>{actionContent}</UploadLink>
       ) : actionTo && (

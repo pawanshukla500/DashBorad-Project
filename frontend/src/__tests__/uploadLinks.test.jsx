@@ -43,6 +43,11 @@ describe('uploadHref', () => {
     expect(uploadHref('jiomart')).toBeNull();
   });
 
+  it.each(['constructor', 'toString', '__proto__', 'hasOwnProperty'])('treats the inherited name %s as unknown', name => {
+    expect(uploadHref(name)).toBeNull();
+    expect(uploadHref(name, undefined, 'orders')).toBeNull();
+  });
+
   it('is the one allow-list the Uploads page uses', () => {
     expect(Object.isFrozen(DATA_TYPE_KEYS_BY_MARKETPLACE)).toBe(true);
     expect(uploadPageSource).toContain("import { DATA_TYPE_KEYS_BY_MARKETPLACE } from '../utils/uploadLinks';");
@@ -80,6 +85,28 @@ describe('UploadLink', () => {
     );
     expect(screen.getByRole('link', { name: /Open Data Hub/ }).getAttribute('href'))
       .toBe('/upload?marketplace=myntra&account=myntra_vb');
+  });
+
+  it.each(['viewer', 'analyst'])('tells %s who can upload instead of a hint to a page they cannot open', role => {
+    auth.role = role;
+    render(
+      <MemoryRouter useTransitions={false}>
+        <EmptyState marketplace="flipkart" />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByRole('status').textContent).toContain('Ask an operator or admin to upload these files.');
+  });
+
+  it('gives operators the upload hint and link without the hand-off sentence', () => {
+    auth.role = 'operator';
+    render(
+      <MemoryRouter useTransitions={false}>
+        <EmptyState marketplace="flipkart" />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('link', { name: /Open Data Hub/ })).toBeTruthy();
+    expect(screen.getByRole('status').textContent).not.toContain('Ask an operator');
   });
 
   it('renders nothing when Uploads has no importer for the marketplace', () => {

@@ -76,7 +76,10 @@ themselves.
 - **`components/UploadLink.jsx`** renders a link only when `uploadHref` is not
   `null` **and** the user has `OPS_ROLES` (operator / admin). `/upload` is
   operator / admin only, so viewers and analysts would otherwise bounce to the
-  Dashboard; for them the link is not rendered.
+  Dashboard; for them the link is not rendered, and upload hints (`EmptyState`,
+  the Myntra panel empty states) say "Ask an operator or admin to upload…"
+  instead (`useCanOpenUploads()`, the same gate). `uploadHref` treats inherited
+  object names such as `constructor` as unknown marketplaces.
 - **Pages that link in:** Payment Check (invoice marketplaces' no-data and
   setup panels; the Meesho panel's **Upload Payment File** with
   `dataset=meesho-settlement`; the Myntra panel's empty states with
@@ -192,7 +195,8 @@ npx vitest run tests/uploadDatasetChoices.test.js tests/uploadClearAudit.test.js
 ```
 
 Frontend tests cover `uploadHref`, the `UploadLink` role gate
-(`uploadLinks.test.jsx`), the SOR AJIO Invoice card link
+(`uploadLinks.test.jsx`), the role-aware Myntra empty states
+(`myntraUploadHint.test.jsx`), the SOR AJIO Invoice card link
 (`sorAjioUploadHome.test.jsx`) and the AJIO upload, SOR-refresh alert and
 `?dataset=` preselection on Uploads (`uploadPageAjio.test.jsx`). Run them and
 build the UI after any Uploads-page change:

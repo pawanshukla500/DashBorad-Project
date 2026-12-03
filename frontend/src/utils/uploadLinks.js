@@ -28,8 +28,9 @@ export function uploadHref(marketplace, account, dataset) {
     account = mp;
     mp = 'myntra';
   }
+  // Own keys only: 'constructor' or 'toString' must not reach Object.prototype.
+  if (!Object.hasOwn(DATA_TYPE_KEYS_BY_MARKETPLACE, mp)) return null;
   const datasets = DATA_TYPE_KEYS_BY_MARKETPLACE[mp];
-  if (!datasets) return null;
   const params = new URLSearchParams({ marketplace: mp });
   if (mp === 'myntra') {
     // Uploads stores every Myntra row under one account; never guess which.
