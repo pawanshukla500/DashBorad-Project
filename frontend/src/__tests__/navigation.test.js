@@ -26,3 +26,11 @@ describe('Analytics: Profit & Loss is the only P&L home', () => {
     expect(ROUTE_FILTERS['/profit-analysis']).toEqual({ marketplace: true, dates: true, groupBy: false, advanced: true });
   });
 });
+
+describe('Dashboard keeps health, Sales owns the sales reports', () => {
+  it('drops Group By from the Dashboard (no trend) and keeps it on Sales', () => {
+    expect(ROUTE_FILTERS['/'].groupBy).toBe(false);
+    expect(ROUTE_FILTERS['/'].advanced).toBe(true);
+    expect(ROUTE_FILTERS['/sales'].groupBy).toBe(true);
+  });
+});

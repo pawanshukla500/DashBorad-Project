@@ -507,7 +507,7 @@ bullet here.
   `bank_settlement` already nets it: production check and owner approval
   2026-12-03); gross profit is Net Bank − COGS.
   `bankReceived` stays the raw settled amount. No route, view or snapshot keeps
-  `bankReceived − refunds` for non-Myntra rows: `/platform/summary`, the
+  `bankReceived − refunds` for non-Myntra rows: the
   push-report `reconciliation_reports.net_settlement` and the
   `order_items_summary.net_profit` view column use `NET_CASH_SQL` too, and the view takes
   COGS from the same `COGS_UNIT_SQL` / `COGS_JOINS` (listing, master SKU, then catalog COGS) as
@@ -528,6 +528,36 @@ bullet here.
   (Flipkart `net_bank` 1000 with refund 200 gives 1000, Myntra gives 800, in
   every grouping). Design and the production evidence:
   [`docs/ARCHITECTURE.md` § Profit & Loss](docs/ARCHITECTURE.md#profit--loss).
+- **Single sales-report home.** Sales → Sales Analysis (`/sales`,
+  `frontend/src/pages/SalesPage.jsx`) owns the sales reports: the KPI cards,
+  Sales Trend, Top Products, Brand Performance, the Top 25 SKUs, the Orders
+  table and export, and the order drawer. Its KPIs show `SkeletonKpiCard`s
+  while `/api/summary` loads and `ReportError`
+  (`frontend/src/components/ReportError.jsx`, `role="alert"`, Retry) when it
+  fails, never ₹0 / 0 / 0.0 %; the subtitle comes from `marketplaceLabel()`
+  (`frontend/src/utils/marketplaceLabels.js`). The Dashboard (`/`) stays the
+  Control Center landing page and calls only `fetchSummary` and `searchOrder`:
+  the header order search, a values-only "Sales snapshot" (Total Orders, Gross
+  Revenue, Bank Received as `KPICard compact`, the same `/api/summary` report
+  and formatters as Sales, with an "Open Sales Analysis" link to `/sales`), a
+  "Returns health" card (Return Rate and Recovery Rate; Return Rate is kept out
+  of the snapshot so it is not shown twice) and an `outstandingHref()` link to
+  Outstanding Payments. A failed `/summary` shows `ReportError` inside the
+  snapshot card while the header search and links stay usable. The Dashboard
+  has no Group By (`ROUTE_FILTERS['/'].groupBy` is false). Its "Fees Paid" card
+  is gone: marketplace fees live in Analytics → Profit & Loss
+  (`SUM(SETT_FEE_SQL)`, commission and franchise included). Category revenue
+  lives in Profit & Loss › By Category (local tab state, so no deep link) and
+  return reasons in Returns. Deleted, now 404, and not to be re-added:
+  `GET /api/category-breakdown` (its "net" deducted fees twice), the `data.js`
+  `GET /api/marketplace-summary` (`/api/insights/marketplace-summary` stays for
+  Fulfilment P&L through `fetchInsightsMarketplaceSummary`) and
+  `GET /api/platform/summary` as a whole, with `buildDimensionWhere`, their
+  three `REPORT_CACHE_PATHS` entries, `fetchCategoryBreakdown`,
+  `fetchMarketplaceSummary`, `fetchPlatformSummary` and `CategoryChart.jsx`.
+  `backend/tests/salesReportSingleSource.test.js` fails if a removed route,
+  cache path or helper returns; `frontend/src/__tests__/dashboardSalesHome.test.jsx`
+  pins the snapshot strings to the Sales KPIs and the removed client calls.
 
 ## Brand colour & contrast
 
@@ -624,7 +654,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
   4. Merge with `gh pr merge <n> --squash` once all of these hold: every check passes, CodeAnt has reviewed the PR and rates it low risk or every finding is fixed or answered, no human review comment is unanswered, and the branch is mergeable. Stacked PRs merge bottom-up, each after the one below it.
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging is not deploying**: a push to `master` only runs CI. Production (Hostinger) deploys only through a manual `workflow_dispatch` of `.github/workflows/deploy-hostinger.yml`.
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-03 with the single-Profit-&-Loss-home PR: 112 files, 1052 tests, of which 2 files / 15 tests are skipped locally (110 files / 1037 tests pass) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 15 files, 170 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-03 with the single-sales-report-home PR: 113 files, 1055 tests, of which 2 files / 15 tests are skipped locally (111 files / 1040 tests pass) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 16 files, 180 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 

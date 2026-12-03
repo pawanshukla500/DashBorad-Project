@@ -10,7 +10,7 @@ export const EXPORT_ROLES = ['analyst', 'operator', 'admin'];
  * dates / groupBy / advanced: as listed
  */
 export const ROUTE_FILTERS = {
-  '/':                 { marketplace: true, dates: true, groupBy: true, advanced: true },
+  '/':                 { marketplace: true, dates: true, groupBy: false, advanced: true },
   '/sales':            { marketplace: true, dates: true, groupBy: true, advanced: true },
   '/returns':          { marketplace: true, dates: true, groupBy: true, advanced: true },
   '/return-tracking':  { marketplace: true, dates: false, groupBy: false, advanced: false },

@@ -57,10 +57,6 @@ describe('data.js uses canonical category SQL consistently', () => {
     expect(source).toContain('CANONICAL_CATEGORY_SQL');
   });
 
-  it('buildDimensionWhere passes CANONICAL_CATEGORY_SQL to buildWhere', () => {
-    expect(source).toMatch(/buildDimensionWhere[\s\S]*?buildWhere\(rest,\s*alias,\s*alias\s*===\s*'o'\s*\?\s*CANONICAL_CATEGORY_SQL/);
-  });
-
   it('filters endpoint queries vb_sku_master and sku_master for categories', () => {
     expect(source).toMatch(/SELECT category FROM vb_sku_master/);
     expect(source).toMatch(/SELECT category FROM sku_master/);
