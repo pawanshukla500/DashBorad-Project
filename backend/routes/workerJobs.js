@@ -14,10 +14,13 @@ const RATE_CARD_JOB_TYPES = ['RATE_CARD_SCRAPE', 'RATE_CARD_SYNC'];
  * detection, audit row, admin alert). Runs after the response and never fails the job request.
  * No effective date is passed: Seller Hub does not document one, so a reviewer must confirm it.
  */
-function monitorExtraction(input) {
+// Provenance label only (which desktop path ran it), from a fixed list; it changes no decision.
+const EXTRACTION_SOURCES = new Set(['desktop_manual', 'desktop_schedule']);
+function monitorExtraction(input, job) {
+  const source = EXTRACTION_SOURCES.has(job?.parameters?.source) ? job.parameters.source : 'desktop_worker';
   runInBackground('rate-card-monitoring', async () => {
     try {
-      await processRateCardExtraction(getPool(), { source: 'desktop_worker', ...input });
+      await processRateCardExtraction(getPool(), { source, ...input });
     } catch (error) {
       console.warn('[Worker API] Fee monitoring skipped:', error.message);
     }
@@ -353,7 +356,7 @@ workerJobsRouter.post('/:id/fail', async (req, res) => {
 
   const pool = getPool();
   try {
-    const jobRes = await pool.query('SELECT lease_worker_id, status, marketplace, seller_account, job_type, created_by FROM worker_jobs WHERE id = $1', [id]);
+    const jobRes = await pool.query('SELECT lease_worker_id, status, marketplace, seller_account, job_type, created_by, parameters FROM worker_jobs WHERE id = $1', [id]);
     if (jobRes.rows.length === 0) {
       return res.status(404).json({ error: 'Job not found' });
     }
@@ -383,7 +386,7 @@ workerJobsRouter.post('/:id/fail', async (req, res) => {
 
     if (RATE_CARD_JOB_TYPES.includes(currentJob.job_type)) {
       monitorExtraction({ marketplace: currentJob.marketplace, sellerAccount: currentJob.seller_account,
-        runError: error_message || `Worker job failed (${error_code || 'unknown'})`, jobId: id });
+        runError: error_message || `Worker job failed (${error_code || 'unknown'})`, jobId: id }, currentJob);
     }
     res.json({ success: true });
   } catch (err) {
@@ -470,7 +473,7 @@ workerJobsRouter.post('/:id/results', async (req, res) => {
       }));
       // A rejected extraction is a failed run (not a fee change); a database outage is not the extraction's fault.
       if (err.code !== 'RATE_CARD_COVERAGE_UNAVAILABLE') {
-        monitorExtraction({ marketplace: job.marketplace, sellerAccount: job.seller_account, runError: err.message, jobId: id });
+        monitorExtraction({ marketplace: job.marketplace, sellerAccount: job.seller_account, runError: err.message, jobId: id }, job);
       }
       return res.status(err.code === 'RATE_CARD_COVERAGE_UNAVAILABLE' ? 503 : 400)
         .json({ error: err.message, code: err.code || 'INCOMPLETE_EXTRACTION' });
@@ -516,7 +519,7 @@ workerJobsRouter.post('/:id/results', async (req, res) => {
     }
 
     monitorExtraction({ marketplace: job.marketplace, sellerAccount: job.seller_account, extractionDate: scrapeEffectiveDate,
-      cards: normalizedResults, jobId: id });
+      cards: normalizedResults, jobId: id }, job);
     res.json({
       success: true,
       job: updateRes.rows[0],

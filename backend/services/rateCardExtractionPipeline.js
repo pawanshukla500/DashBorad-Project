@@ -101,7 +101,7 @@ export async function processRateCardExtraction(pool, input = {}) {
       parametersSummary: { ...(input.jobId != null ? { jobId: String(input.jobId) } : {}), ...(validation ? { validation } : {}) },
     }, { strict: true });
     if (saved.duplicate) return { outcome: 'duplicate', extractionId: saved.id, status: saved.status };
-    await sendAdminRateCardAlert(pool, { ...scope, validationStatus, error, anomalies: [], changes: [], extractionId: saved.id, validationWarnings: validation?.warnings });
+    await sendAdminRateCardAlert(pool, { ...scope, validationStatus, error, anomalies: [], changes: [], extractionId: saved.id, validationWarnings: validation?.warnings, warningCount: validation?.warningCount });
     await markAlerted(pool, saved.id);
     return { outcome, extractionId: saved.id, status, error };
   };
@@ -191,7 +191,7 @@ export async function processRateCardExtraction(pool, input = {}) {
     await sendAdminRateCardAlert(pool, {
       ...scope, validationStatus: report.validationStatus, anomalies: report.anomalies, changes,
       previousVersionName: 'Active rate card', proposedVersionName: 'Pending approval',
-      autoApplied: false, requiresApproval: true, extractionId: saved.id, impact: analysis, validationWarnings: validation.warnings,
+      autoApplied: false, requiresApproval: true, extractionId: saved.id, impact: analysis, validationWarnings: validation.warnings, warningCount: validation.warningCount,
     });
     await markAlerted(pool, saved.id);
     return { outcome: 'pending_approval', extractionId: saved.id, status: 'anomalies_detected', anomalies: report.anomalies, changes: changes.length, analysis };
@@ -211,7 +211,7 @@ export async function processRateCardExtraction(pool, input = {}) {
     await setRunState(pool, saved.id, { status: 'anomalies_detected', approvalStatus: 'pending', error: String(error.message).slice(0, 500), log: [decision('auto_apply_failed', { error: error.message })] });
     await sendAdminRateCardAlert(pool, {
       ...scope, validationStatus: 'anomalies_detected', error: `Automatic update failed: ${error.message}`, anomalies: [], changes,
-      autoApplied: false, requiresApproval: true, extractionId: saved.id, impact: analysis, validationWarnings: validation.warnings,
+      autoApplied: false, requiresApproval: true, extractionId: saved.id, impact: analysis, validationWarnings: validation.warnings, warningCount: validation.warningCount,
     });
     await markAlerted(pool, saved.id);
     return { outcome: 'pending_approval', extractionId: saved.id, status: 'anomalies_detected', error: error.message };

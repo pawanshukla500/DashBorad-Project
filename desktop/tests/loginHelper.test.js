@@ -99,7 +99,7 @@ class FakeWindow extends EventEmitter {
 }
 FakeWindow.instances = [];
 
-function harness(client) {
+function harness(client, extra = {}) {
   const handlers = new Map();
   const timers = [];
   const clipboard = { text: '', writeText(value) { this.text = value; }, readText() { return this.text; } };
@@ -110,7 +110,8 @@ function harness(client) {
     preloadPath: '/fake/loginHelperPreload.cjs', htmlPath: '/fake/ui/loginHelper.html',
     loadAccount: () => client.fetchSavedFlipkartLoginViaApi(session),
     revealPassword: id => client.revealMarketplacePasswordViaApi(session, id),
-    setTimeoutFn: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeoutFn: () => {}
+    setTimeoutFn: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeoutFn: () => {},
+    ...extra
   });
   const win = () => FakeWindow.instances.at(-1);
   const invoke = (channel, ...args) => handlers.get(channel)({ sender: win().webContents, senderFrame: win().webContents.mainFrame }, ...args);
@@ -206,6 +207,16 @@ test('dispose clears a copied value at once, but never what the user copied afte
   });
 });
 
+test('in the dark theme the window and page open dark (no white flash)', async () => {
+  await withFixtureBackend(async (client) => {
+    const { helper, win } = harness(client, { theme: () => 'dark' });
+    helper.open();
+    assert.equal(win().options.backgroundColor, '#1e293b');
+    assert.deepEqual(win().loadOptions, { query: { theme: 'dark' } });
+    helper.dispose();
+  });
+});
+
 test('the pop-up is a sandboxed, isolated, always-on-top window with navigation denied, one at a time', async () => {
   await withFixtureBackend(async (client) => {
     const { helper, handlers, win } = harness(client);
@@ -218,6 +229,7 @@ test('the pop-up is a sandboxed, isolated, always-on-top window with navigation 
     assert.equal(options.alwaysOnTop, true);
     assert.equal(options.resizable, false);
     assert.equal(options.useContentSize, true, 'the size is the page area, so the status line fits');
+    assert.equal(options.backgroundColor, '#ffffff');
     assert.ok(options.height >= 300);
     assert.match(readSource('ui/loginHelper.css'), /body \{[^}]*height: 100vh;[^}]*overflow-y: auto;/, 'the pop-up page scrolls');
     assert.equal(options.x + options.width, 1920 - 12, 'right edge of the work area');

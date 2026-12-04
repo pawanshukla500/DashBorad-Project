@@ -75,7 +75,8 @@ export function slimAlert(alertData) {
     error: alertData.error ? String(alertData.error).slice(0, 500) : null,
     impact: slimImpact(alertData.impact),
     validationWarnings: (alertData.validationWarnings || []).slice(0, MAX_ALERT_WARNINGS).map(String),
-    warningCount: (alertData.validationWarnings || []).length,
+    // The stored list is capped; the pipeline passes the real total.
+    warningCount: alertData.warningCount ?? (alertData.validationWarnings || []).length,
   };
 }
 

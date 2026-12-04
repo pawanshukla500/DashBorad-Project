@@ -105,11 +105,12 @@ export function createLoginHelper({
     forget();
     const { workArea } = screen.getPrimaryDisplay();
     const { width, height } = LOGIN_HELPER_SIZE;
+    const dark = theme() === 'dark';
     const created = new BrowserWindow({
       x: Math.round(workArea.x + workArea.width - width - 12),
       y: Math.round(workArea.y + (workArea.height - height) / 2),
       width, height, useContentSize: true, show: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
-      alwaysOnTop: true, autoHideMenuBar: true, title: 'Seller Hub saved login', backgroundColor: '#ffffff',
+      alwaysOnTop: true, autoHideMenuBar: true, title: 'Seller Hub saved login', backgroundColor: dark ? '#1e293b' : '#ffffff', // style.css --bg-card
       webPreferences: { preload: preloadPath, nodeIntegration: false, contextIsolation: true, sandbox: true }
     });
     win = created;
@@ -119,7 +120,7 @@ export function createLoginHelper({
     // Shown without taking focus from the Seller Hub sign-in unless the user opened it on demand.
     created.once('ready-to-show', () => { if (win === created) { if (focus) created.show(); else created.showInactive(); } });
     created.on('closed', () => { if (win === created) { win = null; forget(); dispose(); } });
-    created.loadFile(htmlPath, { query: { theme: theme() === 'dark' ? 'dark' : 'light' } });
+    created.loadFile(htmlPath, { query: { theme: dark ? 'dark' : 'light' } });
   }
 
   function close() {

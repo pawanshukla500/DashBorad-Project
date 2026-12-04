@@ -158,7 +158,8 @@ preload, refuses IPC from any other sender and denies navigation; it never opens
 ## Automatic validation and analysis
 
 Every run that reaches the server (scheduled, remote job, and since 1.8.25 a full-scope manual run;
-a brand- or category-limited manual run stays local) is checked without anyone asking:
+a brand- or category-limited manual run stays local; the extraction row's `source` is
+`desktop_schedule`, `desktop_manual` or `desktop_worker`) is checked without anyone asking:
 
 - **Table and format checks** (`checkFeeTables` in both copies of `rateCardDailyValidation.js`,
   row ranges from `utils/rateCardRowChecks.js`): errors for a missing fee table on a Seller Hub card

@@ -64,6 +64,7 @@ describe.skipIf(!url)('Fee impact estimate on real PostgreSQL orders', () => {
     await order('in-4-returned', { price: 350, returnType: 'Customer Return', status: 'Returned' });
     await order('saree-1', { category: 'Saree', price: 400 });
     await order('old', { price: 300, daysAgo: 45 });
+    await order('day-31', { price: 300, daysAgo: 30 }); // the window is 30 dates including today
     await order('cancelled', { price: 200, status: 'Cancelled' });
     await order('other-account', { price: 400, account: 'other' });
     await order('other-marketplace', { price: 400, marketplace: 'shopsy' });

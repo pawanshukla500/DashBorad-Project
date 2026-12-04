@@ -227,6 +227,10 @@ describe('admin alerts', () => {
       expect(out).toContain('Validation warnings (1)');
       expect(out).toContain('no slab covers prices between ₹800 and ₹1000');
     }
+    // The pipeline stores at most 50 warnings; the alert shows the real total it passes.
+    const capped = slimAlert({ ...base, validationWarnings: Array.from({ length: 50 }, (_, i) => `gap ${i}`), warningCount: 73 });
+    expect(capped.warningCount).toBe(73);
+    expect(buildAdminAlert(capped).text).toContain('Validation warnings (73)');
     // No analysis (or a failed one) adds nothing.
     expect(buildAdminAlert(slimAlert({ ...base, impact: { available: false } })).text).not.toContain('Estimated impact');
     // The impact summary is derived from the change list: it never makes the same change look new.

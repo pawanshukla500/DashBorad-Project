@@ -54,6 +54,16 @@ describe('POST /api/worker-jobs/:id/fail for a scheduled RATE_CARD_SYNC job', ()
       marketplace: 'flipkart', sellerAccount: 'default', runError: 'Seller Hub sign-in expired', jobId: '41' }));
   });
 
+  it('records which desktop path ran it, and only a known label', async () => {
+    state.job.parameters = { source: 'desktop_manual' };
+    await fail();
+    expect(state.process).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ source: 'desktop_manual' }));
+    await new Promise(resolve => server.close(resolve));
+    state.job.parameters = { source: 'anything-else' };
+    await fail();
+    expect(state.process).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ source: 'desktop_worker' }));
+  });
+
   it('lets an admin fail it', async () => {
     state.user = { email: 'admin@example.com', role: 'admin' };
     expect((await fail()).status).toBe(200);

@@ -71,7 +71,7 @@ export async function estimateFeeImpact(pool, { marketplace, sellerAccount = 'de
               LOWER(COALESCE(order_type, '')) = 'postpaid' AS postpaid, weight_slab, final_invoice_amount::float8 AS price,
               (return_type IS NOT NULL OR orders_status = ANY($3)) AS returned, COUNT(*)::int AS orders
          FROM orders
-        WHERE ${ORDER_CHANNEL_SQL} AND seller_account = $2 AND order_date >= CURRENT_DATE - $4::int
+        WHERE ${ORDER_CHANNEL_SQL} AND seller_account = $2 AND order_date > CURRENT_DATE - $4::int
           AND final_invoice_amount IS NOT NULL AND orders_status IS DISTINCT FROM 'Cancelled'
         GROUP BY 1, 2, 3, 4, 5, 6, 7`,
       [marketplace, sellerAccount, RETURNED_STATUSES, IMPACT_WINDOW_DAYS]);
