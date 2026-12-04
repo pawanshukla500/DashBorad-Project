@@ -16,6 +16,7 @@ import { compareScrapedRatesWithActive } from './rateCardCanonicalEngine.js';
 import { validateRateObservations } from './rateCardObservationPlan.js';
 import { publishRateCardObservations } from './rateCardPublisher.js';
 import { sendAdminRateCardAlert } from './rateCardAlerts.js';
+import { recordFeeSignals } from './feeSignals.js';
 import {
   compileDailyValidationReport, extractionContentHash, getLastValidatedExtraction, parseRateNumber,
   saveRateCardExtraction, validateExtractionCompleteness,
@@ -42,6 +43,20 @@ export const slimDiff = d => ({
   fulfilment_type: d.fulfilment_type ?? null, slab: d.slab, changeType: d.changeType, oldRate: d.oldRate, newRate: d.newRate,
   difference: d.difference, diffAmount: d.diffAmount, diffPercent: d.diffPercent, anomaly: Boolean(d.anomaly), recommendation: d.recommendation,
 });
+
+/** Seller Hub fee families the rate card does not model, from `portalEvidence[].unknownFees` (first sample per key). */
+export function collectUnknownFees(cards) {
+  const found = new Map();
+  for (const card of cards || []) {
+    for (const evidence of Array.isArray(card?.portalEvidence) ? card.portalEvidence : []) {
+      for (const fee of Array.isArray(evidence?.unknownFees) ? evidence.unknownFees : []) {
+        const key = typeof fee?.key === 'string' ? fee.key.trim() : '';
+        if (key && !found.has(key)) found.set(key, String(fee.sample ?? '').slice(0, 2000));
+      }
+    }
+  }
+  return [...found].map(([key, sample]) => ({ key, sample }));
+}
 
 async function markAlerted(pool, extractionId) {
   if (extractionId != null) await pool.query('UPDATE rate_card_extractions SET alerted_at = NOW() WHERE id = $1', [extractionId]).catch(() => {});
@@ -91,6 +106,16 @@ export async function processRateCardExtraction(pool, input = {}) {
     return finishWithoutChange({ status: 'failed', error, outcome: 'failed', log: [decision('run_failed', { error })] });
   }
 
+  // A fee family the model lacks is recorded (and alerted once) whatever this run's outcome.
+  // Only fees the admin has not acknowledged gate approval; if recording failed, all of them do.
+  const seenFees = collectUnknownFees(cards);
+  let unknownFees = seenFees;
+  if (seenFees.length) {
+    const signal = await recordFeeSignals(pool, { marketplace, sellerAccount, source: 'seller_hub',
+      signals: seenFees.map(f => ({ location: 'settlement', label: f.key, sample: { sample: f.sample } })) });
+    if (signal.ok) unknownFees = seenFees.filter(f => signal.open.includes(f.key));
+  }
+
   // 2. Normalize and cross-check against the source report (portal response evidence).
   const observations = cards.map(card => ({ ...card, effectiveDate }));
   const completeness = validateExtractionCompleteness(cards);
@@ -105,7 +130,11 @@ export async function processRateCardExtraction(pool, input = {}) {
   const repeat = await pool.query(
     `SELECT id, status FROM rate_card_extractions WHERE marketplace = $1 AND seller_account = $2 AND extraction_date = $3::date AND content_hash = $4`,
     [marketplace, sellerAccount, extractionDate, contentHash]);
-  if (repeat.rows[0]) return { outcome: 'duplicate', extractionId: repeat.rows[0].id, status: repeat.rows[0].status };
+  if (repeat.rows[0]) {
+    // The run still happened: keep liveness (missed-run alerts) current.
+    await pool.query('UPDATE rate_card_extractions SET extracted_at = NOW() WHERE id = $1', [repeat.rows[0].id]).catch(() => {});
+    return { outcome: 'duplicate', extractionId: repeat.rows[0].id, status: repeat.rows[0].status };
+  }
 
   // 4. Dual comparison: last validated run (gap-aware) + active database rates.
   const previous = await getLastValidatedExtraction(pool, { marketplace, sellerAccount, beforeDate: extractionDate });
@@ -115,6 +144,11 @@ export async function processRateCardExtraction(pool, input = {}) {
     currentCards: cards, previousExtractionRecord: previous, activeDbChanges: detection,
     options: { marketplace, sellerAccount, currentDate: extractionDate, effectiveDate, effectiveDateSource, scopedRun: Boolean(input.scopedRun) },
   });
+  if (unknownFees.length) {
+    report.anomalies.push({ type: 'unexpected_fee_family', severity: 'high',
+      reason: `Seller Hub returned fee(s) the rate card does not model: ${unknownFees.map(f => f.key).join(', ')}. Extend the rate card model; known fees were still compared.` });
+    report.anomalyCount = report.anomalies.length;
+  }
   const changes = plan.diffs.map(slimDiff);
   const log = [decision('compared', {
     previousValidated: report.vsPreviousExtraction.previousDate || null, skippedDays: report.summary.skippedDaysCount,
@@ -139,7 +173,7 @@ export async function processRateCardExtraction(pool, input = {}) {
   }
 
   // 5c. Changes that are not fully verified wait for an administrator.
-  if (report.requiresAdminApproval || !report.autoUpdatable) {
+  if (report.requiresAdminApproval || !report.autoUpdatable || unknownFees.length) {
     const saved = await saveRateCardExtraction(pool, {
       ...record, status: 'anomalies_detected', approvalStatus: 'pending',
       decisionLog: [...log, decision('approval_required', { reasons: report.anomalies.map(a => a.type) })],

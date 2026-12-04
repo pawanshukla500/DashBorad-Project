@@ -353,12 +353,16 @@ workerJobsRouter.post('/:id/fail', async (req, res) => {
 
   const pool = getPool();
   try {
-    const jobRes = await pool.query('SELECT lease_worker_id, status, marketplace, seller_account, job_type FROM worker_jobs WHERE id = $1', [id]);
+    const jobRes = await pool.query('SELECT lease_worker_id, status, marketplace, seller_account, job_type, created_by FROM worker_jobs WHERE id = $1', [id]);
     if (jobRes.rows.length === 0) {
       return res.status(404).json({ error: 'Job not found' });
     }
     const currentJob = jobRes.rows[0];
-    if (!['claimed', 'running'].includes(currentJob.status)) {
+    // A scheduled desktop run reports through a RATE_CARD_SYNC job it created itself; no worker
+    // ever claims one, so its creator (or an admin) may fail it while it is still queued.
+    const ownQueuedSync = currentJob.status === 'queued' && !currentJob.lease_worker_id && currentJob.job_type === 'RATE_CARD_SYNC'
+      && (req.user?.role === 'admin' || (Boolean(req.user?.email) && currentJob.created_by === req.user.email));
+    if (!['claimed', 'running'].includes(currentJob.status) && !ownQueuedSync) {
       return res.status(409).json({ error: 'Job is not running', code: 'JOB_NOT_ACTIVE' });
     }
     if (currentJob.lease_worker_id && (!worker_id || currentJob.lease_worker_id !== worker_id)) {
@@ -368,9 +372,10 @@ workerJobsRouter.post('/:id/fail', async (req, res) => {
     const updateRes = await pool.query(`
       UPDATE worker_jobs
       SET status = 'failed', error_message = $2, error_code = $3, completed_at = NOW(), updated_at = NOW()
-      WHERE id = $1 AND status IN ('claimed', 'running')
+      WHERE id = $1 AND (status IN ('claimed', 'running')
+        OR ($4::boolean AND status = 'queued' AND lease_worker_id IS NULL AND job_type = 'RATE_CARD_SYNC'))
       RETURNING id, status
-    `, [id, error_message, error_code]);
+    `, [id, error_message, error_code, ownQueuedSync]);
 
     if (updateRes.rows.length === 0) {
       return res.status(409).json({ error: 'Job is not running or no longer assigned to this worker', code: 'JOB_NOT_ACTIVE' });

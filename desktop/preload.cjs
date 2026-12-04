@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('ratecardAPI', {
   // Configuration & Marketplaces
   getConfig: () => ipcRenderer.invoke('get-config'),
   saveConfig: (config) => ipcRenderer.invoke('save-config', config),
+  getScheduleStatus: () => ipcRenderer.invoke('get-schedule-status'),
   testDbConnection: (dbUrl) => ipcRenderer.invoke('test-db-connection', dbUrl),
   getMarketplaces: () => ipcRenderer.invoke('get-marketplaces'),
   getMarketplaceAccounts: () => ipcRenderer.invoke('get-marketplace-accounts'),
@@ -59,6 +60,11 @@ contextBridge.exposeInMainWorld('ratecardAPI', {
     const subscription = (event, msg) => callback(msg);
     ipcRenderer.on('scrape-progress', subscription);
     return () => ipcRenderer.removeListener('scrape-progress', subscription);
+  },
+  onScheduleRunFinished: (callback) => {
+    const subscription = (event, result) => callback(result);
+    ipcRenderer.on('schedule-run-finished', subscription);
+    return () => ipcRenderer.removeListener('schedule-run-finished', subscription);
   },
   onScrapeCompleted: (callback) => {
     const subscription = (event, result) => callback(result);

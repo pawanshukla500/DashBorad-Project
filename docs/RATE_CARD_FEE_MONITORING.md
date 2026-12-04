@@ -106,6 +106,55 @@ environments, `RATE_CARD_ALERT_SWEEP_MS`, `0` disables) raises the alert via
 Configuration: `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RATE_CARD_NOTIFICATION_TO`;
 `WHATSAPP_API_URL`, `WHATSAPP_AUTH_TOKEN`, `RATE_CARD_WHATSAPP_TO`.
 
+## Daily automation (desktop app)
+
+The Windows/Linux app runs the extraction every day without anyone opening it:
+
+- **Schedule**: Settings → *Run the daily extraction automatically* plus a 24 h time
+  (`scheduleEnabled`, `scheduledHour`, `scheduledMinute` in `worker-config.json`). The due
+  check (`desktop/scheduleDue.js`) runs once a minute and after the PC wakes or is unlocked
+  (`powerMonitor`): a run is due when the local time is at or after the scheduled time and no
+  successful run is recorded for today's **local** date. A failed run retries every 30 minutes,
+  at most 3 times a day. The state (`scheduleState`, `lastScheduledRunDate`) is saved on disk, so
+  a restart neither repeats nor skips the day. Settings shows *Last run* and *Next run*.
+- **Always on**: one instance only (a second launch focuses the window); closing the window keeps
+  the app in the tray (*Keep running in the background*, Quit from the tray menu); *Start the app
+  when I sign in* adds a login item (Windows/macOS) or an autostart entry for the AppImage (Linux)
+  that starts hidden in the tray.
+- **Reported to the server**: each scheduled run creates its own `RATE_CARD_SYNC` job per
+  marketplace (never claimed by another worker) and submits the results, so the monitoring
+  pipeline compares, audits and alerts exactly like a remote job. A failed run (including
+  *Seller Hub sign-in required*) is reported through `POST /api/worker-jobs/:id/fail`, which
+  accepts a queued `RATE_CARD_SYNC` job from its creator or an admin. A day counts as done only
+  once the server has the run; results the server rejected (400) are not reported twice, and a job
+  that cannot be completed is cancelled. Reporting needs an operator or admin sign-in; an analyst's
+  run is staged locally only.
+- **Missed day**: the server sweeper alerts once a day for any account that ran in the last 30
+  days but not in the last 26 hours (`alertMissedExtractions`). A same-day repeat run keeps the
+  run's `extracted_at` current, so it never counts as missed.
+- **Publishing stays a decision**: the schedule extracts, compares and alerts. Publishing a fee
+  change still needs the effective date the marketplace documented (see *Effective date*).
+
+## New fee signals
+
+A fee the rate card does not model is recorded in `marketplace_fee_signals` (migration
+`2026.12.fee-signals-1`, `backend/services/feeSignals.js`), one row per (marketplace, account,
+source, location, label):
+
+| Source | Detected when |
+|---|---|
+| `settlement_upload` | a Flipkart settlement file has an unknown Orders column or an unknown sheet |
+| `seller_hub` | Seller Hub's rate-card response carries a fee family other than the five modelled ones (`portalEvidence[].unknownFees`) |
+
+Every open signal is alerted once (`alerted_at` is set only after the alert is queued, so the
+sweeper retries a failed alert) and, for Flipkart/Shopsy, queues one `RATE_CARD_SCRAPE` job per
+account (`idempotency_key newfee:<marketplace>:<account>:<hash>`). Repeats only bump
+`occurrences`. An open `seller_hub` signal adds the `unexpected_fee_family` anomaly, so a run with
+fee changes waits for approval; the known fees are still compared. `GET
+/api/rate-card/fee-signals?status=` lists them (any signed-in role) and `POST
+/api/rate-card/fee-signals/:id/acknowledge` (admin) marks one handled, after which it no longer
+gates approval.
+
 ## Schema
 
 Migration `2026.12.ratecard-monitoring-1` (`backend/db/rateCardMonitoringMigration.js`,
@@ -131,4 +180,9 @@ drift guard; `desktop/tests/test_daily_validation.js` covers the desktop copy.
 
 - The desktop CLI worker (`worker.js`) is a preview path that reads the published
   database; the real extraction is the Electron job flow.
+- New-fee detection in payment files covers Flipkart only. Myntra, Amazon and Meesho uploads do
+  not flag unknown fee columns yet, and there is no Myntra extractor.
+- A Linux desktop without a tray (GNOME without AppIndicator) cannot show the tray icon; launching
+  the app again brings the window back.
+- There is no page for fee signals yet; they arrive as alerts and through the API.
 - WhatsApp needs a provider webhook; without one the channel logs `skipped`.

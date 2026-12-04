@@ -27,7 +27,8 @@ import {
   detectExtractionAnomalies,
   parseRateNumber
 } from '../services/rateCardDailyValidation.js';
-import { dispatchRateCardAlerts, sendAdminRateCardAlert, sweepExtractionAlerts } from '../services/rateCardAlerts.js';
+import { alertMissedExtractions, dispatchRateCardAlerts, sendAdminRateCardAlert, sweepExtractionAlerts } from '../services/rateCardAlerts.js';
+import { alertPendingFeeSignals, acknowledgeFeeSignal, listFeeSignals } from '../services/feeSignals.js';
 import { approveRateCardExtraction, listExtractionRuns, processRateCardExtraction, rejectRateCardExtraction } from '../services/rateCardExtractionPipeline.js';
 import { rollbackPublishedVersion } from '../services/rateCardRollback.js';
 import { reportCacheMiddleware } from '../services/reportCache.js';
@@ -2006,10 +2007,35 @@ router.post('/notifications/retry', async (_req, res) => {
   try {
     const pool = getPool();
     const swept = await sweepExtractionAlerts(pool);
+    // A failing missed-run or fee-signal check must not stop delivery of what is already queued.
+    const missed = await alertMissedExtractions(pool).catch(error => { console.warn('[notifications/retry] missed-run check failed:', error.message); return null; });
+    const feeSignals = await alertPendingFeeSignals(pool);
     const delivered = await dispatchRateCardAlerts(pool);
-    res.json({ success: true, swept, delivered });
+    res.json({ success: true, swept, missed, feeSignals, delivered });
   } catch (error) {
     pipelineFailure(res, error, 'notifications/retry');
+  }
+});
+
+/** GET /api/rate-card/fee-signals?status=open|acknowledged — fees seen that the rate card does not model. */
+router.get('/fee-signals', async (req, res) => {
+  try {
+    res.json({ success: true, signals: await listFeeSignals(getPool(), { status: req.query.status, limit: req.query.limit }) });
+  } catch (error) {
+    pipelineFailure(res, error, 'fee-signals');
+  }
+});
+
+/** POST /api/rate-card/fee-signals/:id/acknowledge (admin, via rateCardAccessGuard). */
+router.post('/fee-signals/:id/acknowledge', async (req, res) => {
+  const id = /^[1-9]\d{0,17}$/.test(req.params.id) ? req.params.id : null;
+  if (!id) return res.status(400).json({ success: false, error: 'Signal id must be a positive integer.', code: 'INVALID_ID' });
+  try {
+    const signal = await acknowledgeFeeSignal(getPool(), id, req.user?.email);
+    if (!signal) return res.status(404).json({ success: false, error: 'Fee signal not found.', code: 'NOT_FOUND' });
+    res.json({ success: true, signal });
+  } catch (error) {
+    pipelineFailure(res, error, 'fee-signals/acknowledge');
   }
 });
 

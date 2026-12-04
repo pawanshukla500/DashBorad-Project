@@ -115,7 +115,7 @@ Flipkart ingestion handles three primary datasets: Orders, Returns, and the comp
   1. **`Orders` Sheet**:
      - Target: `fk_settlement_orders` (60+ itemized deduction columns).
      - Extracts: `neft_id`, `payment_date`, `bank_settlement`, `sale_amount`, `marketplace_fee`, `taxes`, `commission`, `fixed_fee`, `collection_fee`, `pick_pack_fee`, `shipping_fee`, `reverse_shipping`, `tcs`, `tds`, `gst_on_mp_fees`, `dead_weight`, `chargeable_weight_slab`, etc.
-     - **Unknown Column Detection**: Scans headers against `ORDERS_KNOWN_PREFIXES`. If Flipkart adds a new unexpected deduction column, it is captured in `newColumnsFound` and logged.
+     - **Unknown Column Detection**: a header is known only when its format-free stem (everything before `(Rs.)`, `(%)`, `(kgs)` or a `=` formula) exactly matches `ORDERS_KNOWN_HEADER_STEMS`; prefix matching is used only to map values. A new column (e.g. `Marketplace Fee Adjustment (Rs.)`) is shown in the upload result (`newColumnsFound`) **and** recorded in `marketplace_fee_signals` (source `settlement_upload`, label = format-free name, sample = raw header, non-zero rows and total). A workbook sheet that is neither imported nor in the ignored list below is recorded the same way (location `workbook`). The first sighting alerts the admin once and queues one `RATE_CARD_SCRAPE` worker job for that account so the desktop app checks Seller Hub; repeats only count. See [`docs/RATE_CARD_FEE_MONITORING.md`](docs/RATE_CARD_FEE_MONITORING.md#new-fee-signals).
      - Downstream: Triggers `refreshOrderSettlementTotals(client)`.
   2. **`Non_Order_SPF` Sheet**:
      - Target: `fk_spf_claims`.

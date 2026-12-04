@@ -245,7 +245,8 @@ export async function submitJobResults(session, jobId, results, workerId = null,
 
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({}));
-    throw new Error(errBody.error || `Submit results failed: HTTP ${res.status}`);
+    // The status tells callers whether the server processed (and recorded) the rejection.
+    throw Object.assign(new Error(errBody.error || `Submit results failed: HTTP ${res.status}`), { status: res.status });
   }
   return await res.json();
 }
@@ -453,4 +454,64 @@ export async function saveDailyValidationExtractionViaApi(session, record = {}) 
   }
   const body = await res.json();
   return body.saved;
+}
+
+/**
+ * Report one scheduled desktop run to the server: one RATE_CARD_SYNC job per marketplace,
+ * then its results, or /fail so the server's monitoring alerts on a failed run.
+ * Never throws: the scheduler only logs the returned per-marketplace summary.
+ */
+export async function reportScheduledExtractionViaApi(session, { marketplaceCards = [], error = null, localDate, attempt = 1, sellerAccount = 'default', marketplaces, runStartedAt = new Date().toISOString() } = {}, isCurrent = () => true) {
+  const cards = Array.isArray(marketplaceCards) ? marketplaceCards : [];
+  const account = String(sellerAccount || 'default').trim() || 'default';
+  const targets = [...new Set(marketplaces?.length ? marketplaces : cards.length ? cards.map(card => card.marketplace) : ['flipkart', 'shopsy'])];
+  const summary = [];
+  for (const marketplace of targets) {
+    const entry = { marketplace, jobId: null, status: 'skipped', error: null };
+    summary.push(entry);
+    if (!isCurrent()) { entry.error = 'The signed-in account changed; nothing was reported.'; continue; }
+    const mpCards = error ? [] : cards.filter(card => card.marketplace === marketplace);
+    try {
+      const base = await getActiveBackendUrl();
+      if (!isCurrent()) { entry.error = 'The signed-in account changed; nothing was reported.'; continue; }
+      const created = await safeFetch(`${base}/api/worker-jobs`, { method: 'POST', headers: getHeaders(session?.idToken, base),
+        body: JSON.stringify({ marketplace, seller_account: account, job_type: 'RATE_CARD_SYNC',
+          // Unique per run: a schedule state that could not be saved must not reuse a key (the server refuses repeats).
+          idempotency_key: `schedule:${marketplace}:${account}:${localDate}:${attempt}:${runStartedAt}`, parameters: { source: 'desktop_schedule' } }) });
+      const body = await created.json().catch(() => ({}));
+      if (!created.ok || !body.job?.id) throw new Error(body.error || `Scheduled report job could not be created (HTTP ${created.status}).`);
+      entry.jobId = body.job.id;
+      let failure = error || (mpCards.length ? null : `No rate cards were extracted for ${marketplace}.`);
+      if (!failure) {
+        try {
+          await submitJobResults(session, entry.jobId, mpCards, null, isCurrent);
+          entry.status = 'submitted';
+          continue;
+        } catch (submitError) {
+          if (!isCurrent()) throw submitError;
+          // 400: the server validated the results, rejected them and already recorded and alerted the failed run.
+          if (submitError.status === 400) {
+            entry.status = 'rejected_by_server';
+            entry.error = submitError.message;
+            continue;
+          }
+          failure = `Scheduled results could not be submitted: ${submitError.message}`;
+        }
+      }
+      if (!isCurrent()) throw new Error('The signed-in account changed; the failure was not reported.');
+      await reportJobFailure(session, entry.jobId, String(failure).slice(0, 1000), 'SCHEDULED_RUN_FAILED');
+      entry.status = 'failure_reported';
+      entry.error = failure;
+    } catch (reportError) {
+      entry.status = 'error';
+      entry.error = reportError.message;
+      // Never leave a job this run created queued forever: no worker claims RATE_CARD_SYNC jobs.
+      if (entry.jobId != null) {
+        await discardWorkerJobResults(session, entry.jobId, null, `Scheduled run report incomplete: ${reportError.message}`.slice(0, 500))
+          .then(() => { entry.discarded = true; })
+          .catch(discardError => { entry.error = `${entry.error}; the job could not be cancelled: ${discardError.message}`; });
+      }
+    }
+  }
+  return summary;
 }

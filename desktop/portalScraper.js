@@ -324,6 +324,9 @@ export async function scrapeFlipkartRateCards(config = {}, {
         if (snapshot.missing.length) throw new Error('Missing rate responses for ' + fsn + ' / ' + mode + ': ' + snapshot.missing.join(', ') + '. Nothing was staged.');
         data.push(parsePortalRateSnapshot(snapshot, { vertical, portalVertical: vertical, marketplace: queryMarketplace, fulfilment: mode, effectiveDate, brand, fsn, sku: target.sample_sku, orderCount: target.order_count,
           sellerAccount: config.seller_account || config.sellerAccount || 'default' }));
+        if (snapshot.unknownFees?.length) {
+          await onProgress('Seller Hub returned unrecognised fee field(s) for ' + fsn + ' / ' + mode + ': ' + snapshot.unknownFees.map(fee => fee.key).join(', ') + '. Recorded as evidence for the server alert.');
+        }
       }
     }
     if (data.length === 0) {

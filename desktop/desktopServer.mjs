@@ -104,6 +104,7 @@ import { acquireBrowserProfileOwnership, withBrowserProfileOwnership } from './b
 import { closeOwnedBrowserProcess, isBrowserProcessExited } from './browserProcessLifecycle.js';
 import { getDesktopPool, closeDesktopPool, setDesktopDatabaseAccess } from './db.js';
 import { persistDesktopUserDataDirChoice, resolveFlipkartBrowserProfileDir } from './userDataPaths.js';
+import { localDateKey } from './scheduleDue.js';
 
 function getPool() {
   return getDesktopPool(loadConfig().databaseUrl);
@@ -397,7 +398,7 @@ const serverWorker = createWorkerEngine({
     const db = getStagingDb(USER_DATA_DIR), id = `job-${job.id}`;
     const authGeneration = stagedExtraction.authGeneration;
     const sellerAccount = String(job.seller_account || job.parameters?.seller_account || 'default').trim() || 'default';
-    const effectiveDate = new Date().toISOString().slice(0, 10);
+    const effectiveDate = localDateKey(new Date());
     try {
       saveStagedJob(db, { id, remote_job_id: job.id, marketplace: job.marketplace, seller_account: sellerAccount, parameters: job.parameters });
       const fsnCatalog = (await fetchBrandCatalogFromApi(session, { marketplace: job.marketplace, sellerAccount })).catalog;
@@ -1440,7 +1441,7 @@ const server = http.createServer(async (req, res) => {
       const selectedBrand = body.brand || 'all';
       const requestedVerticals = Array.isArray(body.verticals) ? body.verticals : [];
       const sellerAccount = String(body.seller_account || body.options?.seller_account || config.seller_account || 'default').trim() || 'default';
-      const effectiveDate = new Date().toISOString().slice(0, 10);
+      const effectiveDate = localDateKey(new Date());
       if (!/^[a-z0-9][a-z0-9_-]{0,49}$/i.test(sellerAccount) || sellerAccount === 'all') {
         return sendJson(400, { success: false, error: 'Choose one valid seller account before starting a rate-card extraction.' });
       }
