@@ -77,10 +77,11 @@ test('the review modal requires the date and the app never assumes one', () => {
   assert.match(html, /<input type="date" id="modal-effective-date"[^>]*\brequired\b[^>]*aria-describedby="modal-effective-date-help"/);
   assert.match(html, /<label for="modal-effective-date"/, 'the field has an accessible label');
   assert.ok(renderer.includes('documentedEffectiveDateValue()') && renderer.includes('effectiveDate,'), 'the renderer sends the entered date');
-  assert.ok(renderer.includes("addEventListener('input', refreshApprovePublishState)"), 'the approve button follows the date field');
+  assert.ok(/modal-effective-date'\)\?\.addEventListener\('input', \(\) => \{[\s\S]*?refreshApprovePublishState\(\)/.test(renderer), 'the approve button follows the date field');
   assert.ok(main.includes('isCurrent, options.effectiveDate)'), 'Electron main passes the reviewer\'s date');
   assert.ok(standalone.includes('isCurrent, body.options?.effectiveDate)'), 'the standalone server passes the reviewer\'s date');
   assert.ok(!/Effective Date: '\s*\+\s*\(currentEffectiveDate \|\| 'Immediate'\)/.test(renderer), 'the scrape date is no longer presented as the effective date');
+  assert.ok(renderer.includes('effectiveDateReviewKey !== currentReviewKey()') && renderer.includes('resetEffectiveDateField();'), 'a date typed for one review is never reused for another');
   const css = fs.readFileSync(path.join(desktopDir, 'ui/style.css'), 'utf8');
   assert.match(css, /\.btn:disabled[\s\S]*cursor:\s*not-allowed/, 'a disabled publish button must look disabled');
   assert.ok(renderer.includes('[Autonomous Auto-Sync] Skipped') && !renderer.includes("executePublishToDatabase({ autonomous: true })"), 'unattended auto-sync cannot publish without a documented date');

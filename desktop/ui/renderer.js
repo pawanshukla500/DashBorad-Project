@@ -1616,8 +1616,16 @@ function renderDiffTable() {
 }
 
 // ── Interactive Rate Change Approval Modal Logic ──────────────────────────────
-/** The reviewer's marketplace-documented effective date, or '' when it is empty or not a real date. */
+// The date belongs to the review it was typed for: a different comparison (another marketplace, a new
+// extraction) must be confirmed with its own date, never inherit the previous one.
+let effectiveDateReviewKey = null;
+function currentReviewKey() {
+  return JSON.stringify(currentChanges.map(c => [c.marketplace, c.table, c.category, c.slab, c.newRate]));
+}
+
+/** The reviewer's marketplace-documented effective date, or '' when it is empty, not a real date, or typed for another review. */
 function documentedEffectiveDateValue() {
+  if (effectiveDateReviewKey !== currentReviewKey()) return '';
   const value = document.getElementById('modal-effective-date')?.value || '';
   const parsed = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(value + 'T00:00:00Z') : null;
   return parsed && !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? value : '';
@@ -1634,7 +1642,14 @@ function refreshApprovePublishState() {
     : (hasDate ? 'Commit reviewed rates to PostgreSQL' : 'Enter the effective date the marketplace documented to enable publishing.');
 }
 
+function resetEffectiveDateField() {
+  const input = document.getElementById('modal-effective-date');
+  if (input) input.value = '';
+  effectiveDateReviewKey = null;
+}
+
 function showRateChangeApprovalModal() {
+  if (effectiveDateReviewKey !== currentReviewKey()) resetEffectiveDateField();
   const modal = document.getElementById('rate-change-approval-modal');
   if (!modal) return;
 
@@ -1778,6 +1793,7 @@ function showRateChangeApprovalModal() {
 }
 
 function hideRateChangeApprovalModal() {
+  resetEffectiveDateField();
   const modal = document.getElementById('rate-change-approval-modal');
   if (modal) modal.style.display = 'none';
 }
@@ -2064,7 +2080,10 @@ function setupEventListeners() {
     setStatusFilter('changed');
   });
   document.getElementById('btn-modal-approve-publish')?.addEventListener('click', executePublishToDatabase);
-  document.getElementById('modal-effective-date')?.addEventListener('input', refreshApprovePublishState);
+  document.getElementById('modal-effective-date')?.addEventListener('input', () => {
+    effectiveDateReviewKey = currentReviewKey();
+    refreshApprovePublishState();
+  });
 
   // App Update Modal Buttons
   document.getElementById('btn-app-update-later')?.addEventListener('click', () => {
