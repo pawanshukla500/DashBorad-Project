@@ -204,7 +204,7 @@ function updateSettingsUpdateUI(status) {
       settingsCheckBtn.textContent = 'Checking...';
     }
   } else if (kind === 'not-available') {
-    if (settingsMsg) settingsMsg.textContent = '✓ You are running the latest version (' + (currentAppVersion ? 'v' + currentAppVersion : 'v1.8.22') + ').';
+    if (settingsMsg) settingsMsg.textContent = '✓ You are running the latest version (' + (currentAppVersion ? 'v' + currentAppVersion : 'v1.8.23') + ').';
     if (settingsCheckBtn) {
       settingsCheckBtn.disabled = false;
       settingsCheckBtn.textContent = '🔄 Check for Updates';
@@ -212,7 +212,7 @@ function updateSettingsUpdateUI(status) {
     if (settingsDlBtn) settingsDlBtn.style.display = 'none';
     if (settingsRestartBtn) settingsRestartBtn.style.display = 'none';
     if (isManual) {
-      alert('✓ You are running the latest release (' + (currentAppVersion ? 'v' + currentAppVersion : 'v1.8.22') + '). No update is required.');
+      alert('✓ You are running the latest release (' + (currentAppVersion ? 'v' + currentAppVersion : 'v1.8.23') + '). No update is required.');
     }
   } else if (kind === 'available') {
     if (settingsCheckBtn) {
@@ -1616,6 +1616,24 @@ function renderDiffTable() {
 }
 
 // ── Interactive Rate Change Approval Modal Logic ──────────────────────────────
+/** The reviewer's marketplace-documented effective date, or '' when it is empty or not a real date. */
+function documentedEffectiveDateValue() {
+  const value = document.getElementById('modal-effective-date')?.value || '';
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(value + 'T00:00:00Z') : null;
+  return parsed && !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? value : '';
+}
+
+/** Publishing needs a reviewed comparison with changes AND a documented effective date. */
+function refreshApprovePublishState() {
+  const btn = document.getElementById('btn-modal-approve-publish');
+  if (!btn || currentChanges.length === 0) return;
+  const hasDate = Boolean(documentedEffectiveDateValue());
+  btn.disabled = !currentCanSync || !hasDate;
+  btn.title = !currentCanSync
+    ? 'Publication is disabled: Run a full extraction covering all categories or check comparison status.'
+    : (hasDate ? 'Commit reviewed rates to PostgreSQL' : 'Enter the effective date the marketplace documented to enable publishing.');
+}
+
 function showRateChangeApprovalModal() {
   const modal = document.getElementById('rate-change-approval-modal');
   if (!modal) return;
@@ -1680,7 +1698,7 @@ function showRateChangeApprovalModal() {
   }
 
   if (impactEffective) {
-    impactEffective.textContent = 'Effective Date: ' + (currentEffectiveDate || 'Immediate') + ' • Prior applicable rates auto-close cleanly the day before.';
+    impactEffective.textContent = 'Rates read from Seller Hub on ' + (currentEffectiveDate || 'the extraction day') + '. Enter the date the marketplace documented below; prior rates close the day before it.';
   }
 
   // Populate preview table (top 15 shifts)
@@ -1749,11 +1767,8 @@ function showRateChangeApprovalModal() {
       btnApprovePublish.textContent = '✓ Rates In Sync (0 Changes)';
       btnApprovePublish.title = 'All rate parameters match PostgreSQL active records 100%.';
     } else {
-      btnApprovePublish.disabled = !currentCanSync;
       btnApprovePublish.textContent = '✅ Approve & Publish to Database';
-      btnApprovePublish.title = currentCanSync
-        ? 'Commit reviewed rates to PostgreSQL'
-        : 'Publication is disabled: Run a full extraction covering all categories or check comparison status.';
+      refreshApprovePublishState();
     }
   }
   if (!currentCanSync && impactTitle) {
@@ -1822,12 +1837,10 @@ function triggerAutonomousSyncCheck(diffRes = {}) {
         appendTerminalLine(`⚠️ [Autonomous Auto-Sync] Skipped: ${currentChanges.filter(c => c.anomaly).length} anomalies flagged. Manual operator review required.`);
         return;
       }
-      isAutoSyncInFlight = true;
+      // Seller Hub never documents when a fee starts, so an unattended publish would have to guess the date.
       lastAutoSyncedFingerprint = fingerprint;
-      appendTerminalLine(`⚡ Autonomous Auto-Sync: Committing ${currentChanges.length} verified rate adjustments to PostgreSQL...`);
-      executePublishToDatabase({ autonomous: true }).finally(() => {
-        isAutoSyncInFlight = false;
-      });
+      appendTerminalLine(`⚠️ [Autonomous Auto-Sync] Skipped: ${currentChanges.length} fee change(s) need the effective date the marketplace documented. Open Review & DB Sync, enter it and approve.`);
+      return;
     } else if (currentChanges.length === 0) {
       appendTerminalLine('✓ Autonomous Rate Check: All parameters match PostgreSQL 100%. Database is up-to-date.');
     }
@@ -1852,6 +1865,14 @@ async function executePublishToDatabase(options = {}) {
 
   const isAutonomous = options.autonomous === true;
   const btnCommitDb = document.getElementById('btn-commit-db');
+
+  const effectiveDate = documentedEffectiveDateValue();
+  if (!isAutonomous && !effectiveDate) {
+    alert('Enter the effective date the marketplace documented before publishing. Seller Hub only shows today\'s rates, so the date cannot be assumed.');
+    document.getElementById('modal-effective-date')?.focus();
+    isPublishingToDatabase = false;
+    return;
+  }
 
   if (currentRateCards.length === 0 || !currentCanSync) {
     const reason = !currentComparisonAvailable
@@ -1879,6 +1900,7 @@ async function executePublishToDatabase(options = {}) {
     const session = await window.ratecardAPI.authGetSession?.().catch(() => null);
     const syncOptions = {
       forceUpdate: true,
+      effectiveDate,
       actor: session?.user?.email || session?.user?.name || (isAutonomous ? 'autonomous-auto-sync' : 'desktop-operator'),
       runMetadata: { source: isAutonomous ? 'autonomous-worker' : 'desktop-worker-ui', uiVersion: '1.8.0' }
     };
@@ -2042,6 +2064,7 @@ function setupEventListeners() {
     setStatusFilter('changed');
   });
   document.getElementById('btn-modal-approve-publish')?.addEventListener('click', executePublishToDatabase);
+  document.getElementById('modal-effective-date')?.addEventListener('input', refreshApprovePublishState);
 
   // App Update Modal Buttons
   document.getElementById('btn-app-update-later')?.addEventListener('click', () => {

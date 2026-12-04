@@ -175,4 +175,14 @@ describe('worker rate-card category coverage boundary', () => {
     expect(await response.json()).toMatchObject({ code: 'RATE_CARD_NO_FSN_BACKED_CATEGORIES' });
     expect(mockState.publish).not.toHaveBeenCalled();
   });
+  it('never assumes the scrape date: publishing needs the reviewer\'s marketplace-documented effective date', async () => {
+    mockState.job = job({ status: 'completed' });
+    const missing = await post(await listen(), 'rate-job-1/publish', {});
+    expect(missing.status).toBe(400);
+    expect(await missing.json()).toMatchObject({ code: 'EFFECTIVE_DATE_REQUIRED' });
+    const invalid = await post(await listen(), 'rate-job-1/publish', { effectiveDate: '2026-13-45' });
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({ code: 'INVALID_EFFECTIVE_DATE' });
+    expect(mockState.publish).not.toHaveBeenCalled();
+  });
 });

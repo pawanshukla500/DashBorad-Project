@@ -672,7 +672,7 @@ test('failed sync result submission cancels the unused RATE_CARD_SYNC job', asyn
   const client=await import('../workerClient.js');client.clearCachedActiveServer();
   try {
     await assert.rejects(client.publishReviewedRatesViaApi({idToken:'fixture',user:{role:'admin'}},
-      [{marketplace:'flipkart',category:'kurta'}],{flipkart:'fingerprint'}),/fixture submission failure/);
+      [{marketplace:'flipkart',category:'kurta'}],{flipkart:'fingerprint'},'default',()=>true,'2026-11-01'),/fixture submission failure/);
     assert.ok(calls.some(url=>url==='/api/worker-jobs/sync-1/discard-results'));
     assert.equal(calls.some(url=>url.endsWith('/publish')),false,'failed review data never reaches publication');
   } finally {

@@ -221,7 +221,7 @@
               <div style="margin-top: 8px; display: flex; align-items: center; gap: 8px;">
                 <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; font-weight: 600; color: var(--text-main);">
                   <input type="checkbox" id="dash-auto-sync-toggle" style="accent-color: var(--primary);">
-                  Autonomous Auto-Sync to Database (on verified rate changes)
+                  Autonomous rate check (flags changes for approval)
                 </label>
               </div>
             </div>
@@ -579,10 +579,10 @@
               <div class="form-group full-width" style="margin-top: 10px;">
                 <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
                   <input type="checkbox" id="cfg-auto-sync-db" style="width: 18px; height: 18px; accent-color: var(--primary);">
-                  <span style="font-weight: 600;">Autonomous Auto-Sync to Database</span>
+                  <span style="font-weight: 600;">Autonomous rate check</span>
                 </label>
                 <p style="font-size: 12px; color: var(--text-muted); margin: 4px 0 0 26px;">
-                  When enabled, verified fee adjustments without critical errors will automatically update PostgreSQL (auto-closing prior rates the day before), log an audit version, and send notification & email alerts.
+                  When enabled, every extraction is compared with PostgreSQL and detected fee changes are flagged. Publishing always needs your approval with the effective date the marketplace documented, because Seller Hub does not say when new fees start. The server alerts the administrator by email and WhatsApp.
                 </p>
               </div>
             </div>
@@ -775,7 +775,7 @@
             <span class="badge" id="modal-approval-channel-badge" style="background: var(--primary-container); color: var(--on-primary-container); border: 1px solid rgba(144, 42, 74, 0.2); font-weight: 600;">FLIPKART</span>
           </div>
           <p style="font-size: 12px; color: var(--text-muted); margin: 4px 0 0 0;">
-            Review detected fee shifts against PostgreSQL. Prior applicable rates will auto-close the day before effective date.
+            Review detected fee shifts against PostgreSQL, then enter the marketplace-documented effective date. Prior applicable rates auto-close the day before it.
           </p>
         </div>
         <button class="btn btn-sm btn-secondary" id="btn-modal-close-x" style="font-size: 14px; padding: 4px 10px; cursor: pointer;">✕</button>
@@ -818,6 +818,17 @@
             <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;" id="modal-impact-effective">
               Effective Date: Tomorrow • Superseded rates will auto-close cleanly with audit snapshot.
             </div>
+          </div>
+        </div>
+
+        <!-- Marketplace-documented effective date: required, never assumed -->
+        <div style="margin-bottom: 16px; padding: 12px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card-hover);">
+          <label for="modal-effective-date" style="display: block; font-size: 13px; font-weight: 600; color: var(--text-main); margin-bottom: 6px;">
+            Effective date documented by the marketplace <span style="color: var(--danger-strong);" aria-hidden="true">*</span>
+          </label>
+          <input type="date" id="modal-effective-date" class="form-input" required aria-required="true" aria-describedby="modal-effective-date-help" style="width: 200px;">
+          <div id="modal-effective-date-help" style="font-size: 11px; color: var(--text-muted); margin-top: 6px;">
+            Seller Hub only shows the rates in force today, not when they started. Enter the date the marketplace states the new fees apply. Current rates close the day before it; orders before that date keep the old rates.
           </div>
         </div>
 

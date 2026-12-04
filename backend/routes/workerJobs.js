@@ -582,14 +582,15 @@ workerJobsRouter.post('/:id/publish', requireRole('admin'), async (req, res) => 
       return res.status(400).json({ error: 'Job does not contain valid extraction results to publish' });
     }
 
-    const effectiveDate = resolveRateCardEffectiveDate(req.body?.effectiveDate ||
-      job.diff_summary?.effectiveDate ||
-      job.results.find(r => r.effectiveDate || r.source_effective_date)?.effectiveDate ||
-      job.results.find(r => r.source_effective_date)?.source_effective_date ||
-      job.parameters?.effectiveDate ||
-      (job.completed_at ? new Date(job.completed_at).toISOString().slice(0, 10) : null) ||
-      (job.created_at ? new Date(job.created_at).toISOString().slice(0, 10) : null) ||
-      new Date().toISOString().slice(0, 10));
+    // The reviewer's publish is the verification of the effective date. Seller Hub only reports the rates
+    // in force on the day it is read, so the scrape date is never assumed.
+    if (!req.body?.effectiveDate) {
+      return res.status(400).json({
+        error: 'Enter the effective date the marketplace documented before publishing. Update the desktop app if it does not ask for one.',
+        code: 'EFFECTIVE_DATE_REQUIRED',
+      });
+    }
+    const effectiveDate = resolveRateCardEffectiveDate(req.body.effectiveDate);
 
     validateRateObservations(job.results, { marketplace: job.marketplace, sellerAccount: job.seller_account });
     const coverage = await loadRateCardCoverage(pool, { marketplace: job.marketplace, sellerAccount: job.seller_account, effectiveDate });
@@ -619,7 +620,7 @@ workerJobsRouter.post('/:id/publish', requireRole('admin'), async (req, res) => 
     console.error('[Worker API] Publish job error:', err.message);
     const status = err.code === 'RATE_CARD_COVERAGE_UNAVAILABLE' ? 503
       : ['RATE_CARD_COVERAGE_INCOMPLETE', 'RATE_CARD_NO_FSN_BACKED_CATEGORIES'].includes(err.code) ? 409
-        : err.code === 'INVALID_EFFECTIVE_DATE' ? 400
+        : ['INVALID_EFFECTIVE_DATE', 'EFFECTIVE_DATE_REQUIRED'].includes(err.code) ? 400
           : err.code === 'SELLER_ACCOUNT_MISMATCH' ? 409 : 500;
     res.status(status).json({ error: 'Failed to publish rate card changes', details: err.message, code: err.code });
   }

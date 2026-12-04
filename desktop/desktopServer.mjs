@@ -1377,7 +1377,7 @@ const server = http.createServer(async (req, res) => {
           return sendJson(409, { success: false, error: 'Another rate publication is already in progress. Wait for it to finish.' });
         }
         publicationStarted = true;
-        const result = await publishReviewedRatesViaApi(authSession, cardsToSync, review.fingerprints, review.sellerAccount, isCurrent);
+        const result = await publishReviewedRatesViaApi(authSession, cardsToSync, review.fingerprints, review.sellerAccount, isCurrent, body.options?.effectiveDate);
         stagedExtraction.invalidateReview();
         broadcastProgress(`✓ ${result.message}`);
         return sendJson(200, { success: true, result });

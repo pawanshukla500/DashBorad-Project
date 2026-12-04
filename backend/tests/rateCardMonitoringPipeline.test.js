@@ -174,7 +174,7 @@ describe.skipIf(!url)('Fee monitoring pipeline on real PostgreSQL', () => {
     const rows = (await q("SELECT start_date, end_date FROM rc_reverse_shipping WHERE category = 'kurta' ORDER BY start_date")).rows;
     expect(rows).toEqual([{ start_date: '2026-10-01', end_date: '2026-10-31' }, { start_date: '2026-11-01', end_date: null }]); // no overlap
     const run5 = await runRow(pendingId);
-    expect(run5).toMatchObject({ status: 'published', approval_status: 'approved', approved_by: 'admin@test', effective_date_source: 'admin_verified' });
+    expect(run5).toMatchObject({ status: 'published', approval_status: 'approved', approved_by: 'admin@test', effective_date_source: 'admin_verified', effective_date: '2026-11-01' });
     expect(run5.decision_log.map(d => d.action)).toEqual(['compared', 'approval_required', 'approval_granted', 'published']);
     expect((await alerts()).map(a => a.event_type)).toContain('rate_card_updated');
     // an identical run afterwards changes nothing: no change means no new version
