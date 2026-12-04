@@ -23,7 +23,7 @@ export function nextLoginHelperStep(waiting, { status, marketplace } = {}) {
 }
 
 export function createLoginHelper({
-  BrowserWindow, screen, clipboard, ipcMain, preloadPath, htmlPath, loadAccount, revealPassword,
+  BrowserWindow, screen, clipboard, ipcMain, preloadPath, htmlPath, loadAccount, revealPassword, theme = () => 'light',
   setTimeoutFn = setTimeout, clearTimeoutFn = clearTimeout
 }) {
   let win = null;
@@ -119,7 +119,7 @@ export function createLoginHelper({
     // Shown without taking focus from the Seller Hub sign-in unless the user opened it on demand.
     created.once('ready-to-show', () => { if (win === created) { if (focus) created.show(); else created.showInactive(); } });
     created.on('closed', () => { if (win === created) { win = null; forget(); dispose(); } });
-    created.loadFile(htmlPath);
+    created.loadFile(htmlPath, { query: { theme: theme() === 'dark' ? 'dark' : 'light' } });
   }
 
   function close() {

@@ -1088,7 +1088,8 @@ const loginHelper = createLoginHelper({
     const config = loadConfig();
     return fetchSavedFlipkartLoginViaApi(await loginHelperSession(), 'flipkart', String(config.seller_account || config.sellerAccount || 'default').trim() || 'default');
   },
-  revealPassword: async id => revealMarketplacePasswordViaApi(await loginHelperSession(), id)
+  revealPassword: async id => revealMarketplacePasswordViaApi(await loginHelperSession(), id),
+  theme: () => loadConfig().uiTheme
 });
 let loginHelperWaiting = false;
 function syncLoginHelper(state) {

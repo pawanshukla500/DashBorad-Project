@@ -1,5 +1,7 @@
 // Seller Hub login helper pop-up. Never logs: the password must not reach any console or log.
 const api = window.loginHelper;
+// Same light/dark choice as the main window (this page does not run its theme code).
+document.documentElement.dataset.theme = new URLSearchParams(location.search).get('theme') === 'dark' ? 'dark' : 'light';
 const el = id => document.getElementById(id);
 const passwordInput = el('lh-password');
 const toggle = el('lh-toggle');

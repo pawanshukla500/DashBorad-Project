@@ -92,7 +92,7 @@ class FakeWindow extends EventEmitter {
     FakeWindow.instances.push(this);
   }
   isDestroyed() { return this.destroyed; }
-  loadFile(file) { this.loaded = file; }
+  loadFile(file, options) { this.loaded = file; this.loadOptions = options; }
   showInactive() { this.shown = 'inactive'; }
   show() { this.shown = 'focused'; }
   close() { this.destroyed = true; this.emit('closed'); }
@@ -121,6 +121,7 @@ test('the pop-up loads the login ID only; the password is requested only when as
   await withFixtureBackend(async (client, requests) => {
     const { helper, invoke, win } = harness(client);
     helper.open();
+    assert.deepEqual(win().loadOptions, { query: { theme: 'light' } }, 'opens in the light theme by default');
     const state = await invoke('login-helper:get-state');
     assert.deepEqual(state, { success: true, account: { label: 'flipkart default', loginId: 'login-7', hasPassword: true } });
     assert.deepEqual(requests.map(request => request.url), ['/api/marketplace-accounts'], 'no reveal until the user asks');
@@ -269,6 +270,8 @@ test('main.js wires the pop-up to the sign-in wait, skips it in smoke mode, and 
   const quit = main.slice(main.indexOf("app.on('before-quit'"));
   assert.match(quit.slice(0, 120), /loginHelper\.dispose\(\);/, 'before-quit clears the copied password');
   assert.match(main, /app\.on\('will-quit', \(\) => loginHelper\.dispose\(\)\);/);
+  assert.match(main, /theme: \(\) => loadConfig\(\)\.uiTheme/, 'the pop-up follows the saved light/dark theme');
+  assert.match(readSource('ui/loginHelper.js'), /dataset\.theme = new URLSearchParams\(location\.search\)\.get\('theme'\) === 'dark'/);
   assert.match(main, /loginHelper\.dispose\(\);\n\s*autoUpdater\.quitAndInstall\(/, 'the update restart clears it too');
 });
 

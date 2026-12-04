@@ -143,7 +143,8 @@ The Windows/Linux app runs the extraction every day without anyone opening it:
 
 While a Seller Hub sign-in waits (scheduled, manual or remote run, or *Seller Hub Sign-in*), a
 small pop-up at the right edge of the screen shows the Flipkart login saved in Administration →
-Marketplace Accounts (`desktop/loginHelperWindow.js`, `ui/loginHelper.*`). *Show saved login* next
+Marketplace Accounts (`desktop/loginHelperWindow.js`, `ui/loginHelper.*`), in the app's saved
+light/dark theme (passed as a `?theme=` query). *Show saved login* next
 to *Seller Hub Sign-in* opens it on demand. The account is the active Flipkart row matching the
 desktop's seller account, else `default` if it has a saved login, else the first row with one
 (Shopsy uses the Flipkart login). The login ID comes from `GET /api/marketplace-accounts`; the
