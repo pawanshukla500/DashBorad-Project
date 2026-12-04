@@ -76,8 +76,53 @@ export function getChromeExecutablePath() {
     }
   }
 
+  // 6. Chrome for Testing in the puppeteer cache (no system Chrome, e.g. a Linux worker PC)
+  const cached = findCachedChromeForTesting();
+  if (cached) return cached;
+
   // Final fallback string
   if (isWin) return 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
   if (isMac) return '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   return '/usr/bin/google-chrome';
+}
+
+const CHROME_FOR_TESTING_BINARIES = {
+  linux: ['chrome-linux64/chrome'],
+  win32: ['chrome-win64\\chrome.exe', 'chrome-win32\\chrome.exe'],
+  darwin: [
+    'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
+    'chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
+  ],
+};
+
+const versionParts = name => (name.split('-').pop() || '').split('.').map(n => Number.parseInt(n, 10) || 0);
+const newerFirst = (a, b) => {
+  const [x, y] = [versionParts(a), versionParts(b)];
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((y[i] || 0) !== (x[i] || 0)) return (y[i] || 0) - (x[i] || 0);
+  return 0;
+};
+
+/**
+ * Newest Chrome for Testing installed by puppeteer (`<cache>/chrome/<platform>-<version>/...`),
+ * or null. The cache is PUPPETEER_CACHE_DIR, else ~/.cache/puppeteer.
+ */
+export function findCachedChromeForTesting({ platform = process.platform, cacheDir, homeDir } = {}) {
+  const home = homeDir || process.env.HOME || process.env.USERPROFILE || '';
+  const root = path.join(cacheDir || process.env.PUPPETEER_CACHE_DIR || path.join(home, '.cache', 'puppeteer'), 'chrome');
+  const binaries = CHROME_FOR_TESTING_BINARIES[platform] || [];
+  let versions = [];
+  try {
+    versions = fs.readdirSync(root, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name).sort(newerFirst);
+  } catch {
+    return null;
+  }
+  for (const version of versions) {
+    for (const binary of binaries) {
+      const candidate = path.join(root, version, ...binary.split(/[\\/]/));
+      try {
+        if (fs.existsSync(candidate)) return candidate;
+      } catch {}
+    }
+  }
+  return null;
 }
