@@ -12,6 +12,7 @@ import { rateFixture } from '../../desktop/tests/fixtures/portalRateFixture.js';
 // The CI PostgreSQL job runs only the files named in ratecard-desktop-release.yml; importing the
 // fee-monitoring end-to-end chain here keeps it in that job (it skips itself without the database URL).
 import './rateCardMonitoringPipeline.test.js';
+import './feeSignalsPostgres.test.js';
 
 const url = process.env.RATECARD_TEST_DATABASE_URL;
 describe.skipIf(!url)('Real PostgreSQL isolated rate-card migration and publication', () => {

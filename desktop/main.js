@@ -53,8 +53,10 @@ import {
   fetchBrandCatalogFromApi,
   detectRateChangesViaApi,
   publishJobViaApi,
-  reviewRatesViaApi, publishReviewedRatesViaApi
+  reviewRatesViaApi, publishReviewedRatesViaApi,
+  reportScheduledExtractionViaApi
 } from './workerClient.js';
+import { isScheduleDue, isValidScheduleTime, localDateKey, nextScheduledTime, recordScheduleAttempt, SCHEDULE_RETRY_MS } from './scheduleDue.js';
 import {
   getStagingDb,
   saveStagedJob,
@@ -69,7 +71,7 @@ const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const { app, BrowserWindow, ipcMain, dialog, Notification, shell, safeStorage, session: electronSession } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Notification, shell, safeStorage, session: electronSession, Tray, Menu, nativeImage, powerMonitor } = require('electron');
 const fs = require('fs');
 const fsp = require('fs').promises;
 const { Pool } = require('pg');
@@ -374,6 +376,9 @@ const DEFAULT_CONFIG = {
   databaseUrlRole: '',
   scheduledHour: 6, // 06:00 AM
   scheduledMinute: 0,
+  scheduleEnabled: true,
+  startAtLogin: true,
+  runInBackground: true,
   notificationEmail: 'payments@youthnic.shop',
   selectedBrands: ['Ethnic Junction', 'Youthnic', 'Sangria', 'Divastri', 'General'],
   // Category scope is discovered from the authenticated backend at run time.
@@ -437,8 +442,60 @@ function saveConfig(config) {
   }
 }
 
-function createWindow() {
+// ── Background presence: single instance, tray, start at login ─────────────
+let isQuitting = false;
+let tray = null;
+
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) createWindow();
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function createTray() {
+  if (tray || smokeOutput) return;
+  try {
+    tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'ui/icon.png')).resize({ width: 16, height: 16 }));
+    tray.setToolTip('ReconCentral RateCard Worker');
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: 'Open', click: showMainWindow },
+      { label: 'Quit', click: () => { isQuitting = true; app.quit(); } }
+    ]));
+    tray.on('click', showMainWindow);
+  } catch (err) {
+    tray = null;
+    desktopLogger.warn('app.tray_unavailable', `System tray icon could not be created: ${err.message}`);
+  }
+}
+
+const desktopEntryQuote = value => `"${String(value).replace(/["`$\\]/g, '\\$&')}"`;
+
+function applyStartAtLogin(config) {
+  if (!app.isPackaged || smokeOutput) return;
+  const openAtLogin = config?.startAtLogin !== false;
+  try {
+    if (process.platform === 'win32' || process.platform === 'darwin') {
+      app.setLoginItemSettings({ openAtLogin, args: ['--hidden'] });
+    } else if (process.platform === 'linux' && process.env.APPIMAGE) {
+      const dir = path.join(process.env.XDG_CONFIG_HOME || path.join(app.getPath('home'), '.config'), 'autostart');
+      const file = path.join(dir, 'reconcentral-ratecard-worker.desktop');
+      if (openAtLogin) {
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(file, ['[Desktop Entry]', 'Type=Application', 'Name=ReconCentral RateCard Worker',
+          `Exec=${desktopEntryQuote(process.env.APPIMAGE)} --hidden`, 'X-GNOME-Autostart-enabled=true', ''].join('\n'));
+      } else {
+        fs.rmSync(file, { force: true });
+      }
+    }
+  } catch (err) {
+    desktopLogger.warn('app.login_item_failed', `Start-at-login setting could not be applied: ${err.message}`);
+  }
+}
+
+function createWindow({ hidden = false } = {}) {
   mainWindow = new BrowserWindow({
+    show: !hidden,
     width: 1360,
     height: 900,
     minWidth: 900,
@@ -458,6 +515,13 @@ function createWindow() {
   mainWindow.webContents.on('will-navigate', (event) => event.preventDefault());
   mainWindow.webContents.on('will-attach-webview', (event) => event.preventDefault());
   mainWindow.loadFile(path.join(__dirname, 'ui/index.html'));
+
+  // Closing the window keeps the scheduler running in the tray unless the user opted out.
+  mainWindow.on('close', event => {
+    if (isQuitting || !tray || loadConfig().runInBackground === false) return;
+    event.preventDefault();
+    mainWindow.hide();
+  });
 
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -640,8 +704,27 @@ function setupAutoUpdate() {
 
 app.setAppUserModelId('com.reconcentral.ratecardworker');
 
+// One running worker per profile: a second launch focuses the existing window
+// (a second login-item launch with --hidden stays in the tray). The smoke test
+// uses its own profile and never takes the lock.
+const hasInstanceLock = Boolean(smokeOutput) || app.requestSingleInstanceLock();
+if (!hasInstanceLock) {
+  app.quit();
+} else if (!smokeOutput) {
+  app.on('second-instance', (_event, argv = []) => {
+    if (!argv.includes('--hidden')) showMainWindow();
+  });
+}
+
+const runScheduleCheck = () => checkDailySchedule().catch((err) => console.warn(`[Scheduler] Run skipped: ${err.message}`));
+
 app.whenReady().then(async () => {
-  createWindow();
+  if (!hasInstanceLock) return;
+  const startHidden = !smokeOutput && (process.argv.includes('--hidden') ||
+    (process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin));
+  if (!smokeOutput) createTray();
+  // A hidden start needs the tray to reopen the window.
+  createWindow({ hidden: startHidden && Boolean(tray) });
   if (smokeOutput) {
     const { runPackagedSmoke } = await import('./packagedSmoke.js');
     await runPackagedSmoke({ app, window: mainWindow, output: path.resolve(smokeOutput), nativeImage: require('electron').nativeImage,
@@ -671,10 +754,19 @@ app.whenReady().then(async () => {
 
   // Start background scheduler check; a rejected run (e.g. token refresh
   // during a network outage) is logged, never surfaced as an unhandled rejection.
-  setInterval(() => { checkDailySchedule().catch((err) => console.warn(`[Scheduler] Run skipped: ${err.message}`)); }, 60 * 1000);
+  setInterval(runScheduleCheck, 60 * 1000);
+  applyStartAtLogin(loadConfig());
+  // After sleep or a locked screen, give the network a minute to return before a missed run starts.
+  let wakeTimer = null;
+  const checkAfterWake = () => {
+    clearTimeout(wakeTimer);
+    wakeTimer = setTimeout(runScheduleCheck, 60 * 1000);
+  };
+  powerMonitor.on('resume', checkAfterWake);
+  powerMonitor.on('unlock-screen', checkAfterWake);
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    showMainWindow();
   });
 });
 
@@ -685,6 +777,7 @@ app.on('window-all-closed', () => {
 let allowQuitWithExternalBrowserClosed = false;
 let externalBrowserShutdownPending = false;
 app.on('before-quit', event => {
+  isQuitting = true;
   if (allowQuitWithExternalBrowserClosed) return;
   if (externalBrowserShutdownPending) {
     event.preventDefault();
@@ -804,71 +897,112 @@ async function executeBackgroundWorkerJob(session, job) {
 }
 
 // ── Daily Scheduler ─────────────────────────────────────────────────────────
-let lastRunDate = '';
+let scheduledRunActive = false;
+let lastScheduleAttemptAt = 0; // in-memory guard if the attempt cannot be saved to disk
+const SELLER_HUB_SIGN_IN_ERROR = /Seller Hub (?:login|sign-in)|Manual Seller Hub (?:login|sign-in)/i;
+const scheduledMarketplaces = marketplace => (marketplace === 'flipkart' || marketplace === 'shopsy' ? [marketplace] : ['flipkart', 'shopsy']);
+
 async function checkDailySchedule() {
+  const config = loadConfig();
+  const startedAt = new Date();
+  // Decide locally first: no network call unless a run is actually due.
+  if (scheduledRunActive || !isScheduleDue(config, startedAt) || startedAt.getTime() < lastScheduleAttemptAt + SCHEDULE_RETRY_MS) return;
+  // A busy browser, a starting remote job or a publication defers the run without using an attempt.
+  if (withBrowserTask.busy || isWorkerExecutingJob || stagedExtraction.publicationInProgress) return;
   // Scheduled extraction follows the same login and review gates as manual
   // runs. A session verification that REJECTS (token refresh during a network
   // outage) skips the run instead of surfacing as an unhandled rejection.
-  let authorized = false;
+  let session;
   try {
-    authorized = await authorizeSession();
+    session = await authorizeSession();
   } catch (err) {
     console.warn(`[Scheduler] Session verification failed, skipping scheduled run: ${err.message}`);
     return;
   }
-  if (withBrowserTask.busy || !authorized) return;
-  const config = loadConfig();
-  const now = new Date();
-  const currentDateStr = now.toISOString().slice(0, 10);
+  if (!session || scheduledRunActive || withBrowserTask.busy || isWorkerExecutingJob || stagedExtraction.publicationInProgress) return;
 
-  if (lastRunDate !== currentDateStr &&
-      now.getHours() === config.scheduledHour &&
-      now.getMinutes() === config.scheduledMinute) {
-    lastRunDate = currentDateStr;
-    console.log(`[Scheduler] Starting scheduled daily rate card scrape for ${currentDateStr}...`);
-    
-    if (mainWindow) {
-      mainWindow.webContents.send('scrape-progress', '⏰ Daily scheduled scrape started automatically.');
-    }
-
+  scheduledRunActive = true;
+  lastScheduleAttemptAt = startedAt.getTime();
+  const send = msg => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('scrape-progress', msg); };
+  const localDate = localDateKey(startedAt);
+  const attempt = (config.scheduleState?.date === localDate ? Number(config.scheduleState.attempts) || 0 : 0) + 1;
+  const sellerAccount = String(config.seller_account || config.sellerAccount || 'default').trim() || 'default';
+  const jobAuthGeneration = stagedExtraction.authGeneration;
+  let cards = [], error = null;
+  try {
+    console.log(`[Scheduler] Starting scheduled daily rate card extraction for ${localDate} (attempt ${attempt})...`);
+    send(`⏰ Daily scheduled extraction started automatically (attempt ${attempt}).`);
     try {
-      if (stagedExtraction.publicationInProgress) {
-        if (mainWindow) mainWindow.webContents.send('scrape-progress', '⏰ Scheduled scrape skipped: rate publication is in progress.');
-        return;
-      }
-      if (withBrowserTask.busy) {
-        if (mainWindow) mainWindow.webContents.send('scrape-progress', '⏰ Scheduled scrape skipped: another browser task is running.');
-        return;
-      }
       // A new run supersedes the previous staging; a failed run must not leave old cards syncable.
       stagedExtraction.cards = [];
       stagedExtraction.coverage = null;
       stagedExtraction.invalidateReview();
-      supersedeReviews(getStagingDb(USER_DATA_DIR), loadAuthSession().user.firebase_uid);
-      const jobAuthGeneration = stagedExtraction.authGeneration;
-      const result = await withBrowserTask(() => executeScrapeProcess(config, (msg) => {
-        if (mainWindow) mainWindow.webContents.send('scrape-progress', msg);
-      }));
-
+      supersedeReviews(getStagingDb(USER_DATA_DIR), session.user.firebase_uid);
+      const result = await withBrowserTask(() => executeScrapeProcess(config, send));
+      if (!result?.success) throw new Error(result?.error || 'Extraction failed.');
+      if (!result.data?.length) throw new Error('No rate cards were extracted.');
       // Re-verify the session AFTER the long browser run, then re-check the
       // generation: an account switch during that await must discard the results.
-      const sessionStillValid = result.success && result.data?.length > 0 ? await authorizeSession() : false;
-      if (sessionStillValid && jobAuthGeneration === stagedExtraction.authGeneration) {
-        persistReview(normalizeScrapedCards(result.data), sessionStillValid, result.coverage || null);
-        if (mainWindow) mainWindow.webContents.send('scrape-progress', 'Scheduled extraction staged. Review the results before database sync.');
-      } else if (result.success && mainWindow) {
-        mainWindow.webContents.send('scrape-progress', 'Scheduled extraction discarded: the account changed or the session ended during the run. Nothing was staged.');
+      const sessionStillValid = await authorizeSession();
+      if (!sessionStillValid || jobAuthGeneration !== stagedExtraction.authGeneration) {
+        throw new Error('The account changed or the session ended during the run. Nothing was staged.');
       }
-
-      if (Notification.isSupported()) {
-        new Notification({
-          title: 'ReconCentral RateCard Scraper',
-          body: `Daily scrape completed. ${result.data?.length || 0} verticals processed.`
-        }).show();
-      }
+      cards = normalizeScrapedCards(result.data);
+      persistReview(cards, sessionStillValid, result.coverage || null);
+      send('Scheduled extraction staged. Review the results before database sync.');
     } catch (err) {
-      console.error('[Scheduler] Error:', err);
+      cards = [];
+      error = SELLER_HUB_SIGN_IN_ERROR.test(err?.message || '') ? 'Seller Hub sign-in required' : (err?.message || 'Scheduled extraction failed.');
+      console.error('[Scheduler] Scheduled extraction failed:', error);
+      send(`⏰ Scheduled extraction failed: ${error}`);
     }
+
+    // Report first: a day counts as done only once the server has the run (it compares, audits and alerts).
+    // The token may have expired during a long run, so verify it again.
+    let reportError = null;
+    const reportSession = await authorizeSession().catch(() => null);
+    if (!reportSession) {
+      reportError = 'the sign-in could not be verified';
+    } else if (!['operator', 'admin'].includes(reportSession.user?.role)) {
+      // Creating worker jobs needs operator or admin: an analyst's run stays local and must not retry all day.
+      send(`⏰ Scheduled run was staged locally only: reporting to ReconCentral needs an operator or admin sign-in (signed in as ${reportSession.user?.role || 'unknown'}).`);
+    } else {
+      const summary = await reportScheduledExtractionViaApi(reportSession, {
+        marketplaceCards: cards, error, localDate, attempt, sellerAccount, marketplaces: scheduledMarketplaces(config.marketplace),
+        runStartedAt: startedAt.toISOString()
+      }, () => jobAuthGeneration === stagedExtraction.authGeneration);
+      for (const entry of summary) {
+        send(entry.status === 'submitted'
+          ? `⏰ Scheduled ${entry.marketplace} results reported to ReconCentral (job #${entry.jobId}).`
+          : entry.status === 'failure_reported'
+            ? `⏰ Scheduled ${entry.marketplace} failure reported to ReconCentral (job #${entry.jobId}).`
+            : entry.status === 'rejected_by_server'
+              ? `⏰ ReconCentral rejected the scheduled ${entry.marketplace} results: ${entry.error}`
+              : `⏰ Scheduled ${entry.marketplace} run could not be reported: ${entry.error}`);
+      }
+      const unreported = summary.filter(entry => !['submitted', 'failure_reported'].includes(entry.status));
+      if (!error && unreported.length) {
+        reportError = unreported.map(entry => `${entry.marketplace}: ${entry.error || entry.status}`).join('; ');
+      }
+    }
+    if (reportError) send(`⏰ Scheduled run was not fully reported to ReconCentral (${reportError}); it will be retried.`);
+
+    // Re-read the config so settings saved during the run are kept. A failed extraction or report retries in 30 minutes.
+    const runError = error || (reportError ? `Not reported to ReconCentral: ${reportError}` : null);
+    const saved = saveConfig(recordScheduleAttempt(loadConfig(), startedAt, { success: !runError, error: runError }));
+    if (!saved.success) desktopLogger.warn('scheduler.state_save_failed', `Scheduled run state could not be saved: ${saved.error}`);
+
+    if (Notification.isSupported()) {
+      new Notification({
+        title: 'ReconCentral RateCard Scraper',
+        body: runError ? `Daily extraction failed: ${runError}` : `Daily extraction succeeded. ${cards.length} rate card${cards.length === 1 ? '' : 's'} staged for review.`
+      }).show();
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('schedule-run-finished', { success: !runError, error: runError, cardCount: cards.length });
+    }
+  } finally {
+    scheduledRunActive = false;
   }
 }
 
@@ -1337,9 +1471,9 @@ async function executeScrapeProcess(config, onProgress) {
   let effectiveConfig = { ...loadConfig(), ...config };
   const session = loadAuthSession();
   const sellerAccount = String(effectiveConfig.seller_account || effectiveConfig.sellerAccount || 'default').trim() || 'default';
-  // Freeze one UTC rate-card date for category discovery, Seller Hub queries,
-  // backend comparison, and any retry in this extraction.
-  const effectiveDate = new Date().toISOString().slice(0, 10);
+  // Freeze one local-calendar rate-card date for category discovery, Seller Hub
+  // queries, backend comparison, and any retry in this extraction.
+  const effectiveDate = localDateKey(new Date());
   effectiveConfig.effectiveDate = effectiveDate;
   // Keep the user's original selection stable across retries. Discovered
   // backend categories are written to effectiveConfig for the scraper, but
@@ -1632,15 +1766,48 @@ registerHandler('open-diagnostics', async () => {
   return error ? { success: false, error } : { success: true, path: DIAGNOSTICS_DIR };
 });
 registerHandler('get-config', () => loadConfig());
+function configPatchError(patch) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return 'Settings must be an object.';
+  const has = key => Object.hasOwn(patch, key);
+  if ((has('scheduledHour') || has('scheduledMinute')) &&
+      !isValidScheduleTime(has('scheduledHour') ? patch.scheduledHour : 0, has('scheduledMinute') ? patch.scheduledMinute : 0)) {
+    return 'Scheduled time must be a whole hour from 0 to 23 and a whole minute from 0 to 59.';
+  }
+  for (const key of ['scheduleEnabled', 'startAtLogin', 'runInBackground']) {
+    if (has(key) && typeof patch[key] !== 'boolean') return `${key} must be true or false.`;
+  }
+  return null;
+}
+
 registerHandler('save-config', (e, config) => {
+  const invalid = configPatchError(config);
+  if (invalid) return { success: false, error: invalid };
   const stored = loadConfig();
   const merged = { ...stored, ...config };
   // A manually saved database URL is operator-entered: drop a stale analyst
   // read-only marker so the stored URL stays reusable by privileged roles.
-  if (config && 'databaseUrl' in config && String(config.databaseUrl || '') !== String(stored.databaseUrl || '')) {
+  if ('databaseUrl' in config && String(config.databaseUrl || '') !== String(stored.databaseUrl || '')) {
     merged.databaseUrlRole = '';
   }
-  return saveConfig(merged);
+  const result = saveConfig(merged);
+  if (result.success) applyStartAtLogin(merged);
+  return result;
+});
+
+registerHandler('get-schedule-status', () => {
+  const config = loadConfig();
+  const nextRunAt = nextScheduledTime(config, new Date());
+  return {
+    success: true,
+    enabled: config.scheduleEnabled !== false,
+    scheduledHour: config.scheduledHour,
+    scheduledMinute: config.scheduledMinute,
+    lastScheduledRunDate: config.lastScheduledRunDate || null,
+    scheduleState: config.scheduleState || null,
+    nextRunAt: nextRunAt ? nextRunAt.toISOString() : null,
+    startAtLogin: config.startAtLogin !== false,
+    runInBackground: config.runInBackground !== false
+  };
 });
 
 // ── Auto-Update IPC Handlers ─────────────────────────────────────────────────
@@ -1681,6 +1848,7 @@ registerHandler('update-install', () => {
   if (lastUpdateStatus?.status !== 'downloaded') {
     return { success: false, error: 'No downloaded update is ready to install yet.' };
   }
+  isQuitting = true; // the installer closes windows first; they must not hide to the tray
   autoUpdater.quitAndInstall(true, true);
   return { success: true };
 });

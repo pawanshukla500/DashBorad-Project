@@ -682,6 +682,8 @@ export async function saveRateCardExtraction(pool = null, record = {}, { strict 
       `SELECT id, marketplace, seller_account, extraction_date, status, created_at FROM rate_card_extractions
         WHERE marketplace = $1 AND seller_account = $2 AND extraction_date = $3::date AND content_hash = $4`,
       [marketplace, sellerAccount, extractionDate, contentHash]);
+    // A repeat run still ran: bump extracted_at so the missed-run alert sees it.
+    if (existing.rows[0]?.id != null) await p.query('UPDATE rate_card_extractions SET extracted_at = NOW() WHERE id = $1', [existing.rows[0].id]).catch(() => {});
     return { ...existing.rows[0], duplicate: true };
   } catch (err) {
     // 42703 undefined column / 42P10 no matching unique index: monitoring migration not applied yet.

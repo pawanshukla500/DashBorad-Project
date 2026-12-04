@@ -10,6 +10,7 @@ import { rollbackPublishedVersion } from '../services/rateCardRollback.js';
 import { dispatchRateCardAlerts, enqueueAdminRateCardAlert, sweepExtractionAlerts } from '../services/rateCardAlerts.js';
 import { getLastValidatedExtraction } from '../services/rateCardDailyValidation.js';
 import { applyRateCardMonitoringSchema } from '../db/rateCardMonitoringMigration.js';
+import { applyFeeSignalsSchema } from '../db/feeSignalsMigration.js';
 import { parsePortalRateSnapshot } from '../../desktop/portalRates.js';
 import { normalizeScrapedCards } from '../../desktop/scrapeResults.js';
 import { rateFixture } from '../../desktop/tests/fixtures/portalRateFixture.js';
@@ -61,6 +62,9 @@ describe.skipIf(!url)('Fee monitoring pipeline on real PostgreSQL', () => {
     await q(fs.readFileSync(new URL('../db/migrations/2026-10-30-ratecard-portal-dimensions.sql', import.meta.url), 'utf8'));
     await applyRateCardMonitoringSchema(pool);
     await applyRateCardMonitoringSchema(pool); // migration is idempotent
+    await q(`CREATE TABLE worker_jobs (id BIGSERIAL PRIMARY KEY, idempotency_key TEXT UNIQUE, marketplace TEXT NOT NULL, seller_account TEXT NOT NULL DEFAULT 'default',
+      job_type TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', priority INT NOT NULL DEFAULT 0, parameters JSONB NOT NULL DEFAULT '{}'::jsonb, created_by TEXT)`);
+    await applyFeeSignalsSchema(pool);
   });
   afterAll(async () => {
     if (pool) await pool.end();
@@ -298,5 +302,36 @@ describe.skipIf(!url)('Fee monitoring pipeline on real PostgreSQL', () => {
     await q("UPDATE rc_reverse_shipping SET local_fee = 20 WHERE category = 'kurta' AND start_date = '2026-11-08'"); // an admin edit after review
     await expect(approveRateCardExtraction(pool, pending.extractionId, { approvedBy: 'admin@test', effectiveDate: '2026-12-01' })).rejects.toMatchObject({ code: 'REVIEW_STALE' });
     expect(await activeReverse('2026-12-10')).toEqual([expect.objectContaining({ local_fee: 20 })]); // nothing overwritten
+  });
+
+  const withUnknownFee = cards => {
+    cards.find(card => card.category === 'kurta').portalEvidence[0].unknownFees = [{ key: 'platformFeeAdjustment', sample: '{"slabs":{"asp":[{"value":5}]}}' }];
+    return cards;
+  };
+  const signal = async () => (await q("SELECT * FROM marketplace_fee_signals WHERE source = 'seller_hub' AND label = 'platformFeeAdjustment'")).rows[0];
+
+  it('a Seller Hub fee the model lacks is a signal and forces approval of an otherwise verified change', async () => {
+    const changed = withUnknownFee(buildCards());
+    changed.find(card => card.category === 'kurta').reverseShipping[0].local_fee = 21; // +1 with a documented date: would auto-apply
+    const versionsBefore = (await versions()).length;
+    const result = await run(changed, '2026-12-06', { effectiveDate: '2026-12-06', effectiveDateSource: 'documented' });
+    expect(result.outcome).toBe('pending_approval');
+    // The unknown fee is the only anomaly: it alone keeps this change from being applied.
+    expect(result.anomalies).toEqual([expect.objectContaining({ type: 'unexpected_fee_family', severity: 'high', reason: expect.stringContaining('platformFeeAdjustment') })]);
+    expect(await versions()).toHaveLength(versionsBefore);
+    expect(await signal()).toMatchObject({ marketplace: 'flipkart', seller_account: 'default', location: 'settlement', occurrences: 1, status: 'open',
+      sample: { sample: '{"slabs":{"asp":[{"value":5}]}}' } });
+    expect((await q("SELECT parameters FROM worker_jobs WHERE job_type = 'RATE_CARD_SCRAPE'")).rows.map(r => r.parameters.fees)).toEqual([['platformFeeAdjustment']]);
+    expect((await alerts()).filter(a => a.event_type === 'rate_anomaly_detected').length).toBeGreaterThanOrEqual(2); // the signal alert and the run alert
+    expect((await runRow(result.extractionId)).anomalies.map(a => a.type)).toContain('unexpected_fee_family');
+  });
+
+  it('with no fee change the run stays validated and a repeat sighting only counts', async () => {
+    const before = (await alerts()).length;
+    const result = await run(withUnknownFee(buildCards()).map(card => card.category === 'kurta'
+      ? { ...card, reverseShipping: card.reverseShipping.map((r, i) => (i === 0 ? { ...r, local_fee: 20 } : r)) } : card), '2026-12-07');
+    expect(result).toMatchObject({ outcome: 'unchanged', status: 'validated' });
+    expect((await signal()).occurrences).toBe(2);
+    expect((await alerts()).length).toBe(before);
   });
 });

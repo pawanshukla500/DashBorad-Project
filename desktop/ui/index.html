@@ -565,16 +565,33 @@
             <h3 style="margin-top: 24px;">Automation & Alerts</h3>
             <div class="form-grid">
               <div class="form-group">
-                <label>Daily Scheduled Run Time (24h)</label>
+                <label for="cfg-hour">Daily Scheduled Run Time (24h, this computer's time)</label>
                 <div style="display: flex; gap: 8px;">
-                  <input type="number" id="cfg-hour" class="form-input" min="0" max="23" value="6" style="width: 80px;">
-                  <span style="align-self: center;">:</span>
-                  <input type="number" id="cfg-minute" class="form-input" min="0" max="59" value="0" style="width: 80px;">
+                  <input type="number" id="cfg-hour" class="form-input" min="0" max="23" step="1" value="6" style="width: 80px;" aria-label="Scheduled hour (0 to 23)">
+                  <span style="align-self: center;" aria-hidden="true">:</span>
+                  <input type="number" id="cfg-minute" class="form-input" min="0" max="59" step="1" value="0" style="width: 80px;" aria-label="Scheduled minute (0 to 59)">
                 </div>
+                <p id="schedule-status" role="status" aria-live="polite" style="font-size: 12px; color: var(--text-muted); margin: 6px 0 0;"></p>
               </div>
               <div class="form-group">
-                <label>Alert Email Address</label>
-                <input type="email" id="cfg-alert-email" class="form-input" value="payments@youthnic.shop">
+                <span style="font-weight: 600;">Alerts</span>
+                <p style="font-size: 12px; color: var(--text-muted); margin: 4px 0 0;">
+                  Alerts are sent by the ReconCentral server to the configured administrator email and WhatsApp, including when a scheduled run fails.
+                </p>
+              </div>
+              <div class="form-group full-width">
+                <label for="cfg-schedule-enabled" style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                  <input type="checkbox" id="cfg-schedule-enabled" style="width: 18px; height: 18px; accent-color: var(--primary);">
+                  <span>Run the daily extraction automatically</span>
+                </label>
+                <label for="cfg-start-at-login" style="display: flex; align-items: center; gap: 8px; cursor: pointer; margin-top: 6px;">
+                  <input type="checkbox" id="cfg-start-at-login" style="width: 18px; height: 18px; accent-color: var(--primary);">
+                  <span>Start the app when I sign in to this computer</span>
+                </label>
+                <label for="cfg-run-in-background" style="display: flex; align-items: center; gap: 8px; cursor: pointer; margin-top: 6px;">
+                  <input type="checkbox" id="cfg-run-in-background" style="width: 18px; height: 18px; accent-color: var(--primary);">
+                  <span>Keep running in the background when the window is closed</span>
+                </label>
               </div>
               <div class="form-group full-width" style="margin-top: 10px;">
                 <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">

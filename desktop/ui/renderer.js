@@ -742,7 +742,10 @@ async function loadInitialState() {
     document.getElementById('cfg-db-url').value = config.databaseUrlRole === 'analyst' ? '' : (config.databaseUrl || '');
     document.getElementById('cfg-hour').value = config.scheduledHour ?? 6;
     document.getElementById('cfg-minute').value = config.scheduledMinute ?? 0;
-    document.getElementById('cfg-alert-email').value = config.notificationEmail || '';
+    document.getElementById('cfg-schedule-enabled').checked = config.scheduleEnabled !== false;
+    document.getElementById('cfg-start-at-login').checked = config.startAtLogin !== false;
+    document.getElementById('cfg-run-in-background').checked = config.runInBackground !== false;
+    refreshScheduleStatus();
 
     // Test API connection silently for dashboard status
     const dbStatusEl = document.getElementById('dash-db-status');
@@ -864,6 +867,29 @@ function subscribeToEvents() {
       loadRateCardPreview();
     }
   });
+  window.ratecardAPI.onScheduleRunFinished?.(() => {
+    loadRateCardPreview();
+    refreshScheduleStatus();
+  });
+}
+
+// "Last run: <date> <result> · Next run: <local datetime>" from the main process schedule state.
+async function refreshScheduleStatus() {
+  const el = document.getElementById('schedule-status');
+  if (!el || !window.ratecardAPI?.getScheduleStatus) return;
+  try {
+    const status = await window.ratecardAPI.getScheduleStatus();
+    if (!status?.success) { el.innerText = ''; return; }
+    const state = status.scheduleState;
+    const last = state?.date
+      ? `${state.date} ${state.lastResult === 'success' ? 'succeeded' : `failed${state.lastError ? ` (${state.lastError})` : ''}`}`
+      : 'never';
+    const next = !status.enabled ? 'off' : status.nextRunAt ? new Date(status.nextRunAt).toLocaleString() : 'not scheduled (check the time)';
+    el.innerText = `Last run: ${last} · Next run: ${next}`;
+  } catch (err) {
+    el.innerText = '';
+    console.warn('Could not read the schedule status:', err);
+  }
 }
 
 function appendTerminalLine(text) {
@@ -2429,11 +2455,24 @@ function setupEventListeners() {
 
   // Save Settings
   btnSaveSettings?.addEventListener('click', async () => {
+    // Whole numbers only; 0 is a valid hour (midnight), so no `|| default` fallback.
+    const wholeNumber = id => {
+      const text = String(document.getElementById(id).value).trim();
+      return /^\d+$/.test(text) ? Number(text) : NaN;
+    };
+    const scheduledHour = wholeNumber('cfg-hour');
+    const scheduledMinute = wholeNumber('cfg-minute');
+    if (!(scheduledHour >= 0 && scheduledHour <= 23) || !(scheduledMinute >= 0 && scheduledMinute <= 59)) {
+      alert('Enter the scheduled time as a whole hour from 0 to 23 and a whole minute from 0 to 59.');
+      return;
+    }
     const newConfig = {
       databaseUrl: document.getElementById('cfg-db-url').value,
-      scheduledHour: parseInt(document.getElementById('cfg-hour').value) || 6,
-      scheduledMinute: parseInt(document.getElementById('cfg-minute').value) || 0,
-      notificationEmail: document.getElementById('cfg-alert-email').value
+      scheduledHour,
+      scheduledMinute,
+      scheduleEnabled: document.getElementById('cfg-schedule-enabled').checked,
+      startAtLogin: document.getElementById('cfg-start-at-login').checked,
+      runInBackground: document.getElementById('cfg-run-in-background').checked
     };
 
     const res = await window.ratecardAPI.saveConfig(newConfig);

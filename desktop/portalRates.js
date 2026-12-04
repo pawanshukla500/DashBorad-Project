@@ -83,7 +83,7 @@ export function parsePortalRateSnapshot(snapshot, { vertical, marketplace, fulfi
     }),
     reverseShipping: shipping(fees.reverseShippingFee, 'ALL'),
     pickPackFees: fulfilment === 'FBF' ? shipping(fees.pickAndPackFee, 'FBF', true) : [],
-    portalEvidence: { portalVertical, fsn, sellerTier: snapshot.sellerTier, fulfilment, fees }
+    portalEvidence: { portalVertical, fsn, sellerTier: snapshot.sellerTier, fulfilment, fees, unknownFees: snapshot.unknownFees || [] }
   };
   for (const field of ['commissions','fixedFees','collectionFees','reverseShipping','pickPackFees']) {
     if (card[field].some(row => row.price_max < row.price_min)) throw new Error(`Reversed ${field} price range.`);

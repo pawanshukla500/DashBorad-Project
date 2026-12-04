@@ -261,6 +261,34 @@ export async function sweepExtractionAlerts(pool, { limit = 20 } = {}) {
 }
 
 /**
+ * A marketplace account that ran in the last 30 days but not within `staleHours` has stopped
+ * reporting (desktop app closed or signed out). One alert per account per day: the failure
+ * dedupe key includes the date and the error text, which stay the same all day.
+ */
+export async function alertMissedExtractions(pool, { staleHours = 26 } = {}) {
+  const today = new Date().toISOString().slice(0, 10);
+  return withClient(pool, async client => {
+    const { rows } = await client.query(
+      `SELECT marketplace, seller_account, MAX(extracted_at) AS last_extracted_at
+         FROM rate_card_extractions
+        WHERE extracted_at > NOW() - INTERVAL '30 days'
+        GROUP BY marketplace, seller_account
+       HAVING MAX(extracted_at) < NOW() - make_interval(hours => $1::int)`, [staleHours]);
+    const missed = [];
+    for (const row of rows) {
+      const last = row.last_extracted_at instanceof Date ? row.last_extracted_at.toISOString() : String(row.last_extracted_at);
+      const queued = await enqueueAdminRateCardAlert(client, {
+        marketplace: row.marketplace, sellerAccount: row.seller_account, extractionDate: today,
+        validationStatus: 'incomplete_extraction', anomalies: [], changes: [], requiresApproval: false,
+        error: `No rate-card extraction since ${last.slice(0, 16).replace('T', ' ')} UTC (expected at least every ${staleHours} hours). Open the ReconCentral desktop app on the worker PC and check that it is running and signed in to Seller Hub.`,
+      });
+      missed.push({ marketplace: row.marketplace, sellerAccount: row.seller_account, lastExtractedAt: last, deduped: Boolean(queued.email?.deduped) });
+    }
+    return missed;
+  });
+}
+
+/**
  * Background sweeper: alerts for runs written by the desktop worker, then delivery and
  * retry of anything due. Production-style environments only (the caller gates it) so a
  * development backend pointed at a shared database never sends alerts.
@@ -270,7 +298,11 @@ export function startRateCardAlertSweeper(pool, env = process.env) {
   const configured = Number(env.RATE_CARD_ALERT_SWEEP_MS ?? 300_000);
   if (!Number.isFinite(configured) || configured <= 0) return null;
   const timer = setInterval(() => {
+    // Each step is isolated: a failing check must never hold back delivery of queued alerts.
     sweepExtractionAlerts(pool)
+      .catch(error => console.warn('[rate-card-alerts] extraction sweep failed:', error.message))
+      .then(() => alertMissedExtractions(pool).catch(error => console.warn('[rate-card-alerts] missed-run check failed:', error.message)))
+      .then(() => import('./feeSignals.js').then(m => m.alertPendingFeeSignals(pool)))
       .then(() => dispatchRateCardAlerts(pool))
       .catch(error => console.warn('[rate-card-alerts] sweep failed:', error.message));
   }, Math.max(configured, 30_000));
