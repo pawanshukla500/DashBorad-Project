@@ -349,13 +349,24 @@ export async function reviewRatesViaApi(session, cards, sellerAccount = 'default
   };
 }
 
-export async function publishReviewedRatesViaApi(session, cards, fingerprints, sellerAccount = 'default', isCurrent = () => true) {
+/** Only a date the marketplace documented may start a rate card version; the scrape date is never assumed. */
+export function assertDocumentedEffectiveDate(value) {
+  const text = String(value || '').trim();
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(text) ? new Date(`${text}T00:00:00Z`) : null;
+  if (!parsed || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== text) {
+    throw new Error('Enter the effective date the marketplace documented (YYYY-MM-DD) before publishing.');
+  }
+  return text;
+}
+
+export async function publishReviewedRatesViaApi(session, cards, fingerprints, sellerAccount = 'default', isCurrent = () => true, effectiveDate) {
   if (!isCurrent()) throw new Error('The signed-in account changed. Rate publication was cancelled.');
   if (session?.user?.role !== 'admin') throw new Error('An admin must approve publication.');
   const channels = [...new Set(cards.map(c => c.marketplace))];
   if (channels.length !== 1) throw new Error('Review and publish one marketplace at a time.');
   const marketplace = channels[0];
   if (!fingerprints?.[marketplace]) throw new Error('Review the current PostgreSQL comparison before publication.');
+  const documentedDate = assertDocumentedEffectiveDate(effectiveDate);
   const base = await getActiveBackendUrl();
   const created = await safeFetch(`${base}/api/worker-jobs`, { method: 'POST', headers: getHeaders(session.idToken, base),
     body: JSON.stringify({ marketplace, seller_account: sellerAccount, job_type: 'RATE_CARD_SYNC',
@@ -373,17 +384,20 @@ export async function publishReviewedRatesViaApi(session, cards, fingerprints, s
     }
     throw error;
   }
-  const result = await publishJobViaApi(session, body.job.id);
+  const result = await publishJobViaApi(session, body.job.id, documentedDate, isCurrent);
   return { updated: result.publishResult.published, changesCount: result.publishResult.diffCount,
     versionName: result.publishResult.versionName, message: result.publishResult.message };
 }
 
-export async function publishJobViaApi(session, jobId) {
+export async function publishJobViaApi(session, jobId, effectiveDate, isCurrent = () => true) {
   const baseUrl = await getActiveBackendUrl();
+  // Backend discovery is asynchronous: the account may have changed since the caller's last check.
+  if (!isCurrent()) throw new Error('The signed-in account changed before rate publication.');
   const res = await safeFetch(`${baseUrl}/api/worker-jobs/${jobId}/publish`, {
     timeoutMs: 65000,
     method: 'POST',
-    headers: getHeaders(session?.idToken, baseUrl)
+    headers: getHeaders(session?.idToken, baseUrl),
+    body: JSON.stringify({ effectiveDate })
   });
 
   if (!res.ok) {

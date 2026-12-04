@@ -2342,7 +2342,7 @@ registerHandler('sync-brand-rate-cards', async (e, submitted, options = {}) => {
     return { success: false, error: 'Another rate publication is already in progress. Wait for it to finish.' };
   }
   try {
-    const result = await publishReviewedRatesViaApi(loadAuthSession(), cards, review.fingerprints, review.sellerAccount, isCurrent);
+    const result = await publishReviewedRatesViaApi(loadAuthSession(), cards, review.fingerprints, review.sellerAccount, isCurrent, options.effectiveDate);
     stagedExtraction.invalidateReview();
     desktopLogger.info(result.updated ? 'rate-review.published' : 'rate-review.unchanged',
       result.message || 'Reviewed rates are unchanged.', {

@@ -71,6 +71,14 @@ Admins decide in Rate Cards → "Fee changes awaiting approval" (`frontend/src/c
 | `POST /api/rate-card/daily-validation/:id/reject` | Keep the active card; the run leaves the baseline. |
 | `POST /api/rate-card/notifications/retry` | Sweep unalerted runs, deliver anything due. |
 
+**Desktop review.** In the Windows/Linux app, Review & DB Sync → "Approve & Publish" needs
+the effective date the marketplace documented (`#modal-effective-date`, required and
+accessible-labelled; the button stays disabled until it is a real date). The date travels as
+`effectiveDate` to `POST /api/worker-jobs/:id/publish`, which refuses a request without one
+(400 `EFFECTIVE_DATE_REQUIRED`; apps older than 1.8.23 do not send it and must update). The
+reviewer-approved publish records the date on the run as `admin_verified`. The "autonomous rate
+check" only compares and flags: it cannot publish unattended because it cannot know the date.
+
 The Windows app's existing job flow is wired in: `POST /api/worker-jobs/:id/results`
 hands the extraction to the pipeline (no effective date, so a reviewer confirms it),
 `/fail` and coverage rejections record a failed run, and the reviewer's

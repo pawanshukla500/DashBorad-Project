@@ -175,4 +175,53 @@ describe('worker rate-card category coverage boundary', () => {
     expect(await response.json()).toMatchObject({ code: 'RATE_CARD_NO_FSN_BACKED_CATEGORIES' });
     expect(mockState.publish).not.toHaveBeenCalled();
   });
+  it('never assumes the scrape date: publishing needs the reviewer\'s marketplace-documented effective date', async () => {
+    mockState.job = job({ status: 'completed' });
+    const base = await listen();
+    const missing = await post(base, 'rate-job-1/publish', {});
+    expect(missing.status).toBe(400);
+    expect(await missing.json()).toMatchObject({ code: 'EFFECTIVE_DATE_REQUIRED' });
+    const invalid = await post(base, 'rate-job-1/publish', { effectiveDate: '2026-13-45' });
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({ code: 'INVALID_EFFECTIVE_DATE' });
+    expect(mockState.publish).not.toHaveBeenCalled();
+  });
+  describe('a reviewer date that differs from the scrape date', () => {
+    const kurtaOnly = () => {
+      mockState.configRows = { rc_commission: [{ category: 'kurta' }], rc_fixed_fee: [], rc_collection_fee: [], rc_pick_pack: [], rc_reverse_shipping: [], rc_franchise_fee: [] };
+      mockState.fsnRows = [{ category: 'kurta', order_rows: 1, valid_fsn_order_rows: 1 }];
+      mockState.job = job({ status: 'completed' });
+    };
+
+    it('re-stamps the results and fingerprints the plan for the documented date, after checking the reviewed plan is still current', async () => {
+      kurtaOnly();
+      mockState.compare
+        .mockResolvedValueOnce({ fingerprint: 'review-fingerprint', diffs: [] })   // the plan that was reviewed, at the scrape date
+        .mockResolvedValueOnce({ fingerprint: 'plan-for-2026-11-01', diffs: [] }); // the plan the version will apply, at the documented date
+      const response = await post(await listen(), 'rate-job-1/publish', { effectiveDate: '2026-11-01' });
+      expect(response.status).toBe(200);
+      expect(mockState.compare.mock.calls[0][1].effectiveDate).toBe('2026-10-30');
+      expect(mockState.compare.mock.calls[1][1].effectiveDate).toBe('2026-11-01');
+      const [published, options] = mockState.publish.mock.calls[0];
+      expect(published.every(row => row.effectiveDate === '2026-11-01')).toBe(true);
+      expect(options).toMatchObject({ effectiveDate: '2026-11-01', reviewFingerprint: 'plan-for-2026-11-01', approvedBy: 'admin@example.com' });
+    });
+
+    it('refuses with REVIEW_STALE when live rates changed since the review', async () => {
+      kurtaOnly();
+      mockState.compare.mockResolvedValueOnce({ fingerprint: 'something-else', diffs: [] });
+      const response = await post(await listen(), 'rate-job-1/publish', { effectiveDate: '2026-11-01' });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ code: 'REVIEW_STALE' });
+      expect(mockState.publish).not.toHaveBeenCalled();
+    });
+
+    it('uses the stored review fingerprint unchanged when the reviewer date equals the scrape date', async () => {
+      kurtaOnly();
+      const response = await post(await listen(), 'rate-job-1/publish', { effectiveDate: '2026-10-30' });
+      expect(response.status).toBe(200);
+      expect(mockState.compare).not.toHaveBeenCalled();
+      expect(mockState.publish.mock.calls[0][1]).toMatchObject({ effectiveDate: '2026-10-30', reviewFingerprint: 'review-fingerprint' });
+    });
+  });
 });

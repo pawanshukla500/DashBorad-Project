@@ -582,24 +582,41 @@ workerJobsRouter.post('/:id/publish', requireRole('admin'), async (req, res) => 
       return res.status(400).json({ error: 'Job does not contain valid extraction results to publish' });
     }
 
-    const effectiveDate = resolveRateCardEffectiveDate(req.body?.effectiveDate ||
-      job.diff_summary?.effectiveDate ||
-      job.results.find(r => r.effectiveDate || r.source_effective_date)?.effectiveDate ||
-      job.results.find(r => r.source_effective_date)?.source_effective_date ||
-      job.parameters?.effectiveDate ||
-      (job.completed_at ? new Date(job.completed_at).toISOString().slice(0, 10) : null) ||
-      (job.created_at ? new Date(job.created_at).toISOString().slice(0, 10) : null) ||
-      new Date().toISOString().slice(0, 10));
+    // The reviewer's publish is the verification of the effective date. Seller Hub only reports the rates
+    // in force on the day it is read, so the scrape date is never assumed.
+    if (!req.body?.effectiveDate) {
+      return res.status(400).json({
+        error: 'Enter the effective date the marketplace documented before publishing. Update the desktop app if it does not ask for one.',
+        code: 'EFFECTIVE_DATE_REQUIRED',
+      });
+    }
+    const effectiveDate = resolveRateCardEffectiveDate(req.body.effectiveDate);
 
-    validateRateObservations(job.results, { marketplace: job.marketplace, sellerAccount: job.seller_account });
+    // Results and the review fingerprint carry the scrape date; the reviewer's documented date is when the
+    // version starts. Re-stamp the observations and, if the date differs, check the reviewed plan is still
+    // current at its own date before fingerprinting the plan for the new one.
+    const reviewedDate = job.diff_summary?.effectiveDate || job.results.find(r => r.effectiveDate)?.effectiveDate;
+    const observations = job.results.map(row => ({ ...row, effectiveDate }));
+    let reviewFingerprint = job.diff_summary?.fingerprint;
+    if (reviewedDate && reviewedDate !== effectiveDate) {
+      const reviewedPlan = await compareScrapedRatesWithActive(job.results.map(row => ({ ...row, effectiveDate: reviewedDate })),
+        { marketplace: job.marketplace, sellerAccount: job.seller_account, effectiveDate: reviewedDate });
+      if (reviewedPlan.fingerprint !== reviewFingerprint) {
+        return res.status(409).json({ error: 'Rates changed since this extraction was reviewed. Refresh and review again.', code: 'REVIEW_STALE' });
+      }
+      reviewFingerprint = (await compareScrapedRatesWithActive(observations,
+        { marketplace: job.marketplace, sellerAccount: job.seller_account, effectiveDate })).fingerprint;
+    }
+
+    validateRateObservations(observations, { marketplace: job.marketplace, sellerAccount: job.seller_account });
     const coverage = await loadRateCardCoverage(pool, { marketplace: job.marketplace, sellerAccount: job.seller_account, effectiveDate });
-    const expectedVerticals = assertRateObservationCoverage(job.results, coverage);
-    validateRateObservations(job.results, { marketplace: job.marketplace, sellerAccount: job.seller_account, complete: true, expectedVerticals });
+    const expectedVerticals = assertRateObservationCoverage(observations, coverage);
+    validateRateObservations(observations, { marketplace: job.marketplace, sellerAccount: job.seller_account, complete: true, expectedVerticals });
 
     // The reviewer's publish is the approval: link it to the monitoring run this job produced.
     const monitored = await pool.query(`SELECT id FROM rate_card_extractions WHERE parameters_summary->>'jobId' = $1 ORDER BY id DESC LIMIT 1`, [String(job.id)])
       .catch(() => ({ rows: [] }));
-    const publishResult = await publishRateCardObservations(job.results, {
+    const publishResult = await publishRateCardObservations(observations, {
       approvedBy: req.user?.email,
       extractionId: monitored.rows[0]?.id,
       marketplace: job.marketplace,
@@ -608,7 +625,7 @@ workerJobsRouter.post('/:id/publish', requireRole('admin'), async (req, res) => 
       jobId: job.id,
       publishedBy: req.user?.email,
       requireConfiguredCoverage: true,
-      reviewFingerprint: job.diff_summary?.fingerprint
+      reviewFingerprint
     });
 
     res.json({
@@ -619,7 +636,7 @@ workerJobsRouter.post('/:id/publish', requireRole('admin'), async (req, res) => 
     console.error('[Worker API] Publish job error:', err.message);
     const status = err.code === 'RATE_CARD_COVERAGE_UNAVAILABLE' ? 503
       : ['RATE_CARD_COVERAGE_INCOMPLETE', 'RATE_CARD_NO_FSN_BACKED_CATEGORIES'].includes(err.code) ? 409
-        : err.code === 'INVALID_EFFECTIVE_DATE' ? 400
+        : ['INVALID_EFFECTIVE_DATE', 'EFFECTIVE_DATE_REQUIRED'].includes(err.code) ? 400
           : err.code === 'SELLER_ACCOUNT_MISMATCH' ? 409 : 500;
     res.status(status).json({ error: 'Failed to publish rate card changes', details: err.message, code: err.code });
   }

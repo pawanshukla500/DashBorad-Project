@@ -795,3 +795,11 @@ input:focus-visible {
     transform: none;
   }
 }
+
+/* A disabled action must look disabled (publish waits for the documented effective date, etc.). */
+.btn:disabled,
+.btn[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+  filter: grayscale(0.25);
+}

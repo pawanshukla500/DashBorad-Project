@@ -2123,7 +2123,7 @@ async function runTests() {
 
       let publishBlocked = false;
       try {
-        await publishReviewedRatesViaApi({ idToken: 'test-token', user: { role: 'admin' } }, [cards[0]], review.fingerprints);
+        await publishReviewedRatesViaApi({ idToken: 'test-token', user: { role: 'admin' } }, [cards[0]], review.fingerprints, 'default', () => true, '2026-11-01');
       } catch (error) {
         publishBlocked = /Review the current PostgreSQL comparison/.test(error.message);
       }

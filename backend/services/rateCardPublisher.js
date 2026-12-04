@@ -141,12 +141,16 @@ export async function publishRateCardObservations(observations, options = {}) {
     // Link the published version to its extraction run and record the decision.
     try {
       const approval = options.approvedBy ? 'approved' : 'auto_applied';
+      // A reviewer-approved publish records the date they verified (a documented date stays documented).
       const set = `status = 'published', version_id = $1, approval_status = $2, approved_by = $3,
-        approved_at = CASE WHEN $3::text IS NULL THEN NULL ELSE NOW() END, decision_log = decision_log || $4::jsonb`;
-      const common = [versionId, approval, options.approvedBy || null, decision];
+        approved_at = CASE WHEN $3::text IS NULL THEN NULL ELSE NOW() END, decision_log = decision_log || $4::jsonb,
+        effective_date = CASE WHEN $3::text IS NULL THEN effective_date ELSE $5::date END,
+        effective_date_source = CASE WHEN effective_date_source = 'documented' THEN 'documented'
+          WHEN $3::text IS NOT NULL THEN 'admin_verified' ELSE effective_date_source END`;
+      const common = [versionId, approval, options.approvedBy || null, decision, effectiveDate];
       await extractionLink(q => options.extractionId
-        ? q.query(`UPDATE rate_card_extractions SET ${set} WHERE id = $5::bigint`, [...common, options.extractionId])
-        : q.query(`UPDATE rate_card_extractions SET ${set} WHERE marketplace = $5 AND seller_account = $6 AND extraction_date = $7::date
+        ? q.query(`UPDATE rate_card_extractions SET ${set} WHERE id = $6::bigint`, [...common, options.extractionId])
+        : q.query(`UPDATE rate_card_extractions SET ${set} WHERE marketplace = $6 AND seller_account = $7 AND extraction_date = $8::date
             AND status IN ('staged', 'validated', 'anomalies_detected')`, [...common, marketplace, sellerAccount, effectiveDate]));
     } catch {
       // Non-fatal if the extraction table or its monitoring columns are not initialized in a legacy environment
