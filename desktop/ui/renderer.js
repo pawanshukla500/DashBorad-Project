@@ -1883,6 +1883,7 @@ async function executePublishToDatabase(options = {}) {
   const btnCommitDb = document.getElementById('btn-commit-db');
 
   const effectiveDate = documentedEffectiveDateValue();
+  const reviewKeyAtStart = currentReviewKey();
   if (!isAutonomous && !effectiveDate) {
     alert('Enter the effective date the marketplace documented before publishing. Seller Hub only shows today\'s rates, so the date cannot be assumed.');
     document.getElementById('modal-effective-date')?.focus();
@@ -1914,6 +1915,13 @@ async function executePublishToDatabase(options = {}) {
 
   try {
     const session = await window.ratecardAPI.authGetSession?.().catch(() => null);
+    // The review may have been replaced (modal closed, another marketplace shown) while the session loaded:
+    // the date the reviewer typed belongs to the original review only.
+    if (currentReviewKey() !== reviewKeyAtStart) {
+      appendTerminalLine('⚠️ The review changed while publishing started. Nothing was published; review and confirm the date again.');
+      if (!isAutonomous) alert('The review changed before publishing started. Nothing was published. Review the comparison and confirm the effective date again.');
+      return;
+    }
     const syncOptions = {
       forceUpdate: true,
       effectiveDate,
@@ -1968,8 +1976,8 @@ async function executePublishToDatabase(options = {}) {
     }
     isPublishingToDatabase = false;
     if (btnApprovePublish) {
-      btnApprovePublish.disabled = false;
       btnApprovePublish.textContent = '✅ Approve & Publish to Database';
+      refreshApprovePublishState(); // stays disabled until a documented date is entered for the current review
     }
   }
 }

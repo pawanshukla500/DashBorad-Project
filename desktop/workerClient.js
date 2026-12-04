@@ -384,13 +384,15 @@ export async function publishReviewedRatesViaApi(session, cards, fingerprints, s
     }
     throw error;
   }
-  const result = await publishJobViaApi(session, body.job.id, documentedDate);
+  const result = await publishJobViaApi(session, body.job.id, documentedDate, isCurrent);
   return { updated: result.publishResult.published, changesCount: result.publishResult.diffCount,
     versionName: result.publishResult.versionName, message: result.publishResult.message };
 }
 
-export async function publishJobViaApi(session, jobId, effectiveDate) {
+export async function publishJobViaApi(session, jobId, effectiveDate, isCurrent = () => true) {
   const baseUrl = await getActiveBackendUrl();
+  // Backend discovery is asynchronous: the account may have changed since the caller's last check.
+  if (!isCurrent()) throw new Error('The signed-in account changed before rate publication.');
   const res = await safeFetch(`${baseUrl}/api/worker-jobs/${jobId}/publish`, {
     timeoutMs: 65000,
     method: 'POST',

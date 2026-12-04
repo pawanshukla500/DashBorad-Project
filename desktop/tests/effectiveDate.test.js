@@ -69,6 +69,17 @@ test('the documented date is sent to the publish endpoint', async () => {
   });
 });
 
+test('an account switch while the backend is being discovered cancels the publish request', async () => {
+  await withFixtureBackend(() => assert.fail('publish must not be called'), async (client, requests) => {
+    let checks = 0;
+    // current through submission (start, two checks while submitting, one after), then the account changes
+    // during backend discovery: the fifth check is the one made right before the publish request
+    const isCurrent = () => ++checks < 5;
+    await assert.rejects(client.publishReviewedRatesViaApi(admin, cards, { flipkart: 'fingerprint' }, 'default', isCurrent, '2026-11-01'), /account changed/);
+    assert.equal(requests.some(request => request.url.endsWith('/publish')), false);
+  });
+});
+
 test('the review modal requires the date and the app never assumes one', () => {
   const html = fs.readFileSync(path.join(desktopDir, 'ui/index.html'), 'utf8');
   const renderer = fs.readFileSync(path.join(desktopDir, 'ui/renderer.js'), 'utf8');
@@ -84,5 +95,7 @@ test('the review modal requires the date and the app never assumes one', () => {
   assert.ok(renderer.includes('effectiveDateReviewKey !== currentReviewKey()') && renderer.includes('resetEffectiveDateField();'), 'a date typed for one review is never reused for another');
   const css = fs.readFileSync(path.join(desktopDir, 'ui/style.css'), 'utf8');
   assert.match(css, /\.btn:disabled[\s\S]*cursor:\s*not-allowed/, 'a disabled publish button must look disabled');
+  assert.ok(renderer.includes('currentReviewKey() !== reviewKeyAtStart'), 'a review replaced while publishing starts must not be published with the old date');
+  assert.ok(!/btnApprovePublish\.disabled = false/.test(renderer), 'the approve button is re-enabled only through the date gate');
   assert.ok(renderer.includes('[Autonomous Auto-Sync] Skipped') && !renderer.includes("executePublishToDatabase({ autonomous: true })"), 'unattended auto-sync cannot publish without a documented date');
 });
