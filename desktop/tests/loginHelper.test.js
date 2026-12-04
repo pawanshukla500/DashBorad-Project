@@ -6,7 +6,8 @@ import { EventEmitter } from 'node:events';
 import { pickFlipkartLoginAccount } from '../workerClient.js';
 import { createLoginHelper, nextLoginHelperStep, LOGIN_HELPER_CLIPBOARD_CLEAR_MS } from '../loginHelperWindow.js';
 
-const readSource = file => fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+// Windows checkouts use CRLF; the static checks match LF.
+const readSource = file => fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const FAKE_PASSWORD = 'fixture-not-a-real-password';
 const session = { idToken: 'fixture-token', user: { role: 'operator' } };
 
