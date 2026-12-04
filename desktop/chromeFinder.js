@@ -7,6 +7,7 @@
  * - macOS (/Applications)
  */
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { execSync } from 'child_process';
 
@@ -86,14 +87,15 @@ export function getChromeExecutablePath() {
   return '/usr/bin/google-chrome';
 }
 
-const CHROME_FOR_TESTING_BINARIES = {
+const MAC_ARM = 'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
+const MAC_X64 = 'chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
+// Binaries this machine can run, best first: an Intel Mac cannot run an arm64 build, while an
+// Apple Silicon Mac runs its own build or an x64 one under Rosetta.
+const chromeForTestingBinaries = (platform, arch) => ({
   linux: ['chrome-linux64/chrome'],
   win32: ['chrome-win64\\chrome.exe', 'chrome-win32\\chrome.exe'],
-  darwin: [
-    'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
-    'chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
-  ],
-};
+  darwin: arch === 'arm64' ? [MAC_ARM, MAC_X64] : [MAC_X64],
+})[platform] || [];
 
 const versionParts = name => (name.split('-').pop() || '').split('.').map(n => Number.parseInt(n, 10) || 0);
 const newerFirst = (a, b) => {
@@ -106,10 +108,11 @@ const newerFirst = (a, b) => {
  * Newest Chrome for Testing installed by puppeteer (`<cache>/chrome/<platform>-<version>/...`),
  * or null. The cache is PUPPETEER_CACHE_DIR, else ~/.cache/puppeteer.
  */
-export function findCachedChromeForTesting({ platform = process.platform, cacheDir, homeDir } = {}) {
-  const home = homeDir || process.env.HOME || process.env.USERPROFILE || '';
+export function findCachedChromeForTesting({ platform = process.platform, arch = process.arch, cacheDir, homeDir } = {}) {
+  // os.homedir() is USERPROFILE on Windows (where puppeteer caches), even under Git Bash's HOME.
+  const home = homeDir || os.homedir();
   const root = path.join(cacheDir || process.env.PUPPETEER_CACHE_DIR || path.join(home, '.cache', 'puppeteer'), 'chrome');
-  const binaries = CHROME_FOR_TESTING_BINARIES[platform] || [];
+  const binaries = chromeForTestingBinaries(platform, arch);
   let versions = [];
   try {
     versions = fs.readdirSync(root, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name).sort(newerFirst);

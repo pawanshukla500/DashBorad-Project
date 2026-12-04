@@ -38,9 +38,36 @@ test('skips a version folder without the binary and knows the Windows and macOS 
   try {
     assert.equal(findCachedChromeForTesting({ platform: 'win32', cacheDir: root }),
       path.join(root, 'chrome', 'win64-158.0.1.1', 'chrome-win64', 'chrome.exe'));
-    assert.match(findCachedChromeForTesting({ platform: 'darwin', cacheDir: root }), /Google Chrome for Testing\.app/);
+    assert.match(findCachedChromeForTesting({ platform: 'darwin', arch: 'arm64', cacheDir: root }), /chrome-mac-arm64/);
+    // An Intel Mac cannot run the cached arm64 build, so it is not offered.
+    assert.equal(findCachedChromeForTesting({ platform: 'darwin', arch: 'x64', cacheDir: root }), null);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('an Apple Silicon Mac falls back to an x64 build, and an Intel Mac uses its own build', () => {
+  const root = cacheWith(['mac-158.0.1.1/chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing']);
+  try {
+    assert.match(findCachedChromeForTesting({ platform: 'darwin', arch: 'arm64', cacheDir: root }), /chrome-mac-x64/);
+    assert.match(findCachedChromeForTesting({ platform: 'darwin', arch: 'x64', cacheDir: root }), /chrome-mac-x64/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('without an explicit cache it looks in the puppeteer cache under the real home folder', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'));
+  const binary = path.join(home, '.cache', 'puppeteer', 'chrome', 'linux-158.0.1.1', 'chrome-linux64', 'chrome');
+  fs.mkdirSync(path.dirname(binary), { recursive: true });
+  fs.writeFileSync(binary, '');
+  const savedCache = process.env.PUPPETEER_CACHE_DIR;
+  delete process.env.PUPPETEER_CACHE_DIR;
+  try {
+    assert.equal(findCachedChromeForTesting({ platform: 'linux', homeDir: home }), binary);
+  } finally {
+    if (savedCache !== undefined) process.env.PUPPETEER_CACHE_DIR = savedCache;
+    fs.rmSync(home, { recursive: true, force: true });
   }
 });
 
