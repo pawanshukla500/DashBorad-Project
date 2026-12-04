@@ -100,6 +100,46 @@ describe('Fee changes awaiting approval', () => {
     expect(screen.getByRole('button', { name: 'Reject' }).disabled).toBe(false);
   });
 
+  it('shows the estimated 30-day impact per change and in total, with orders or returns as the basis', async () => {
+    const commission = { type: 'commission', table: 'rc_commission', category: 'kurta', slab: '₹0 - ₹500', oldRate: 0.12, newRate: 0.14, difference: '+2.00 pp' };
+    api.fetchFeeMonitoringRuns.mockResolvedValue({ runs: [run({
+      changes: [run().changes[0], commission],
+      analysis: { available: true, windowDays: 30, totalEstimatedMonthlyImpact: 1316, items: [
+        { type: 'reverse_shipping', basis: 'returns', ordersLast30Days: 4, estimatedMonthlyImpact: 116 },
+        { type: 'commission', basis: 'orders', ordersLast30Days: 120, estimatedMonthlyImpact: 1200 },
+      ] },
+    })] });
+    render(<FeeMonitoringApprovalPanel />);
+    expect(await screen.findByRole('columnheader', { name: 'Estimated impact (30 days)' })).toBeTruthy();
+    expect(screen.getByText('+₹116.00')).toBeTruthy();
+    expect(screen.getByText('4 returns, estimate')).toBeTruthy();
+    expect(screen.getByText('+₹1,200.00')).toBeTruthy();
+    expect(screen.getByText('120 orders')).toBeTruthy();
+    expect(screen.getByRole('rowheader', { name: /Total estimated impact/ })).toBeTruthy();
+    expect(screen.getByText('+₹1,316.00')).toBeTruthy();
+  });
+
+  it('shows a fee decrease as a negative impact and says when no estimate could be computed', async () => {
+    api.fetchFeeMonitoringRuns.mockResolvedValue({ runs: [
+      run({ id: 1, analysis: { available: true, windowDays: 30, totalEstimatedMonthlyImpact: -50.5, items: [{ type: 'reverse_shipping', basis: 'returns', ordersLast30Days: 2, estimatedMonthlyImpact: -50.5 }] } }),
+      run({ id: 2, analysis: { available: false } }),
+    ] });
+    render(<FeeMonitoringApprovalPanel />);
+    expect((await screen.findAllByText('−₹50.50')).length).toBe(2); // the row and the total
+    expect(screen.getAllByRole('columnheader', { name: 'Estimated impact (30 days)' })).toHaveLength(1);
+    expect(screen.getByText(/impact estimate could not be computed/)).toBeTruthy();
+  });
+
+  it('lists the format checks recorded for the run, a few at a time', async () => {
+    const warnings = Array.from({ length: 6 }, (_, i) => `Card #1 (kurta) commissions: no slab covers prices between ₹${i * 100 + 50} and ₹${i * 100 + 99}.`);
+    api.fetchFeeMonitoringRuns.mockResolvedValue({ runs: [run({ parameters_summary: { validation: { errors: [], warnings, errorCount: 0, warningCount: 6 } } })] });
+    render(<FeeMonitoringApprovalPanel />);
+    expect(await screen.findByText('Format checks (6)')).toBeTruthy();
+    expect(screen.getByText(warnings[0], { exact: false })).toBeTruthy();
+    expect(screen.queryByText(warnings[5], { exact: false })).toBeNull();
+    expect(screen.getByText('…and 1 more.')).toBeTruthy();
+  });
+
   it('says so when nothing is waiting', async () => {
     api.fetchFeeMonitoringRuns.mockResolvedValue({ runs: [] });
     render(<FeeMonitoringApprovalPanel />);

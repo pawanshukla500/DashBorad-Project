@@ -50,7 +50,12 @@ describe.skipIf(!url)('Fee monitoring pipeline on real PostgreSQL', () => {
       version_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft', effective_from DATE, effective_to DATE, snapshot JSONB NOT NULL,
       created_by INTEGER, published_by INTEGER, created_at TIMESTAMPTZ DEFAULT NOW(), published_at TIMESTAMPTZ,
       CONSTRAINT ck_rate_card_version_status CHECK (status IN ('draft','published','archived')))`);
-    await q('CREATE TABLE orders(id SERIAL PRIMARY KEY,marketplace TEXT,seller_account TEXT,category TEXT,brand_name TEXT,brand TEXT,fsn TEXT,sku TEXT)');
+    await q(`CREATE TABLE orders(id SERIAL PRIMARY KEY,marketplace TEXT,seller_account TEXT,category TEXT,brand_name TEXT,brand TEXT,fsn TEXT,sku TEXT,
+      fulfilment_type TEXT,order_type TEXT,order_date DATE,final_invoice_amount NUMERIC(14,2),weight_slab TEXT,orders_status TEXT,return_type TEXT)`);
+    // Recent orders for the impact estimate: one delivered and one returned kurta in the 0-0.5 kg slab.
+    await q(`INSERT INTO orders(marketplace,seller_account,category,fulfilment_type,order_type,order_date,final_invoice_amount,weight_slab,orders_status,return_type) VALUES
+      ('flipkart','default','Kurtas','FBF','Prepaid',CURRENT_DATE - 2,400,'0.4','Delivered',NULL),
+      ('flipkart','default','Kurtas','FBF','Prepaid',CURRENT_DATE - 3,350,'0.4','Returned','Customer Return')`);
     await q(`CREATE TABLE rate_card_extractions (id BIGSERIAL PRIMARY KEY, marketplace TEXT NOT NULL DEFAULT 'flipkart', seller_account TEXT NOT NULL DEFAULT 'default',
       extraction_date DATE NOT NULL, extracted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), status TEXT NOT NULL DEFAULT 'staged', source TEXT NOT NULL DEFAULT 'desktop_worker',
       rate_cards JSONB NOT NULL DEFAULT '[]'::jsonb, parameters_summary JSONB NOT NULL DEFAULT '{}'::jsonb, dual_comparison JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -120,6 +125,21 @@ describe.skipIf(!url)('Fee monitoring pipeline on real PostgreSQL', () => {
     expect(scoped.outcome).toBe('unchanged');
   });
 
+  it('a run with overlapping fee slabs is recorded as incomplete with its format findings, never a fee change', async () => {
+    const overlapping = buildCards();
+    overlapping.find(card => card.category === 'kurta').commissions.push({ price_min: 500, price_max: 900, rate: 0.2 });
+    const before = await versions();
+    const result = await run(overlapping, '2026-11-03');
+    expect(result.outcome).toBe('incomplete');
+    expect(result.error).toMatch(/commissions: price slabs ₹0 - ₹10000000 and ₹500 - ₹900 overlap/);
+    const row = await runRow(result.extractionId);
+    expect(row.status).toBe('incomplete');
+    expect(row.parameters_summary.validation).toMatchObject({ errorCount: 1, warningCount: 0, errors: [expect.stringContaining('overlap')] });
+    expect(row.alerted_at).not.toBeNull();
+    expect(await versions()).toEqual(before);
+    expect(await activeReverse('2026-11-03')).toHaveLength(1);
+  });
+
   it('4 Nov: a reverse-shipping change vs the last validated run (2 Nov) and the active card needs approval, with no DB write', async () => {
     const changed = buildCards();
     changed.find(card => card.category === 'kurta').reverseShipping[0].local_fee = 40; // was 11
@@ -140,9 +160,17 @@ describe.skipIf(!url)('Fee monitoring pipeline on real PostgreSQL', () => {
     const queued = (await alerts()).filter(a => a.event_type === 'rate_anomaly_detected');
     expect(queued).toHaveLength(1);
     expect((await runRow(pendingId)).alerted_at).not.toBeNull();
+    // Automatic impact analysis: the returned kurta in the slab pays the +₹29 local fee.
+    expect(result.analysis).toMatchObject({ available: true, totalEstimatedMonthlyImpact: 29 });
+    expect(row.dual_comparison.analysis.items).toEqual([expect.objectContaining({ type: 'reverse_shipping', basis: 'returns', ordersLast30Days: 1, estimatedMonthlyImpact: 29 })]);
+    expect(row.parameters_summary.validation).toMatchObject({ errors: [], warnings: [] });
+    const payload = (await q("SELECT payload FROM rate_card_notification_log WHERE event_type = 'rate_anomaly_detected' AND payload->>'channel' = 'email'")).rows[0].payload;
+    expect(payload.text).toContain('Estimated impact (last 30 days of orders):* +₹29.00/month');
+    expect(payload.html).toContain('1 returns (local fee, estimate)');
     // The approval queue and audit view read the run list, change list included, through this function.
     const [listed] = (await listExtractionRuns(pool, { status: 'anomalies_detected' })).filter(r => String(r.id) === String(pendingId));
     expect(listed.changes.find(c => c.type === 'reverse_shipping')).toMatchObject({ category: 'kurta', difference: expect.stringContaining('+₹29') });
+    expect(listed.analysis).toMatchObject({ available: true, totalEstimatedMonthlyImpact: 29 });
     expect(listed).not.toHaveProperty('rate_cards'); // the heavy payload is never listed
     expect((await listExtractionRuns(pool, { limit: 1 }))).toHaveLength(1);
   });

@@ -21,7 +21,7 @@ function card(overrides = {}) {
     commissions: [{ price_min: 0, price_max: 500, rate: 0.12 }],
     fixedFees: [{ fulfilment_type: 'FBF', price_min: 0, price_max: 500, rate: 15.0 }],
     reverseShipping: [{ weight_slab: '0-0.5kg', price_min: 0, price_max: 500, local_fee: 20.0, zonal_fee: 30.0, national_fee: 40.0 }],
-    collectionFees: [{ fulfilment_type: 'All', price_min: 0, price_max: 500, prepaid: 0.02, postpaid: 0.02, prepaid_type: 'PERCENT', postpaid_type: 'PERCENT' }],
+    collectionFees: [{ fulfilment_type: 'All', price_min: 0, price_max: 500, prepaid: 0.02, postpaid: 0.02, prepaid_type: 'pct', postpaid_type: 'pct' }],
     pickPackFees: [{ fulfilment_type: 'FBF', weight_min: 0, weight_max: 0.5, price_min: 0, price_max: 500, rate: 15.0 }],
     ...overrides
   };
@@ -106,5 +106,17 @@ assert.strictEqual(extractionContentHash([card({ order_count: 1 })]), extraction
 assert.notStrictEqual(extractionContentHash([card()]), extractionContentHash([card({ commissions: [{ price_min: 0, price_max: 500, rate: 0.13 }] })]));
 console.log('[Test] extraction content hash identifies repeat runs by fees only ... ✓ PASS');
 
-console.log('\nAll 9 Desktop Daily Validation Regression Tests Passed!\n');
+// 10. Published cards split one category (buildBrandRateCardSet); only Seller Hub cards must carry every table
+const split = validateExtractionCompleteness([
+  card({ source: 'published_database', brand: 'All brands', fixedFees: [], collectionFees: [], reverseShipping: [], pickPackFees: [] }),
+  card({ source: 'published_database', brand: 'General', commissions: [] })
+]);
+assert.deepStrictEqual(split.errors, []);
+assert.strictEqual(split.valid, true);
+const portalMissing = validateExtractionCompleteness([card({ source: 'seller_portal', fixedFees: [] })]);
+assert.strictEqual(portalMissing.valid, false);
+assert(portalMissing.errors.includes('Card #1 (kurta) is missing the required fixedFees table.'));
+console.log('[Test] split published cards are valid; a Seller Hub card missing fixedFees is an error ... ✓ PASS');
+
+console.log('\nAll 10 Desktop Daily Validation Regression Tests Passed!\n');
 

@@ -14,6 +14,13 @@ export const RATE_CARD_CONFIG_TABLES = [
 
 const normalizeMarketplace = value => String(value || '').trim().toLowerCase();
 
+// Orders of the rate-card channel in $1: Shopsy orders may be stored as Flipkart rows with a shopsy-prefixed category.
+export const ORDER_CHANNEL_SQL = `(($1 = 'shopsy' AND (LOWER(TRIM(marketplace)) = 'shopsy'
+               OR (LOWER(TRIM(marketplace)) = 'flipkart' AND LOWER(TRIM(category)) ~ '^shopsy([[:space:]_-]+)')))
+          OR ($1 = 'flipkart' AND LOWER(TRIM(marketplace)) = 'flipkart'
+               AND LOWER(TRIM(category)) !~ '^shopsy([[:space:]_-]+)')
+          OR ($1 NOT IN ('flipkart', 'shopsy') AND LOWER(TRIM(marketplace)) = $1))`;
+
 export async function loadRateCardCoverage(client, { marketplace, sellerAccount, effectiveDate } = {}) {
   const channel = normalizeMarketplace(marketplace);
   const account = String(sellerAccount || '').trim();
@@ -64,10 +71,7 @@ export async function loadRateCardCoverage(client, { marketplace, sellerAccount,
         COUNT(*)::int AS order_rows,
         COUNT(*) FILTER (WHERE fsn IS NOT NULL AND UPPER(TRIM(fsn)) ~ '^[A-Z0-9]{16}$')::int AS valid_fsn_order_rows
       FROM orders
-      WHERE (($1 = 'shopsy' AND (LOWER(TRIM(marketplace)) = 'shopsy'
-               OR (LOWER(TRIM(marketplace)) = 'flipkart' AND LOWER(TRIM(category)) ~ '^shopsy([[:space:]_-]+)')))
-          OR ($1 = 'flipkart' AND LOWER(TRIM(marketplace)) = 'flipkart'
-               AND LOWER(TRIM(category)) !~ '^shopsy([[:space:]_-]+)'))
+      WHERE ${ORDER_CHANNEL_SQL}
         AND COALESCE(NULLIF(TRIM(seller_account), ''), 'default') = $2
         AND category IS NOT NULL AND TRIM(category) <> ''
       GROUP BY category

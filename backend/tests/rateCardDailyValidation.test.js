@@ -27,7 +27,7 @@ function createMockRateCard(overrides = {}) {
       { weight_slab: '0-0.5kg', price_min: 0, price_max: 500, local_fee: 20.0, zonal_fee: 30.0, national_fee: 40.0 }
     ],
     collectionFees: [
-      { fulfilment_type: 'All', price_min: 0, price_max: 500, prepaid: 0.02, postpaid: 0.02, prepaid_type: 'PERCENT', postpaid_type: 'PERCENT' }
+      { fulfilment_type: 'All', price_min: 0, price_max: 500, prepaid: 0.02, postpaid: 0.02, prepaid_type: 'pct', postpaid_type: 'pct' }
     ],
     pickPackFees: [
       { fulfilment_type: 'FBF', weight_min: 0, weight_max: 0.5, price_min: 0, price_max: 500, rate: 15.0 }

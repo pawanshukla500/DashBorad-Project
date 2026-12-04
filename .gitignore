@@ -48,8 +48,9 @@ coverage/
 
 # Scratch & temporary migration scripts
 *.cjs
-# Exception: desktop preload bridge is required production code, not scratch output
+# Exception: desktop preload bridges are required production code, not scratch output
 !desktop/preload.cjs
+!desktop/loginHelperPreload.cjs
 backend/*.cjs
 backend/*.html
 backend/*.png

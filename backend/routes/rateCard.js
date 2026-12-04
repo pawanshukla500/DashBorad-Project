@@ -1902,6 +1902,7 @@ router.post('/daily-validation/evaluate', async (req, res) => {
           changes: dbDiffs,
           autoApplied: false,
           requiresApproval: true,
+          validationWarnings: report.completeness.warnings,
         });
       } catch (notifyErr) {
         console.warn('[daily-validation] Alert notification failed:', notifyErr.message);

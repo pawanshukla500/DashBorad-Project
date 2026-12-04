@@ -456,15 +456,63 @@ export async function saveDailyValidationExtractionViaApi(session, record = {}) 
   return body.saved;
 }
 
+const FLIPKART_LOGIN_CHANNELS = new Set(['flipkart', 'shopsy', 'flipkart_shopsy', 'both']);
+
 /**
- * Report one scheduled desktop run to the server: one RATE_CARD_SYNC job per marketplace,
- * then its results, or /fail so the server's monitoring alerts on a failed run.
- * Never throws: the scheduler only logs the returned per-marketplace summary.
+ * The saved Seller Hub login for a Flipkart-family channel (Shopsy shares the Flipkart login): the desktop's
+ * configured seller account, then 'default' if it holds a login, then the first row that holds one. initDb seeds
+ * an empty 'default' row on every install, so an empty 'default' is only the last fallback ("nothing saved").
  */
-export async function reportScheduledExtractionViaApi(session, { marketplaceCards = [], error = null, localDate, attempt = 1, sellerAccount = 'default', marketplaces, runStartedAt = new Date().toISOString() } = {}, isCurrent = () => true) {
+export function pickFlipkartLoginAccount(accounts, marketplace = 'flipkart', sellerAccount = 'default') {
+  if (!FLIPKART_LOGIN_CHANNELS.has(String(marketplace || '').trim().toLowerCase())) return null;
+  const flipkart = (Array.isArray(accounts) ? accounts : [])
+    .filter(account => account?.is_active === true && String(account.marketplace || '').toLowerCase() === 'flipkart');
+  const configured = String(sellerAccount || 'default').trim() || 'default';
+  const saved = account => Boolean(String(account.login_id || '').trim()) || account.has_password === true;
+  const configuredRow = configured !== 'default' && flipkart.find(account => account.account_id === configured);
+  const defaultRow = flipkart.find(account => account.account_id === 'default');
+  return configuredRow || (defaultRow && saved(defaultRow) ? defaultRow : null) || flipkart.find(saved) || defaultRow || null;
+}
+
+/** Login ID only; the password is fetched separately, and only when the user asks for it. */
+export async function fetchSavedFlipkartLoginViaApi(session, marketplace = 'flipkart', sellerAccount = 'default') {
+  const baseUrl = await getActiveBackendUrl();
+  const res = await safeFetch(`${baseUrl}/api/marketplace-accounts`, { timeoutMs: 10000, headers: getHeaders(session?.idToken, baseUrl) });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `Saved marketplace accounts could not be loaded (HTTP ${res.status}).`);
+  const account = pickFlipkartLoginAccount(body.accounts, marketplace, sellerAccount);
+  if (!account) return null;
+  return { id: account.id, label: account.display_name || `Flipkart (${account.account_id})`, loginId: String(account.login_id || ''), hasPassword: account.has_password === true };
+}
+
+/** The server allows operators and admins only and audits every reveal (REVEAL_CREDENTIAL). */
+export async function revealMarketplacePasswordViaApi(session, accountId) {
+  if (!Number.isSafeInteger(Number(accountId)) || Number(accountId) <= 0) throw new Error('Invalid marketplace account.');
+  const baseUrl = await getActiveBackendUrl();
+  const res = await safeFetch(`${baseUrl}/api/marketplace-accounts/${Number(accountId)}/reveal`, { timeoutMs: 10000, headers: getHeaders(session?.idToken, baseUrl) });
+  const body = await res.json().catch(() => ({}));
+  if (res.status === 403) throw Object.assign(new Error('Only an operator or admin can see the saved password.'), { code: 'FORBIDDEN' });
+  if (!res.ok) throw new Error(body.error || `The saved password could not be loaded (HTTP ${res.status}).`);
+  return String(body.password || '');
+}
+
+/** A manual run covers the whole account only with all brands, no chosen verticals and coverage not marked incomplete. */
+export function isFullManualRunScope({ brand = 'all', verticals = [], coverage = null } = {}) {
+  return String(brand || 'all').trim().toLowerCase() === 'all' && !(Array.isArray(verticals) && verticals.length > 0) && coverage?.complete !== false;
+}
+
+/**
+ * Report one desktop run (scheduled, or manual with source 'desktop_manual') to the server: one RATE_CARD_SYNC
+ * job per marketplace, then its results, or /fail so the server's monitoring alerts on a failed run.
+ * Never throws: the caller only logs the returned per-marketplace summary.
+ */
+export async function reportScheduledExtractionViaApi(session, { marketplaceCards = [], error = null, localDate, attempt = 1, sellerAccount = 'default', marketplaces, runStartedAt = new Date().toISOString(), source = 'desktop_schedule', scope } = {}, isCurrent = () => true) {
+  const manual = source === 'desktop_manual';
   const cards = Array.isArray(marketplaceCards) ? marketplaceCards : [];
   const account = String(sellerAccount || 'default').trim() || 'default';
   const targets = [...new Set(marketplaces?.length ? marketplaces : cards.length ? cards.map(card => card.marketplace) : ['flipkart', 'shopsy'])];
+  // The server checks every reported run for full coverage, so a scoped manual run would raise a false failed-run alert.
+  if (manual && !isFullManualRunScope(scope)) return targets.map(marketplace => ({ marketplace, jobId: null, status: 'kept_local', error: null }));
   const summary = [];
   for (const marketplace of targets) {
     const entry = { marketplace, jobId: null, status: 'skipped', error: null };
@@ -477,9 +525,10 @@ export async function reportScheduledExtractionViaApi(session, { marketplaceCard
       const created = await safeFetch(`${base}/api/worker-jobs`, { method: 'POST', headers: getHeaders(session?.idToken, base),
         body: JSON.stringify({ marketplace, seller_account: account, job_type: 'RATE_CARD_SYNC',
           // Unique per run: a schedule state that could not be saved must not reuse a key (the server refuses repeats).
-          idempotency_key: `schedule:${marketplace}:${account}:${localDate}:${attempt}:${runStartedAt}`, parameters: { source: 'desktop_schedule' } }) });
+          idempotency_key: `${manual ? 'manual' : 'schedule'}:${marketplace}:${account}:${localDate}:${attempt}:${runStartedAt}`,
+          parameters: { source: manual ? 'desktop_manual' : 'desktop_schedule' } }) });
       const body = await created.json().catch(() => ({}));
-      if (!created.ok || !body.job?.id) throw new Error(body.error || `Scheduled report job could not be created (HTTP ${created.status}).`);
+      if (!created.ok || !body.job?.id) throw new Error(body.error || `Run report job could not be created (HTTP ${created.status}).`);
       entry.jobId = body.job.id;
       let failure = error || (mpCards.length ? null : `No rate cards were extracted for ${marketplace}.`);
       if (!failure) {
@@ -495,11 +544,11 @@ export async function reportScheduledExtractionViaApi(session, { marketplaceCard
             entry.error = submitError.message;
             continue;
           }
-          failure = `Scheduled results could not be submitted: ${submitError.message}`;
+          failure = `${manual ? 'Manual' : 'Scheduled'} results could not be submitted: ${submitError.message}`;
         }
       }
       if (!isCurrent()) throw new Error('The signed-in account changed; the failure was not reported.');
-      await reportJobFailure(session, entry.jobId, String(failure).slice(0, 1000), 'SCHEDULED_RUN_FAILED');
+      await reportJobFailure(session, entry.jobId, String(failure).slice(0, 1000), manual ? 'MANUAL_RUN_FAILED' : 'SCHEDULED_RUN_FAILED');
       entry.status = 'failure_reported';
       entry.error = failure;
     } catch (reportError) {
@@ -507,7 +556,7 @@ export async function reportScheduledExtractionViaApi(session, { marketplaceCard
       entry.error = reportError.message;
       // Never leave a job this run created queued forever: no worker claims RATE_CARD_SYNC jobs.
       if (entry.jobId != null) {
-        await discardWorkerJobResults(session, entry.jobId, null, `Scheduled run report incomplete: ${reportError.message}`.slice(0, 500))
+        await discardWorkerJobResults(session, entry.jobId, null, `${manual ? 'Manual' : 'Scheduled'} run report incomplete: ${reportError.message}`.slice(0, 500))
           .then(() => { entry.discarded = true; })
           .catch(discardError => { entry.error = `${entry.error}; the job could not be cancelled: ${discardError.message}`; });
       }
