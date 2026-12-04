@@ -518,7 +518,14 @@ function createWindow({ hidden = false } = {}) {
 
   // Closing the window keeps the scheduler running in the tray unless the user opted out.
   mainWindow.on('close', event => {
-    if (isQuitting || !tray || loadConfig().runInBackground === false) return;
+    if (isQuitting) return;
+    if (loadConfig().runInBackground === false) {
+      // The user opted out of background running: closing the window ends the app (and its
+      // scheduler) on every platform, including macOS where closing a window normally keeps it alive.
+      if (process.platform === 'darwin') setImmediate(() => app.quit());
+      return;
+    }
+    if (!tray) return;
     event.preventDefault();
     mainWindow.hide();
   });
@@ -900,6 +907,10 @@ async function executeBackgroundWorkerJob(session, job) {
 let scheduledRunActive = false;
 let lastScheduleAttemptAt = 0; // in-memory guard if the attempt cannot be saved to disk
 const SELLER_HUB_SIGN_IN_ERROR = /Seller Hub (?:login|sign-in)|Manual Seller Hub (?:login|sign-in)/i;
+// Only Flipkart and Shopsy have an extractor. The schedule never inherits a manual channel choice it
+// cannot scrape (Myntra, Meesho): it then runs Flipkart + Shopsy, so cards always match their marketplace job.
+const SCHEDULABLE_CHANNELS = ['flipkart', 'shopsy', 'flipkart_shopsy', 'both'];
+const scheduledChannel = marketplace => (SCHEDULABLE_CHANNELS.includes(marketplace) ? marketplace : 'flipkart_shopsy');
 const scheduledMarketplaces = marketplace => (marketplace === 'flipkart' || marketplace === 'shopsy' ? [marketplace] : ['flipkart', 'shopsy']);
 
 async function checkDailySchedule() {
@@ -928,6 +939,7 @@ async function checkDailySchedule() {
   const attempt = (config.scheduleState?.date === localDate ? Number(config.scheduleState.attempts) || 0 : 0) + 1;
   const sellerAccount = String(config.seller_account || config.sellerAccount || 'default').trim() || 'default';
   const jobAuthGeneration = stagedExtraction.authGeneration;
+  const scheduleConfig = { ...config, marketplace: scheduledChannel(config.marketplace) };
   let cards = [], error = null;
   try {
     console.log(`[Scheduler] Starting scheduled daily rate card extraction for ${localDate} (attempt ${attempt})...`);
@@ -938,7 +950,7 @@ async function checkDailySchedule() {
       stagedExtraction.coverage = null;
       stagedExtraction.invalidateReview();
       supersedeReviews(getStagingDb(USER_DATA_DIR), session.user.firebase_uid);
-      const result = await withBrowserTask(() => executeScrapeProcess(config, send));
+      const result = await withBrowserTask(() => executeScrapeProcess(scheduleConfig, send));
       if (!result?.success) throw new Error(result?.error || 'Extraction failed.');
       if (!result.data?.length) throw new Error('No rate cards were extracted.');
       // Re-verify the session AFTER the long browser run, then re-check the
@@ -968,7 +980,7 @@ async function checkDailySchedule() {
       send(`⏰ Scheduled run was staged locally only: reporting to ReconCentral needs an operator or admin sign-in (signed in as ${reportSession.user?.role || 'unknown'}).`);
     } else {
       const summary = await reportScheduledExtractionViaApi(reportSession, {
-        marketplaceCards: cards, error, localDate, attempt, sellerAccount, marketplaces: scheduledMarketplaces(config.marketplace),
+        marketplaceCards: cards, error, localDate, attempt, sellerAccount, marketplaces: scheduledMarketplaces(scheduleConfig.marketplace),
         runStartedAt: startedAt.toISOString()
       }, () => jobAuthGeneration === stagedExtraction.authGeneration);
       for (const entry of summary) {

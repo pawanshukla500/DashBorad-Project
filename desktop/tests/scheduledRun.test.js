@@ -190,6 +190,18 @@ test('the scheduler defers to a starting remote job and only records a day as do
   assert.ok(body.indexOf('reportScheduledExtractionViaApi(') < body.indexOf('recordScheduleAttempt('), 'the server report happens before the attempt is recorded');
   assert.match(body, /success: !runError/);
   assert.match(body, /\['operator', 'admin'\]\.includes\(reportSession\.user\?\.role\)/);
+  // A channel without an extractor (Myntra, Meesho) never leaks into the schedule's scrape or its reports.
+  assert.match(main, /const SCHEDULABLE_CHANNELS = \['flipkart', 'shopsy', 'flipkart_shopsy', 'both'\];/);
+  assert.match(body, /executeScrapeProcess\(scheduleConfig, send\)/);
+  assert.match(body, /marketplaces: scheduledMarketplaces\(scheduleConfig\.marketplace\)/);
+  assert.ok(!/executeScrapeProcess\(config, send\)/.test(body));
+});
+
+test('turning off background running really ends the app when the window closes, macOS included (static)', () => {
+  const main = readSource('main.js');
+  const close = main.slice(main.indexOf("mainWindow.on('close'"), main.indexOf("mainWindow.on('closed'"));
+  assert.match(close, /runInBackground === false[\s\S]*process\.platform === 'darwin'[\s\S]*app\.quit\(\)/);
+  assert.match(close, /event\.preventDefault\(\);\s*mainWindow\.hide\(\);/);
 });
 
 test('settings page has the three labelled schedule checkboxes and a status line (static)', () => {
