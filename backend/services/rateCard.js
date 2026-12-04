@@ -430,7 +430,7 @@ function matchFranchiseFee(rc, cat, price, orderDate, brandName = null) {
   return tryMatch(generic);
 }
 
-function canonicalFulfilmentType(value, fallback = 'ALL') {
+export function canonicalFulfilmentType(value, fallback = 'ALL') {
   const normalized = String(value || fallback).toUpperCase().trim().replace(/[\s-]+/g, '_');
   return { NONFBF: 'NON_FBF', SELFSHIP: 'SELF_SHIP' }[normalized] || normalized;
 }
@@ -465,7 +465,7 @@ function matchPickAndPack(rc, cat, fulfilmentType, price, orderDate, weight) {
   ) ?? null;
 }
 
-function reverseWeightUpperBound(weightSlab) {
+export function reverseWeightUpperBound(weightSlab) {
   const text = String(weightSlab || '');
   const values = text.match(/\d+(?:\.\d+)?/g)?.map(Number) || [];
   if (!values.length) return Number.POSITIVE_INFINITY;

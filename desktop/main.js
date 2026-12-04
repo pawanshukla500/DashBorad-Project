@@ -54,8 +54,10 @@ import {
   detectRateChangesViaApi,
   publishJobViaApi,
   reviewRatesViaApi, publishReviewedRatesViaApi,
-  reportScheduledExtractionViaApi
+  reportScheduledExtractionViaApi,
+  fetchSavedFlipkartLoginViaApi, revealMarketplacePasswordViaApi
 } from './workerClient.js';
+import { createLoginHelper, nextLoginHelperStep } from './loginHelperWindow.js';
 import { isScheduleDue, isValidScheduleTime, localDateKey, nextScheduledTime, recordScheduleAttempt, SCHEDULE_RETRY_MS } from './scheduleDue.js';
 import {
   getStagingDb,
@@ -71,7 +73,7 @@ const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const { app, BrowserWindow, ipcMain, dialog, Notification, shell, safeStorage, session: electronSession, Tray, Menu, nativeImage, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Notification, shell, safeStorage, session: electronSession, Tray, Menu, nativeImage, powerMonitor, clipboard, screen } = require('electron');
 const fs = require('fs');
 const fsp = require('fs').promises;
 const { Pool } = require('pg');
@@ -532,6 +534,7 @@ function createWindow({ hidden = false } = {}) {
 
   mainWindow.on('closed', () => {
     mainWindow = null;
+    loginHelper.close(); // an open pop-up must not keep the app alive after its window closed
   });
 
   let lastFocusCheck = 0;
@@ -785,6 +788,7 @@ let allowQuitWithExternalBrowserClosed = false;
 let externalBrowserShutdownPending = false;
 app.on('before-quit', event => {
   isQuitting = true;
+  loginHelper.dispose();
   if (allowQuitWithExternalBrowserClosed) return;
   if (externalBrowserShutdownPending) {
     event.preventDefault();
@@ -801,6 +805,7 @@ app.on('before-quit', event => {
     desktopLogger.error('portal.browser.shutdown_failed', err, {});
   });
 });
+app.on('will-quit', () => loginHelper.dispose());
 
 // ── Distributed Worker Engine & Background Job Consumer ─────────────────────
 let isWorkerExecutingJob = false;
@@ -1018,6 +1023,31 @@ async function checkDailySchedule() {
   }
 }
 
+// A manual run is validated and analysed on the server like a scheduled one; local review and publish are unchanged.
+async function reportManualExtraction({ cards = [], error = null, marketplace, sellerAccount, startedAt, jobAuthGeneration, send, scope }) {
+  const session = await authorizeSession().catch(() => null);
+  if (!session) return send('Manual run was not reported to ReconCentral: the sign-in could not be verified.');
+  if (!['operator', 'admin'].includes(session.user?.role)) {
+    // Creating worker jobs needs operator or admin, as for the scheduler: an analyst's run stays local.
+    return send(`Manual run was kept locally only: reporting to ReconCentral needs an operator or admin sign-in (signed in as ${session.user?.role || 'unknown'}).`);
+  }
+  const summary = await reportScheduledExtractionViaApi(session, {
+    marketplaceCards: cards, error, localDate: localDateKey(startedAt), sellerAccount,
+    marketplaces: scheduledMarketplaces(marketplace), runStartedAt: startedAt.toISOString(), source: 'desktop_manual', scope
+  }, () => jobAuthGeneration === stagedExtraction.authGeneration);
+  for (const entry of summary) {
+    send(entry.status === 'kept_local'
+      ? `Manual ${entry.marketplace} run was kept locally only: it covered one brand, chosen verticals or an incomplete catalog, and ReconCentral validates full runs only.`
+      : entry.status === 'submitted'
+      ? `Manual ${entry.marketplace} results sent to ReconCentral for validation (job #${entry.jobId}).`
+      : entry.status === 'failure_reported'
+        ? `Manual ${entry.marketplace} failure reported to ReconCentral (job #${entry.jobId}).`
+        : entry.status === 'rejected_by_server'
+          ? `ReconCentral rejected the manual ${entry.marketplace} results: ${entry.error}`
+          : `Manual ${entry.marketplace} run could not be reported to ReconCentral: ${entry.error}`);
+  }
+}
+
 
 // ── Live Browser Monitor & Embedded View Management ────────────────────────
 let activeEmbeddedPage = null;
@@ -1044,8 +1074,38 @@ let monitorState = {
   updatedAt: new Date().toISOString()
 };
 
+// Saved Flipkart login pop-up for the Seller Hub sign-in wait. Credentials come from the ReconCentral API only.
+async function loginHelperSession() {
+  const session = await authorizeSession();
+  if (!session) throw new Error('Sign in to ReconCentral to see the saved Seller Hub login.');
+  return session;
+}
+const loginHelper = createLoginHelper({
+  BrowserWindow, screen, clipboard, ipcMain,
+  preloadPath: path.join(__dirname, 'loginHelperPreload.cjs'),
+  htmlPath: path.join(__dirname, 'ui/loginHelper.html'),
+  loadAccount: async () => {
+    const config = loadConfig();
+    return fetchSavedFlipkartLoginViaApi(await loginHelperSession(), 'flipkart', String(config.seller_account || config.sellerAccount || 'default').trim() || 'default');
+  },
+  revealPassword: async id => revealMarketplacePasswordViaApi(await loginHelperSession(), id)
+});
+let loginHelperWaiting = false;
+function syncLoginHelper(state) {
+  if (smokeOutput) return;
+  const step = nextLoginHelperStep(loginHelperWaiting, state);
+  loginHelperWaiting = step.waiting;
+  try {
+    if (step.action === 'open') loginHelper.open();
+    else if (step.action === 'close') loginHelper.close();
+  } catch (error) {
+    desktopLogger.warn('portal.login_helper.failed', 'The saved-login pop-up could not be updated.', { action: step.action, errorName: error?.name || 'Error' });
+  }
+}
+
 function broadcastMonitorState(patch = {}) {
   monitorState = { ...monitorState, ...patch, engine: patch.engine || currentBrowserEngine, updatedAt: new Date().toISOString() };
+  syncLoginHelper(monitorState);
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('browser-monitor-update', monitorState);
   }
@@ -1861,6 +1921,7 @@ registerHandler('update-install', () => {
     return { success: false, error: 'No downloaded update is ready to install yet.' };
   }
   isQuitting = true; // the installer closes windows first; they must not hide to the tray
+  loginHelper.dispose();
   autoUpdater.quitAndInstall(true, true);
   return { success: true };
 });
@@ -2219,6 +2280,7 @@ registerHandler('auth-get-session', async () => {
   return publicSession(session);
 });
 registerHandler('auth-logout', async () => {
+  loginHelper.close();
   stopWorkerEngine();
   const cleared = clearAuthSession();
   await closeDesktopPool();
@@ -2268,6 +2330,11 @@ registerHandler('test-db-connection', async (e, customUrl) => {
 });
 registerHandler('interactive-login', async (e, marketplace) => {
   return await withBrowserTask(() => executeInteractiveLogin(marketplace));
+});
+registerHandler('login-helper-open', () => {
+  if (smokeOutput) return { success: false, error: 'The saved-login pop-up is not available in smoke-test mode.' };
+  loginHelper.open({ focus: true });
+  return { success: true };
 });
 
 registerHandler('clear-marketplace-session', async (e, marketplace) => {
@@ -2353,14 +2420,23 @@ registerHandler('start-scrape', async (e, options) => {
   stagedExtraction.invalidateReview();
   supersedeReviews(getStagingDb(USER_DATA_DIR), loadAuthSession().user.firebase_uid);
   const jobAuthGeneration = stagedExtraction.authGeneration;
-  const result = await withBrowserTask(() => executeScrapeProcess(mergedOptions, (msg) => {
+  const progress = (msg) => {
     desktopLogger.info('scrape.progress', msg, { marketplace: mergedOptions.marketplace });
-    if (mainWindow) mainWindow.webContents.send('scrape-progress', msg);
-  }));
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('scrape-progress', msg);
+  };
+  // Reported in the background so the review opens at once; the outcome appears in the progress log.
+  // scopeVerticals is non-empty only for an explicit vertical selection (configuredVerticals is [] here).
+  const reportManualRun = ({ coverage, ...run }) => void reportManualExtraction({
+    ...run, marketplace: mergedOptions.marketplace, startedAt: new Date(startedAt), jobAuthGeneration, send: progress,
+    sellerAccount: String(mergedOptions.seller_account || mergedOptions.sellerAccount || 'default').trim() || 'default',
+    scope: { brand: mergedOptions.brand, verticals: verticalSelection.scopeVerticals, coverage }
+  }).catch(err => desktopLogger.warn('scrape.manual_report_failed', `Manual run could not be reported: ${err.message}`));
+  const result = await withBrowserTask(() => executeScrapeProcess(mergedOptions, progress));
   if (!result.success) {
     desktopLogger.error('scrape.failed', result.error || 'Extraction failed.', {
       marketplace: mergedOptions.marketplace, errorCode: result.errorCode || null, durationMs: Date.now() - startedAt
     });
+    reportManualRun({ error: SELLER_HUB_SIGN_IN_ERROR.test(result.error || '') ? 'Seller Hub sign-in required' : (result.error || 'Manual extraction failed.'), coverage: result.coverage });
     return result;
   }
   // Re-verify the signed-in account AFTER the long browser run, then re-check the
@@ -2382,6 +2458,7 @@ registerHandler('start-scrape', async (e, options) => {
       marketplace: mergedOptions.marketplace, observationCount: result.data?.length || 0,
       durationMs: Date.now() - startedAt
     });
+    reportManualRun({ error: `Extraction review staging failed: ${stageErr.message}`, coverage: result.coverage });
     return { success: false, error: `Extraction review staging failed: ${stageErr.message}` };
   }
   desktopLogger.info('scrape.staged', 'Extraction passed validation and was saved for review.', {
@@ -2390,6 +2467,7 @@ registerHandler('start-scrape', async (e, options) => {
     coverageComplete: result.coverage?.complete ?? false,
     unavailableConfiguredVerticals: result.coverage?.unavailableConfiguredVerticals || []
   });
+  reportManualRun({ cards: stagedExtraction.cards, coverage: result.coverage });
   return { ...result, rateCards: stagedExtraction.cards };
 });
 

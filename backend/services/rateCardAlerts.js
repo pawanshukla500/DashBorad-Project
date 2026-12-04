@@ -23,6 +23,16 @@ const hash = value => createHash('sha256').update(JSON.stringify(value)).digest(
 const upper = value => String(value || '').toUpperCase();
 const pct = value => (typeof value === 'number' && Number.isFinite(value) ? `${value > 0 ? '+' : ''}${value.toFixed(2)}%` : '—');
 const money = value => (typeof value === 'number' && Number.isFinite(value) ? `${value > 0 ? '+' : ''}${value.toFixed(2)}` : '—');
+const rupeeDelta = value => `${value > 0 ? '+' : value < 0 ? '−' : ''}₹${Math.abs(value).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const MAX_ALERT_WARNINGS = 10;
+
+/** The impact analysis an alert carries: the total and the three largest changes by size. */
+function slimImpact(impact) {
+  if (!impact?.available || !Array.isArray(impact.items)) return null;
+  const top = [...impact.items].sort((a, b) => Math.abs(b.estimatedMonthlyImpact) - Math.abs(a.estimatedMonthlyImpact)).slice(0, 3)
+    .map(item => ({ type: item.type, category: item.category || null, slab: item.slab || null, basis: item.basis, ordersLast30Days: item.ordersLast30Days, estimatedMonthlyImpact: item.estimatedMonthlyImpact }));
+  return { windowDays: impact.windowDays, total: impact.totalEstimatedMonthlyImpact, top };
+}
 
 /** A flagged rate-plan diff as an alert anomaly: names the marketplace fee, slab and both values. */
 export function anomalyFromDiff(d) {
@@ -63,6 +73,9 @@ export function slimAlert(alertData) {
     autoApplied: Boolean(alertData.autoApplied), requiresApproval: alertData.requiresApproval ?? !alertData.autoApplied,
     approvedBy: alertData.approvedBy || null, extractionId: alertData.extractionId ?? null,
     error: alertData.error ? String(alertData.error).slice(0, 500) : null,
+    impact: slimImpact(alertData.impact),
+    validationWarnings: (alertData.validationWarnings || []).slice(0, MAX_ALERT_WARNINGS).map(String),
+    warningCount: (alertData.validationWarnings || []).length,
   };
 }
 
@@ -117,6 +130,14 @@ export function buildAdminAlert(alert) {
     wa.push(`*Fee Changes (${alert.changeCount}):*`, ...alert.changes.slice(0, 6).map(changeText));
     if (alert.changeCount > 6) wa.push(`  _...and ${alert.changeCount - 6} more._`);
   }
+  const impactLine = item => `${item.type} ${item.category || ''}${item.slab ? ` [${item.slab}]` : ''}: ${rupeeDelta(item.estimatedMonthlyImpact)}/month on ${item.ordersLast30Days} ${item.basis === 'returns' ? 'returns (local fee, estimate)' : 'orders'}`;
+  if (alert.impact) {
+    wa.push('', `*Estimated impact (last ${alert.impact.windowDays} days of orders):* ${rupeeDelta(alert.impact.total)}/month`, ...alert.impact.top.map(item => `• ${impactLine(item)}`));
+  }
+  if (alert.validationWarnings.length) {
+    wa.push('', `*Validation warnings (${alert.warningCount}):*`, ...alert.validationWarnings.slice(0, 5).map(w => `• ${w}`));
+    if (alert.warningCount > 5) wa.push(`  _...and ${alert.warningCount - 5} more._`);
+  }
   wa.push('', '🔗 Open ReconCentral to review and approve.');
 
   const cell = (v, bold) => `<td style="padding:8px 12px;border:1px solid #e2e8f0${bold ? ';font-weight:600' : ''}">${escapeHtml(v)}</td>`;
@@ -136,6 +157,8 @@ export function buildAdminAlert(alert) {
         ${alert.error ? `<p style="margin:8px 0 0;color:#dc2626"><strong>Error:</strong> ${escapeHtml(alert.error)}</p>` : ''}
       </div>
       ${hasAnomalies ? `<div style="background:#fffbeb;border-left:4px solid #f59e0b;padding:12px;margin-bottom:20px"><h4 style="margin:0 0 8px;color:#b45309">Flagged anomalies (${alert.anomalyCount})</h4><ul style="margin:0;padding-left:20px;font-size:13px;color:#92400e">${alert.anomalies.map(a => `<li>${escapeHtml(a.reason)}</li>`).join('')}</ul></div>` : ''}
+      ${alert.impact ? `<div style="background:#fbe9f0;border-left:4px solid #902A4A;padding:12px;margin-bottom:20px"><h4 style="margin:0 0 8px;color:#902A4A">Estimated impact (last ${escapeHtml(alert.impact.windowDays)} days of orders): ${escapeHtml(rupeeDelta(alert.impact.total))}/month</h4><ul style="margin:0;padding-left:20px;font-size:13px">${alert.impact.top.map(item => `<li>${escapeHtml(impactLine(item))}</li>`).join('')}</ul><p style="margin:8px 0 0;font-size:12px;color:#64748b">Positive means higher fees. An estimate from recent orders, not a settlement figure.</p></div>` : ''}
+      ${alert.validationWarnings.length ? `<div style="background:#f8fafc;border-left:4px solid #64748b;padding:12px;margin-bottom:20px"><h4 style="margin:0 0 8px">Validation warnings (${alert.warningCount})</h4><ul style="margin:0;padding-left:20px;font-size:13px">${alert.validationWarnings.map(w => `<li>${escapeHtml(w)}</li>`).join('')}</ul></div>` : ''}
       ${alert.changes.length ? `<h3 style="margin:16px 0 8px;font-size:16px">Fee changes (${alert.changeCount})</h3>
         <table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#f1f5f9;text-align:left">${['Fee', 'Category / slab', 'Old', 'New', 'Abs diff', '% diff', 'Note'].map(th).join('')}</tr></thead><tbody>${rows}</tbody></table>` : '<p style="color:#64748b;font-style:italic">No individual fee changes in this alert.</p>'}
       <p style="margin-top:24px;font-size:12px;color:#94a3b8;border-top:1px solid #e2e8f0;padding-top:12px">Generated by the ReconCentral RateCard Monitoring &amp; Validation Engine.</p>
@@ -251,6 +274,7 @@ export async function sweepExtractionAlerts(pool, { limit = 20 } = {}) {
         validationStatus: failed ? 'incomplete_extraction' : row.status, anomalies: row.anomalies || [], changes,
         proposedVersionName: row.dual_comparison?.publishedVersionName || undefined,
         autoApplied: published, requiresApproval: !published, extractionId: row.id,
+        impact: row.dual_comparison?.analysis, validationWarnings: row.parameters_summary?.validation?.warnings,
         error: row.error_message || (row.status === 'incomplete' ? 'Incomplete extraction: required fee parameters are missing or invalid.' : null),
       });
       await client.query('UPDATE rate_card_extractions SET alerted_at = NOW() WHERE id = $1', [row.id]);

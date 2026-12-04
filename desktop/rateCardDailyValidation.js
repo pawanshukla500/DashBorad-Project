@@ -8,6 +8,56 @@
 import { createHash } from 'node:crypto';
 import { getDesktopPool } from './db.js';
 
+// The ASAR package cannot import backend/utils/rateCardRowChecks.js, so this mirrors the errors of its
+// checkRateRow (same messages, same NUMERIC column limits). The backend drift test compares both copies.
+const ROW_FEE_COLUMNS = {
+  commission: [['rate', 100]],
+  fixed_fee: [['rate', 100_000_000]],
+  pick_pack: [['rate', 100_000_000]],
+  reverse_shipping: [['local_fee', 100_000_000], ['zonal_fee', 100_000_000], ['national_fee', 100_000_000]],
+  collection_fee: [['prepaid', 100, 'prepaid_type'], ['postpaid', 100, 'postpaid_type']]
+};
+function checkRateRow(type, input = {}) {
+  const row = { ...(input || {}) };
+  const errors = [];
+  const blank = value => value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
+  const toNumber = value => (typeof value === 'number' ? value : typeof value === 'string' ? Number(value.trim()) : NaN);
+  // NUMERIC(8,6) rate columns (limit 100) keep 6 decimals; rupee and price columns keep 2.
+  const overflows = (value, limit) => Math.abs(Number(value.toFixed(limit === 100 ? 6 : 2))) >= limit;
+  const price = key => {
+    if (blank(row[key])) return null;
+    const value = toNumber(row[key]);
+    if (!Number.isFinite(value)) {
+      errors.push(`${key} must be a number`);
+      return null;
+    }
+    if (value < 0) errors.push(`${key} must be 0 or more`);
+    else if (overflows(value, 10_000_000_000)) errors.push(`${key} must be below ${(10_000_000_000).toLocaleString('en-IN')}`);
+    return value;
+  };
+  const priceMin = price('price_min');
+  const priceMax = price('price_max');
+  if (priceMin != null && priceMax != null && priceMin > priceMax) errors.push('price_min must be ≤ price_max');
+  for (const [key, limit, typeKey] of ROW_FEE_COLUMNS[type] || []) {
+    if (typeKey && !blank(row[typeKey])) {
+      const rateType = String(row[typeKey]).trim().toLowerCase();
+      if (rateType !== 'pct' && rateType !== 'flat') {
+        errors.push(`${typeKey} must be "pct" or "flat"`);
+        continue;
+      }
+      row[typeKey] = rateType;
+    }
+    if (blank(row[key])) continue;
+    const value = toNumber(row[key]);
+    if (!Number.isFinite(value) || value < 0) {
+      errors.push(`${key} must be a non-negative number`);
+      continue;
+    }
+    if (overflows(value, limit)) errors.push(`${key} must be below ${limit.toLocaleString('en-IN')} (the most its column can hold)`);
+  }
+  return { errors, row };
+}
+
 export const ANOMALY_THRESHOLDS = {
   COMMISSION_PERCENT_POINTS: 0.05, // 5 percentage points (e.g. 10% -> 15%)
   COMMISSION_RELATIVE_SHIFT: 0.50, // 50% relative increase or decrease
@@ -71,6 +121,77 @@ export function normalizeMarketplace(mp) {
   return s || 'flipkart';
 }
 
+// Fee tables a Seller Hub card must carry (pick & pack only when FBF was extracted) and how their price slabs group.
+const FEE_TABLES = [
+  { field: 'commissions', type: 'commission', group: () => '' },
+  { field: 'fixedFees', type: 'fixed_fee', group: row => String(row.fulfilment_type || 'ALL').toUpperCase() },
+  { field: 'collectionFees', type: 'collection_fee', group: row => String(row.fulfilment_type || 'ALL').toUpperCase() },
+  { field: 'reverseShipping', type: 'reverse_shipping', group: row => String(row.weight_slab || '') },
+  { field: 'pickPackFees', type: 'pick_pack', group: row => `${String(row.fulfilment_type || 'FBF').toUpperCase()} ${row.weight_min ?? 0}-${row.weight_max ?? '∞'}kg` }
+];
+// Consecutive slabs share a bound (0-300, 300-500) or step by ₹1 (0-300, 301-500); a wider jump leaves prices with no fee.
+const SLAB_GAP_TOLERANCE = 1;
+const rupees = value => (Number.isFinite(value) ? `₹${value}` : 'no upper limit');
+const slabBound = (value, open) => (value === null || value === undefined || value === '' ? open : Number(value));
+
+/** Table/format checks of one card: required tables, column ranges, empty, duplicate, overlapping and gapped slabs. */
+function checkFeeTables(card, label, errors, warnings) {
+  const fbf = card.fulfilment_type === 'FBF' || (Array.isArray(card.fulfilmentModes) && card.fulfilmentModes.includes('FBF'));
+  for (const { field, type, group } of FEE_TABLES) {
+    const rows = card[field];
+    if (!Array.isArray(rows) || rows.length === 0) {
+      // Only a Seller Hub page carries every table; published cards split a category (brand commissions, General fees).
+      if (card.source === 'seller_portal' && (field !== 'pickPackFees' || fbf)) errors.push(`${label} is missing the required ${field} table.`);
+      continue;
+    }
+    const seen = new Set();
+    const slabs = new Map();
+    rows.forEach((input, index) => {
+      const row = input && typeof input === 'object' ? input : {};
+      const where = `${label} ${field} row ${index + 1}`;
+      // The store falls back to local_fee when a pick & pack row has no flat rate (normalizeObservationRow).
+      const checked = checkRateRow(type, type === 'pick_pack' ? { ...row, rate: row.rate ?? row.local_fee } : row);
+      for (const error of checked.errors) errors.push(`${where}: ${error}`);
+      if (type === 'collection_fee') {
+        for (const key of ['prepaid', 'postpaid']) {
+          if ((checked.row[`${key}_type`] || 'pct') === 'pct' && Number(row[key]) > 1) {
+            errors.push(`${where}: ${key} ${row[key]} is a percentage above 1 (rates are fractions: 14% = 0.14).`);
+          }
+        }
+      }
+      const identity = JSON.stringify(Object.keys(row).sort().map(key => [key, row[key]]));
+      if (seen.has(identity)) {
+        errors.push(`${where} duplicates an earlier row.`);
+        return;
+      }
+      seen.add(identity);
+      const min = slabBound(row.price_min, 0);
+      const max = slabBound(row.price_max, Infinity);
+      if (Number.isNaN(min) || Number.isNaN(max) || min > max) return; // reported by checkRateRow
+      if (min === max) {
+        errors.push(`${where}: price slab ${rupees(min)} - ${rupees(max)} is empty (price_min must be below price_max).`);
+        return;
+      }
+      const key = group(row);
+      if (!slabs.has(key)) slabs.set(key, []);
+      slabs.get(key).push({ min, max });
+    });
+    for (const [key, list] of slabs) {
+      list.sort((a, b) => a.min - b.min || a.max - b.max);
+      const name = `${label} ${field}${key ? ` [${key}]` : ''}`;
+      let widest = list[0];
+      for (const slab of list.slice(1)) {
+        if (slab.min < widest.max) {
+          errors.push(`${name}: price slabs ${rupees(widest.min)} - ${rupees(widest.max)} and ${rupees(slab.min)} - ${rupees(slab.max)} overlap.`);
+        } else if (slab.min - widest.max > SLAB_GAP_TOLERANCE) {
+          warnings.push(`${name}: no slab covers prices between ${rupees(widest.max)} and ${rupees(slab.min)}.`);
+        }
+        if (slab.max > widest.max) widest = slab;
+      }
+    }
+  }
+}
+
 /**
  * Validates the completeness and schema integrity of scraped rate cards.
  * @param {Array<object>} scrapedCards - Extracted rate card profiles.
@@ -116,6 +237,7 @@ export function validateExtractionCompleteness(scrapedCards, options = {}) {
 
     const brand = String(card.brand || card.brand_name || 'General').trim();
     parametersFound.brands.add(brand);
+    checkFeeTables(card, `Card #${idx + 1} (${category})`, errors, warnings);
 
     // 1. Commission Validation
     const commissions = card.commissions || [];
@@ -129,9 +251,6 @@ export function validateExtractionCompleteness(scrapedCards, options = {}) {
       // Shopsy 0% commission invariant
       if (mp === 'shopsy' && Number(c.rate) !== 0) {
         errors.push(`Shopsy rate invariant violation: category ${category} has nonzero commission ${c.rate}. Shopsy commission must be 0.00%.`);
-      }
-      if (num(c.price_min) > num(c.price_max)) {
-        errors.push(`Card #${idx + 1} (${category}) has inverted commission price slab: ₹${c.price_min} - ₹${c.price_max}`);
       }
     }
 

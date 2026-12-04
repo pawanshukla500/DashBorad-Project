@@ -17,6 +17,7 @@ import { validateRateObservations } from './rateCardObservationPlan.js';
 import { publishRateCardObservations } from './rateCardPublisher.js';
 import { sendAdminRateCardAlert } from './rateCardAlerts.js';
 import { recordFeeSignals } from './feeSignals.js';
+import { estimateFeeImpact } from './rateCardImpact.js';
 import {
   compileDailyValidationReport, extractionContentHash, getLastValidatedExtraction, parseRateNumber,
   saveRateCardExtraction, validateExtractionCompleteness,
@@ -31,6 +32,11 @@ const validDate = value => {
 };
 
 const decision = (action, detail = {}) => ({ at: new Date().toISOString(), action, ...detail });
+const MAX_STORED_ISSUES = 50;
+/** Table/format findings kept on the run (parameters_summary.validation) for the approval panel and alerts. */
+const validationSummary = ({ errors = [], warnings = [] } = {}) => ({
+  errors: errors.slice(0, MAX_STORED_ISSUES), warnings: warnings.slice(0, MAX_STORED_ISSUES), errorCount: errors.length, warningCount: warnings.length,
+});
 
 async function withClient(pool, fn) {
   const client = await pool.connect();
@@ -89,13 +95,13 @@ export async function processRateCardExtraction(pool, input = {}) {
   const contentHash = cards.length ? extractionContentHash(cards, input.scopedRun ? 'scoped' : '') : undefined;
   const scope = { marketplace, sellerAccount, extractionDate, effectiveDate, effectiveDateSource, contentHash };
 
-  const finishWithoutChange = async ({ status, error, log, outcome, validationStatus = 'incomplete_extraction' }) => {
+  const finishWithoutChange = async ({ status, error, log, outcome, validation, validationStatus = 'incomplete_extraction' }) => {
     const saved = await saveRateCardExtraction(pool, {
       ...scope, status, source, rateCards: cards, errorMessage: error, decisionLog: [...log],
-      parametersSummary: input.jobId != null ? { jobId: String(input.jobId) } : {},
+      parametersSummary: { ...(input.jobId != null ? { jobId: String(input.jobId) } : {}), ...(validation ? { validation } : {}) },
     }, { strict: true });
     if (saved.duplicate) return { outcome: 'duplicate', extractionId: saved.id, status: saved.status };
-    await sendAdminRateCardAlert(pool, { ...scope, validationStatus, error, anomalies: [], changes: [], extractionId: saved.id });
+    await sendAdminRateCardAlert(pool, { ...scope, validationStatus, error, anomalies: [], changes: [], extractionId: saved.id, validationWarnings: validation?.warnings });
     await markAlerted(pool, saved.id);
     return { outcome, extractionId: saved.id, status, error };
   };
@@ -119,11 +125,12 @@ export async function processRateCardExtraction(pool, input = {}) {
   // 2. Normalize and cross-check against the source report (portal response evidence).
   const observations = cards.map(card => ({ ...card, effectiveDate }));
   const completeness = validateExtractionCompleteness(cards);
+  const validation = validationSummary(completeness);
   let sourceError = null;
   try { validateRateObservations(observations, { marketplace, sellerAccount, complete: true }); } catch (e) { sourceError = e.message; }
   if (!completeness.valid || sourceError) {
     const error = [...completeness.errors, sourceError].filter(Boolean).join('; ').slice(0, 500);
-    return finishWithoutChange({ status: 'incomplete', error, outcome: 'incomplete', log: [decision('incomplete_extraction', { error })] });
+    return finishWithoutChange({ status: 'incomplete', error, outcome: 'incomplete', validation, log: [decision('incomplete_extraction', { error })] });
   }
 
   // 3. A repeat of the same fees on the same day changes nothing.
@@ -150,20 +157,22 @@ export async function processRateCardExtraction(pool, input = {}) {
     report.anomalyCount = report.anomalies.length;
   }
   const changes = plan.diffs.map(slimDiff);
+  // Advisory: never throws, so a failed estimate never holds a run back.
+  const analysis = plan.hasChanges && report.validationStatus !== 'incomplete_extraction' ? await estimateFeeImpact(pool, { marketplace, sellerAccount, diffs: plan.diffs }) : null;
   const log = [decision('compared', {
     previousValidated: report.vsPreviousExtraction.previousDate || null, skippedDays: report.summary.skippedDaysCount,
     dbChanges: plan.diffCount, anomalies: report.anomalyCount, status: report.validationStatus, effectiveDateSource,
   })];
   const record = {
     ...scope, source, rateCards: cards, planFingerprint: plan.fingerprint,
-    parametersSummary: { ...report.summary, scopedRun: Boolean(input.scopedRun), jobId: input.jobId != null ? String(input.jobId) : undefined }, anomalies: report.anomalies,
-    dualComparison: { vsPrevious: report.vsPreviousExtraction, vsActiveDb: { diffs: changes, summary: plan.summary }, effectiveDateSource },
+    parametersSummary: { ...report.summary, scopedRun: Boolean(input.scopedRun), jobId: input.jobId != null ? String(input.jobId) : undefined, validation }, anomalies: report.anomalies,
+    dualComparison: { vsPrevious: report.vsPreviousExtraction, vsActiveDb: { diffs: changes, summary: plan.summary }, effectiveDateSource, ...(analysis ? { analysis } : {}) },
   };
 
   // 5a. Looks like a partial/mis-parsed run: not a fee change.
   if (report.validationStatus === 'incomplete_extraction') {
     const error = report.partialExtraction?.reason || 'Extraction is incomplete.';
-    return finishWithoutChange({ status: 'incomplete', error, outcome: 'incomplete', log: [...log, decision('partial_extraction', { error })] });
+    return finishWithoutChange({ status: 'incomplete', error, outcome: 'incomplete', validation, log: [...log, decision('partial_extraction', { error })] });
   }
 
   // 5b. Nothing differs from the active rate card: record the run, create no version, send no alert.
@@ -182,10 +191,10 @@ export async function processRateCardExtraction(pool, input = {}) {
     await sendAdminRateCardAlert(pool, {
       ...scope, validationStatus: report.validationStatus, anomalies: report.anomalies, changes,
       previousVersionName: 'Active rate card', proposedVersionName: 'Pending approval',
-      autoApplied: false, requiresApproval: true, extractionId: saved.id,
+      autoApplied: false, requiresApproval: true, extractionId: saved.id, impact: analysis, validationWarnings: validation.warnings,
     });
     await markAlerted(pool, saved.id);
-    return { outcome: 'pending_approval', extractionId: saved.id, status: 'anomalies_detected', anomalies: report.anomalies, changes: changes.length };
+    return { outcome: 'pending_approval', extractionId: saved.id, status: 'anomalies_detected', anomalies: report.anomalies, changes: changes.length, analysis };
   }
 
   // 5d. Verified change: version it. The publisher closes the old rows/version atomically.
@@ -202,7 +211,7 @@ export async function processRateCardExtraction(pool, input = {}) {
     await setRunState(pool, saved.id, { status: 'anomalies_detected', approvalStatus: 'pending', error: String(error.message).slice(0, 500), log: [decision('auto_apply_failed', { error: error.message })] });
     await sendAdminRateCardAlert(pool, {
       ...scope, validationStatus: 'anomalies_detected', error: `Automatic update failed: ${error.message}`, anomalies: [], changes,
-      autoApplied: false, requiresApproval: true, extractionId: saved.id,
+      autoApplied: false, requiresApproval: true, extractionId: saved.id, impact: analysis, validationWarnings: validation.warnings,
     });
     await markAlerted(pool, saved.id);
     return { outcome: 'pending_approval', extractionId: saved.id, status: 'anomalies_detected', error: error.message };
@@ -280,7 +289,7 @@ export async function listExtractionRuns(pool, { status, limit } = {}) {
   const { rows } = await pool.query(
     `SELECT id, marketplace, seller_account, extraction_date, status, source, effective_date, effective_date_source,
             approval_status, approved_by, approved_at, version_id, error_message, parameters_summary, anomalies, decision_log, alerted_at, created_at,
-            dual_comparison->'vsActiveDb'->'diffs' AS changes, (plan_fingerprint IS NOT NULL) AS approvable
+            dual_comparison->'vsActiveDb'->'diffs' AS changes, dual_comparison->'analysis' AS analysis, (plan_fingerprint IS NOT NULL) AS approvable
        FROM rate_card_extractions ${where} ORDER BY extraction_date DESC, id DESC LIMIT $1`, params);
   return rows;
 }

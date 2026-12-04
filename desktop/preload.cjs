@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('ratecardAPI', {
 
   // Authentication & Live Browser
   runInteractiveLogin: (marketplace) => ipcRenderer.invoke('interactive-login', marketplace),
+  showSavedLogin: () => ipcRenderer.invoke('login-helper-open'),
   clearMarketplaceSession: (marketplace) => ipcRenderer.invoke('clear-marketplace-session', marketplace),
   startScrape: (options) => ipcRenderer.invoke('start-scrape', options),
 

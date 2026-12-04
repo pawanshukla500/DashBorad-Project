@@ -204,7 +204,7 @@ function updateSettingsUpdateUI(status) {
       settingsCheckBtn.textContent = 'Checking...';
     }
   } else if (kind === 'not-available') {
-    if (settingsMsg) settingsMsg.textContent = '✓ You are running the latest version (' + (currentAppVersion ? 'v' + currentAppVersion : 'v1.8.24') + ').';
+    if (settingsMsg) settingsMsg.textContent = '✓ You are running the latest version (' + (currentAppVersion ? 'v' + currentAppVersion : 'v1.8.25') + ').';
     if (settingsCheckBtn) {
       settingsCheckBtn.disabled = false;
       settingsCheckBtn.textContent = '🔄 Check for Updates';
@@ -212,7 +212,7 @@ function updateSettingsUpdateUI(status) {
     if (settingsDlBtn) settingsDlBtn.style.display = 'none';
     if (settingsRestartBtn) settingsRestartBtn.style.display = 'none';
     if (isManual) {
-      alert('✓ You are running the latest release (' + (currentAppVersion ? 'v' + currentAppVersion : 'v1.8.24') + '). No update is required.');
+      alert('✓ You are running the latest release (' + (currentAppVersion ? 'v' + currentAppVersion : 'v1.8.25') + '). No update is required.');
     }
   } else if (kind === 'available') {
     if (settingsCheckBtn) {
@@ -2235,6 +2235,14 @@ function setupEventListeners() {
       syncMonitorDockBounds();
       triggerInteractiveLogin(channel);
     }, 60);
+  });
+
+  // Saved Flipkart login pop-up (Electron only; the browser-served app has no pop-up window).
+  const btnShowSavedLogin = document.getElementById('btn-show-saved-login');
+  if (btnShowSavedLogin && typeof window.ratecardAPI?.showSavedLogin !== 'function') btnShowSavedLogin.style.display = 'none';
+  btnShowSavedLogin?.addEventListener('click', async () => {
+    const result = await window.ratecardAPI.showSavedLogin().catch(err => ({ success: false, error: err.message }));
+    if (!result?.success) appendTerminalLine(`Could not open the saved login: ${result?.error || 'Unknown error'}`);
   });
 
   // Human interactive login; the marketplace may request an OTP or other challenge.

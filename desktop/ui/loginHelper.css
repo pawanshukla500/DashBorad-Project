@@ -1,0 +1,16 @@
+/* style.css hides body overflow; the pop-up must scroll so the role=status line is always reachable. */
+body { background: var(--bg-card); height: 100vh; overflow-y: auto; }
+.lh { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.lh-head { display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid var(--primary); padding-bottom: 6px; }
+.lh-head h1 { font-size: 14px; font-weight: 600; color: var(--primary); }
+.lh-close { background: transparent; border: none; color: var(--text-main); font-size: 20px; line-height: 1; width: 28px; height: 28px; border-radius: 6px; cursor: pointer; }
+.lh-close:hover { background: var(--btn-secondary-bg); }
+.lh-muted { font-size: 12px; color: var(--text-muted); }
+.lh-row { display: flex; flex-direction: column; gap: 3px; }
+.lh-row label { font-size: 11px; font-weight: 600; color: var(--text-muted); }
+.lh-field { display: flex; gap: 6px; }
+.lh-field .form-input { flex: 1; min-width: 0; font-size: 13px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-strong); color: var(--text-main); user-select: text; }
+.lh-field .btn { padding: 5px 10px; }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.lh-status { font-size: 12px; color: var(--text-main); min-height: 16px; }
+[hidden] { display: none !important; }

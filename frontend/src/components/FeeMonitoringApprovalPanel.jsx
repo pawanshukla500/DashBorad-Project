@@ -1,9 +1,35 @@
 import { useCallback, useEffect, useState } from 'react';
 import { approveFeeMonitoringRun, fetchFeeMonitoringRuns, rejectFeeMonitoringRun } from '../api/client';
+import { currencyFull } from '../utils/format';
 
 const fmt = value => (value === null || value === undefined || value === '' ? '—' : String(value));
 const QUEUE_LIMIT = 200; // the server's maximum page
 const errorText = error => error?.response?.data?.error || error?.message || 'Request failed';
+// Positive = higher fees for the seller.
+const rupeeDelta = value => `${value > 0 ? '+' : value < 0 ? '−' : ''}${currencyFull(Math.abs(value))}`;
+const MAX_ISSUES_SHOWN = 5;
+
+/** Format findings the server recorded for this run (errors block a run, so an approvable run shows warnings). */
+function ValidationIssues({ validation }) {
+  const errors = validation?.errors || [];
+  const warnings = validation?.warnings || [];
+  if (!errors.length && !warnings.length) return null;
+  const total = (validation.errorCount ?? errors.length) + (validation.warningCount ?? warnings.length);
+  const shown = [...errors.map(text => ({ text, kind: 'Error' })), ...warnings.map(text => ({ text, kind: 'Warning' }))].slice(0, MAX_ISSUES_SHOWN);
+  return (
+    <div className="text-xs">
+      <p className="font-semibold text-ink">Format checks ({total})</p>
+      <ul className="list-disc pl-5 space-y-0.5 mt-0.5">
+        {shown.map((issue, index) => (
+          <li key={`${issue.kind}-${index}`} className={issue.kind === 'Error' ? 'text-error' : 'text-amber-800'}>
+            <span className="font-semibold">{issue.kind}:</span> {issue.text}
+          </li>
+        ))}
+      </ul>
+      {total > shown.length && <p className="text-secondary mt-0.5">…and {total - shown.length} more.</p>}
+    </div>
+  );
+}
 
 /**
  * Admin queue for fee-monitoring runs that need a decision: an anomaly, a future date, or an effective
@@ -71,7 +97,10 @@ export default function FeeMonitoringApprovalPanel({ onApproved }) {
       {runs.length >= QUEUE_LIMIT && <p role="status" className="px-5 py-2 text-xs text-amber-800">Showing the newest {QUEUE_LIMIT} runs; decide these, then refresh to see older ones.</p>}
       {!loading && runs.length === 0 && <p className="px-5 py-4 text-xs text-secondary">No fee changes are waiting for a decision.</p>}
       <ul className="divide-y divide-border">
-        {runs.map(run => (
+        {runs.map(run => {
+          // analysis.items[i] estimates changes[i]: both come from the same comparison plan.
+          const impact = run.analysis?.available ? run.analysis : null;
+          return (
           <li key={run.id} className="px-5 py-4 space-y-3">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
               <span className="font-bold text-ink">Run #{run.id}</span>
@@ -84,28 +113,48 @@ export default function FeeMonitoringApprovalPanel({ onApproved }) {
                 {run.anomalies.map((anomaly, index) => <li key={`${anomaly.type}-${index}`}>{anomaly.reason || anomaly.type}</li>)}
               </ul>
             )}
+            <ValidationIssues validation={run.parameters_summary?.validation} />
             {!!run.changes?.length && (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead className="text-secondary border-b border-border">
-                    <tr>
-                      <th className="text-left font-semibold py-1 pr-3">Fee</th><th className="text-left font-semibold py-1 pr-3">Category / slab</th>
-                      <th className="text-left font-semibold py-1 pr-3">Old</th><th className="text-left font-semibold py-1 pr-3">New</th><th className="text-left font-semibold py-1">Difference</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {run.changes.map((change, index) => (
-                      <tr key={`${change.table}-${change.category}-${change.slab}-${index}`} className="border-b border-border last:border-0">
-                        <td className="py-1 pr-3 text-ink">{fmt(change.type)}</td>
-                        <td className="py-1 pr-3 text-secondary">{fmt(change.category)} {change.slab ? `(${change.slab})` : ''}</td>
-                        <td className="py-1 pr-3 text-secondary">{fmt(change.oldRate)}</td>
-                        <td className="py-1 pr-3 text-ink font-semibold">{fmt(change.newRate)}</td>
-                        <td className="py-1 text-secondary">{fmt(change.difference)}</td>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs tabular-nums">
+                    <thead className="text-secondary border-b border-border">
+                      <tr>
+                        <th scope="col" className="text-left font-semibold py-1 pr-3">Fee</th><th scope="col" className="text-left font-semibold py-1 pr-3">Category / slab</th>
+                        <th scope="col" className="text-left font-semibold py-1 pr-3">Old</th><th scope="col" className="text-left font-semibold py-1 pr-3">New</th>
+                        <th scope="col" className="text-left font-semibold py-1 pr-3">Difference</th>
+                        {impact && <th scope="col" className="text-right font-semibold py-1">Estimated impact (30 days)</th>}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {run.changes.map((change, index) => {
+                        const item = impact?.items?.[index];
+                        return (
+                          <tr key={`${change.table}-${change.category}-${change.slab}-${index}`} className="border-b border-border last:border-0">
+                            <td className="py-1 pr-3 text-ink">{fmt(change.type)}</td>
+                            <td className="py-1 pr-3 text-secondary">{fmt(change.category)} {change.slab ? `(${change.slab})` : ''}</td>
+                            <td className="py-1 pr-3 text-secondary">{fmt(change.oldRate)}</td>
+                            <td className="py-1 pr-3 text-ink font-semibold">{fmt(change.newRate)}</td>
+                            <td className="py-1 pr-3 text-secondary">{fmt(change.difference)}</td>
+                            {impact && (
+                              <td className="py-1 text-right text-ink">
+                                {item ? <>{rupeeDelta(item.estimatedMonthlyImpact)}<span className="block text-2xs text-secondary">{item.ordersLast30Days} {item.basis === 'returns' ? 'returns, estimate' : 'orders'}</span></> : '—'}
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    {impact && (
+                      <tfoot className="border-t border-border">
+                        <tr>
+                          <th scope="row" colSpan={5} className="text-left font-semibold py-1 pr-3 text-ink">Total estimated impact (30 days, + means higher fees)</th>
+                          <td className="py-1 text-right font-bold text-primary">{rupeeDelta(impact.totalEstimatedMonthlyImpact)}</td>
+                        </tr>
+                      </tfoot>
+                    )}
+                  </table>
+                  {run.analysis?.available === false && <p className="text-xs text-secondary mt-1">The 30-day impact estimate could not be computed for this run.</p>}
+                </div>
             )}
             {run.approvable === false && (
               <p className="text-xs text-amber-800">This run was recorded without a reviewable comparison (desktop CLI preview). Review it in the desktop app or submit the extraction again; it can only be rejected here.</p>
@@ -129,7 +178,8 @@ export default function FeeMonitoringApprovalPanel({ onApproved }) {
               </button>
             </div>
           </li>
-        ))}
+          );
+        })}
       </ul>
     </section>
   );

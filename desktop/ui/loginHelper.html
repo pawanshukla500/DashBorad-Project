@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Seller Hub saved login</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="loginHelper.css">
+</head>
+<body>
+  <main class="lh" aria-labelledby="lh-title">
+    <header class="lh-head">
+      <h1 id="lh-title">Seller Hub saved login</h1>
+      <button type="button" id="lh-close" class="lh-close" aria-label="Close saved login">&times;</button>
+    </header>
+    <p id="lh-account" class="lh-muted">Loading the Flipkart login saved in ReconCentral…</p>
+    <div id="lh-fields" hidden>
+      <div class="lh-row">
+        <label for="lh-login-id">Login ID</label>
+        <div class="lh-field">
+          <input id="lh-login-id" class="form-input" type="text" readonly autocomplete="off" spellcheck="false">
+          <button type="button" id="lh-copy-login" class="btn btn-sm btn-primary">Copy</button>
+        </div>
+      </div>
+      <div class="lh-row">
+        <label for="lh-password">Password</label>
+        <div class="lh-field">
+          <input id="lh-password" class="form-input" type="password" readonly autocomplete="off" placeholder="••••••••">
+          <button type="button" id="lh-toggle" class="btn btn-sm btn-secondary" aria-controls="lh-password" aria-pressed="false">Show</button>
+          <button type="button" id="lh-copy-password" class="btn btn-sm btn-primary">Copy</button>
+        </div>
+      </div>
+    </div>
+    <button type="button" id="lh-retry" class="btn btn-sm btn-secondary" hidden>Retry</button>
+    <p id="lh-status" class="lh-status" role="status" aria-live="polite"></p>
+  </main>
+  <script src="loginHelper.js"></script>
+</body>
+</html>

@@ -139,6 +139,40 @@ The Windows/Linux app runs the extraction every day without anyone opening it:
 - **Publishing stays a decision**: the schedule extracts, compares and alerts. Publishing a fee
   change still needs the effective date the marketplace documented (see *Effective date*).
 
+## Seller Hub login helper (desktop)
+
+While a Seller Hub sign-in waits (scheduled, manual or remote run, or *Seller Hub Sign-in*), a
+small pop-up at the right edge of the screen shows the Flipkart login saved in Administration →
+Marketplace Accounts (`desktop/loginHelperWindow.js`, `ui/loginHelper.*`). *Show saved login* next
+to *Seller Hub Sign-in* opens it on demand. The account is the active Flipkart row matching the
+desktop's seller account, else `default` if it has a saved login, else the first row with one
+(Shopsy uses the Flipkart login). The login ID comes from `GET /api/marketplace-accounts`; the
+password only on *Show* / *Copy*, from `GET /api/marketplace-accounts/:id/reveal` (operator/admin,
+audited as `REVEAL_CREDENTIAL`; an analyst sees the login ID only). The password stays in the main
+process's memory while the pop-up is open: never written to disk, logged or sent to the main window.
+Copy goes through the main-process clipboard and is cleared after 45 s, on close, on quit and before
+an update restart, only if the clipboard still holds it. The pop-up is sandboxed with a four-call
+preload, refuses IPC from any other sender and denies navigation; it never opens in smoke-test mode.
+
+## Automatic validation and analysis
+
+Every run that reaches the server (scheduled, remote job, and since 1.8.25 a full-scope manual run;
+a brand- or category-limited manual run stays local) is checked without anyone asking:
+
+- **Table and format checks** (`checkFeeTables` in both copies of `rateCardDailyValidation.js`,
+  row ranges from `utils/rateCardRowChecks.js`): errors for a missing fee table on a Seller Hub card
+  (commissions, fixed, collection, reverse shipping; pick & pack for FBF), an empty or inverted slab,
+  overlapping slabs within a group, exact duplicates, values outside the database column ranges and
+  collection fee types other than `pct`/`flat`; a warning for a gap of more than ₹1 between slabs.
+  Errors make the run `incomplete` (never a fee change, alerted); errors and warnings are stored in
+  `parameters_summary.validation` and shown in alerts and the approval panel.
+- **Impact analysis** (`services/rateCardImpact.js`): for a run with changes, the estimated effect of
+  each changed row on the last 30 days of that account's orders (same category normalisation, price
+  basis, fulfilment type and weight-slab parsing as the fee engine; Shopsy orders stored under
+  Flipkart included; one slab per order). Stored in `dual_comparison.analysis`, summarised in the
+  alert (total and top 3) and shown per change with a total in the approval panel. It never blocks a
+  run (`{ available: false }` on failure); reverse shipping is an estimate from returns.
+
 ## New fee signals
 
 A fee the rate card does not model is recorded in `marketplace_fee_signals` (migration
