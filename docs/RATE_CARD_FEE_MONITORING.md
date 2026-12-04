@@ -132,6 +132,10 @@ The Windows/Linux app runs the extraction every day without anyone opening it:
 - **Missed day**: the server sweeper alerts once a day for any account that ran in the last 30
   days but not in the last 26 hours (`alertMissedExtractions`). A same-day repeat run keeps the
   run's `extracted_at` current, so it never counts as missed.
+- **Browser**: Seller Hub opens in the installed Chrome, Edge, Chromium or Brave
+  (`desktop/chromeFinder.js`). A PC without one, such as a Linux worker, uses the newest Chrome for
+  Testing in the puppeteer cache (`PUPPETEER_CACHE_DIR`, else `~/.cache/puppeteer/chrome`);
+  `PUPPETEER_EXECUTABLE_PATH` / `CHROME_BIN` still override both.
 - **Publishing stays a decision**: the schedule extracts, compares and alerts. Publishing a fee
   change still needs the effective date the marketplace documented (see *Effective date*).
 
