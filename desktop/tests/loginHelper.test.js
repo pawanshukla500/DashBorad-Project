@@ -254,7 +254,11 @@ test('the password never reaches a log, and the pop-up preload exposes only its 
   const preload = readSource('loginHelperPreload.cjs');
   assert.deepEqual([...preload.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)].map(match => match[1]),
     ['login-helper:get-state', 'login-helper:reveal', 'login-helper:copy', 'login-helper:close']);
-  assert.match(readSource('ui/loginHelper.html'), /Content-Security-Policy" content="default-src 'none'; script-src 'self'/);
+  const html = readSource('ui/loginHelper.html');
+  assert.match(html, /Content-Security-Policy" content="default-src 'none'; script-src 'self'/);
+  assert.match(html, /aria-label="Copy login ID"/);
+  assert.match(html, /aria-label="Copy password"/);
+  assert.match(html, /id="lh-account" class="lh-muted" aria-live="polite"/, 'a failed account lookup is announced');
 });
 
 test('main.js wires the pop-up to the sign-in wait, skips it in smoke mode, and reports manual runs (static)', () => {

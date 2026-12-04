@@ -14,13 +14,13 @@
       <h1 id="lh-title">Seller Hub saved login</h1>
       <button type="button" id="lh-close" class="lh-close" aria-label="Close saved login">&times;</button>
     </header>
-    <p id="lh-account" class="lh-muted">Loading the Flipkart login saved in ReconCentral…</p>
+    <p id="lh-account" class="lh-muted" aria-live="polite">Loading the Flipkart login saved in ReconCentral…</p>
     <div id="lh-fields" hidden>
       <div class="lh-row">
         <label for="lh-login-id">Login ID</label>
         <div class="lh-field">
           <input id="lh-login-id" class="form-input" type="text" readonly autocomplete="off" spellcheck="false">
-          <button type="button" id="lh-copy-login" class="btn btn-sm btn-primary">Copy</button>
+          <button type="button" id="lh-copy-login" class="btn btn-sm btn-primary" aria-label="Copy login ID">Copy</button>
         </div>
       </div>
       <div class="lh-row">
@@ -28,7 +28,7 @@
         <div class="lh-field">
           <input id="lh-password" class="form-input" type="password" readonly autocomplete="off" placeholder="••••••••">
           <button type="button" id="lh-toggle" class="btn btn-sm btn-secondary" aria-controls="lh-password" aria-pressed="false">Show</button>
-          <button type="button" id="lh-copy-password" class="btn btn-sm btn-primary">Copy</button>
+          <button type="button" id="lh-copy-password" class="btn btn-sm btn-primary" aria-label="Copy password">Copy</button>
         </div>
       </div>
     </div>
