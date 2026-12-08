@@ -376,7 +376,7 @@ const DEFAULT_CONFIG = {
   // Role that provisioned databaseUrl. An analyst-provisioned URL is bound to
   // a read-only principal and must never be reused by privileged sessions.
   databaseUrlRole: '',
-  scheduledHour: 6, // 06:00 AM
+  scheduledHour: 12, // 12:00 PM (noon, local time)
   scheduledMinute: 0,
   scheduleEnabled: true,
   startAtLogin: true,
