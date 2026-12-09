@@ -141,7 +141,9 @@ export function validateRateObservations(observations, { marketplace, sellerAcco
         const identity = JSON.stringify([descriptor.table, normalized.category, ...descriptor.keys.map(k => keyValue(k, normalized[k]))]);
         if (identities.has(identity)) {
           const previous = identities.get(identity);
-          if (descriptor.table === 'rc_commission' || previous.owner === observation || previous.value !== JSON.stringify(normalized)) {
+          // A portal repeats one default commission row on every card: identical rows merge, conflicting rates still block.
+          const conflicting = previous.value !== JSON.stringify(normalized);
+          if (descriptor.table === 'rc_commission' ? conflicting : (previous.owner === observation || conflicting)) {
             throw new Error(`Duplicate or conflicting ${descriptor.field} identity; review the extraction.`);
           }
         } else identities.set(identity, { owner: observation, value: JSON.stringify(normalized) });
