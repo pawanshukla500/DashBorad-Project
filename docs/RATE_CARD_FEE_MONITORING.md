@@ -19,8 +19,8 @@ Extraction -> Normalization -> Comparison -> Anomaly -> Verification/Approval ->
 | `incomplete` | Completeness / portal-evidence cross-check failed, or >= 30 % of the last validated run's parameters are missing (a mis-parse, not a removal). | untouched | none | extraction failed |
 | `duplicate` | Same fees, same account, same day (content hash over fee values only). One row, nothing re-done. | untouched | none | none |
 | `unchanged` | Differs from neither the last validated run nor the active card. Row recorded as `validated` (it is the next baseline). | untouched | none | none |
-| `pending_approval` | A real change that is not fully verified: anomaly, future effective date, **undocumented effective date**, or an automatic publish that failed. | untouched | none | anomaly / pending approval |
-| `published` | Verified change: complete, documented effective date, no anomaly. | closed + new rows, atomic | one new | rate card updated |
+| `pending_approval` | An integrity failure or a future-dated change: missing parameters, a Seller Hub fee the model lacks, a future effective date, or an automatic publish that failed. | untouched | none | anomaly / pending approval |
+| `published` | Complete change: a documented effective date, or the observed run date when none is documented. Rate-change anomalies are applied and alerted. | closed + new rows, atomic | one new | rate card updated |
 
 Every run is compared with BOTH the **last validated run** (the newest `validated`
 or `published` full run before the run date, so a skipped day is bridged and
@@ -33,11 +33,13 @@ its own categories and is never used as a baseline.
 
 The effective date of a version is the date the **marketplace documented**.
 Seller Hub only reports the rates in force on the day it is queried, so the run
-date is a placeholder. A run without `effectiveDate` has `effective_date_source =
-'unknown'`; any change in it raises `effective_date_unverified` and waits for an
-administrator, who supplies the verified date on approval
-(`effective_date_source = 'admin_verified'`). The desktop CLI worker only treats a
-date as documented when started with `--effective-date=YYYY-MM-DD`.
+date is not a documented date. A run without `effectiveDate` uses the run date as the
+**observed** effective date (`effective_date_source = 'observed'`) and is applied
+automatically; an administrator may still supply a verified date on approval
+(`effective_date_source = 'admin_verified'`). Only a run with no date at all
+(`unknown`) raises `effective_date_unverified` and waits for an administrator. The
+desktop CLI worker only treats a date as documented when started with
+`--effective-date=YYYY-MM-DD`.
 
 ## Versioning, history and rollback
 

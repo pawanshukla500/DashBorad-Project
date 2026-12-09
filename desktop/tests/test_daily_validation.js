@@ -56,9 +56,10 @@ const anomalyReport = compileDailyValidationReport({
   options: { currentDate: '2026-11-06', effectiveDate: '2026-11-06', marketplace: 'flipkart' }
 });
 assert.strictEqual(anomalyReport.validationStatus, 'anomalies_detected');
-assert.strictEqual(anomalyReport.requiresAdminApproval, true);
+assert.strictEqual(anomalyReport.requiresAdminApproval, false);
+assert.strictEqual(anomalyReport.autoUpdatable, true);
 assert(anomalyReport.anomalies.some(a => a.type === 'commission_anomaly'));
-console.log('[Test] compileDailyValidationReport flags commission jump anomaly and requires admin approval ... ✓ PASS');
+console.log('[Test] compileDailyValidationReport flags a commission jump, applied and alerted without approval ... ✓ PASS');
 
 // 5. Future effective date
 const futureReport = compileDailyValidationReport({

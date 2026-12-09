@@ -31,14 +31,21 @@ describe('effective date provenance', () => {
     expect(undocumented.autoUpdatable).toBe(false);
   });
 
+  it('an observed run date is recorded as such and a rate change is applied automatically', () => {
+    const observed = detectExtractionAnomalies({}, [{ ...rsDiff, anomaly: false }], { currentDate: '2026-11-04', effectiveDate: '2026-11-04', effectiveDateSource: 'observed' });
+    expect(observed.anomalies.map(a => a.type)).not.toContain('effective_date_unverified');
+    expect(observed.requiresAdminApproval).toBe(false);
+    expect(observed.autoUpdatable).toBe(true);
+  });
+
   it('accepts a marketplace-documented date and has nothing to flag when nothing changed', () => {
     const documented = detectExtractionAnomalies({}, [{ ...rsDiff, anomaly: false, diffAmount: 3 }], { currentDate: '2026-11-04', effectiveDate: '2026-11-01' });
     expect(documented.anomalies.map(a => a.type)).not.toContain('effective_date_unverified');
     expect(detectExtractionAnomalies({}, [], { currentDate: '2026-11-04' }).anomalies).toEqual([]);
   });
 
-  it('an explicit non-documented source still requires admin verification', () => {
-    const result = detectExtractionAnomalies({}, [{ ...rsDiff, anomaly: false }], { currentDate: '2026-11-04', effectiveDate: '2026-11-04', effectiveDateSource: 'extraction_date' });
+  it('a change with no date at all is held for an administrator', () => {
+    const result = detectExtractionAnomalies({}, [{ ...rsDiff, anomaly: false }], { currentDate: '2026-11-04', effectiveDate: '2026-11-04', effectiveDateSource: 'unknown' });
     expect(result.anomalies.map(a => a.type)).toContain('effective_date_unverified');
   });
 });

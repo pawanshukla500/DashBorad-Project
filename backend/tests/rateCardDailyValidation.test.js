@@ -94,7 +94,8 @@ describe('Rate Card Daily Validation & Anomaly Detection Workflow', () => {
 
     expect(report.completeness.valid).toBe(true);
     expect(report.validationStatus).toBe('anomalies_detected');
-    expect(report.requiresAdminApproval).toBe(true);
+    expect(report.requiresAdminApproval).toBe(false); // a rate change is applied and alerted, not held
+    expect(report.autoUpdatable).toBe(true);
     expect(report.anomalies.length).toBeGreaterThanOrEqual(1);
     expect(report.anomalies[0].type).toBe('reverse_shipping_anomaly');
     expect(report.vsPreviousExtraction.modifiedParameters).toHaveLength(1);

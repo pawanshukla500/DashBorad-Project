@@ -140,17 +140,17 @@ describe.skipIf(!url)('Fee monitoring pipeline on real PostgreSQL', () => {
     expect(await activeReverse('2026-11-03')).toHaveLength(1);
   });
 
-  it('4 Nov: a reverse-shipping change vs the last validated run (2 Nov) and the active card needs approval, with no DB write', async () => {
+  it('4 Nov: a reverse-shipping change with a future documented date waits for approval, with no DB write', async () => {
     const changed = buildCards();
     changed.find(card => card.category === 'kurta').reverseShipping[0].local_fee = 40; // was 11
-    const result = await run(changed, '2026-11-04');
+    const result = await run(changed, '2026-11-04', { effectiveDate: '2026-12-01', effectiveDateSource: 'documented' });
     expect(result.outcome).toBe('pending_approval');
     pendingId = result.extractionId;
     const types = result.anomalies.map(a => a.type);
     expect(types).toContain('reverse_shipping_anomaly');
-    expect(types).toContain('effective_date_unverified');
+    expect(types).toContain('future_effective_date');
     const row = await runRow(pendingId);
-    expect(row).toMatchObject({ status: 'anomalies_detected', approval_status: 'pending', effective_date_source: 'unknown' });
+    expect(row).toMatchObject({ status: 'anomalies_detected', approval_status: 'pending', effective_date_source: 'documented' });
     const diff = row.dual_comparison.vsActiveDb.diffs.find(d => d.type === 'reverse_shipping');
     expect(diff).toMatchObject({ category: 'kurta', changeType: 'MODIFIED', oldRate: expect.stringContaining('L:₹11'), newRate: expect.stringContaining('L:₹40') });
     expect(row.dual_comparison.vsPrevious).toMatchObject({ previousDate: '2026-11-02', daysElapsed: 2, skippedDays: ['2026-11-03'] });
@@ -179,16 +179,15 @@ describe.skipIf(!url)('Fee monitoring pipeline on real PostgreSQL', () => {
     const changed = buildCards();
     changed.find(card => card.category === 'kurta').reverseShipping[0].local_fee = 40;
     const before = (await alerts()).length;
-    const again = await run(changed, '2026-11-05');
+    const again = await run(changed, '2026-11-05', { effectiveDate: '2026-12-01', effectiveDateSource: 'documented' });
     expect(again.outcome).toBe('pending_approval');
     pendingId = again.extractionId;
     expect((await alerts()).length).toBe(before);
   });
 
-  it('refuses to approve a superseded run and requires the effective date when it is undocumented', async () => {
+  it('refuses to approve a superseded run or an invalid effective date', async () => {
     const stale = (await q("SELECT id FROM rate_card_extractions WHERE extraction_date = '2026-11-04' AND status = 'anomalies_detected'")).rows[0].id;
     await expect(approveRateCardExtraction(pool, stale, { approvedBy: 'admin@test' })).rejects.toMatchObject({ code: 'SUPERSEDED' });
-    await expect(approveRateCardExtraction(pool, pendingId, { approvedBy: 'admin@test' })).rejects.toMatchObject({ code: 'EFFECTIVE_DATE_REQUIRED' });
     await expect(approveRateCardExtraction(pool, pendingId, { effectiveDate: '2026-13-45', approvedBy: 'admin@test' })).rejects.toMatchObject({ code: 'INVALID_EFFECTIVE_DATE' });
     expect(await versions()).toHaveLength(1);
   });
@@ -255,7 +254,7 @@ describe.skipIf(!url)('Fee monitoring pipeline on real PostgreSQL', () => {
   it('rejecting a run keeps the active rate card and removes it from the baseline', async () => {
     const odd = buildCards();
     odd.find(card => card.category === 'kurta').reverseShipping[0].local_fee = 90;
-    const result = await run(odd, '2026-11-14');
+    const result = await run(odd, '2026-11-14', { effectiveDate: '2027-02-01', effectiveDateSource: 'documented' });
     expect(result.outcome).toBe('pending_approval');
     await rejectRateCardExtraction(pool, result.extractionId, { rejectedBy: 'admin@test', reason: 'portal glitch' });
     expect(await runRow(result.extractionId)).toMatchObject({ status: 'rejected', approval_status: 'rejected' });
@@ -324,7 +323,7 @@ describe.skipIf(!url)('Fee monitoring pipeline on real PostgreSQL', () => {
     expect((await listExtractionRuns(pool, { status: 'anomalies_detected' })).find(r => String(r.id) === String(cliRun.rows[0].id)).approvable).toBe(false);
     await q("UPDATE rate_card_extractions SET status = 'rejected' WHERE id = $1", [cliRun.rows[0].id]);
 
-    const pending = await run(odd, '2026-12-05');
+    const pending = await run(odd, '2026-12-05', { effectiveDate: '2026-12-20', effectiveDateSource: 'documented' });
     expect(pending.outcome).toBe('pending_approval');
     expect((await listExtractionRuns(pool, { status: 'anomalies_detected' })).find(r => String(r.id) === String(pending.extractionId)).approvable).toBe(true);
     await q("UPDATE rc_reverse_shipping SET local_fee = 20 WHERE category = 'kurta' AND start_date = '2026-11-08'"); // an admin edit after review
