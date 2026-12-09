@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { approveRateCardExtraction, listExtractionRuns, processRateCardExtraction, rejectRateCardExtraction } from '../services/rateCardExtractionPipeline.js';
 import { rollbackPublishedVersion } from '../services/rateCardRollback.js';
 import { dispatchRateCardAlerts, enqueueAdminRateCardAlert, sweepExtractionAlerts } from '../services/rateCardAlerts.js';
-import { getLastValidatedExtraction } from '../services/rateCardDailyValidation.js';
+import { extractionContentHash, getLastValidatedExtraction } from '../services/rateCardDailyValidation.js';
 import { applyRateCardMonitoringSchema } from '../db/rateCardMonitoringMigration.js';
 import { applyFeeSignalsSchema } from '../db/feeSignalsMigration.js';
 import { parsePortalRateSnapshot } from '../../desktop/portalRates.js';
@@ -360,5 +360,19 @@ describe.skipIf(!url)('Fee monitoring pipeline on real PostgreSQL', () => {
     expect(result).toMatchObject({ outcome: 'unchanged', status: 'validated' });
     expect((await signal()).occurrences).toBe(2);
     expect((await alerts()).length).toBe(before);
+  });
+
+  it('a same-day run held under an earlier decision rule is decided again; a repeat under the current rule is one row', async () => {
+    const sellerAccount = 'rule-change';
+    const cards = buildCards().map(card => ({ ...card, seller_account: sellerAccount }));
+    // The row an earlier rule left for this account: the same fees and scope, held, identified without the rule version.
+    const held = await q(`INSERT INTO rate_card_extractions (marketplace, seller_account, extraction_date, status, source, rate_cards, anomalies, approval_status, content_hash, effective_date, effective_date_source, alerted_at)
+      VALUES ('flipkart', $1, '2026-12-08', 'anomalies_detected', 'desktop_worker', $2::jsonb, '[]', 'pending', $3, '2026-12-08', 'unknown', NOW()) RETURNING id`,
+      [sellerAccount, JSON.stringify(cards), extractionContentHash(cards, '')]);
+    const result = await run(cards, '2026-12-08', { sellerAccount });
+    expect(result.outcome).toBe('published');
+    expect(result.extractionId).not.toBe(held.rows[0].id);
+    expect(await runRow(result.extractionId)).toMatchObject({ status: 'published', seller_account: sellerAccount, effective_date_source: 'observed' });
+    expect((await run(cards, '2026-12-08', { sellerAccount })).outcome).toBe('duplicate');
   });
 });

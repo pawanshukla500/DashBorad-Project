@@ -17,7 +17,7 @@ Extraction -> Normalization -> Comparison -> Anomaly -> Verification/Approval ->
 |---|---|---|---|---|
 | `failed` | The run produced nothing or the worker job failed. Logged as `failed`; never a fee change, never a baseline. | untouched | none | extraction failed |
 | `incomplete` | Completeness / portal-evidence cross-check failed, or >= 30 % of the last validated run's parameters are missing (a mis-parse, not a removal). | untouched | none | extraction failed |
-| `duplicate` | Same fees, same account, same day (content hash over fee values only). One row, nothing re-done. | untouched | none | none |
+| `duplicate` | Same fees, same account, same day, same decision rule (content hash over the fee values, the scope and the rule version). One row, nothing re-done. A run held under an older rule is decided again, not skipped. | untouched | none | none |
 | `unchanged` | Differs from neither the last validated run nor the active card. Row recorded as `validated` (it is the next baseline). | untouched | none | none |
 | `pending_approval` | An integrity failure or a future-dated change: missing parameters, a Seller Hub fee the model lacks, a future effective date, or an automatic publish that failed. | untouched | none | anomaly / pending approval |
 | `published` | Complete change: a documented effective date, or the observed run date when none is documented. Rate-change anomalies are applied and alerted. | closed + new rows, atomic | one new | rate card updated |
