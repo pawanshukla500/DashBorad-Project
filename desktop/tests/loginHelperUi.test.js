@@ -67,6 +67,7 @@ test('Show reveals the password once, Hide clears it from the field and the page
     assert.equal(await text(page, '#lh-status'), 'Password shown.');
     await page.click('#lh-toggle');
     await waitFor(page, () => document.getElementById('lh-password').type === 'password');
+    assert.equal(await text(page, '#lh-status'), 'Password hidden.');
     assert.equal(await page.$eval('#lh-password', node => node.value), '');
     assert.equal(await text(page, '#lh-toggle'), 'Show');
     assert.equal((await page.content()).includes('S3cret-pass-123'), false, 'a hidden password must not remain in the page');
