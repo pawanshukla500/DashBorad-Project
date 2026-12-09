@@ -35,9 +35,15 @@ function readOwnerRecord(target) {
 function isChromiumForProfile(pid, profileDir) {
   if (process.platform !== 'linux') return false;
   try {
-    const args = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0');
-    return args.some(arg => arg.startsWith('--user-data-dir=')
-      && path.resolve(arg.slice('--user-data-dir='.length)) === path.resolve(profileDir));
+    // Chromium rewrites its process title, so the command line can be space-separated, not NUL-separated.
+    const commandLine = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8');
+    const flag = `--user-data-dir=${path.resolve(profileDir)}`;
+    for (let at = commandLine.indexOf(flag); at !== -1; at = commandLine.indexOf(flag, at + 1)) {
+      const before = commandLine[at - 1];
+      const after = commandLine[at + flag.length];
+      if ((at === 0 || before === ' ' || before === '\0') && (after === undefined || after === ' ' || after === '\0')) return true;
+    }
+    return false;
   } catch {
     return false;
   }
