@@ -20,7 +20,7 @@ export function isValidScheduleTime(hour, minute) {
  */
 export function migrateScheduleTime(config) {
   if (!config || config.scheduleTimeMigration >= SCHEDULE_TIME_MIGRATION) return config;
-  const legacy = config.scheduledHour === 6 && config.scheduledMinute === 0;
+  const legacy = config.scheduledHour === 6 && (config.scheduledMinute ?? 0) === 0;
   return { ...config, ...(legacy ? { scheduledHour: 12 } : {}), scheduleTimeMigration: SCHEDULE_TIME_MIGRATION };
 }
 

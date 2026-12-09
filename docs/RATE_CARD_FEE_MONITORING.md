@@ -138,7 +138,8 @@ The Windows/Linux app runs the extraction every day without anyone opening it:
   (`desktop/chromeFinder.js`). A PC without one, such as a Linux worker, uses the newest Chrome for
   Testing in the puppeteer cache (`PUPPETEER_CACHE_DIR`, else `~/.cache/puppeteer/chrome`);
   `PUPPETEER_EXECUTABLE_PATH` / `CHROME_BIN` still override both.
-- **One tab, closed afterwards**: a scrape drives only the Seller Hub tab it starts with. Tabs
+- **One tab, closed afterwards**: a scrape drives one Seller Hub tab, the tab it starts with or the
+  verified dashboard tab when a sign-in opened another one. Tabs
   restored from the last session (`--restore-last-session` keeps the Seller Hub login) and popups
   are closed as they appear (`desktop/browserTabGuard.js`). A scrape closes its browser when it
   finishes, visible or not, so no Chrome window is left behind. Popups stay open only while a

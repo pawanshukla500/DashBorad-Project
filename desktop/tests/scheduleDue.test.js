@@ -76,6 +76,8 @@ test('a saved 06:00 schedule moves to the 12:00 default once; an hour the operat
   assert.equal(migrateScheduleTime(moved), moved, 'a migrated config is returned unchanged, so nothing is saved again');
   assert.equal(legacy.scheduledHour, 6, 'the input config is not mutated');
   assert.equal(migrateScheduleTime({ scheduledHour: 9, scheduledMinute: 30 }).scheduledHour, 9);
+  assert.equal(migrateScheduleTime({ scheduledHour: 6 }).scheduledHour, 12, 'a saved hour without a minute uses the 00 default');
+  assert.equal(migrateScheduleTime({ scheduledHour: 6, scheduledMinute: 30 }).scheduledHour, 6, 'only 06:00 is the old default');
   assert.equal(migrateScheduleTime({ scheduledHour: 6, scheduledMinute: 0, scheduleTimeMigration: 1 }).scheduledHour, 6,
     'after the migration an operator may pick 06:00 again');
   assert.equal(migrateScheduleTime(undefined), undefined);
