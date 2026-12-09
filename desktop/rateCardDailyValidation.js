@@ -521,6 +521,9 @@ function detectPartialExtraction(prevMap, missingParameters) {
  * @param {object} [options={}] - Options including marketplace, effectiveDate, currentDate.
  * @returns {object} Flagged anomalies and auto-update qualification.
  */
+// Integrity failures hold a run for an administrator. Rate changes, however large, are applied and alerted.
+const INTEGRITY_HOLD_TYPES = new Set(['missing_parameters_anomaly', 'unexpected_fee_family', 'effective_date_unverified']);
+
 export function detectExtractionAnomalies(vsPrevious, vsDbChanges = [], options = {}) {
   const anomalies = [];
   const today = options.currentDate || new Date().toISOString().slice(0, 10);
@@ -644,7 +647,7 @@ export function detectExtractionAnomalies(vsPrevious, vsDbChanges = [], options 
   // The marketplace's own effective date is the only date a version may start on.
   // Without it the run date is a guess, so an admin must confirm before versioning.
   const effectiveDateSource = options.effectiveDateSource || (options.effectiveDate ? 'documented' : 'unknown');
-  if (vsDbChanges.length > 0 && effectiveDateSource !== 'documented') {
+  if (vsDbChanges.length > 0 && effectiveDateSource === 'unknown') {
     anomalies.push({
       type: 'effective_date_unverified',
       severity: 'medium',
@@ -653,8 +656,8 @@ export function detectExtractionAnomalies(vsPrevious, vsDbChanges = [], options 
     });
   }
 
-  const requiresAdminApproval = anomalies.length > 0;
-  const autoUpdatable = anomalies.length === 0 && !futureEffectiveDateFlag;
+  const requiresAdminApproval = anomalies.some(a => INTEGRITY_HOLD_TYPES.has(a.type));
+  const autoUpdatable = !requiresAdminApproval && !futureEffectiveDateFlag;
 
   return {
     anomalies,
@@ -693,11 +696,11 @@ export function compileDailyValidationReport({
     validationStatus = 'no_changes';
   }
 
-  const requiresAdminApproval = validationStatus === 'anomalies_detected' ||
-    validationStatus === 'incomplete_extraction' ||
+  const requiresAdminApproval = validationStatus === 'incomplete_extraction' ||
+    anomalyScan.requiresAdminApproval ||
     anomalyScan.futureEffectiveDateFlag;
 
-  const autoUpdatable = validationStatus === 'verified_changes_confirmed' && !requiresAdminApproval;
+  const autoUpdatable = (validationStatus === 'verified_changes_confirmed' || validationStatus === 'anomalies_detected') && !requiresAdminApproval;
 
   return {
     timestamp: new Date().toISOString(),

@@ -89,8 +89,8 @@ export async function processRateCardExtraction(pool, input = {}) {
   if (input.effectiveDate != null && !validDate(input.effectiveDate)) throw pipelineError(400, 'INVALID_EFFECTIVE_DATE', 'effectiveDate must be a real YYYY-MM-DD date.');
   const cards = Array.isArray(input.cards) ? input.cards : [];
   const effectiveDate = input.effectiveDate || extractionDate;
-  // Only a date the marketplace documented may start a version; the run date is a placeholder.
-  const effectiveDateSource = input.effectiveDate ? (input.effectiveDateSource || 'documented') : 'unknown';
+  // A documented date is used as is. Without one the run date is the observed effective date, recorded as such.
+  const effectiveDateSource = input.effectiveDate ? (input.effectiveDateSource || 'documented') : 'observed';
   // The same fees read as a category-limited run mean something different, so scope is part of the identity.
   const contentHash = cards.length ? extractionContentHash(cards, input.scopedRun ? 'scoped' : '') : undefined;
   const scope = { marketplace, sellerAccount, extractionDate, effectiveDate, effectiveDateSource, contentHash };
@@ -202,7 +202,7 @@ export async function processRateCardExtraction(pool, input = {}) {
   if (saved.duplicate) return { outcome: 'duplicate', extractionId: saved.id, status: saved.status };
   try {
     const published = await publishRateCardObservations(observations, {
-      pool, marketplace, sellerAccount, effectiveDate, publishedBy: actor, reviewFingerprint: plan.fingerprint, extractionId: saved.id,
+      pool, marketplace, sellerAccount, effectiveDate, effectiveDateSource, publishedBy: actor, reviewFingerprint: plan.fingerprint, extractionId: saved.id,
     });
     return { outcome: published.published ? 'published' : 'unchanged', extractionId: saved.id, status: published.published ? 'published' : 'validated',
       versionId: published.versionId, versionName: published.versionName, summary: published.summary };
@@ -234,7 +234,7 @@ export async function approveRateCardExtraction(pool, id, { approvedBy, effectiv
         AND status IN ('validated','published','anomalies_detected') LIMIT 1`, [run.marketplace, run.seller_account, id]);
   if (newer.rowCount) throw pipelineError(409, 'SUPERSEDED', 'A newer extraction exists for this marketplace account; review that run instead.');
   const runDate = String(run.effective_date || '').slice(0, 10);
-  if (run.effective_date_source !== 'documented' && !effectiveDate) {
+  if (!['documented', 'observed'].includes(run.effective_date_source) && !effectiveDate) {
     throw pipelineError(400, 'EFFECTIVE_DATE_REQUIRED', 'The marketplace did not document the effective date. Supply the verified effective date to approve.');
   }
   // A run recorded without a reviewable plan (the desktop CLI preview) cannot prove the rates it was

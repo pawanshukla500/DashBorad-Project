@@ -161,7 +161,7 @@ export async function publishRateCardObservations(observations, options = {}) {
         sellerAccount,
         extractionDate: effectiveDate,
         effectiveDate,
-        effectiveDateSource: 'documented',
+        effectiveDateSource: options.effectiveDateSource || 'documented',
         validationStatus: 'published',
         anomalies: (plan.diffs || []).filter(d => d.anomaly).map(anomalyFromDiff),
         changes: plan.diffs || [],
