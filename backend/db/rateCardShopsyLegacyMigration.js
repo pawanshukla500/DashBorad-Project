@@ -7,10 +7,11 @@
  * endpoint loads marketplace 'flipkart' for all categories, so it priced Shopsy from
  * July fees (for example reverse 0.5-1 kg at 144 instead of the current 174).
  *
- * This closes each open legacy row the day before the first 'shopsy' row of the same
- * category and seller account. It deletes nothing, keeps the history, and leaves a
- * legacy row alone when it has no Shopsy successor. Re-running it is safe: a closed
- * row no longer matches.
+ * This closes each open legacy row the day before the first dated 'shopsy' row of the
+ * same category and seller account. A legacy row with no start date has been active
+ * since before the switch, so it is closed too. It deletes nothing and keeps the
+ * history. A legacy row with no dated Shopsy successor is left alone. Re-running it is
+ * safe: a closed row no longer matches.
  */
 export const RATE_CARD_SHOPSY_LEGACY_SCHEMA_VERSION = '2026.12.rc-shopsy-legacy-1';
 
@@ -33,7 +34,8 @@ export async function runRateCardShopsyLegacyMigration(pool, runVersionedMigrati
           AND legacy.end_date IS NULL
           AND legacy.category = successor.category
           AND COALESCE(NULLIF(TRIM(legacy.seller_account), ''), 'default') = successor.account
-          AND legacy.start_date <= successor.first_start - 1
+          AND successor.first_start IS NOT NULL
+          AND (legacy.start_date IS NULL OR legacy.start_date <= successor.first_start - 1)
       `);
     }
   });

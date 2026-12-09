@@ -6,7 +6,7 @@ import { RATE_CARD_SHOPSY_LEGACY_SCHEMA_VERSION, runRateCardShopsyLegacyMigratio
 const TABLES = ['rc_commission', 'rc_fixed_fee', 'rc_collection_fee', 'rc_reverse_shipping', 'rc_pick_pack'];
 
 describe('2026.12.rc-shopsy-legacy-1 migration (statements)', () => {
-  it('is versioned, closes only Flipkart-keyed Shopsy rows against a Shopsy successor, and never deletes', async () => {
+  it('is versioned, closes only Flipkart-keyed Shopsy rows against a dated Shopsy successor, and never deletes', async () => {
     const statements = [];
     const tx = { query: async sql => { statements.push(sql); return { rows: [] }; } };
     let version = null;
@@ -19,7 +19,8 @@ describe('2026.12.rc-shopsy-legacy-1 migration (statements)', () => {
       expect(statements[i]).toContain(`UPDATE ${table} AS legacy`);
       expect(statements[i]).toContain("legacy.marketplace = 'flipkart'");
       expect(statements[i]).toContain("WHERE marketplace = 'shopsy'");
-      expect(statements[i]).toContain('legacy.start_date <= successor.first_start - 1');
+      expect(statements[i]).toContain('successor.first_start IS NOT NULL');
+      expect(statements[i]).toContain('(legacy.start_date IS NULL OR legacy.start_date <= successor.first_start - 1)');
     });
     expect(statements.join('\n')).not.toMatch(/DELETE|INSERT/i);
   });
@@ -47,10 +48,14 @@ describe.skipIf(!url)('2026.12.rc-shopsy-legacy-1 migration (PostgreSQL)', () =>
       ('shopsy',   'default', 'shopsy_kurta', '2026-10-27', NULL),
       ('flipkart', 'default', 'shopsy_sari',  '2026-07-01', NULL),
       ('flipkart', 'default', 'kurta',        '2026-07-01', NULL),
-      ('flipkart', 'other',   'shopsy_kurta', '2026-07-01', NULL)`);
+      ('flipkart', 'other',   'shopsy_kurta', '2026-07-01', NULL),
+      ('flipkart', 'default', 'shopsy_ethnic_set', NULL,    NULL),
+      ('shopsy',   'default', 'shopsy_ethnic_set', '2026-10-27', NULL)`);
     await client.query(`INSERT INTO rc_fixed_fee(marketplace, seller_account, category, start_date, end_date) VALUES
       ('flipkart', 'default', 'shopsy_fabric', '2026-06-17', NULL),
-      ('shopsy',   'default', 'shopsy_fabric', '2026-10-27', NULL)`);
+      ('shopsy',   'default', 'shopsy_fabric', '2026-10-27', NULL),
+      ('flipkart', 'default', 'shopsy_sari',   '2026-06-17', NULL),
+      ('shopsy',   'default', 'shopsy_sari',   NULL,         NULL)`);
   });
   afterAll(async () => {
     client?.release();
@@ -60,7 +65,7 @@ describe.skipIf(!url)('2026.12.rc-shopsy-legacy-1 migration (PostgreSQL)', () =>
     }
   });
 
-  it('closes each open legacy row the day before its Shopsy successor and leaves everything else as it was', async () => {
+  it('closes each open legacy row the day before its dated Shopsy successor and leaves everything else as it was', async () => {
     const apply = async (_pool, _version, migrate) => { await migrate(client); return true; };
     await runRateCardShopsyLegacyMigration(pool, apply);
 
@@ -70,11 +75,15 @@ describe.skipIf(!url)('2026.12.rc-shopsy-legacy-1 migration (PostgreSQL)', () =>
       { marketplace: 'shopsy', seller_account: 'default', category: 'shopsy_kurta', start_date: '2026-10-27', end_date: null },
       { marketplace: 'flipkart', seller_account: 'default', category: 'shopsy_sari', start_date: '2026-07-01', end_date: null },
       { marketplace: 'flipkart', seller_account: 'default', category: 'kurta', start_date: '2026-07-01', end_date: null },
-      { marketplace: 'flipkart', seller_account: 'other', category: 'shopsy_kurta', start_date: '2026-07-01', end_date: null }
+      { marketplace: 'flipkart', seller_account: 'other', category: 'shopsy_kurta', start_date: '2026-07-01', end_date: null },
+      { marketplace: 'flipkart', seller_account: 'default', category: 'shopsy_ethnic_set', start_date: null, end_date: '2026-10-26' },
+      { marketplace: 'shopsy', seller_account: 'default', category: 'shopsy_ethnic_set', start_date: '2026-10-27', end_date: null }
     ]);
     expect(await rows('rc_fixed_fee')).toEqual([
       { marketplace: 'flipkart', seller_account: 'default', category: 'shopsy_fabric', start_date: '2026-06-17', end_date: '2026-10-26' },
-      { marketplace: 'shopsy', seller_account: 'default', category: 'shopsy_fabric', start_date: '2026-10-27', end_date: null }
+      { marketplace: 'shopsy', seller_account: 'default', category: 'shopsy_fabric', start_date: '2026-10-27', end_date: null },
+      { marketplace: 'flipkart', seller_account: 'default', category: 'shopsy_sari', start_date: '2026-06-17', end_date: null },
+      { marketplace: 'shopsy', seller_account: 'default', category: 'shopsy_sari', start_date: null, end_date: null }
     ]);
   });
 
