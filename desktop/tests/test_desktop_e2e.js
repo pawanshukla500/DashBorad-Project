@@ -69,7 +69,7 @@ async function runE2ETests() {
     capture.observe({url:'https://seller.flipkart.com/napi/rate-card/get-complete-category-tree',status:200,body:{result:[{verticalName:'kurta'}]}});
     let navigatedUrls = [];
     let currentUrl = 'about:blank';
-    let currentQuery, pendingFsn;
+    let currentQuery, pendingFsn, inputValue = '';
     const fakePage = {
       setCookie: async () => {},
       rateCardCapture: capture,
@@ -90,11 +90,14 @@ async function runE2ETests() {
       },
       reload: async () => fakePage.goto('https://seller.flipkart.com/index.html#dashboard/payments/rate-card?query='+encodeURIComponent(JSON.stringify(currentQuery))),
       waitForSelector: async () => {},
-      type: async (_selector, fsn) => { pendingFsn=fsn; },
+      type: async (_selector, fsn) => { pendingFsn=fsn; inputValue=fsn; },
       cookies: async () => [],
       evaluate: async (fn) => {
         if (fn.name === 'isFlipkartAuthenticated') return true;
-        if (fn.toString().includes('KeyboardEvent')) { currentQuery.fsn=pendingFsn; return true; }
+        if (fn.toString().includes('HTMLInputElement')) { inputValue=''; return undefined; }
+        if (fn.toString().includes('?.value')) return inputValue;
+        if (fn.toString() === '() => location.hash') return currentQuery ? '#dashboard/payments/rate-card?query='+encodeURIComponent(JSON.stringify(currentQuery)) : '#dashboard/payments/rate-card';
+        if (fn.toString().includes('KeyboardEvent')) { currentQuery.fsn=inputValue; return true; }
         if (fn.toString().includes('q.fsn === expected')) return Boolean(currentQuery.fsn);
         if (currentUrl.includes('#dashboard/')) return true; // the root request restored the existing session
         return [];

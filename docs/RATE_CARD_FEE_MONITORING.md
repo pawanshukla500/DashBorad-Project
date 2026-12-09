@@ -147,9 +147,10 @@ The Windows/Linux app runs the extraction every day without anyone opening it:
   finishes, visible or not, so no Chrome window is left behind. Popups stay open only while a
   Seller Hub sign-in waits for them; the verified dashboard tab is the one kept. A manual sign-in
   keeps its verified browser open for the worker, and the next run closes it.
-- **FSN search**: after each FSN is typed and submitted, the scrape waits up to 10 s for Seller Hub to show that
-  search in its route (`desktop/fsnSearchWait.js`). A route that never names the FSN, channel and fulfilment fails
-  the run with nothing staged, and the error names the route it saw. The scheduler then retries the run.
+- **FSN search**: the scrape types each FSN, checks that the search field still holds it before pressing Enter, and
+  waits up to 10 s for Seller Hub's route to name the search (`desktop/fsnSearchWait.js`). A search that is not
+  accepted is submitted again, up to three attempts. A search still not accepted fails the run with nothing staged,
+  and the error names the route Seller Hub showed. The scheduler then retries the run.
 - **Leftover browser after a crash**: a run takes the profile lock first. A Chromium left on the profile by a dead
   desktop process is stopped only when its command line proves it runs on this profile and the recorded owner is
   gone (or is this process with no active lease). A live owner, or a process that is not Chromium for this profile,

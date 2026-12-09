@@ -1,17 +1,33 @@
-// Seller Hub writes the searched FSN into its route only after the search widget handles Enter, and that can
-// lag a slow page. Poll for the route for a bounded time instead of checking once, then let the caller fail.
+// Seller Hub's search widget needs the FSN in its input and then Enter before it writes the search into its route.
+// Either step can miss: the typed text is reset while the page settles (the failure of 9 Dec 15:25 UTC had an empty
+// input and a route without ?query=), and the route can lag. Each step is checked, and the search is submitted again
+// a bounded number of times before the run is refused.
+
+/** True when the route names this FSN, channel and fulfilment; the route is `#…?query=<json>`. */
+export function routeNamesSearch(hash, { fsn, marketplace, fulfilment }) {
+  try {
+    const query = JSON.parse(decodeURIComponent(String(hash).split('?query=')[1] || ''));
+    return query.fsn === fsn && query.marketplace === marketplace && query.fulfillment === fulfilment;
+  } catch {
+    return false;
+  }
+}
+
 const defaultPause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-export async function waitForFsnSearchAccepted(page, { fsn, marketplace, fulfilment }, { attempts = 20, intervalMs = 500, pause = defaultPause } = {}) {
-  for (let attempt = 0; attempt < attempts; attempt++) {
-    const accepted = await page.evaluate((expected, channel, mode) => {
-      try {
-        const q = JSON.parse(decodeURIComponent(location.hash.split('?query=')[1] || ''));
-        return q.fsn === expected && q.marketplace === channel && q.fulfillment === mode;
-      } catch { return false; }
-    }, fsn, marketplace, fulfilment);
-    if (accepted === true) return true;
-    await pause(intervalMs);
+export async function submitFsnSearch(driver, search, { attempts = 3, polls = 20, pollIntervalMs = 500, settleMs = 300, pause = defaultPause } = {}) {
+  let route = '';
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    await driver.clearInput();
+    await driver.typeFsn();
+    await pause(settleMs);
+    if (await driver.readInput() !== search.fsn) continue;
+    await driver.pressEnter();
+    for (let poll = 0; poll < polls; poll++) {
+      route = await driver.readRoute();
+      if (routeNamesSearch(route, search)) return { accepted: true, attempts: attempt, route };
+      await pause(pollIntervalMs);
+    }
   }
-  return false;
+  return { accepted: false, attempts, route };
 }
