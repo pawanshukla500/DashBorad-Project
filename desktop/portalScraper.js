@@ -11,6 +11,7 @@ import { readSellerHubProfileState, writeSellerHubProfileState } from './portalP
 import { acquireBrowserProfileOwnership, registerBrowserProfileProcess } from './browserProfileOwnership.js';
 import { closeOwnedBrowserProcess, isBrowserProcessExited, watchBrowserProcessExit } from './browserProcessLifecycle.js';
 import { guardSingleTab } from './browserTabGuard.js';
+import { waitForFsnSearchAccepted } from './fsnSearchWait.js';
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const SESSION_AUTH_CHECK_ATTEMPTS = 15;
@@ -302,17 +303,11 @@ export async function scrapeFlipkartRateCards(config = {}, {
           return true;
         }, searchSelector);
         if (submitted !== true) throw new Error('Seller Hub FSN search input disappeared. Nothing was staged.');
-        let matched = false;
-        for (let attempt = 0; attempt < 15; attempt++) {
-          matched = await page.evaluate((expected, channel, fulfillment) => {
-            try {
-              const q = JSON.parse(decodeURIComponent(location.hash.split('?query=')[1] || ''));
-              return q.fsn === expected && q.marketplace === channel && q.fulfillment === fulfillment;
-            } catch { return false; }
-          }, fsn, queryMarketplace, fulfilment);
-          if (matched === true) break;
+        const accepted = await waitForFsnSearchAccepted(page, { fsn, marketplace: queryMarketplace, fulfilment }, { pause: delay });
+        if (accepted !== true) {
+          const route = await page.evaluate(() => location.hash.slice(0, 160)).catch(() => '');
+          throw new Error('Seller Hub did not accept FSN search ' + fsn + (route ? ' (route ' + route + ')' : '') + '. Nothing was staged.');
         }
-        if (matched !== true) throw new Error('Seller Hub did not accept FSN search ' + fsn + '. Nothing was staged.');
         Object.assign(context, { stage: 'rate_responses' });
         const readSnapshot = () => capture.snapshot({ fsn, marketplace: queryMarketplace, fulfilment: mode, date });
         let snapshot;
