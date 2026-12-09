@@ -6,7 +6,7 @@
  *  - A failed or incomplete run is logged and alerted, never treated as a fee change.
  *  - Every run is compared with BOTH the last validated run (not "yesterday") and
  *    the active database rate card.
- *  - No change = no new version. A repeat of the same fees on the same day is one row.
+ *  - No change = no new version. A repeat of the same fees on the same day under the same decision rule is one row.
  *  - Only a verified change (complete extraction, marketplace-documented effective
  *    date, no anomaly) is applied automatically; anything uncertain waits for an
  *    administrator, who also supplies the effective date when it is unknown.
@@ -24,6 +24,8 @@ import {
 } from './rateCardDailyValidation.js';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** Version of the automatic decision rule: bump it when what is applied, held or alerted changes, so a run held under an older rule is decided again. */
+const DECISION_RULE_VERSION = 2;
 const TABLE_TYPE = { rc_commission: 'commission', rc_fixed_fee: 'fixed_fee', rc_collection_fee: 'collection_fee', rc_reverse_shipping: 'reverse_shipping', rc_pick_pack: 'pick_pack' };
 const pipelineError = (status, code, message) => Object.assign(new Error(message), { status, code });
 const validDate = value => {
@@ -91,8 +93,8 @@ export async function processRateCardExtraction(pool, input = {}) {
   const effectiveDate = input.effectiveDate || extractionDate;
   // A documented date is used as is. Without one the run date is the observed effective date, recorded as such.
   const effectiveDateSource = input.effectiveDate ? (input.effectiveDateSource || 'documented') : 'observed';
-  // The same fees read as a category-limited run mean something different, so scope is part of the identity.
-  const contentHash = cards.length ? extractionContentHash(cards, input.scopedRun ? 'scoped' : '') : undefined;
+  // The same fees read as a category-limited run mean something different, and a run is decided by one rule version: both identify it.
+  const contentHash = cards.length ? extractionContentHash(cards, `${input.scopedRun ? 'scoped' : 'full'}|rule-${DECISION_RULE_VERSION}`) : undefined;
   const scope = { marketplace, sellerAccount, extractionDate, effectiveDate, effectiveDateSource, contentHash };
 
   const finishWithoutChange = async ({ status, error, log, outcome, validation, validationStatus = 'incomplete_extraction' }) => {
