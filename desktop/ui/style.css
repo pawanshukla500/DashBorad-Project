@@ -803,3 +803,18 @@ input:focus-visible {
   cursor: not-allowed;
   filter: grayscale(0.25);
 }
+
+/* Review table highlights: a row takes the colour of its diff change type (see reviewHelpers.rowClass). */
+tr.row-anomaly { background: rgba(245, 158, 11, 0.08); }
+tr.hl-added { background: rgba(16, 185, 129, 0.10); box-shadow: inset 3px 0 0 #10b981; }
+tr.hl-changed { background: rgba(59, 130, 246, 0.08); box-shadow: inset 3px 0 0 #3b82f6; }
+tr.hl-removed { background: rgba(239, 68, 68, 0.08); box-shadow: inset 3px 0 0 #ef4444; }
+:root[data-theme="dark"] tr.hl-added { background: rgba(16, 185, 129, 0.18); }
+:root[data-theme="dark"] tr.hl-changed { background: rgba(59, 130, 246, 0.16); }
+:root[data-theme="dark"] tr.hl-removed { background: rgba(239, 68, 68, 0.16); }
+.hl-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--text-muted); margin: 6px 0; }
+.hl-legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+.hl-legend .hl-key-added::before { background: #10b981; }
+.hl-legend .hl-key-changed::before { background: #3b82f6; }
+.hl-legend .hl-key-removed::before { background: #ef4444; }
+.hl-legend .hl-key-anomaly::before { background: #f59e0b; }
