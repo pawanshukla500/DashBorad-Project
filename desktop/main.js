@@ -35,7 +35,8 @@ import { portalPartition, isFlipkartAuthenticated, FLIPKART_MANUAL_LOGIN_URL } f
 import { waitForFlipkartAuthenticatedPage } from './portalLoginWaiter.js';
 import { createEmbeddedPage, createEmbeddedRuntime, DEFAULT_EDGE_USER_AGENT } from './embeddedBrowser.js';
 import { createManualLoginWindowManager, normalizeElectronSessionCookies } from './manualLoginWindow.js';
-import { createExternalBrowserSession } from './externalBrowserSession.js';
+import { createExternalBrowserSession, releaseOnClose } from './externalBrowserSession.js';
+import { closeOtherPages } from './browserTabGuard.js';
 import { withBrowserProfileOwnership } from './browserProfileOwnership.js';
 import { blockingUncoveredCategoriesForMarketplace, describeCoverageBlockers, hasKnownMarketplaceFsnCoverage, missingFsnCategoriesForMarketplace, uncoveredCategoriesForMarketplace, resolveFsnBackedScrapeVerticals, resolveScrapeVerticals } from './fsnPlan.js';
 import { persistDesktopUserDataDirChoice, resolveFlipkartBrowserProfileDir } from './userDataPaths.js';
@@ -58,7 +59,7 @@ import {
   fetchSavedFlipkartLoginViaApi, revealMarketplacePasswordViaApi
 } from './workerClient.js';
 import { createLoginHelper, nextLoginHelperStep } from './loginHelperWindow.js';
-import { isScheduleDue, isValidScheduleTime, localDateKey, nextScheduledTime, recordScheduleAttempt, SCHEDULE_RETRY_MS } from './scheduleDue.js';
+import { isScheduleDue, isValidScheduleTime, localDateKey, migrateScheduleTime, nextScheduledTime, recordScheduleAttempt, SCHEDULE_RETRY_MS } from './scheduleDue.js';
 import {
   getStagingDb,
   saveStagedJob,
@@ -414,14 +415,18 @@ function loadConfig() {
       const effectiveDatabaseUrl = ('databaseUrl' in parsed && parsed.databaseUrl)
         ? parsed.databaseUrl
         : sanitizeSavedDbUrl(DEFAULT_CONFIG.databaseUrl);
+      const scheduled = migrateScheduleTime(parsed);
       const config = {
         ...DEFAULT_CONFIG,
-        ...parsed,
+        ...scheduled,
         databaseUrl: effectiveDatabaseUrl,
-        accounts: { ...DEFAULT_CONFIG.accounts, ...(parsed.accounts || {}) }
+        accounts: { ...DEFAULT_CONFIG.accounts, ...(scheduled.accounts || {}) }
       };
       if (hasLegacySellerPassword && !saveConfig(config).success) {
         desktopLogger.warn('config.legacy_seller_password_scrub_failed', 'Could not remove the unused Seller Hub password from the local configuration file.');
+      }
+      if (scheduled !== parsed && !saveConfig(config).success) {
+        desktopLogger.warn('config.schedule_migration_failed', 'The daily schedule moved to 12:00 but could not be saved; it will be migrated again at the next start.');
       }
       return config;
     }
@@ -1384,6 +1389,8 @@ async function executeInteractiveLogin(marketplace = 'flipkart_shopsy') {
     args: ['--start-maximized', '--no-sandbox', '--disable-setuid-sandbox', '--restore-last-session']
   }, { profileKey: profileDir, keepOpen: true });
   const { browser, page } = browserLease;
+  // Session restore reopens the previous tabs; sign-in uses only this one.
+  await closeOtherPages(browser, page).catch(() => {});
 
   try {
     const reportNavigation = async frame => {
@@ -1511,6 +1518,8 @@ async function executeInteractiveLogin(marketplace = 'flipkart_shopsy') {
     }, { timeout: 30 * 60 * 1000, polling: 1000 }, mpConfig.id);
 
     const cookies = await authenticatedPage.cookies();
+    // Sign-in popups are no longer needed: keep only the verified dashboard tab.
+    await closeOtherPages(browser, authenticatedPage).catch(() => {});
     if (mpConfig.id === 'flipkart_shopsy' || mpConfig.marketplace === 'flipkart') {
       writeSellerHubProfileState(profileDir, 'authenticated');
     }
@@ -1742,7 +1751,9 @@ async function executeScrapeProcess(config, onProgress) {
               profileKey: profileDir,
               keepOpen: options.headless === false
             });
-            return browserLease.browser;
+            // A scrape ends its browser when it finishes, visible or not. The
+            // retained browser exists so a mid-run sign-in can use it.
+            return releaseOnClose(browserLease.browser, () => externalBrowserSession.close({ profileKey: profileDir, reason: 'scrape-finished' }));
           };
         }
       });

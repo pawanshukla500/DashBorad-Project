@@ -2,6 +2,7 @@
 // calendar of this PC: the operator sets the hour in their own time zone.
 export const SCHEDULE_RETRY_MS = 30 * 60 * 1000;
 export const SCHEDULE_MAX_ATTEMPTS = 3;
+export const SCHEDULE_TIME_MIGRATION = 1;
 
 const pad = value => String(value).padStart(2, '0');
 
@@ -11,6 +12,16 @@ export function localDateKey(date = new Date()) {
 
 export function isValidScheduleTime(hour, minute) {
   return Number.isInteger(hour) && hour >= 0 && hour <= 23 && Number.isInteger(minute) && minute >= 0 && minute <= 59;
+}
+
+/**
+ * Saved configs from before the noon default still hold the old 06:00 time.
+ * Move that one time to 12:00, once; any hour the operator chose is kept.
+ */
+export function migrateScheduleTime(config) {
+  if (!config || config.scheduleTimeMigration >= SCHEDULE_TIME_MIGRATION) return config;
+  const legacy = config.scheduledHour === 6 && config.scheduledMinute === 0;
+  return { ...config, ...(legacy ? { scheduledHour: 12 } : {}), scheduleTimeMigration: SCHEDULE_TIME_MIGRATION };
 }
 
 function scheduledAt(config, day) {

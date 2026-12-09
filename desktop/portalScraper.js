@@ -10,6 +10,7 @@ import { getCookieVaultGeneration, getResolvedUserDataDir, loadEncryptedCookies,
 import { readSellerHubProfileState, writeSellerHubProfileState } from './portalProfileState.js';
 import { acquireBrowserProfileOwnership, registerBrowserProfileProcess } from './browserProfileOwnership.js';
 import { closeOwnedBrowserProcess, isBrowserProcessExited, watchBrowserProcessExit } from './browserProcessLifecycle.js';
+import { guardSingleTab } from './browserTabGuard.js';
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const SESSION_AUTH_CHECK_ATTEMPTS = 15;
@@ -62,6 +63,7 @@ export async function scrapeFlipkartRateCards(config = {}, {
   let browser;
   let currentPage;
   let captureHandle;
+  let tabGuard = null;
   let browserRecoveryLease;
   let page;
   let safeGoto;
@@ -145,6 +147,10 @@ export async function scrapeFlipkartRateCards(config = {}, {
         !(typeof preferredPage.isClosed === 'function' && preferredPage.isClosed());
       const rawPage = preferredIsOpen ? preferredPage : (pages[0] || await browser.newPage());
       attachPage(rawPage);
+      // One tab only: restored sessions and popups are closed, not left open.
+      tabGuard?.dispose();
+      tabGuard = guardSingleTab(browser, { keep: () => currentPage });
+      await tabGuard.sweep().catch(() => {});
       if (visible) await focusBrowserPage(rawPage, {
         delay,
         onViewport: viewport => onProgress(
@@ -216,6 +222,8 @@ export async function scrapeFlipkartRateCards(config = {}, {
         }
         captureHandle?.detach();
         captureHandle = null;
+        tabGuard?.dispose();
+        tabGuard = null;
         if (browserRecoveryLease) await browserRecoveryLease.close();
         else if (runtime?.managesProfileOwnership === true) await browser.close();
         else {
@@ -230,12 +238,16 @@ export async function scrapeFlipkartRateCards(config = {}, {
         await onProgress('Seller Hub session expired. Reopened the same persistent Chrome profile visibly for manual sign-in.');
         await safeGoto(FLIPKART_MANUAL_LOGIN_URL, { waitUntil: 'load', timeout: 35000 });
       }
+      tabGuard?.allowNewTabs(true);
       const resumed = await onSessionExpiry(page, { visible: visibleForLogin, cookieVaultGeneration });
       if (!resumed) throw new Error('Manual Seller Hub login is incomplete. Nothing was staged.');
       const resumedPage = resumed && typeof resumed === 'object'
         ? (typeof resumed.goto === 'function' ? resumed : resumed.page)
         : null;
       if (resumedPage && resumedPage !== currentPage) attachPage(resumedPage);
+      // Sign-in may have opened tabs; the verified dashboard is the only one kept.
+      tabGuard?.allowNewTabs(false);
+      await tabGuard?.sweep().catch(() => {});
       const refreshedCookies = readCookieSnapshot(cookiesPath) || readCookieSnapshot(fallbackCookiesPath);
       if (refreshedCookies?.length) await page.setCookie(...refreshedCookies);
       await safeGoto(FLIPKART_DASHBOARD_URL, { waitUntil: 'load', timeout: 35000 });
@@ -342,6 +354,8 @@ export async function scrapeFlipkartRateCards(config = {}, {
     return { success: false, error: error.message, errorCode: diagnostic?.code || 'EXTRACTION_REJECTED', diagnostic };
   } finally {
     captureHandle?.detach();
+    tabGuard?.dispose();
+    tabGuard = null;
     if (browser) {
       if (browserRecoveryLease) await browserRecoveryLease.close();
       else if (runtime?.managesProfileOwnership === true) await browser.close();

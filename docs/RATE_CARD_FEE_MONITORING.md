@@ -110,8 +110,10 @@ Configuration: `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RATE_CARD_NOTIFICATION_TO
 
 The Windows/Linux app runs the extraction every day without anyone opening it:
 
-- **Schedule**: Settings → *Run the daily extraction automatically* plus a 24 h time
-  (`scheduleEnabled`, `scheduledHour`, `scheduledMinute` in `worker-config.json`). The due
+- **Schedule**: Settings → *Run the daily extraction automatically* plus a 24 h time, 12:00 (noon)
+  by default (`scheduleEnabled`, `scheduledHour`, `scheduledMinute` in `worker-config.json`). A
+  saved 06:00 from before the noon default moves to 12:00 once (`scheduleTimeMigration`,
+  `migrateScheduleTime`); any other hour the operator chose is kept. The due
   check (`desktop/scheduleDue.js`) runs once a minute and after the PC wakes or is unlocked
   (`powerMonitor`): a run is due when the local time is at or after the scheduled time and no
   successful run is recorded for today's **local** date. A failed run retries every 30 minutes,
@@ -136,6 +138,12 @@ The Windows/Linux app runs the extraction every day without anyone opening it:
   (`desktop/chromeFinder.js`). A PC without one, such as a Linux worker, uses the newest Chrome for
   Testing in the puppeteer cache (`PUPPETEER_CACHE_DIR`, else `~/.cache/puppeteer/chrome`);
   `PUPPETEER_EXECUTABLE_PATH` / `CHROME_BIN` still override both.
+- **One tab, closed afterwards**: a scrape drives only the Seller Hub tab it starts with. Tabs
+  restored from the last session (`--restore-last-session` keeps the Seller Hub login) and popups
+  are closed as they appear (`desktop/browserTabGuard.js`). A scrape closes its browser when it
+  finishes, visible or not, so no Chrome window is left behind. Popups stay open only while a
+  Seller Hub sign-in waits for them; the verified dashboard tab is the one kept. A manual sign-in
+  keeps its verified browser open for the worker, and the next run closes it.
 - **Publishing stays a decision**: the schedule extracts, compares and alerts. Publishing a fee
   change still needs the effective date the marketplace documented (see *Effective date*).
 
