@@ -11,6 +11,22 @@
     },
 
     /**
+     * CSS class for a review row: amber for a flagged anomaly, otherwise the diff's change type
+     * (green new rate, blue changed rate, red removed rate). Unchanged rows get no class.
+     *
+     * @param {object} row - Review row, with the diff's changeType when it has one.
+     * @returns {string} Class name, or an empty string.
+     */
+    rowClass(row) {
+      if (!row || typeof row !== 'object') return '';
+      if (row.anomaly) return 'row-anomaly';
+      if (row.changeType === 'ADDED') return 'hl-added';
+      if (row.changeType === 'MODIFIED') return 'hl-changed';
+      if (row.changeType === 'REMOVED') return 'hl-removed';
+      return '';
+    },
+
+    /**
      * Evaluates whether a detected rate card change should be rendered as an explicit detail row
      * in the review table.
      *

@@ -1293,7 +1293,8 @@ function renderDiffTable() {
           recommendation: change?.recommendation || '',
           anomaly: Boolean(change?.anomaly),
           anomalySeverity: change?.anomalySeverity,
-          isChanged
+          isChanged,
+          changeType: change?.changeType
         });
       }
     }
@@ -1335,7 +1336,8 @@ function renderDiffTable() {
           recommendation: change?.recommendation || '',
           anomaly: Boolean(change?.anomaly),
           anomalySeverity: change?.anomalySeverity,
-          isChanged
+          isChanged,
+          changeType: change?.changeType
         });
       }
     }
@@ -1377,7 +1379,8 @@ function renderDiffTable() {
           recommendation: change?.recommendation || '',
           anomaly: Boolean(change?.anomaly),
           anomalySeverity: change?.anomalySeverity,
-          isChanged
+          isChanged,
+          changeType: change?.changeType
         });
       }
     }
@@ -1419,7 +1422,8 @@ function renderDiffTable() {
           recommendation: change?.recommendation || '',
           anomaly: Boolean(change?.anomaly),
           anomalySeverity: change?.anomalySeverity,
-          isChanged
+          isChanged,
+          changeType: change?.changeType
         });
       }
     }
@@ -1466,7 +1470,8 @@ function renderDiffTable() {
           recommendation: change?.recommendation || '',
           anomaly: Boolean(change?.anomaly),
           anomalySeverity: change?.anomalySeverity,
-          isChanged
+          isChanged,
+          changeType: change?.changeType
         });
       }
     }
@@ -1517,7 +1522,8 @@ function renderDiffTable() {
       recommendation: change.recommendation || '',
       anomaly: Boolean(change.anomaly),
       anomalySeverity: change.anomalySeverity,
-      isChanged: true
+      isChanged: true,
+      changeType: change.changeType
     });
   }
 
@@ -1542,7 +1548,8 @@ function renderDiffTable() {
       recommendation: anom.recommendation || 'Significant rate anomaly',
       anomaly: true,
       anomalySeverity: anom.anomalySeverity || 'high',
-      isChanged: true
+      isChanged: true,
+      changeType: anom.changeType
     });
   }
 
@@ -1626,7 +1633,7 @@ function renderDiffTable() {
       statusHtml = '<span class="status-badge badge-modified" style="font-size: 11px; padding: 2px 6px; border-radius: 4px;">' + escapeHtml(r.status) + '</span>';
     }
 
-    return '<tr class="' + (r.anomaly ? 'row-anomaly' : '') + '" style="' + (r.anomaly ? 'background: rgba(245, 158, 11, 0.08);' : '') + '">' +
+    return '<tr class="' + (window.rateCardReviewHelpers?.rowClass(r) || '') + '">' +
       '<td><span class="badge ' + (r.type === 'Commission' ? 'badge-portal' : 'badge-account') + '">' + escapeHtml(r.type) + '</span></td>' +
       '<td><strong>' + escapeHtml(r.marketplace) + '</strong></td>' +
       '<td>' + escapeHtml(r.category) + '</td>' +

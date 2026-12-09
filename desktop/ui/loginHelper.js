@@ -50,7 +50,7 @@ async function load() {
 }
 
 toggle.addEventListener('click', async () => {
-  if (passwordInput.type === 'text') { hidePassword(); return; }
+  if (passwordInput.type === 'text') { hidePassword(); say('Password hidden.'); return; }
   const result = await api.revealPassword().catch(error => ({ success: false, error: error.message }));
   if (!result?.success) { handleFailure(result, 'The saved password could not be loaded.'); return; }
   passwordInput.value = result.password;

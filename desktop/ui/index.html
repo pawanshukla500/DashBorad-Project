@@ -435,7 +435,13 @@
           </div>
 
           <div class="card table-card" style="overflow-x: auto;">
-            <table class="data-table" id="table-diff">
+            <div class="hl-legend" id="diff-highlight-legend" aria-label="Row highlight legend">
+                <span class="hl-key-added">New rate</span>
+                <span class="hl-key-changed">Changed rate</span>
+                <span class="hl-key-removed">Removed rate</span>
+                <span class="hl-key-anomaly">Anomaly</span>
+              </div>
+              <table class="data-table" id="table-diff">
               <thead>
                 <tr>
                   <th>Fee Type</th>

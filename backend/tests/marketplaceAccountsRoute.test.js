@@ -319,10 +319,16 @@ describe('DELETE /api/marketplace-accounts/:id', () => {
   });
 
   it('answers 400 for an id that is not a positive whole number', async () => {
-    for (const id of ['abc', '0', '1;drop', '-1', '99999999999']) {
+    for (const id of ['abc', '0', '1;drop', '-1', '99999999999999999999']) {
       expect((await send('DELETE', `/${encodeURIComponent(id)}`)).status).toBe(400);
     }
     expect(queries).toEqual([]);
+  });
+
+  it('accepts production-size BIGINT account ids (19 digits)', async () => {
+    const res = await send('DELETE', '/1201998811011645441');
+    expect(res.status).toBe(404);
+    expect(queries.at(-1)).toMatch(/SELECT id, marketplace, account_id FROM marketplace_accounts WHERE id = \$1/);
   });
 
   it('refuses to deactivate a default account or Myntra VB / EJ', async () => {

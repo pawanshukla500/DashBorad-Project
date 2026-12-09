@@ -485,11 +485,21 @@ export async function fetchSavedFlipkartLoginViaApi(session, marketplace = 'flip
   return { id: account.id, label: account.display_name || `Flipkart (${account.account_id})`, loginId: String(account.login_id || ''), hasPassword: account.has_password === true };
 }
 
+/**
+ * Marketplace account ids are BIGINT (19 digits in production), above JavaScript's safe integer
+ * range, so they stay strings. Same rule as the server: a positive whole number up to the BIGINT maximum.
+ */
+const BIGINT_MAX = 9223372036854775807n;
+export function isMarketplaceAccountId(value) {
+  const text = String(value ?? '');
+  return /^[1-9]\d{0,18}$/.test(text) && BigInt(text) <= BIGINT_MAX;
+}
+
 /** The server allows operators and admins only and audits every reveal (REVEAL_CREDENTIAL). */
 export async function revealMarketplacePasswordViaApi(session, accountId) {
-  if (!Number.isSafeInteger(Number(accountId)) || Number(accountId) <= 0) throw new Error('Invalid marketplace account.');
+  if (!isMarketplaceAccountId(accountId)) throw new Error('Invalid marketplace account.');
   const baseUrl = await getActiveBackendUrl();
-  const res = await safeFetch(`${baseUrl}/api/marketplace-accounts/${Number(accountId)}/reveal`, { timeoutMs: 10000, headers: getHeaders(session?.idToken, baseUrl) });
+  const res = await safeFetch(`${baseUrl}/api/marketplace-accounts/${String(accountId)}/reveal`, { timeoutMs: 10000, headers: getHeaders(session?.idToken, baseUrl) });
   const body = await res.json().catch(() => ({}));
   if (res.status === 403) throw Object.assign(new Error('Only an operator or admin can see the saved password.'), { code: 'FORBIDDEN' });
   if (!res.ok) throw new Error(body.error || `The saved password could not be loaded (HTTP ${res.status}).`);

@@ -19,6 +19,7 @@ import { featureUnavailable, setFeatureReadiness } from '../services/featureRead
 import { rebuildAjioSorLedger } from '../services/sorMirror.js';
 import { reencryptMarketplaceCredentials } from '../utils/credentialCrypto.js';
 import { runRateCardDimensionalMigration } from './rateCardDimensionalMigration.js';
+import { runRateCardIdentityKeyMigration } from './rateCardIdentityKeyMigration.js';
 import { runRateCardMonitoringMigration } from './rateCardMonitoringMigration.js';
 import { runFeeSignalsMigration } from './feeSignalsMigration.js';
 
@@ -3769,6 +3770,10 @@ export async function ensureRateCardWorkerSchema(pool) {
   const mig3 = await runRateCardDimensionalMigration(pool, runVersionedMigration);
   if (mig3 === false) {
     console.error('[db] 2026.10.ratecard-worker-jobs-3 is pending; rate-card publishing stays unavailable until it applies on a later start.');
+  }
+  const migIdentityKeys = await runRateCardIdentityKeyMigration(pool, runVersionedMigration);
+  if (migIdentityKeys === false) {
+    console.error('[db] 2026.12.rc-identity-keys-1 is pending; rate-card publishing stays unavailable until it applies on a later start.');
   }
 
   const mig4 = await runVersionedMigration(pool, '2026.11.ratecard-extractions-1', async (tx) => {

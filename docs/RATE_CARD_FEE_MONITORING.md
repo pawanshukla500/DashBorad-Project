@@ -145,6 +145,11 @@ The Windows/Linux app runs the extraction every day without anyone opening it:
   finishes, visible or not, so no Chrome window is left behind. Popups stay open only while a
   Seller Hub sign-in waits for them; the verified dashboard tab is the one kept. A manual sign-in
   keeps its verified browser open for the worker, and the next run closes it.
+- **Publish versioning**: a changed rate closes its previous row the day before the effective date and the
+  replacement starts on it; a removed rate closes the same way; the prior published version is archived with
+  `effective_to` the day before. The review table highlights each row by change type: green for a new rate,
+  blue for a changed rate, red for a removed rate, amber for an anomaly (`desktop/ui/reviewHelpers.js`,
+  `rowClass`). The unique indexes match the planner identity (`backend/db/rateCardIdentityKeyMigration.js`).
 - **Publishing stays a decision**: the schedule extracts, compares and alerts. Publishing a fee
   change still needs the effective date the marketplace documented (see *Effective date*).
 

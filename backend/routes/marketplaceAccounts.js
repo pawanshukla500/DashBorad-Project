@@ -18,7 +18,9 @@ const CONTROL_CHARS = /\p{Cc}/u;
 // (Automated Marketplace Discovery).
 const MARKETPLACE_SLUG = /^[a-z0-9_]{1,32}$/;
 const MYNTRA_ACCOUNTS = new Set(['myntra_vb', 'myntra_ej']);
-const MAX_SERIAL_ID = 2147483647;
+// Account ids are BIGINT (19 digits in production); a 32-bit cap refused every real account.
+const BIGINT_MAX = 9223372036854775807n;
+const isAccountId = id => /^[1-9]\d{0,18}$/.test(id) && BigInt(id) <= BIGINT_MAX;
 
 // Every marketplace keeps its default account, and Myntra uploads need VB and EJ active.
 function isProtectedAccount({ marketplace, account_id }) {
@@ -143,6 +145,7 @@ router.get('/', requireRole('analyst', 'operator', 'admin'), async (req, res) =>
  * Reveals the decrypted password for an account (Operator or Admin only).
  */
 router.get('/:id/reveal', requireRole('operator', 'admin'), async (req, res) => {
+  if (!isAccountId(req.params.id)) return res.status(400).json({ error: 'Marketplace account id must be a positive whole number' });
   try {
     const pool = getPool();
     const { rows } = await pool.query(
@@ -422,7 +425,7 @@ router.put('/:id', requireRole('operator', 'admin'), async (req, res) => {
  */
 router.delete('/:id', requireAdmin, async (req, res) => {
   const { id } = req.params;
-  if (!/^[1-9]\d*$/.test(id) || Number(id) > MAX_SERIAL_ID) {
+  if (!isAccountId(id)) {
     return res.status(400).json({ error: 'Marketplace account id must be a positive whole number' });
   }
   try {
