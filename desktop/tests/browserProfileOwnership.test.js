@@ -347,3 +347,32 @@ test('a live process that is not Chromium for this profile blocks it and is neve
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a fresh lock left by a crashed owner is taken over at once, not after its heartbeat goes stale', async () => {
+  const { root, profileDir } = makeTempProfile();
+  try {
+    const target = getBrowserProfileLockTarget(profileDir);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.mkdirSync(`${target}.lock`);
+    fs.writeFileSync(`${target}.owner.json`, JSON.stringify({ pid: await spawnExitedProcess(), browserPids: [], started_at: Date.now() }), { mode: 0o600 });
+    const release = await acquireBrowserProfileOwnership(profileDir);
+    assert.equal(JSON.parse(fs.readFileSync(`${target}.owner.json`, 'utf8')).pid, process.pid);
+    await release();
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a fresh lock this process left behind with no active lease is reclaimed at once', async () => {
+  const { root, profileDir } = makeTempProfile();
+  try {
+    const target = getBrowserProfileLockTarget(profileDir);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.mkdirSync(`${target}.lock`);
+    fs.writeFileSync(`${target}.owner.json`, JSON.stringify({ pid: process.pid, browserPids: [], started_at: Date.now() }), { mode: 0o600 });
+    const release = await acquireBrowserProfileOwnership(profileDir);
+    await release();
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

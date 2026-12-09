@@ -77,9 +77,10 @@ async function clearStaleProfileOwnership(target, profileDir) {
     if (!processIdIsAlive(pid)) continue;
     if (!isChromiumForProfile(pid, profileDir) || !(await stopOrphanedChromium(pid))) throw createProfileInUseError();
   }
-  if (record.pid === process.pid) {
-    // Written by this process with no active lease: the lock it still holds is its own leftover.
-    await properLockfile.unlock(target, { realpath: false }).catch(() => {});
+  // The owner is gone (or is this process with no active lease) and its Chromium is stopped: the lock is a leftover.
+  // proper-lockfile would free it only after its heartbeat goes stale, refusing a run started right after a crash.
+  if (record.pid) {
+    try { fs.rmSync(`${target}.lock`, { recursive: true, force: true }); } catch {}
   }
 }
 

@@ -147,6 +147,12 @@ The Windows/Linux app runs the extraction every day without anyone opening it:
   finishes, visible or not, so no Chrome window is left behind. Popups stay open only while a
   Seller Hub sign-in waits for them; the verified dashboard tab is the one kept. A manual sign-in
   keeps its verified browser open for the worker, and the next run closes it.
+- **Leftover browser after a crash**: a run takes the profile lock first. A desktop process that died may have
+  left its Chromium on the profile. That Chromium is stopped only when its command line proves it runs on this
+  profile and the recorded owner is gone (or is this process with no active lease). The lock is then taken at
+  once, instead of waiting for its heartbeat to go stale, so a run started right after a crash is not refused.
+  A live owner, or a process that is not Chromium for this profile, still blocks the run with
+  `BROWSER_PROFILE_IN_USE` and is never stopped (`desktop/browserProfileOwnership.js`).
 - **Publish versioning**: a changed rate closes its previous row the day before the effective date and the
   replacement starts on it; a removed rate closes the same way; the prior published version is archived with
   `effective_to` the day before. The review table highlights each row by change type: green for a new rate,
