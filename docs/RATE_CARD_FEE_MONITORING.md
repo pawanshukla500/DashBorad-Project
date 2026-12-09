@@ -191,6 +191,33 @@ a brand- or category-limited manual run stays local; the extraction row's `sourc
   alert (total and top 3) and shown per change with a total in the approval panel. It never blocks a
   run (`{ available: false }` on failure); reverse shipping is an estimate from returns.
 
+## Effective-rate anomalies, new categories and the Shopsy key (2026-12)
+
+- **Judged on the effective fee, not the row.** Seller Hub can replace one band with several (on 9 Dec
+  Sangria's kurta commission went from 0/2/4/10/0 % in five bands to one 0 % band). A per-row check
+  misses that: the old bands are REMOVED and the new ones ADDED, so no row is MODIFIED. `services/rateCardEffectiveChanges.js`
+  groups the changed rows of one commission brand, one fixed-fee or pick & pack fulfilment, one
+  reverse-shipping or collection weight slab, evaluates them at every price point where the old and new
+  bands both apply, and flags the group when a fee moves past its threshold: commission 5 pp or 50 %,
+  fixed ₹20 or 50 %, pick & pack ₹10 or 50 %, reverse shipping ₹25 on any fee, collection 2 pp
+  (percent) or ₹15 (flat). The planner (`planRateCardChanges`) and the desktop review
+  (`groupedRateReviewChanges`, `rateCardService.js`) use the same rule. A group already reported by
+  the per-band checks is not reported twice. The desktop copy must stay byte-identical (drift test
+  in `rateCardEffectiveChanges.test.js`).
+- **Open-ended ceilings.** Seller Hub writes "no upper bound" as ₹999999 in some rows and ₹10000000 in
+  others. `canonicalPriceCeiling()` maps both to ₹10000000 on the incoming and the stored side, so the
+  switch does not create a version. Only exactly 999999 and values at or above 10000000 are changed;
+  a split at 4999999 stays a real split point.
+- **New categories.** A scraped category outside the configured list is accepted when the account
+  already sells it with valid FSNs (`fsnCategories` in `rateCardCoverage.js`). It must be complete like
+  any other category, and its first publish creates its rows, which the review shows as new (ADDED).
+  A category the account does not sell is still rejected (`RATE_CARD_COVERAGE_INCOMPLETE`).
+- **Shopsy key.** Shopsy rates are stored under marketplace `shopsy`. Rows written under `flipkart`
+  for `shopsy_*` categories before the switch (2026-10-27) were never closed, because each run closes
+  only its own marketplace. Migration `2026.12.rc-shopsy-legacy-1` closes each open one the day before its
+  category's first `shopsy` row (in production: 12 fixed and 6 reverse rows). It deletes nothing and
+  keeps the history. `POST /api/rate-card/compare` prices Shopsy from the `shopsy` rate card.
+
 ## New fee signals
 
 A fee the rate card does not model is recorded in `marketplace_fee_signals` (migration

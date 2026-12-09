@@ -1291,12 +1291,12 @@ router.post('/calculate', async (req, res) => {
 router.post('/compare', async (req, res) => {
   try {
     const { getRateCard, calculateFees, normalizeCategory } = await import('../services/rateCard.js');
-    const rc = await getRateCard();
+    const [rc, shopsyRc] = await Promise.all([getRateCard(), getRateCard('shopsy')]);
     const body = req.body;
     const cat = normalizeCategory(body.category || '');
     const shopsyCat = cat.startsWith('shopsy_') ? cat : `shopsy_${cat}`;
     const flipkart = calculateFees(rc, { ...body, category: cat });
-    const shopsy = calculateFees(rc, { ...body, category: shopsyCat });
+    const shopsy = calculateFees(shopsyRc, { ...body, category: shopsyCat });
     res.json({ flipkart, shopsy });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });

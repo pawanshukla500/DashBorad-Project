@@ -507,12 +507,14 @@ export function detectExtractionAnomalies(vsPrevious, vsDbChanges = [], options 
     const newRate = parseRateNumber(c.newRate);
     const difference = c.difference;
 
-    if (c.anomaly && !anomalies.some(a => a.item === c)) {
+    // A grouped change (rateCardEffectiveChanges.js) is reported once, not once per band.
+    if (c.anomaly && !anomalies.some(a => (c.anomalyGroup ? a.groupKey === c.anomalyGroup : a.item === c))) {
       anomalies.push({
         type: `${type || 'rate'}_anomaly`,
         severity: 'high',
         item: c,
-        reason: c.details || `Fee shifted beyond expected threshold in ${c.table || type}.`
+        groupKey: c.anomalyGroup,
+        reason: c.anomalyReason || c.details || `Fee shifted beyond expected threshold in ${c.table || type}.`
       });
     }
 

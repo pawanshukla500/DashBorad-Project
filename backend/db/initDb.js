@@ -20,6 +20,7 @@ import { rebuildAjioSorLedger } from '../services/sorMirror.js';
 import { reencryptMarketplaceCredentials } from '../utils/credentialCrypto.js';
 import { runRateCardDimensionalMigration } from './rateCardDimensionalMigration.js';
 import { runRateCardIdentityKeyMigration } from './rateCardIdentityKeyMigration.js';
+import { runRateCardShopsyLegacyMigration } from './rateCardShopsyLegacyMigration.js';
 import { runRateCardMonitoringMigration } from './rateCardMonitoringMigration.js';
 import { runFeeSignalsMigration } from './feeSignalsMigration.js';
 
@@ -3774,6 +3775,10 @@ export async function ensureRateCardWorkerSchema(pool) {
   const migIdentityKeys = await runRateCardIdentityKeyMigration(pool, runVersionedMigration);
   if (migIdentityKeys === false) {
     console.error('[db] 2026.12.rc-identity-keys-1 is pending; rate-card publishing stays unavailable until it applies on a later start.');
+  }
+  const migShopsyLegacy = await runRateCardShopsyLegacyMigration(pool, runVersionedMigration);
+  if (migShopsyLegacy === false) {
+    console.error('[db] 2026.12.rc-shopsy-legacy-1 is pending; Shopsy rows still keyed under flipkart stay open until it applies on a later start.');
   }
 
   const mig4 = await runVersionedMigration(pool, '2026.11.ratecard-extractions-1', async (tx) => {

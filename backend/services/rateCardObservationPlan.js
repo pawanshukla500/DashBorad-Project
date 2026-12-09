@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { normalizeMarketplaceCategory } from './rateCard.js';
+import { canonicalPriceCeiling, flagEffectiveChanges } from './rateCardEffectiveChanges.js';
 // Explicit rc_* contract. Identifiers below are constants, never request data.
 export const rateDiffFingerprint = (diffs, effectiveDate) => createHash('sha256').update(JSON.stringify({
   effectiveDate: effectiveDate || null,
@@ -62,6 +63,7 @@ function normalizeObservationIdentity(descriptor, row, observation = {}) {
 }
 
 export function normalizeObservationRow(descriptor, row, observation = {}) {
+  if (row && row.price_max !== undefined && row.price_max !== null) row = { ...row, price_max: canonicalPriceCeiling(row.price_max) };
   const normalized = normalizeObservationIdentity(descriptor, row, observation);
   row = normalized.row;
   const result = normalized.identity;
@@ -376,6 +378,7 @@ export async function planRateCardChanges(client, observations, { marketplace, s
       }
     }
   }
+  flagEffectiveChanges(diffs);
   return { hasChanges: diffs.length > 0, diffCount: diffs.length, effectiveDate, diffs, fingerprint: rateDiffFingerprint(diffs, effectiveDate),
     summary: { added: diffs.filter(d => d.changeType === 'ADDED').length,
       modified: diffs.filter(d => d.changeType === 'MODIFIED').length,

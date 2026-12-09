@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { groupedRateReviewChanges, pushGroupedRateChanges } from '../rateCardService.js';
+
+test('the desktop review flags a Sangria kurta commission that fell to 0% across five replaced bands', () => {
+  const active = [
+    { price_min: '0.00', price_max: '500.00', rate: '0.000000' }, { price_min: '501.00', price_max: '800.00', rate: '0.020000' },
+    { price_min: '801.00', price_max: '1000.00', rate: '0.040000' }, { price_min: '1001.00', price_max: '10000.00', rate: '0.100000' },
+    { price_min: '10001.00', price_max: '999999.00', rate: '0.000000' }
+  ];
+  const changes = groupedRateReviewChanges({ table: 'rc_commission', marketplace: 'flipkart', category: 'kurta', brand: 'Sangria', activeRows: active, cardRows: [{ price_min: 0, price_max: 10000000, rate: 0 }] });
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].type, 'commission');
+  assert.equal(changes[0].anomaly, true);
+  assert.match(changes[0].reason, /commission for Sangria changed by 10\.00 pp/);
+});
+
+test('the desktop review judges reverse shipping by fees when the band count changes', () => {
+  const active = [{ weight_slab: '0.5kg-1kg', price_min: '0.00', price_max: '999999.00', local_fee: '152.00', zonal_fee: '177.00', national_fee: '227.00' }];
+  const card = [
+    { weight_slab: '0.5kg-1kg', price_min: 0, price_max: 500, local_fee: 174, zonal_fee: 213, national_fee: 259 },
+    { weight_slab: '0.5kg-1kg', price_min: 501, price_max: 1000, local_fee: 202, zonal_fee: 241, national_fee: 287 },
+    { weight_slab: '0.5kg-1kg', price_min: 1001, price_max: 10000000, local_fee: 213, zonal_fee: 252, national_fee: 298 }
+  ];
+  const changes = groupedRateReviewChanges({ table: 'rc_reverse_shipping', marketplace: 'flipkart', category: 'apparel_set', activeRows: active, cardRows: card });
+  assert.equal(changes.length, 1);
+  assert.match(changes[0].reason, /reverse shipping 0\.5kg-1kg changed by ₹\d+ on zonal fee/);
+});
+
+test('the same ceiling written as 999999 or 10000000 at the same fee is not a change', () => {
+  const changes = groupedRateReviewChanges({ table: 'rc_commission', marketplace: 'flipkart', category: 'kurta', brand: 'Youthnic',
+    activeRows: [{ price_min: '0.00', price_max: '999999.00', rate: '0.000000' }], cardRows: [{ price_min: 0, price_max: 10000000, rate: 0 }] });
+  assert.deepEqual(changes, []);
+});
+
+test('a weight slab shared by several brand cards is reported once', () => {
+  const active = [{ weight_slab: '1kg-1.5kg', price_min: '0.00', price_max: '999999.00', local_fee: '230.00', zonal_fee: '269.00', national_fee: '326.00' }];
+  const card = [{ weight_slab: '1kg-1.5kg', price_min: 0, price_max: 10000000, local_fee: 300, zonal_fee: 340, national_fee: 400 }];
+  const group = groupedRateReviewChanges({ table: 'rc_reverse_shipping', marketplace: 'flipkart', category: 'kurta', activeRows: active, cardRows: card });
+  const seen = new Set();
+  const changes = [];
+  pushGroupedRateChanges(changes, seen, group);
+  pushGroupedRateChanges(changes, seen, group);
+  assert.equal(changes.length, 1);
+});
