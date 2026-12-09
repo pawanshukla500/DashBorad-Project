@@ -1,4 +1,5 @@
 import test from 'node:test';
+import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { getChromeExecutablePath } from '../chromeFinder.js';
@@ -7,7 +8,7 @@ import { getChromeExecutablePath } from '../chromeFinder.js';
 // Skipped locally where no Chrome is installed; CI has Chrome, so there a missing Chrome fails the file.
 const require = createRequire(import.meta.url);
 const puppeteer = require('puppeteer-core');
-const chromePath = (() => { try { return getChromeExecutablePath(); } catch { return null; } })();
+const chromePath = (() => { try { const found = getChromeExecutablePath(); return fs.existsSync(found) ? found : null; } catch { return null; } })();
 if (!chromePath && process.env.CI) throw new Error('Chrome is required for the pop-up UI tests on CI; install it or fix desktop/chromeFinder.js.');
 const SECRET = 'S3cret-pass-123';
 const ACCOUNT = { id: 7, label: 'Flipkart (VB Exports)', loginId: 'vb.exports@example.com', hasPassword: true };

@@ -7,7 +7,7 @@ import { getChromeExecutablePath } from '../chromeFinder.js';
 // The review table's highlight rows, as real Chrome computes them from the shipped style.css.
 const require = createRequire(import.meta.url);
 const puppeteer = require('puppeteer-core');
-const chromePath = (() => { try { return getChromeExecutablePath(); } catch { return null; } })();
+const chromePath = (() => { try { const found = getChromeExecutablePath(); return fs.existsSync(found) ? found : null; } catch { return null; } })();
 if (!chromePath && process.env.CI) throw new Error('Chrome is required for the review highlight style test on CI; install it or fix desktop/chromeFinder.js.');
 const skip = chromePath ? false : 'no Chrome executable found for the review highlight style test';
 const css = fs.readFileSync(new URL('../ui/style.css', import.meta.url), 'utf8');
