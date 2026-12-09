@@ -14,6 +14,12 @@
  * names, which the publish readiness gate checks. It deletes and rewrites no rows,
  * and production had no conflicting rows under the new keys when it was written.
  * Re-running it is safe: each index is dropped and recreated.
+ *
+ * shortcut: the commission key lowercases the brand but does not trim it or map
+ * 'General' / 'All Brands' to blank as the planner does. The publisher writes only
+ * planner-normalised brands and production had no raw ones (checked 2026-12-09), so
+ * no duplicate gets through; upgrade to the planner's full expression in a new
+ * version if raw brand text can reach rc_commission.
  */
 export const RATE_CARD_IDENTITY_KEY_SCHEMA_VERSION = '2026.12.rc-identity-keys-1';
 

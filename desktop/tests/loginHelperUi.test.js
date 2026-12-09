@@ -4,10 +4,11 @@ import { createRequire } from 'node:module';
 import { getChromeExecutablePath } from '../chromeFinder.js';
 
 // Drives the real saved-login pop-up page in Chrome, with the preload bridge mocked.
-// Skipped where no Chrome is installed (the CI Linux runner has none).
+// Skipped locally where no Chrome is installed; CI has Chrome, so there a missing Chrome fails the file.
 const require = createRequire(import.meta.url);
 const puppeteer = require('puppeteer-core');
 const chromePath = (() => { try { return getChromeExecutablePath(); } catch { return null; } })();
+if (!chromePath && process.env.CI) throw new Error('Chrome is required for the pop-up UI tests on CI; install it or fix desktop/chromeFinder.js.');
 const SECRET = 'S3cret-pass-123';
 const ACCOUNT = { id: 7, label: 'Flipkart (VB Exports)', loginId: 'vb.exports@example.com', hasPassword: true };
 
