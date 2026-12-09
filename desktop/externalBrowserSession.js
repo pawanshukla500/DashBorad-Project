@@ -247,3 +247,20 @@ export function createExternalBrowserSession({
     )
   };
 }
+
+/**
+ * A scrape's browser whose close() also runs `release`. The session keeps a
+ * visible browser for a sign-in that needs it mid-run; the scrape ends it when
+ * it finishes, visible or not.
+ */
+export function releaseOnClose(browser, release) {
+  return new Proxy(browser, {
+    get(target, property, receiver) {
+      if (property !== 'close') return Reflect.get(target, property, receiver);
+      return async (...args) => {
+        await target.close(...args);
+        await release();
+      };
+    }
+  });
+}

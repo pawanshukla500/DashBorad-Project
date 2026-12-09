@@ -3,7 +3,7 @@ process.env.TZ = 'Asia/Kolkata';
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isScheduleDue, localDateKey, nextScheduledTime, recordScheduleAttempt } from '../scheduleDue.js';
+import { isScheduleDue, localDateKey, migrateScheduleTime, nextScheduledTime, recordScheduleAttempt, SCHEDULE_TIME_MIGRATION } from '../scheduleDue.js';
 
 const at = (hour, minute = 0, day = 4) => new Date(2026, 11, day, hour, minute);
 const base = { scheduledHour: 6, scheduledMinute: 0 };
@@ -65,4 +65,20 @@ test('hour 0 means midnight, not the 06:00 default', () => {
   assert.equal(isScheduleDue(midnight, at(0, 5)), true);
   const ran = recordScheduleAttempt(midnight, at(0, 1), { success: true });
   assert.equal(nextScheduledTime(ran, at(0, 2)).getTime(), at(0, 0, 5).getTime());
+});
+
+test('a saved 06:00 schedule moves to the 12:00 default once; an hour the operator chose is kept', () => {
+  const legacy = { scheduledHour: 6, scheduledMinute: 0, scheduleEnabled: true };
+  const moved = migrateScheduleTime(legacy);
+  assert.equal(moved.scheduledHour, 12);
+  assert.equal(moved.scheduledMinute, 0);
+  assert.equal(moved.scheduleTimeMigration, SCHEDULE_TIME_MIGRATION);
+  assert.equal(migrateScheduleTime(moved), moved, 'a migrated config is returned unchanged, so nothing is saved again');
+  assert.equal(legacy.scheduledHour, 6, 'the input config is not mutated');
+  assert.equal(migrateScheduleTime({ scheduledHour: 9, scheduledMinute: 30 }).scheduledHour, 9);
+  assert.equal(migrateScheduleTime({ scheduledHour: 6 }).scheduledHour, 12, 'a saved hour without a minute uses the 00 default');
+  assert.equal(migrateScheduleTime({ scheduledHour: 6, scheduledMinute: 30 }).scheduledHour, 6, 'only 06:00 is the old default');
+  assert.equal(migrateScheduleTime({ scheduledHour: 6, scheduledMinute: 0, scheduleTimeMigration: 1 }).scheduledHour, 6,
+    'after the migration an operator may pick 06:00 again');
+  assert.equal(migrateScheduleTime(undefined), undefined);
 });
