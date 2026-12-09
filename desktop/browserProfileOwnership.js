@@ -16,17 +16,64 @@ function createProfileInUseError() {
   return error;
 }
 
-function ownerProcessIsAlive(target) {
+const activeProfileLeases = new Set();
+
+function readOwnerRecord(target) {
   try {
-    if (!fs.existsSync(`${target}.lock`)) return false;
     const metadata = JSON.parse(fs.readFileSync(`${target}.owner.json`, 'utf8'));
-    const processIds = [...new Set([
-      metadata?.pid,
-      ...(Array.isArray(metadata?.browserPids) ? metadata.browserPids : [])
-    ].filter(pid => Number.isSafeInteger(pid) && pid > 0))];
-    return processIds.some(processIdIsAlive);
+    return {
+      pid: Number.isSafeInteger(metadata?.pid) && metadata.pid > 0 ? metadata.pid : null,
+      browserPids: (Array.isArray(metadata?.browserPids) ? metadata.browserPids : [])
+        .filter(pid => Number.isSafeInteger(pid) && pid > 0)
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Only a Chromium started on this exact profile directory may be stopped; anything unproven blocks. */
+function isChromiumForProfile(pid, profileDir) {
+  if (process.platform !== 'linux') return false;
+  try {
+    const args = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0');
+    return args.some(arg => arg.startsWith('--user-data-dir=')
+      && path.resolve(arg.slice('--user-data-dir='.length)) === path.resolve(profileDir));
   } catch {
     return false;
+  }
+}
+
+async function stopOrphanedChromium(pid) {
+  const waitForExit = async timeoutMs => {
+    for (let waited = 0; waited < timeoutMs; waited += 200) {
+      if (!processIdIsAlive(pid)) return true;
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    return !processIdIsAlive(pid);
+  };
+  try { process.kill(pid, 'SIGTERM'); } catch (error) { return error?.code === 'ESRCH'; }
+  if (await waitForExit(10000)) return true;
+  try { process.kill(pid, 'SIGKILL'); } catch (error) { return error?.code === 'ESRCH'; }
+  return waitForExit(3000);
+}
+
+/**
+ * A desktop process that died (or restarted) can leave its Chromium running on the profile.
+ * That Chromium is stopped when it is provably ours; a live owner process or an unprovable
+ * Chromium still blocks, so the scheduled run reports the conflict instead of stealing it.
+ */
+async function clearStaleProfileOwnership(target, profileDir) {
+  if (!fs.existsSync(`${target}.lock`)) return;
+  const record = readOwnerRecord(target);
+  if (!record) return;
+  if (record.pid && record.pid !== process.pid && processIdIsAlive(record.pid)) throw createProfileInUseError();
+  for (const pid of record.browserPids) {
+    if (!processIdIsAlive(pid)) continue;
+    if (!isChromiumForProfile(pid, profileDir) || !(await stopOrphanedChromium(pid))) throw createProfileInUseError();
+  }
+  if (record.pid === process.pid) {
+    // Written by this process with no active lease: the lock it still holds is its own leftover.
+    await properLockfile.unlock(target, { realpath: false }).catch(() => {});
   }
 }
 
@@ -73,19 +120,20 @@ export async function acquireBrowserProfileOwnership(profileDir) {
   fs.mkdirSync(profileParent, { recursive: true, mode: 0o700 });
   try { fs.chmodSync(profileParent, 0o700); } catch {}
 
-  // proper-lockfile uses heartbeat age to recover locks after a crash. A live
-  // app can have a stale heartbeat while the machine sleeps, so consult the
-  // recorded PID first and never steal ownership from a process that exists.
-  if (ownerProcessIsAlive(target)) throw createProfileInUseError();
+  // A lease this process still holds is live until released, whatever the recorded PIDs say.
+  if (activeProfileLeases.has(target)) throw createProfileInUseError();
+  activeProfileLeases.add(target);
 
+  // proper-lockfile uses heartbeat age to recover locks after a crash. A live
+  // app can have a stale heartbeat while the machine sleeps, so the recorded
+  // PIDs are checked first and a live owner is never stolen from.
   let unlock;
   try {
+    await clearStaleProfileOwnership(target, profileDir);
     unlock = await properLockfile.lock(target, PROFILE_LOCK_OPTIONS);
   } catch (error) {
-    if (error?.code === 'ELOCKED') {
-      throw createProfileInUseError();
-    }
-    throw error;
+    activeProfileLeases.delete(target);
+    throw error?.code === 'ELOCKED' ? createProfileInUseError() : error;
   }
 
   const ownerPath = `${target}.owner.json`;
@@ -95,6 +143,7 @@ export async function acquireBrowserProfileOwnership(profileDir) {
     writeOwnerMetadata(ownerPath, ownerMetadata);
   } catch (error) {
     await unlock();
+    activeProfileLeases.delete(target);
     throw error;
   }
 
@@ -115,6 +164,7 @@ export async function acquireBrowserProfileOwnership(profileDir) {
     if (releasing) return releasing;
     releasing = Promise.resolve().then(() => {
       try { fs.unlinkSync(ownerPath); } catch (error) { if (error?.code !== 'ENOENT') throw error; }
+      activeProfileLeases.delete(target);
       return unlock();
     }).then(() => {
       released = true;

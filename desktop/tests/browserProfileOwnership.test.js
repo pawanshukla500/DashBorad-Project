@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -237,4 +237,88 @@ test('browser recovery releases profile ownership only after a confirmed close',
   await lease.close();
   assert.equal(releaseCount, 1);
   assert.equal(registry.hasProfile('shared-profile'), false);
+});
+
+async function waitForCmdline(pid, fragment) {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    try {
+      if (fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes(fragment)) return;
+    } catch {}
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  throw new Error(`process ${pid} did not expose ${fragment}`);
+}
+
+async function spawnExitedProcess() {
+  const child = spawn(process.execPath, ['-e', '']);
+  await once(child, 'exit');
+  return child.pid;
+}
+
+test('a Chromium left running on this profile by a dead desktop process is stopped and no longer blocks it', { skip: process.platform !== 'linux' }, async () => {
+  const { root, profileDir } = makeTempProfile();
+  const target = getBrowserProfileLockTarget(profileDir);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const deadOwnerPid = await spawnExitedProcess();
+  const orphan = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', '--', `--user-data-dir=${profileDir}`], { stdio: 'ignore' });
+  const orphanExit = once(orphan, 'exit');
+  try {
+    await waitForCmdline(orphan.pid, `--user-data-dir=${profileDir}`);
+    fs.writeFileSync(`${target}.owner.json`, JSON.stringify({ pid: deadOwnerPid, browserPids: [orphan.pid], started_at: Date.now() }), { mode: 0o600 });
+    fs.mkdirSync(`${target}.lock`);
+    const staleTime = new Date(Date.now() - 60 * 60 * 1000);
+    fs.utimesSync(`${target}.lock`, staleTime, staleTime);
+    const release = await acquireBrowserProfileOwnership(profileDir);
+    let timer;
+    const stopped = await Promise.race([
+      orphanExit.then(() => true),
+      new Promise(resolve => { timer = setTimeout(() => resolve(false), 15000); })
+    ]);
+    clearTimeout(timer);
+    assert.equal(stopped, true, 'the orphaned Chromium must be stopped before the profile is taken over');
+    await release();
+  } finally {
+    if (orphan.exitCode === null && orphan.signalCode === null) orphan.kill('SIGKILL');
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('an unreleased lock and owner record written by this desktop process do not block a fresh acquisition', async () => {
+  const { root, profileDir } = makeTempProfile();
+  const target = getBrowserProfileLockTarget(profileDir);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(`${target}.owner.json`, JSON.stringify({ pid: process.pid, browserPids: [], started_at: Date.now() }), { mode: 0o600 });
+  fs.mkdirSync(`${target}.lock`);
+  const staleTime = new Date(Date.now() - 60 * 60 * 1000);
+  fs.utimesSync(`${target}.lock`, staleTime, staleTime);
+  try {
+    const release = await acquireBrowserProfileOwnership(profileDir);
+    await release();
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a live process that is not Chromium for this profile blocks it and is never stopped', { skip: process.platform !== 'linux' }, async () => {
+  const { root, profileDir } = makeTempProfile();
+  const target = getBrowserProfileLockTarget(profileDir);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const deadOwnerPid = await spawnExitedProcess();
+  const unrelated = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', '--', '--user-data-dir=/tmp/rcw-other-profile'], { stdio: 'ignore' });
+  try {
+    await waitForCmdline(unrelated.pid, '--user-data-dir=/tmp/rcw-other-profile');
+    fs.writeFileSync(`${target}.owner.json`, JSON.stringify({ pid: deadOwnerPid, browserPids: [unrelated.pid], started_at: Date.now() }), { mode: 0o600 });
+    fs.mkdirSync(`${target}.lock`);
+    const staleTime = new Date(Date.now() - 60 * 60 * 1000);
+    fs.utimesSync(`${target}.lock`, staleTime, staleTime);
+    await assert.rejects(acquireBrowserProfileOwnership(profileDir), error => error?.code === 'BROWSER_PROFILE_IN_USE');
+    assert.equal(unrelated.exitCode, null, 'an unrelated process must not be stopped');
+    assert.equal(unrelated.signalCode, null, 'an unrelated process must not be signalled');
+  } finally {
+    if (unrelated.exitCode === null && unrelated.signalCode === null) {
+      unrelated.kill('SIGKILL');
+      await once(unrelated, 'exit');
+    }
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
