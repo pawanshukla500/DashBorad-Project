@@ -42,6 +42,9 @@ const amount = (value, unit) => {
   return Number(match[1]);
 };
 const price = slab => ({ price_min: amount(slab.start, '₹'), price_max: amount(slab.end, '₹') });
+// Seller Hub lists an empty ₹0 - ₹0 commission slab at 0% beside its real slabs. It prices no order, so it is dropped;
+// any other zero-width slab keeps its rate and still fails the table check.
+const emptyPlaceholderSlab = row => row.price_min === 0 && row.price_max === 0 && row.rate === 0;
 const payment = value => String(value).endsWith('%')
   ? { value: amount(value, '%') / 100, type: 'pct' } : { value: amount(value, '₹'), type: 'flat' };
 
@@ -75,7 +78,7 @@ export function parsePortalRateSnapshot(snapshot, { vertical, marketplace, fulfi
     return rows;
   };
   const card = { marketplace, vertical, category: vertical, brand, seller_account: normalizedSellerAccount, sample_fsn: fsn, sample_sku: sku, order_count: orderCount, effectiveDate, fulfilment_type: fulfilment,
-    commissions: asps('platformFee').map(row => ({ ...price(row), rate: amount(row.agreementParameters.fixedRate, '%') / 100 })),
+    commissions: asps('platformFee').map(row => ({ ...price(row), rate: amount(row.agreementParameters.fixedRate, '%') / 100 })).filter(row => !emptyPlaceholderSlab(row)),
     fixedFees: asps('closingFee').map(row => ({ ...price(row), rate: amount(row.agreementParameters.fixedRate, '₹'), fulfilment_type: fulfilment })),
     collectionFees: asps('collectionFee').map(row => {
       const prepaid = payment(row.agreementParameters.prepaid), postpaid = payment(row.agreementParameters.postpaid);
