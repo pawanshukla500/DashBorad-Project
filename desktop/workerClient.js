@@ -161,12 +161,12 @@ export async function registerWorkerWithBackend(session, workerInfo) {
   return await res.json();
 }
 
-export async function sendWorkerHeartbeat(session, workerId, status = 'online') {
+export async function sendWorkerHeartbeat(session, workerId, status = 'online', metadata = null) {
   const baseUrl = await getActiveBackendUrl();
   const res = await safeFetch(`${baseUrl}/api/workers/heartbeat`, { idempotent: true,
     method: 'POST',
     headers: getHeaders(session?.idToken, baseUrl),
-    body: JSON.stringify({ id: workerId, status })
+    body: JSON.stringify(metadata ? { id: workerId, status, metadata } : { id: workerId, status })
   });
 
   if (!res.ok) throw new Error(`Heartbeat failed: HTTP ${res.status}`);

@@ -13,6 +13,7 @@ import { closeOwnedBrowserProcess, isBrowserProcessExited, watchBrowserProcessEx
 import { guardSingleTab } from './browserTabGuard.js';
 import { submitFsnSearch } from './fsnSearchWait.js';
 import { restoreCookiesOnLivePage } from './cookieRestore.js';
+import { writeSellerHubSessionReport } from './sellerHubSessionReport.js';
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const SESSION_AUTH_CHECK_ATTEMPTS = 15;
@@ -213,6 +214,7 @@ export async function scrapeFlipkartRateCards(config = {}, {
         // The visible login page is positive evidence of sign-out. Keep the
         // encrypted snapshot for recovery, but stop replaying it automatically.
         writeSellerHubProfileState(profileDir, 'signed_out');
+        writeSellerHubSessionReport(getResolvedUserDataDir(), { profileState: 'signed_out', cookies: [] });
       }
     }
     if (!authenticated) {
@@ -275,6 +277,7 @@ export async function scrapeFlipkartRateCards(config = {}, {
     if (sessionCookies?.length) {
       saveEncryptedCookies(cookiesPath, sessionCookies, { expectedGeneration: cookieVaultGeneration });
       saveEncryptedCookies(fallbackCookiesPath, sessionCookies, { expectedGeneration: cookieVaultGeneration });
+      writeSellerHubSessionReport(getResolvedUserDataDir(), { profileState: 'authenticated', cookies: sessionCookies });
     } else {
       deleteEncryptedCookies(cookiesPath, { expectedGeneration: cookieVaultGeneration });
       deleteEncryptedCookies(fallbackCookiesPath, { expectedGeneration: cookieVaultGeneration });

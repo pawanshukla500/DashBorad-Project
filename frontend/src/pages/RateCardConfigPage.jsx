@@ -4,6 +4,7 @@ import { RATE_CARD_MARKETPLACES, rateCardSelectionFromParams, withRateCardSelect
 import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/PageHeader';
 import FeeMonitoringApprovalPanel from '../components/FeeMonitoringApprovalPanel';
+import SellerHubSessionPanel from '../components/SellerHubSessionPanel';
 import Modal, { ConfirmDialog } from '../components/Modal';
 import {
   fetchRateCardConfig, fetchRateCardCategoryList, saveRateCardPeriod, closeRateCardPeriod,
@@ -3398,6 +3399,8 @@ export default function RateCardConfigPage() {
       )}
 
       {isAdmin && <FeeMonitoringApprovalPanel onApproved={handleRatesApproved} />}
+
+      {isAdmin && <SellerHubSessionPanel />}
 
       <RateCardVersionPanel
         key={`versions-${ratesVer}`}
