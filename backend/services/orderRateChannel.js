@@ -21,3 +21,8 @@ export const ORDER_RATE_CATEGORY_SQL =
 // switch), then the single All row. The other tiers the portal reports are stored but not charged.
 export const APPLICABLE_FIXED_FEE_ORDER_SQL =
   `(CASE WHEN rc.fulfilment_type IN ('Gold', 'NON_FBF', 'FBF') THEN 0 WHEN rc.fulfilment_type IN ('All', 'ALL') THEN 1 ELSE 2 END)`;
+
+// The orders of a marketplace filter. "shopsy" selects the Shopsy channel (Shopsy orders are stored under
+// flipkart); any other value keeps the stored marketplace, so a Flipkart filter still includes Shopsy orders.
+export const orderMarketplaceFilterSql = param =>
+  `((${param} = 'shopsy' AND ${IS_SHOPSY_ORDER}) OR (${param} IS DISTINCT FROM 'shopsy' AND COALESCE(o.marketplace, 'flipkart') = ${param}))`;

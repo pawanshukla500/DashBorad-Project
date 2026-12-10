@@ -27,4 +27,9 @@ describe('order-to-rate joins use the shared channel rule', () => {
     expect(count('${ORDER_RATE_CATEGORY_SQL}')).toBe(10);
     expect(count('${APPLICABLE_FIXED_FEE_ORDER_SQL}')).toBe(5);
   });
+
+  it('the orders marketplace filters select the Shopsy channel through the same rule', () => {
+    expect(dataRoute.split('${orderMarketplaceFilterSql(').length - 1).toBe(3);
+    expect(dataRoute).not.toMatch(/AND COALESCE\(o\.marketplace, 'flipkart'\) = \$/);
+  });
 });

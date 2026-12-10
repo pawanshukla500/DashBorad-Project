@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Pool } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { runShopsyChannelMigration } from '../db/shopsyChannelMigration.js';
-import { APPLICABLE_FIXED_FEE_ORDER_SQL, ORDER_RATE_CATEGORY_SQL, ORDER_RATE_MARKETPLACE_SQL } from '../services/orderRateChannel.js';
+import { APPLICABLE_FIXED_FEE_ORDER_SQL, ORDER_RATE_CATEGORY_SQL, ORDER_RATE_MARKETPLACE_SQL, orderMarketplaceFilterSql } from '../services/orderRateChannel.js';
 
 const url = process.env.RATECARD_TEST_DATABASE_URL;
 const RATE_COLUMNS = 'id SERIAL PRIMARY KEY, marketplace TEXT, seller_account TEXT, category TEXT, brand_name TEXT, fulfilment_type TEXT, weight_slab TEXT, weight_min NUMERIC(12,3), weight_max NUMERIC(12,3), price_min NUMERIC(12,2), price_max NUMERIC(12,2), rate NUMERIC(12,2), prepaid NUMERIC(12,2), postpaid NUMERIC(12,2), prepaid_type TEXT, postpaid_type TEXT, local_fee NUMERIC(12,2), zonal_fee NUMERIC(12,2), national_fee NUMERIC(12,2), start_date DATE, end_date DATE';
@@ -81,5 +81,13 @@ describe.skipIf(!url)('Shopsy orders are rated from the Shopsy channel (PostgreS
     // Shopsy kurta on 15 Nov (Gold beats Bronze); Shopsy kurta on 15 Jul (legacy All row); flipkart kurta (Gold beats
     // Bronze); Shopsy saree on 15 Nov (saree is sari, so the Shopsy sari Gold row).
     expect(fees).toEqual([3, 3, 8, 4, 3]);
+  });
+
+  it('a Shopsy marketplace filter finds the Shopsy orders, and a Flipkart filter still includes them', async () => {
+    const ids = async marketplace => (await client.query(
+      `SELECT o.id FROM orders o WHERE ${orderMarketplaceFilterSql('$1')} ORDER BY o.id`, [marketplace])).rows.map(row => row.id);
+    // Orders 1, 3 and 5 are Shopsy orders stored under flipkart; order 2 is labelled shopsy; order 4 is Flipkart kurta.
+    expect(await ids('shopsy')).toEqual([1, 2, 3, 5]);
+    expect(await ids('flipkart')).toEqual([1, 3, 4, 5]);
   });
 });

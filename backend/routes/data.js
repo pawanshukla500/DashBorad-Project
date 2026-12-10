@@ -11,7 +11,7 @@ import { forEachDbBatch } from '../utils/dbBatch.js';
 import { optionalQueryText, pagination, positiveInt } from '../utils/requestParams.js';
 import { invalidateReportCache, reportCacheMiddleware } from '../services/reportCache.js';
 import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL, masterCategoryScalarSql } from '../services/categorySql.js';
-import { APPLICABLE_FIXED_FEE_ORDER_SQL, ORDER_RATE_CATEGORY_SQL, ORDER_RATE_MARKETPLACE_SQL } from '../services/orderRateChannel.js';
+import { APPLICABLE_FIXED_FEE_ORDER_SQL, ORDER_RATE_CATEGORY_SQL, ORDER_RATE_MARKETPLACE_SQL, orderMarketplaceFilterSql } from '../services/orderRateChannel.js';
 
 const router = express.Router();
 
@@ -1678,7 +1678,7 @@ router.get('/settlement/order-fee-compare', async (req, res) => {
       mpCond = "AND o.marketplace = 'myntra'";
     } else if (marketplace) {
       baseParams.push(marketplace);
-      mpCond = `AND COALESCE(o.marketplace, 'flipkart') = $${baseParams.length}`;
+      mpCond = `AND ${orderMarketplaceFilterSql(`$${baseParams.length}`)}`;
     }
     const detailParams = [...baseParams, ps, offs];
 
@@ -2009,7 +2009,7 @@ router.get('/settlement/reco-statement', async (req, res) => {
       mpCond = "AND o.marketplace = 'myntra'";
     } else if (marketplace) {
       mpParams.push(marketplace);
-      mpCond = `AND COALESCE(o.marketplace, 'flipkart') = $${mpParams.length}`;
+      mpCond = `AND ${orderMarketplaceFilterSql(`$${mpParams.length}`)}`;
     }
     const includeFlipkartOnlyCharges = !marketplace || marketplace === 'flipkart';
     const M  = `TO_CHAR(payment_date, 'YYYY-MM')`;
@@ -2351,7 +2351,7 @@ router.get('/settlement/sale-statement', async (req, res) => {
       settlementMpCond = "AND marketplace = 'myntra'";
     } else if (marketplace) {
       mpParams.push(marketplace);
-      mpCond = `AND COALESCE(o.marketplace, 'flipkart') = $${mpParams.length}`;
+      mpCond = `AND ${orderMarketplaceFilterSql(`$${mpParams.length}`)}`;
       settlementMpCond = `AND COALESCE(marketplace, 'flipkart') = $${mpParams.length}`;
     }
 
