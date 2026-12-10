@@ -6,6 +6,8 @@
  * Hardened to prevent token leakage to untrusted local HTTP servers or non-allowlisted origins.
  */
 
+import { workerRequest, isTransientTransportError, isRetryableStatus, retryDelayMs, describeTransportFailure, reportTransportEvent } from './workerTransport.js';
+
 let cachedActiveServer = null;
 
 export const OFFICIAL_PRODUCTION_SERVERS = [
@@ -96,10 +98,11 @@ export function getHeaders(token, targetUrl) {
   return headers;
 }
 
-async function safeFetch(url, { timeoutMs = 3000, ...options } = {}) {
+async function safeFetch(url, { timeoutMs = 3000, idempotent, ...options } = {}) {
   if (!isAllowedBackendUrl(url)) throw new Error('Untrusted backend URL.');
+  const method = String(options.method || 'GET').toUpperCase();
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), ...options, redirect: 'error' });
+    const res = await workerRequest(url, { timeoutMs, idempotent: idempotent ?? ['GET', 'HEAD'].includes(method), ...options });
     if (res.status >= 502 && res.status <= 504) {
       clearCachedActiveServer();
     }
@@ -160,7 +163,7 @@ export async function registerWorkerWithBackend(session, workerInfo) {
 
 export async function sendWorkerHeartbeat(session, workerId, status = 'online') {
   const baseUrl = await getActiveBackendUrl();
-  const res = await safeFetch(`${baseUrl}/api/workers/heartbeat`, {
+  const res = await safeFetch(`${baseUrl}/api/workers/heartbeat`, { idempotent: true,
     method: 'POST',
     headers: getHeaders(session?.idToken, baseUrl),
     body: JSON.stringify({ id: workerId, status })
@@ -196,7 +199,7 @@ export async function releaseClaimedWorkerJob(session, job, workerId) {
 
 export async function reportJobProgress(session, jobId, progressPct, progressMessage) {
   const baseUrl = await getActiveBackendUrl();
-  const res = await safeFetch(`${baseUrl}/api/worker-jobs/${jobId}/progress`, {
+  const res = await safeFetch(`${baseUrl}/api/worker-jobs/${jobId}/progress`, { idempotent: true,
     method: 'POST',
     headers: getHeaders(session?.idToken, baseUrl),
     body: JSON.stringify({ progress_pct: progressPct, progress_message: progressMessage })
@@ -208,7 +211,7 @@ export async function reportJobProgress(session, jobId, progressPct, progressMes
 
 export async function reportJobFailure(session, jobId, errorMessage, errorCode = 'SCRAPE_ERROR', workerId = null) {
   const baseUrl = await getActiveBackendUrl();
-  const res = await safeFetch(`${baseUrl}/api/worker-jobs/${jobId}/fail`, {
+  const res = await safeFetch(`${baseUrl}/api/worker-jobs/${jobId}/fail`, { idempotent: true,
     method: 'POST',
     headers: getHeaders(session?.idToken, baseUrl),
     body: JSON.stringify({ error_message: errorMessage, error_code: errorCode, worker_id: workerId })
@@ -221,39 +224,101 @@ export async function reportJobFailure(session, jobId, errorMessage, errorCode =
   return await res.json();
 }
 
-export async function submitJobResults(session, jobId, results, workerId = null, isCurrent = () => true) {
-  const baseUrl = await getActiveBackendUrl();
+export async function getWorkerJobStatus(session, jobId, baseUrl = null) {
+  const base = baseUrl || await getActiveBackendUrl();
+  const res = await safeFetch(`${base}/api/worker-jobs/${jobId}`, { timeoutMs: 15000, headers: getHeaders(session?.idToken, base) });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(body.error || `Job status unavailable: HTTP ${res.status}`), { status: res.status });
+  return body.job?.status ?? null;
+}
+
+const RESULTS_OPEN_STATES = new Set(['queued', 'claimed', 'running']);
+
+// A single-attempt rejection keeps the server's own message; a failure after retries says what was tried.
+function resultsFailure(error, attempts, bytes) {
+  const failure = error instanceof Error ? error : new Error(String(error));
+  Object.assign(failure, { attempts, bytes });
+  if (attempts > 1) {
+    const parts = [`after ${attempts} attempts`];
+    if (failure.status) parts.push(`HTTP ${failure.status}`);
+    if (failure.code) parts.push(failure.code);
+    if (!failure.status && failure.transport) parts.push(failure.transport);
+    parts.push(`payload ${Math.round(bytes / 1024)} KB`);
+    failure.message = `${failure.message} (${parts.join(', ')})`;
+  }
+  return failure;
+}
+
+/**
+ * Submit one job's results without ever sending them blindly twice. After a lost
+ * connection, a 5xx or a 409, the server's job state decides: a job it already
+ * completed is a success (the answer was lost, not the work), an open job is
+ * submitted again, and any other failure is final. Every retry is reported.
+ */
+export async function submitJobResultsTo(baseUrl, session, jobId, results, workerId = null, isCurrent = () => true, {
+  maxAttempts = 4, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), random = Math.random, observer = null
+} = {}) {
   if (!isCurrent()) throw new Error('The account changed during extraction. Results were not submitted.');
-  let res;
-  try {
-    res = await safeFetch(`${baseUrl}/api/worker-jobs/${jobId}/results`, {
-      timeoutMs: 30000,
-      method: 'POST',
-      headers: getHeaders(session?.idToken, baseUrl),
-      body: JSON.stringify({ results, worker_id: workerId })
+  const url = `${baseUrl}/api/worker-jobs/${jobId}/results`;
+  const body = JSON.stringify({ results, worker_id: workerId });
+  const bytes = Buffer.byteLength(body);
+  const headers = getHeaders(session?.idToken, baseUrl);
+  const report = event => {
+    try { (observer || reportTransportEvent)(event); } catch { /* diagnostics only */ }
+  };
+  let failure = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const started = Date.now();
+    let res = null;
+    failure = null;
+    try {
+      res = await safeFetch(url, { timeoutMs: 120000, method: 'POST', headers, body });
+    } catch (error) {
+      failure = error;
+    }
+    if (!isCurrent()) {
+      await discardWorkerJobResults(session, jobId, workerId, 'Signed-in account changed while extraction results were being submitted');
+      throw new Error('The account changed during extraction. Results were discarded and cannot be published.');
+    }
+    let errBody = {};
+    if (res && res.ok) return await res.json();
+    if (res) {
+      errBody = await res.json().catch(() => ({}));
+      failure = Object.assign(new Error(errBody.error || `Submit results failed: HTTP ${res.status}`), {
+        status: res.status, code: errBody.code, details: errBody.details
+      });
+    }
+    const transport = !res;
+    const retryable = transport
+      ? isTransientTransportError(failure)
+      : isRetryableStatus(res.status) || (res.status === 409 && errBody.code === 'JOB_NOT_ACTIVE');
+    if (!retryable) throw resultsFailure(failure, attempt, bytes);
+    const state = await getWorkerJobStatus(session, jobId, baseUrl).catch(() => null);
+    if (state === 'completed') {
+      report({ event: 'worker.results.recovered', jobId, attempt, bytes, elapsedMs: Date.now() - started });
+      return { success: true, recovered: true, jobId, attempts: attempt };
+    }
+    if (state && !RESULTS_OPEN_STATES.has(state)) throw resultsFailure(failure, attempt, bytes);
+    report({
+      event: 'worker.results.retry', jobId, attempt, maxAttempts, bytes, jobStatus: state,
+      reason: failure.status ? `HTTP ${failure.status}${failure.code ? ` ${failure.code}` : ''}` : describeTransportFailure(failure),
+      elapsedMs: Date.now() - started
     });
-  } catch (error) {
-    if (isCurrent()) throw error;
-    await discardWorkerJobResults(session, jobId, workerId, 'Signed-in account changed while extraction results were being submitted');
-    throw new Error('The account changed during extraction. Results were discarded and cannot be published.');
+    if (attempt === maxAttempts) break;
+    await sleep(retryDelayMs(attempt, { random }));
   }
+  failure.transport = failure.status ? undefined : describeTransportFailure(failure);
+  throw resultsFailure(failure, maxAttempts, bytes);
+}
 
-  if (!isCurrent()) {
-    await discardWorkerJobResults(session, jobId, workerId, 'Signed-in account changed while extraction results were being submitted');
-    throw new Error('The account changed during extraction. Results were discarded and cannot be published.');
-  }
-
-  if (!res.ok) {
-    const errBody = await res.json().catch(() => ({}));
-    // The status tells callers whether the server processed (and recorded) the rejection.
-    throw Object.assign(new Error(errBody.error || `Submit results failed: HTTP ${res.status}`), { status: res.status });
-  }
-  return await res.json();
+export async function submitJobResults(session, jobId, results, workerId = null, isCurrent = () => true, options = {}) {
+  const baseUrl = await getActiveBackendUrl();
+  return submitJobResultsTo(baseUrl, session, jobId, results, workerId, isCurrent, options);
 }
 
 export async function discardWorkerJobResults(session, jobId, workerId = null, reason = 'Desktop extraction was not accepted') {
   const baseUrl = await getActiveBackendUrl();
-  const res = await safeFetch(`${baseUrl}/api/worker-jobs/${jobId}/discard-results`, {
+  const res = await safeFetch(`${baseUrl}/api/worker-jobs/${jobId}/discard-results`, { idempotent: true,
     method: 'POST', headers: getHeaders(session?.idToken, baseUrl),
     body: JSON.stringify({ worker_id: workerId, reason })
   });
@@ -290,7 +355,7 @@ export async function fetchBrandCatalogFromApi(session, { marketplace, sellerAcc
 
 export async function detectRateChangesViaApi(session, scrapedObservations, marketplace = 'flipkart', sellerAccount = 'default') {
   const baseUrl = await getActiveBackendUrl();
-  const res = await safeFetch(`${baseUrl}/api/rate-card/detect-changes`, {
+  const res = await safeFetch(`${baseUrl}/api/rate-card/detect-changes`, { idempotent: true,
     timeoutMs: 30000,
     method: 'POST',
     headers: getHeaders(session?.idToken, baseUrl),
@@ -426,7 +491,7 @@ export async function fetchLastValidatedExtractionViaApi(session, { marketplace 
 
 export async function evaluateDailyValidationViaApi(session, payload = {}) {
   const baseUrl = await getActiveBackendUrl();
-  const res = await safeFetch(`${baseUrl}/api/rate-card/daily-validation/evaluate`, {
+  const res = await safeFetch(`${baseUrl}/api/rate-card/daily-validation/evaluate`, { idempotent: true,
     timeoutMs: 30000,
     method: 'POST',
     headers: getHeaders(session?.idToken, baseUrl),
