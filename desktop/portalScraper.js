@@ -306,7 +306,8 @@ export async function scrapeFlipkartRateCards(config = {}, {
           readRoute: () => page.evaluate(() => location.hash)
         }, { fsn, marketplace: queryMarketplace, fulfilment }, { pause: delay });
         if (searchResult.accepted !== true) {
-          throw new Error('Seller Hub did not accept FSN search ' + fsn + ' after ' + searchResult.attempts + ' attempts (route ' + String(searchResult.route).slice(0, 160) + '). Nothing was staged.');
+          const detail = (searchResult.route ? 'route ' + String(searchResult.route).slice(0, 160) : 'no route read') + (searchResult.error ? '; last error ' + searchResult.error : '');
+          throw new Error('Seller Hub did not accept FSN search ' + fsn + ' after ' + searchResult.attempts + ' attempts (' + detail + '). Nothing was staged.');
         }
         Object.assign(context, { stage: 'rate_responses' });
         const readSnapshot = () => capture.snapshot({ fsn, marketplace: queryMarketplace, fulfilment: mode, date });

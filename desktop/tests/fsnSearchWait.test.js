@@ -8,7 +8,7 @@ const acceptedRoute = routeFor({ fsn: search.fsn, marketplace: search.marketplac
 const noPause = async () => {};
 
 // A search driver whose widget can lose the typed FSN (`inputLostOn`, 1-based typing attempt) and whose route
-// names the search only from read `routeAcceptedFrom` onwards, counted per submission.
+// names the search only from read `routeAcceptedAfter` onwards, counted per submission.
 function widgetDriver({ inputLostOn = [], enterIgnoredOn = [], routeAcceptedAfter = 0 } = {}) {
   const calls = { type: 0, enter: 0, read: 0 };
   let value = '';
@@ -78,6 +78,77 @@ test('a route that changes only after real time passes is accepted once it does'
   const result = await submitFsnSearch(driver, search, { pollIntervalMs: 100, pause: ms => new Promise(resolve => setTimeout(resolve, ms)) });
   assert.equal(result.accepted, true);
   assert.ok(Date.now() - started >= 300, 'the search must wait for the route, not check once');
+});
+
+test('a route read that fails while the page navigates is read again, not treated as a refusal', async () => {
+  let reads = 0;
+  const driver = {
+    async clearInput() {},
+    async typeFsn() {},
+    async readInput() { return search.fsn; },
+    async pressEnter() {},
+    async readRoute() {
+      reads += 1;
+      if (reads === 1) throw new Error('Execution context was destroyed, most likely because of a navigation.');
+      return acceptedRoute;
+    }
+  };
+  const result = await submitFsnSearch(driver, search, { pause: noPause });
+  assert.equal(result.accepted, true);
+  assert.equal(result.attempts, 1);
+});
+
+test('a field read that fails is treated as a lost search and typed again', async () => {
+  let reads = 0;
+  let types = 0;
+  let enters = 0;
+  const driver = {
+    async clearInput() {},
+    async typeFsn() { types += 1; },
+    async readInput() {
+      reads += 1;
+      if (reads === 1) throw new Error('Execution context was destroyed');
+      return search.fsn;
+    },
+    async pressEnter() { enters += 1; },
+    async readRoute() { return acceptedRoute; }
+  };
+  const result = await submitFsnSearch(driver, search, { pause: noPause });
+  assert.equal(result.accepted, true);
+  assert.equal(result.attempts, 2);
+  assert.equal(types, 2);
+  assert.equal(enters, 1);
+});
+
+test('a typing step that fails costs only that attempt', async () => {
+  let types = 0;
+  const driver = {
+    async clearInput() {},
+    async typeFsn() {
+      types += 1;
+      if (types === 1) throw new Error('Target closed');
+    },
+    async readInput() { return search.fsn; },
+    async pressEnter() {},
+    async readRoute() { return acceptedRoute; }
+  };
+  const result = await submitFsnSearch(driver, search, { pause: noPause });
+  assert.equal(result.accepted, true);
+  assert.equal(result.attempts, 2);
+});
+
+test('a search that keeps failing reports the last error with the attempts made', async () => {
+  const driver = {
+    async clearInput() { throw new Error('Session closed'); },
+    async typeFsn() {},
+    async readInput() { return ''; },
+    async pressEnter() {},
+    async readRoute() { return ''; }
+  };
+  const result = await submitFsnSearch(driver, search, { attempts: 2, pause: noPause });
+  assert.equal(result.accepted, false);
+  assert.equal(result.attempts, 2);
+  assert.equal(result.error, 'Session closed');
 });
 
 test('the route must name this FSN, channel and fulfilment', () => {
