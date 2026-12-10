@@ -222,6 +222,20 @@ fee changes waits for approval; the known fees are still compared. `GET
 /api/rate-card/fee-signals/:id/acknowledge` (admin) marks one handled, after which it no longer
 gates approval.
 
+## Network resilience, result recovery and historical backfill (2026-12-10)
+
+**Connection drops.** A connection reset while a response body is arriving (`Connection lost while reading the response`, `ECONNRESET`, `socket connection was closed unexpectedly`, `other side closed`) is a transient transport failure. `desktop/workerTransport.js` retries idempotent worker-API calls (GET, heartbeat, progress, fail, discard, detect-changes, evaluate) with backoff on a fresh connection, reads the body inside the retry boundary, and reports every retry to the diagnostics log (`worker.request.retry`) with the attempt, path and elapsed time. Non-idempotent calls (job creation, claim, publish) are attempted once.
+
+**Result submission never resends blindly.** `submitJobResultsTo` (desktop/workerClient.js) checks the job's server status (`GET /api/worker-jobs/:id`) after a lost response, a 5xx or a 409 `JOB_NOT_ACTIVE`. A job the server already completed is a success (`recovered: true`); an open job is submitted again; any other failure (400 rejection, 403, 404, `REVIEW_STALE`) is final and reported once. Failures after retries say how many attempts were made, the HTTP status, the server code and the payload size.
+
+**Server side.** A broken database connection during result processing answers `503 DATABASE_UNAVAILABLE` (`retryable: true`), not a generic 500. Other errors keep `500 RESULTS_PROCESSING_FAILED` and log the error with its stack. The read-only planner comparison (`compareScrapedRatesWithActive`) replays on a new connection after a break, up to twice. Production 500s on the flipkart payloads (4, 5, 7, 8 and 9 Dec) are consistent with breaks on the database connection: the same code processed shopsy payloads and flipkart payloads of the same deployment.
+
+**Saved cookies after a sign-in.** Puppeteer's `page.setCookie` first sends `Network.deleteCookies`. `desktop/cookieRestore.js` applies cookies only to an open page. Before navigation, a closed page is skipped because the profile already holds the session. After a sign-in, a closed page or browser raises `SIGN_IN_BROWSER_CLOSED` (transient), and the scrape's two-attempt loop runs again on a fresh browser that reuses the saved profile.
+
+**Historical backfill.** `desktop/historicalBackfill.js` reads the Seller Hub rate card for past dates through the portal's date filter. Weekly samples come first; every interval whose two ends differ is bisected until each change is pinned to the first day the portal shows it. The 1 Nov to 9 Dec range needs about nine scrapes instead of thirty-nine daily ones. Each date is reported as a manual full-scope run with its own `localDate`, so the server compares it with the rows active on that date and auto-applies complete changes (`effective_date_source = observed`, the date being the portal's own date filter). The fingerprint ignores the empty `₹0 - ₹0` commission placeholder. The queue is `backfill-request.json` in the worker's data folder; the scheduler takes it, runs one date per tick, and defers to scheduled runs, browser tasks, publications and sign-in. A date that needs a sign-in waits 10 minutes and does not use an attempt; a failed date is retried after 15 minutes and given up after three attempts.
+
+**Limits.** The Seller Hub session expires roughly every three days (4, 7 and 10 Dec). Re-establishing it needs a person: the worker opens the visible sign-in window, and the password and any OTP are entered there. Sign-in is not automated.
+
 ## Schema
 
 Migration `2026.12.ratecard-monitoring-1` (`backend/db/rateCardMonitoringMigration.js`,
