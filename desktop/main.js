@@ -1791,7 +1791,9 @@ async function executeScrapeProcess(config, onProgress) {
           if (cookies.length) {
             saveEncryptedCookies(getMarketplaceCookiesPath('flipkart_shopsy'), cookies, { expectedGeneration: cookieVaultGeneration });
             saveEncryptedCookies(COOKIES_PATH, cookies, { expectedGeneration: cookieVaultGeneration });
-            onProgress('✓ In-browser authentication complete. Session cookies encrypted and saved.');
+            onProgress('✓ In-browser authentication complete. Session cookies encrypted and saved. Closing the sign-in window.');
+            await externalBrowserSession.close({ profileKey: profileDir, reason: 'sign-in-complete' });
+            return { signedIn: true };
           } else {
             deleteEncryptedCookies(getMarketplaceCookiesPath('flipkart_shopsy'), { expectedGeneration: cookieVaultGeneration });
             deleteEncryptedCookies(COOKIES_PATH, { expectedGeneration: cookieVaultGeneration });

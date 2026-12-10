@@ -243,15 +243,29 @@ export async function scrapeFlipkartRateCards(config = {}, {
       tabGuard?.allowNewTabs(true);
       const resumed = await onSessionExpiry(page, { visible: visibleForLogin, cookieVaultGeneration });
       if (!resumed) throw new Error('Manual Seller Hub login is incomplete. Nothing was staged.');
-      const resumedPage = resumed && typeof resumed === 'object'
-        ? (typeof resumed.goto === 'function' ? resumed : resumed.page)
-        : null;
-      if (resumedPage && resumedPage !== currentPage) attachPage(resumedPage);
-      // Sign-in may have opened tabs; the verified dashboard is the only one kept.
-      tabGuard?.allowNewTabs(false);
-      await tabGuard?.sweep().catch(() => {});
-      const refreshedCookies = readCookieSnapshot(cookiesPath) || readCookieSnapshot(fallbackCookiesPath);
-      if (refreshedCookies?.length) await restoreCookiesOnLivePage(page, refreshedCookies, { browser, afterSignIn: true });
+      if (resumed.signedIn) {
+        // The sign-in window closed itself after its cookies were saved: reopen the profile
+        // in the background and restore those cookies before the first navigation.
+        await onProgress('Sign-in saved. Reopening Seller Hub in the background with the saved session...');
+        tabGuard?.dispose();
+        tabGuard = null;
+        captureHandle?.detach();
+        captureHandle = null;
+        browser = null;
+        browserRecoveryLease = null;
+        currentPage = null;
+        await launchBrowser(false);
+        const savedCookies = readCookieSnapshot(cookiesPath) || readCookieSnapshot(fallbackCookiesPath);
+        if (savedCookies?.length) await restoreCookiesOnLivePage(page, savedCookies, { browser });
+      } else {
+        const resumedPage = typeof resumed === 'object'
+          ? (typeof resumed.goto === 'function' ? resumed : resumed.page)
+          : null;
+        if (resumedPage && resumedPage !== currentPage) attachPage(resumedPage);
+        // Sign-in may have opened tabs; the verified dashboard is the only one kept.
+        tabGuard?.allowNewTabs(false);
+        await tabGuard?.sweep().catch(() => {});
+      }
       await safeGoto(FLIPKART_DASHBOARD_URL, { waitUntil: 'load', timeout: 35000 });
       ({ authenticated, inspection: sessionInspection } = await waitForSellerHubDashboard(page, delay));
       if (!authenticated) throw new Error('Seller Hub sign-in did not establish an authenticated dashboard session. Nothing was staged.');
