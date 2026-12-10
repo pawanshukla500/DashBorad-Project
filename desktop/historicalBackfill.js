@@ -40,6 +40,10 @@ export function parseBackfillRange(request = {}, { today }) {
   if (Array.isArray(request.dates)) {
     const dates = [...new Set(request.dates)];
     if (!dates.length || dates.some(date => !isIsoDate(date))) throw new Error('dates must be YYYY-MM-DD values.');
+    if (!isIsoDate(today) || dates.some(date => date < BACKFILL_FIRST_DATE || date > today)) {
+      throw new Error(`Each date must fall between ${BACKFILL_FIRST_DATE} and today.`);
+    }
+    if (dates.length > BACKFILL_MAX_DAYS) throw new Error(`A backfill covers at most ${BACKFILL_MAX_DAYS} dates.`);
     return dates.sort();
   }
   const { from, to, step = 7 } = request;
@@ -103,14 +107,29 @@ export function createBackfillState({ dates, requestedAt }) {
   };
 }
 
-/** Adds a request's dates to the state. Finished dates stay finished; a new request never redoes them. */
+/** Adds a request's dates to the state. Finished dates stay finished; a requested date that failed is queued again. */
 export function startBackfill(state, request, { today, now }) {
   const dates = parseBackfillRange(request, { today });
   const base = state && Array.isArray(state.items) ? state : createBackfillState({ dates: [], requestedAt: new Date(now).toISOString() });
-  const known = new Set(base.items.map(item => item.date));
-  const items = [...base.items, ...dates.filter(date => !known.has(date))
-    .map(date => ({ date, status: 'pending', attempts: 0, origin: 'sample', retryAt: null, error: null }))];
+  const requested = new Set(dates);
+  const items = base.items.map(item => (requested.has(item.date) && item.status === 'failed'
+    ? { ...item, status: 'pending', attempts: 0, retryAt: null, error: null }
+    : item));
+  const known = new Set(items.map(item => item.date));
+  items.push(...dates.filter(date => !known.has(date))
+    .map(date => ({ date, status: 'pending', attempts: 0, origin: 'sample', retryAt: null, error: null })));
   return { ...base, requestedAt: base.requestedAt || new Date(now).toISOString(), items: items.sort((a, b) => a.date.localeCompare(b.date)) };
+}
+
+/** A date that was running when the worker stopped is queued again; the interrupted attempt does not count. */
+export function recoverInterruptedBackfill(state) {
+  if (!state || !Array.isArray(state.items)) return state;
+  return {
+    ...state,
+    items: state.items.map(item => (item.status === 'running'
+      ? { ...item, status: 'pending', startedAt: null, error: 'Interrupted by a restart; queued again.' }
+      : item))
+  };
 }
 
 export function nextBackfillItem(state, now) {

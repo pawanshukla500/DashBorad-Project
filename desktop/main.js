@@ -95,7 +95,7 @@ if (smokeOutput) {
   app.setPath('userData', persistDesktopUserDataDirChoice());
 }
 const stagedExtraction = createStagedExtractionState();
-import { backfillAsOfDate, backfillSummary, loadBackfillState, markBackfillRunning, nextBackfillItem, recordBackfillResult, saveBackfillState, snapshotFingerprint, startBackfill, takeBackfillRequest } from './historicalBackfill.js';
+import { backfillAsOfDate, backfillSummary, loadBackfillState, markBackfillRunning, nextBackfillItem, recoverInterruptedBackfill, recordBackfillResult, saveBackfillState, snapshotFingerprint, startBackfill, takeBackfillRequest } from './historicalBackfill.js';
 import { setWorkerTransportObserver } from './workerTransport.js';
 import { restoreCookiesOnLivePage } from './cookieRestore.js';
 const USER_DATA_DIR = app.getPath('userData');
@@ -1043,7 +1043,7 @@ let backfillRunActive = false;
 async function runBackfillTick() {
   if (backfillRunActive || scheduledRunActive || withBrowserTask.busy || isWorkerExecutingJob || stagedExtraction.publicationInProgress) return;
   const now = new Date();
-  let state = loadBackfillState(USER_DATA_DIR);
+  let state = recoverInterruptedBackfill(loadBackfillState(USER_DATA_DIR));
   const queued = takeBackfillRequest(USER_DATA_DIR);
   if (queued?.error) desktopLogger.error('backfill.rejected', new Error(queued.error), { reason: queued.error });
   if (queued?.request) {
@@ -1064,6 +1064,7 @@ async function runBackfillTick() {
   const jobAuthGeneration = stagedExtraction.authGeneration;
   const send = msg => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('scrape-progress', msg); };
   const config = loadConfig();
+  const backfillSellerAccount = String(config.seller_account || config.sellerAccount || 'default').trim() || 'default';
   markBackfillRunning(state, item.date, now.getTime());
   saveBackfillState(USER_DATA_DIR, state);
   desktopLogger.info('backfill.started', `Historical rate card ${item.date}: scrape started.`, { date: item.date, origin: item.origin, attempts: item.attempts });
@@ -1078,7 +1079,7 @@ async function runBackfillTick() {
     } else {
       const cards = normalizeScrapedCards(run.data);
       const summary = await reportScheduledExtractionViaApi(session, {
-        marketplaceCards: cards, error: null, localDate: item.date, attempt: item.attempts + 1, sellerAccount: 'default',
+        marketplaceCards: cards, error: null, localDate: item.date, attempt: item.attempts + 1, sellerAccount: backfillSellerAccount,
         marketplaces: scheduledMarketplaces(config.marketplace), runStartedAt: now.toISOString(),
         source: 'desktop_manual', scope: { brand: 'all', verticals: [] }
       }, () => jobAuthGeneration === stagedExtraction.authGeneration);
@@ -1622,7 +1623,10 @@ async function executeScrapeProcess(config, onProgress) {
   const sellerAccount = String(effectiveConfig.seller_account || effectiveConfig.sellerAccount || 'default').trim() || 'default';
   // Freeze one local-calendar rate-card date for category discovery, Seller Hub
   // queries, backend comparison, and any retry in this extraction.
-  const effectiveDate = backfillAsOfDate(effectiveConfig.asOfDate, { today: localDateKey(new Date()) }) || localDateKey(new Date());
+  const historicalAsOfRequested = effectiveConfig.asOfDate !== undefined && effectiveConfig.asOfDate !== null && effectiveConfig.asOfDate !== '';
+  const historicalAsOf = historicalAsOfRequested ? backfillAsOfDate(effectiveConfig.asOfDate, { today: localDateKey(new Date()) }) : null;
+  if (historicalAsOfRequested && !historicalAsOf) throw new Error('The historical as-of date must be a past date within the backfill range.');
+  const effectiveDate = historicalAsOf || localDateKey(new Date());
   effectiveConfig.effectiveDate = effectiveDate;
   // Keep the user's original selection stable across retries. Discovered
   // backend categories are written to effectiveConfig for the scraper, but
