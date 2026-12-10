@@ -481,6 +481,7 @@ workerJobsRouter.post('/:id/results', async (req, res) => {
 
     // Run canonical diff engine against active PostgreSQL rate cards
     const diffResult = await compareScrapedRatesWithActive(normalizedResults, {
+      complete: true,
       marketplace: job.marketplace,
       sellerAccount: job.seller_account,
       effectiveDate: scrapeEffectiveDate
@@ -617,12 +618,12 @@ workerJobsRouter.post('/:id/publish', requireRole('admin'), async (req, res) => 
     let reviewFingerprint = job.diff_summary?.fingerprint;
     if (reviewedDate && reviewedDate !== effectiveDate) {
       const reviewedPlan = await compareScrapedRatesWithActive(job.results.map(row => ({ ...row, effectiveDate: reviewedDate })),
-        { marketplace: job.marketplace, sellerAccount: job.seller_account, effectiveDate: reviewedDate });
+        { complete: true, marketplace: job.marketplace, sellerAccount: job.seller_account, effectiveDate: reviewedDate });
       if (reviewedPlan.fingerprint !== reviewFingerprint) {
         return res.status(409).json({ error: 'Rates changed since this extraction was reviewed. Refresh and review again.', code: 'REVIEW_STALE' });
       }
       reviewFingerprint = (await compareScrapedRatesWithActive(observations,
-        { marketplace: job.marketplace, sellerAccount: job.seller_account, effectiveDate })).fingerprint;
+        { complete: true, marketplace: job.marketplace, sellerAccount: job.seller_account, effectiveDate })).fingerprint;
     }
 
     validateRateObservations(observations, { marketplace: job.marketplace, sellerAccount: job.seller_account });

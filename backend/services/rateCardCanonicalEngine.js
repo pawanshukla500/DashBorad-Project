@@ -10,8 +10,8 @@ const isDatabaseUnavailable = error => error?.name === 'DatabaseUnavailableError
 
 export async function compareScrapedRatesWithActive(observations, options = {}) {
   const { marketplace = 'flipkart', sellerAccount = 'default',
-    effectiveDate = observations?.[0]?.effectiveDate || new Date().toISOString().slice(0, 10), dbClient = null } = options;
-  const plan = client => planRateCardChanges(client, observations, { marketplace, sellerAccount, effectiveDate });
+    effectiveDate = observations?.[0]?.effectiveDate || new Date().toISOString().slice(0, 10), dbClient = null, complete = false } = options;
+  const plan = client => planRateCardChanges(client, observations, { marketplace, sellerAccount, effectiveDate, complete });
   if (dbClient) return plan(dbClient);
   for (let attempt = 0; ; attempt++) {
     const client = await getPool().connect();

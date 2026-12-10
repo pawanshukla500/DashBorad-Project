@@ -38,7 +38,7 @@ export async function publishRateCardObservations(observations, options = {}) {
       const expectedVerticals = assertRateObservationCoverage(observations, coverage);
       validateRateObservations(observations, { marketplace, sellerAccount, complete: true, expectedVerticals });
     }
-    const plan = await compareScrapedRatesWithActive(observations, { marketplace, sellerAccount, effectiveDate, dbClient: client });
+    const plan = await compareScrapedRatesWithActive(observations, { marketplace, sellerAccount, effectiveDate, dbClient: client, complete: true });
     if (!options.reviewFingerprint || plan.fingerprint !== options.reviewFingerprint) throw new Error('REVIEW_STALE: rates changed since review. Refresh and review again.');
     if (!plan.hasChanges) {
       await client.query('ROLLBACK');

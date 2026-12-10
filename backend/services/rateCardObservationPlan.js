@@ -288,7 +288,7 @@ function calculateDiffMetrics(descriptor, changeType, oldRate, newRate, next, pr
   return { diffAmount, diffPercent, difference, financialImpact, recommendation };
 }
 
-export async function planRateCardChanges(client, observations, { marketplace, sellerAccount, effectiveDate }) {
+export async function planRateCardChanges(client, observations, { marketplace, sellerAccount, effectiveDate, complete = false }) {
   validateRateObservations(observations, { marketplace, sellerAccount });
   const diffs = [];
   let unchanged = 0;
@@ -303,7 +303,9 @@ export async function planRateCardChanges(client, observations, { marketplace, s
     for (const raw of result.rows) {
       // Filter irrelevant legacy records before normalizing fields that may be
       // absent on an unrelated category or brand.
-      if (!scopes.has(rawScope(descriptor, raw, marketplace))) continue;
+      // A complete run owns its marketplace: an active row it no longer carries is closed.
+      // A partial run only touches the categories and brands it carries.
+      if (!complete && !scopes.has(rawScope(descriptor, raw, marketplace))) continue;
       const row = normalizeObservationRow(descriptor, raw, { marketplace });
       const key = identity(descriptor, row);
       if (existing.has(key)) throw new Error(`Duplicate active ${descriptor.table} rows for ${row.category}. Publication requires database review.`);
