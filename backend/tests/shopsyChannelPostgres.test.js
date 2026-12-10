@@ -43,12 +43,14 @@ describe.skipIf(!url)('Shopsy orders are rated from the Shopsy channel (PostgreS
       ('shopsy', 'default', 'shopsy_kurta', 'Bronze', 0, 999999, 5, '2026-10-27', '2026-12-08'),
       ('flipkart', 'default', 'shopsy_kurta', 'All', 0, 999999, 8, '2026-06-17', NULL),
       ('flipkart', 'default', 'kurta', 'Gold', 0, 1500, 4, '2026-10-27', NULL),
-      ('flipkart', 'default', 'kurta', 'Bronze', 0, 1500, 6, '2026-10-27', NULL)`);
+      ('flipkart', 'default', 'kurta', 'Bronze', 0, 1500, 6, '2026-10-27', NULL),
+      ('shopsy', 'default', 'shopsy_sari', 'Gold', 0, 999999, 3, '2026-10-27', '2026-12-08')`);
     await client.query(`INSERT INTO orders (marketplace, seller_account, category, order_date, final_invoice_amount, qty) VALUES
       ('flipkart', 'default', 'shopsy_kurta', '2026-11-15', 800, 1),
       ('shopsy', 'default', 'kurta', '2026-11-15', 800, 1),
       ('flipkart', 'default', 'shopsy_kurta', '2026-07-15', 800, 1),
-      ('flipkart', 'default', 'kurta', '2026-11-15', 800, 1)`);
+      ('flipkart', 'default', 'kurta', '2026-11-15', 800, 1),
+      ('flipkart', 'default', 'shopsy_saree', '2026-11-15', 800, 1)`);
   });
 
   afterAll(async () => {
@@ -70,12 +72,14 @@ describe.skipIf(!url)('Shopsy orders are rated from the Shopsy channel (PostgreS
       { marketplace: 'shopsy', category: 'shopsy_kurta', rate: '8.00' },
       { marketplace: 'flipkart', category: 'kurta', rate: '4.00' },
       { marketplace: 'flipkart', category: 'kurta', rate: '6.00' },
+      { marketplace: 'shopsy', category: 'shopsy_sari', rate: '3.00' },
     ]);
   });
 
   it('prices each order from its channel, using the applicable Gold tier and keeping legacy history', async () => {
     const fees = (await client.query(feeFor)).rows.map(row => Number(row.fee));
-    // Shopsy order on 15 Nov (Gold beats Bronze); Shopsy order on 15 Jul (legacy All row); flipkart kurta (Gold beats Bronze).
-    expect(fees).toEqual([3, 3, 8, 4]);
+    // Shopsy kurta on 15 Nov (Gold beats Bronze); Shopsy kurta on 15 Jul (legacy All row); flipkart kurta (Gold beats
+    // Bronze); Shopsy saree on 15 Nov (saree is sari, so the Shopsy sari Gold row).
+    expect(fees).toEqual([3, 3, 8, 4, 3]);
   });
 });
