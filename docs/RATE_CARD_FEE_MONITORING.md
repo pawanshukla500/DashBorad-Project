@@ -201,6 +201,7 @@ a brand- or category-limited manual run stays local; the extraction row's `sourc
   Flipkart included; one slab per order). Stored in `dual_comparison.analysis`, summarised in the
   alert (total and top 3) and shown per change with a total in the approval panel. It never blocks a
   run (`{ available: false }` on failure); reverse shipping is an estimate from returns.
+- **Repeat runs** (`repeatRunOf` in `services/rateCardDailyValidation.js`, rule 3). A run that repeats the same fees on the same day is recorded once, but only while the active card still decides it the same way: the comparison's `plan_fingerprint` is part of the identity. An earlier rule-2 duplicate check skipped a replay after a later publish had changed the same day (the 9 Dec scrape, replayed after the 1 Nov publish, would have been dropped as a duplicate of its own earlier run). Such a replay is now decided and published.
 - **Shopsy rate channel** (`services/orderRateChannel.js`, migration `2026.12.shopsy-channel-1`). A Shopsy
   order (marketplace `shopsy`, or a `shopsy_` category under `flipkart`) is priced from the `shopsy` rate rows
   with its `shopsy_` category, in every order-to-rate join (fee compare, reco and monthly statements, fee leaks,
