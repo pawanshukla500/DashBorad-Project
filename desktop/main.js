@@ -1078,7 +1078,10 @@ async function runBackfillTick() {
       recordBackfillResult(state, item.date, { ok: false, error: 'No rate cards were extracted.' }, Date.now());
     } else {
       const cards = normalizeScrapedCards(run.data);
-      const summary = await reportScheduledExtractionViaApi(session, {
+      // The scrape can outlive the sign-in it started with: verify (and renew) it before reporting.
+      const reportSession = await authorizeSession().catch(() => null);
+      if (!reportSession) throw new Error('the sign-in could not be verified');
+      const summary = await reportScheduledExtractionViaApi(reportSession, {
         marketplaceCards: cards, error: null, localDate: item.date, attempt: item.attempts + 1, sellerAccount: backfillSellerAccount,
         marketplaces: scheduledMarketplaces(config.marketplace), runStartedAt: now.toISOString(),
         source: 'desktop_manual', scope: { brand: 'all', verticals: [] }
