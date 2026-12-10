@@ -526,8 +526,17 @@ workerJobsRouter.post('/:id/results', async (req, res) => {
       diffResult
     });
   } catch (err) {
-    console.error('[Worker API] Save results error:', err.message);
-    res.status(500).json({ error: 'Failed to process job results', details: err.message });
+    // A broken database connection is transient: answer 503 so the desktop sends the results again
+    // (after checking the job state), instead of a generic 500 that looks like a bad payload.
+    const databaseDown = err?.name === 'DatabaseUnavailableError';
+    console.error('[Worker API] Save results error:', JSON.stringify({
+      event: 'worker_results_failed', jobId: req.params.id, code: err.code || null, databaseUnavailable: databaseDown,
+      message: err.message, stack: String(err.stack || '').split('\n').slice(0, 6).join(' | ')
+    }));
+    if (databaseDown) {
+      return res.status(503).json({ error: 'Database temporarily unavailable; the results were not recorded. Send them again.', code: 'DATABASE_UNAVAILABLE', retryable: true, details: err.message });
+    }
+    res.status(500).json({ error: 'Failed to process job results', code: 'RESULTS_PROCESSING_FAILED', retryable: false, details: err.message });
   }
 });
 

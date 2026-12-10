@@ -95,6 +95,9 @@ if (smokeOutput) {
   app.setPath('userData', persistDesktopUserDataDirChoice());
 }
 const stagedExtraction = createStagedExtractionState();
+import { backfillAsOfDate, backfillSummary, loadBackfillState, markBackfillRunning, nextBackfillItem, recoverInterruptedBackfill, recordBackfillResult, saveBackfillState, snapshotFingerprint, startBackfill, takeBackfillRequest } from './historicalBackfill.js';
+import { setWorkerTransportObserver } from './workerTransport.js';
+import { restoreCookiesOnLivePage } from './cookieRestore.js';
 const USER_DATA_DIR = app.getPath('userData');
 process.env.RECON_USER_DATA_DIR = USER_DATA_DIR;
 const FLIPKART_BROWSER_PROFILE_DIR = resolveFlipkartBrowserProfileDir({
@@ -109,6 +112,7 @@ process.env.RECON_COOKIES_PATH = COOKIES_PATH;
 const STAGING_DIR = path.join(USER_DATA_DIR, 'staging');
 const DIAGNOSTICS_DIR = path.join(STAGING_DIR, 'diagnostics');
 const desktopLogger = createStructuredLogger(DIAGNOSTICS_DIR);
+setWorkerTransportObserver(event => desktopLogger.warn(event.event, 'A worker API call was retried after a transient network failure.', event));
 desktopLogger.installConsoleBridge();
 desktopLogger.info('app.started', 'Desktop worker started.', { version: app.getVersion(), platform: process.platform });
 
@@ -731,7 +735,10 @@ if (!hasInstanceLock) {
   });
 }
 
-const runScheduleCheck = () => checkDailySchedule().catch((err) => console.warn(`[Scheduler] Run skipped: ${err.message}`));
+const runScheduleCheck = async () => {
+  await checkDailySchedule().catch((err) => console.warn(`[Scheduler] Run skipped: ${err.message}`));
+  await runBackfillTick().catch((err) => console.warn(`[Backfill] Step skipped: ${err.message}`));
+};
 
 app.whenReady().then(async () => {
   if (!hasInstanceLock) return;
@@ -1029,6 +1036,67 @@ async function checkDailySchedule() {
 }
 
 // A manual run is validated and analysed on the server like a scheduled one; local review and publish are unchanged.
+let backfillRunActive = false;
+
+// Runs one historical date of a queued backfill per tick (the scheduler ticks every minute). It waits for a
+// scheduled run, a browser task, a publication or a signed-in operator, and it never runs beside them.
+async function runBackfillTick() {
+  if (backfillRunActive || scheduledRunActive || withBrowserTask.busy || isWorkerExecutingJob || stagedExtraction.publicationInProgress) return;
+  const now = new Date();
+  let state = recoverInterruptedBackfill(loadBackfillState(USER_DATA_DIR));
+  const queued = takeBackfillRequest(USER_DATA_DIR);
+  if (queued?.error) desktopLogger.error('backfill.rejected', new Error(queued.error), { reason: queued.error });
+  if (queued?.request) {
+    try {
+      state = startBackfill(state, queued.request, { today: localDateKey(now), now: now.getTime() });
+      saveBackfillState(USER_DATA_DIR, state);
+      desktopLogger.info('backfill.accepted', 'Historical rate-card backfill accepted.', backfillSummary(state));
+    } catch (error) {
+      desktopLogger.error('backfill.rejected', error, { reason: error.message });
+    }
+  }
+  const item = state ? nextBackfillItem(state, now.getTime()) : null;
+  if (!item) return;
+  const session = await authorizeSession().catch(() => null);
+  if (!session || !['operator', 'admin'].includes(session.user?.role)) return;
+
+  backfillRunActive = true;
+  const jobAuthGeneration = stagedExtraction.authGeneration;
+  const send = msg => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('scrape-progress', msg); };
+  const config = loadConfig();
+  const backfillSellerAccount = String(config.seller_account || config.sellerAccount || 'default').trim() || 'default';
+  markBackfillRunning(state, item.date, now.getTime());
+  saveBackfillState(USER_DATA_DIR, state);
+  desktopLogger.info('backfill.started', `Historical rate card ${item.date}: scrape started.`, { date: item.date, origin: item.origin, attempts: item.attempts });
+  send(`Historical rate card ${item.date}: reading the Seller Hub rate card for that date...`);
+  try {
+    const run = await withBrowserTask(() => executeScrapeProcess({ ...config, marketplace: scheduledChannel(config.marketplace), asOfDate: item.date }, send));
+    if (!run?.success) {
+      const signIn = SELLER_HUB_SIGN_IN_ERROR.test(run?.error || '');
+      recordBackfillResult(state, item.date, { ok: false, signIn, error: signIn ? 'Seller Hub sign-in required' : (run?.error || 'Extraction failed.') }, Date.now());
+    } else if (!run.data?.length) {
+      recordBackfillResult(state, item.date, { ok: false, error: 'No rate cards were extracted.' }, Date.now());
+    } else {
+      const cards = normalizeScrapedCards(run.data);
+      const summary = await reportScheduledExtractionViaApi(session, {
+        marketplaceCards: cards, error: null, localDate: item.date, attempt: item.attempts + 1, sellerAccount: backfillSellerAccount,
+        marketplaces: scheduledMarketplaces(config.marketplace), runStartedAt: now.toISOString(),
+        source: 'desktop_manual', scope: { brand: 'all', verticals: [] }
+      }, () => jobAuthGeneration === stagedExtraction.authGeneration);
+      const failed = summary.filter(entry => !['submitted', 'failure_reported'].includes(entry.status));
+      recordBackfillResult(state, item.date, failed.length
+        ? { ok: false, error: failed.map(entry => `${entry.marketplace}: ${entry.error || entry.status}`).join('; ') }
+        : { ok: true, fingerprint: snapshotFingerprint(cards) }, Date.now());
+    }
+  } catch (error) {
+    recordBackfillResult(state, item.date, { ok: false, error: error.message }, Date.now());
+  } finally {
+    saveBackfillState(USER_DATA_DIR, state);
+    backfillRunActive = false;
+    desktopLogger.info('backfill.finished', `Historical rate card ${item.date} finished.`, { date: item.date, summary: backfillSummary(state) });
+  }
+}
+
 async function reportManualExtraction({ cards = [], error = null, marketplace, sellerAccount, startedAt, jobAuthGeneration, send, scope }) {
   const session = await authorizeSession().catch(() => null);
   if (!session) return send('Manual run was not reported to ReconCentral: the sign-in could not be verified.');
@@ -1279,10 +1347,10 @@ async function executeInteractiveLogin(marketplace = 'flipkart_shopsy') {
     try {
       if (fs.existsSync(cookiesPath)) {
         const existing = loadMarketplaceCookieSnapshot(cookiesPath, mpConfig.id, 'embedded_login');
-        if (existing?.length) await page.setCookie(...existing);
+        if (existing?.length) await restoreCookiesOnLivePage(page, existing);
       } else if (fs.existsSync(COOKIES_PATH) && (mpConfig.id === 'flipkart_shopsy' || mpConfig.marketplace === 'flipkart')) {
         const existing = loadMarketplaceCookieSnapshot(COOKIES_PATH, mpConfig.id, 'embedded_login');
-        if (existing?.length) await page.setCookie(...existing);
+        if (existing?.length) await restoreCookiesOnLivePage(page, existing);
       }
 
       console.log(`[InteractiveLogin:Embedded] Opening ${mpConfig.name} at ${mpConfig.loginUrl}...`);
@@ -1407,12 +1475,12 @@ async function executeInteractiveLogin(marketplace = 'flipkart_shopsy') {
     if (['unknown', 'snapshot_available'].includes(profileSessionState) && fs.existsSync(cookiesPath)) {
       const existing = loadMarketplaceCookieSnapshot(cookiesPath, mpConfig.id, 'manual_login');
       if (existing && Array.isArray(existing) && existing.length > 0) {
-        await page.setCookie(...existing);
+        await restoreCookiesOnLivePage(page, existing);
       }
     } else if (['unknown', 'snapshot_available'].includes(profileSessionState) && fs.existsSync(COOKIES_PATH) && (mpConfig.id === 'flipkart_shopsy' || mpConfig.marketplace === 'flipkart')) {
       const existing = loadMarketplaceCookieSnapshot(COOKIES_PATH, mpConfig.id, 'manual_login');
       if (existing && Array.isArray(existing) && existing.length > 0) {
-        await page.setCookie(...existing);
+        await restoreCookiesOnLivePage(page, existing);
       }
     }
 
@@ -1555,7 +1623,10 @@ async function executeScrapeProcess(config, onProgress) {
   const sellerAccount = String(effectiveConfig.seller_account || effectiveConfig.sellerAccount || 'default').trim() || 'default';
   // Freeze one local-calendar rate-card date for category discovery, Seller Hub
   // queries, backend comparison, and any retry in this extraction.
-  const effectiveDate = localDateKey(new Date());
+  const historicalAsOfRequested = effectiveConfig.asOfDate !== undefined && effectiveConfig.asOfDate !== null && effectiveConfig.asOfDate !== '';
+  const historicalAsOf = historicalAsOfRequested ? backfillAsOfDate(effectiveConfig.asOfDate, { today: localDateKey(new Date()) }) : null;
+  if (historicalAsOfRequested && !historicalAsOf) throw new Error('The historical as-of date must be a past date within the backfill range.');
+  const effectiveDate = historicalAsOf || localDateKey(new Date());
   effectiveConfig.effectiveDate = effectiveDate;
   // Keep the user's original selection stable across retries. Discovered
   // backend categories are written to effectiveConfig for the scraper, but
@@ -1724,7 +1795,9 @@ async function executeScrapeProcess(config, onProgress) {
           if (cookies.length) {
             saveEncryptedCookies(getMarketplaceCookiesPath('flipkart_shopsy'), cookies, { expectedGeneration: cookieVaultGeneration });
             saveEncryptedCookies(COOKIES_PATH, cookies, { expectedGeneration: cookieVaultGeneration });
-            onProgress('✓ In-browser authentication complete. Session cookies encrypted and saved.');
+            onProgress('✓ In-browser authentication complete. Session cookies encrypted and saved. Closing the sign-in window.');
+            await externalBrowserSession.close({ profileKey: profileDir, reason: 'sign-in-complete' });
+            return { signedIn: true };
           } else {
             deleteEncryptedCookies(getMarketplaceCookiesPath('flipkart_shopsy'), { expectedGeneration: cookieVaultGeneration });
             deleteEncryptedCookies(COOKIES_PATH, { expectedGeneration: cookieVaultGeneration });
