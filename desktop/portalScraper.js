@@ -11,6 +11,7 @@ import { readSellerHubProfileState, writeSellerHubProfileState } from './portalP
 import { acquireBrowserProfileOwnership, registerBrowserProfileProcess } from './browserProfileOwnership.js';
 import { closeOwnedBrowserProcess, isBrowserProcessExited, watchBrowserProcessExit } from './browserProcessLifecycle.js';
 import { guardSingleTab } from './browserTabGuard.js';
+import { submitFsnSearch } from './fsnSearchWait.js';
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const SESSION_AUTH_CHECK_ATTEMPTS = 15;
@@ -285,34 +286,29 @@ export async function scrapeFlipkartRateCards(config = {}, {
         capture.reset();
         await safeGoto('https://seller.flipkart.com/index.html#dashboard/payments/rate-card?query=' + encodeURIComponent(JSON.stringify(query)), { waitUntil: 'load', timeout: 35000 });
         await page.waitForSelector(searchSelector, { visible: true, timeout: 30000 });
-        // Puppeteer appends by default. Clear through the native input setter
-        // before real typing so React observes the new FSN in both runtimes.
-        await page.evaluate(selector => {
-          const el = document.querySelector(selector);
-          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '');
-          el.dispatchEvent(new Event('input', { bubbles: true }));
-        }, searchSelector);
-        await page.type(searchSelector, fsn, { delay: 60 });
-        // The observed widget submits on Enter; its search icon is hidden
-        // after typing. Dispatch that observed widget event in both engines.
-        const submitted = await page.evaluate(selector => {
-          const input = document.querySelector(selector);
-          if (!input) return false;
-          input.dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', code: 'Enter', charCode: 13, keyCode: 13, which: 13, bubbles: true }));
-          return true;
-        }, searchSelector);
-        if (submitted !== true) throw new Error('Seller Hub FSN search input disappeared. Nothing was staged.');
-        let matched = false;
-        for (let attempt = 0; attempt < 15; attempt++) {
-          matched = await page.evaluate((expected, channel, fulfillment) => {
-            try {
-              const q = JSON.parse(decodeURIComponent(location.hash.split('?query=')[1] || ''));
-              return q.fsn === expected && q.marketplace === channel && q.fulfillment === fulfillment;
-            } catch { return false; }
-          }, fsn, queryMarketplace, fulfilment);
-          if (matched === true) break;
+        // Puppeteer appends by default, so the field is cleared through the native setter before each typing attempt
+        // and React observes the new FSN. The widget can reset a typed FSN, so the field is checked before Enter.
+        const searchResult = await submitFsnSearch({
+          clearInput: () => page.evaluate(selector => {
+            const el = document.querySelector(selector);
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '');
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+          }, searchSelector),
+          typeFsn: () => page.type(searchSelector, fsn, { delay: 60 }),
+          readInput: () => page.evaluate(selector => document.querySelector(selector)?.value ?? '', searchSelector),
+          // The observed widget submits on Enter; its search icon is hidden after typing.
+          pressEnter: () => page.evaluate(selector => {
+            const input = document.querySelector(selector);
+            if (!input) return false;
+            input.dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', code: 'Enter', charCode: 13, keyCode: 13, which: 13, bubbles: true }));
+            return true;
+          }, searchSelector),
+          readRoute: () => page.evaluate(() => location.hash)
+        }, { fsn, marketplace: queryMarketplace, fulfilment }, { pause: delay });
+        if (searchResult.accepted !== true) {
+          const detail = (searchResult.route ? 'route ' + String(searchResult.route).slice(0, 160) : 'no route read') + (searchResult.error ? '; last error ' + searchResult.error : '');
+          throw new Error('Seller Hub did not accept FSN search ' + fsn + ' after ' + searchResult.attempts + ' attempts (' + detail + '). Nothing was staged.');
         }
-        if (matched !== true) throw new Error('Seller Hub did not accept FSN search ' + fsn + '. Nothing was staged.');
         Object.assign(context, { stage: 'rate_responses' });
         const readSnapshot = () => capture.snapshot({ fsn, marketplace: queryMarketplace, fulfilment: mode, date });
         let snapshot;

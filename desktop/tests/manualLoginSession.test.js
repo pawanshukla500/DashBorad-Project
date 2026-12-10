@@ -1672,21 +1672,29 @@ test('scraping opens Seller Hub root, verifies dashboard session, and requires a
   const navigations = [];
   let currentUrl = 'about:blank';
   let loggedIn = false;
+  let searchInput = '';
+  let searchRoute = '#dashboard/payments/rate-card';
   const page = {
     on() {}, off() {},
     goto: async url => { currentUrl = url; navigations.push(url); },
     reload: async () => {},
     setCookie: async () => {},
     waitForSelector: async () => {},
-    type: async () => {},
+    type: async (_selector, text) => { searchInput = text; },
     cookies: async () => [{ name: 'session', value: 'saved', domain: '.flipkart.com' }],
     url: () => currentUrl,
     title: () => 'Seller Hub',
     screenshot: async () => Buffer.from('test screenshot'),
     evaluate: async (fn, ...args) => {
       if (fn.name === 'isFlipkartAuthenticated') return loggedIn && currentUrl.includes('#dashboard');
-      if (fn.toString().includes('KeyboardEvent')) return true;
-      if (fn.toString().includes('q.fsn === expected')) return true;
+      if (fn.toString().includes('HTMLInputElement')) { searchInput = ''; return undefined; }
+      if (fn.toString().includes('?.value')) return searchInput;
+      if (fn.toString() === '() => location.hash') return searchRoute;
+      if (fn.toString().includes('KeyboardEvent')) {
+        const query = JSON.parse(decodeURIComponent(currentUrl.split('?query=')[1]));
+        searchRoute = `#dashboard/payments/rate-card?query=${encodeURIComponent(JSON.stringify({ ...query, fsn: searchInput }))}`;
+        return true;
+      }
       return [];
     }
   };
@@ -1755,13 +1763,15 @@ test('a slowly hydrating Seller Hub dashboard is accepted before manual sign-in 
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rcw-slow-dashboard-'));
   let currentUrl = '';
   let authChecks = 0;
+  let searchInput = '';
+  let searchRoute = '#dashboard/payments/rate-card';
   let reauthenticationPrompts = 0;
   const page = {
     on() {}, off() {},
     goto: async url => { currentUrl = url; },
     reload: async () => {},
     waitForSelector: async () => {},
-    type: async () => {},
+    type: async (_selector, text) => { searchInput = text; },
     cookies: async () => [],
     url: () => currentUrl,
     title: () => 'Seller Hub',
@@ -1772,8 +1782,14 @@ test('a slowly hydrating Seller Hub dashboard is accepted before manual sign-in 
         const authenticated = authChecks >= 8;
         return { surface:'flipkart', stage:authenticated ? 'authenticated' : 'portal', authenticated, loginFormVisible:false, challengeVisible:false, publicLanding:false };
       }
-      if (fn.toString().includes('KeyboardEvent')) return true;
-      if (fn.toString().includes('q.fsn === expected')) return true;
+      if (fn.toString().includes('HTMLInputElement')) { searchInput = ''; return undefined; }
+      if (fn.toString().includes('?.value')) return searchInput;
+      if (fn.toString() === '() => location.hash') return searchRoute;
+      if (fn.toString().includes('KeyboardEvent')) {
+        const query = JSON.parse(decodeURIComponent(currentUrl.split('?query=')[1]));
+        searchRoute = `#dashboard/payments/rate-card?query=${encodeURIComponent(JSON.stringify({ ...query, fsn: searchInput }))}`;
+        return true;
+      }
       return [];
     }
   };
