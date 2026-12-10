@@ -201,6 +201,15 @@ a brand- or category-limited manual run stays local; the extraction row's `sourc
   Flipkart included; one slab per order). Stored in `dual_comparison.analysis`, summarised in the
   alert (total and top 3) and shown per change with a total in the approval panel. It never blocks a
   run (`{ available: false }` on failure); reverse shipping is an estimate from returns.
+- **Shopsy rate channel** (`services/orderRateChannel.js`, migration `2026.12.shopsy-channel-1`). A Shopsy
+  order (marketplace `shopsy`, or a `shopsy_` category under `flipkart`) is priced from the `shopsy` rate rows
+  with its `shopsy_` category, in every order-to-rate join (fee compare, reco and monthly statements, fee leaks,
+  order fee detail). The Shopsy rows imported under `flipkart` moved to `shopsy` once, keeping ids, dates and
+  values, so Apr to Oct history stays priced. The planner then closes any of them that a Shopsy publish does not
+  report, effective on that run's date. The seller's applicable fixed fee is the Gold tier (or NON_FBF/FBF, or
+  the single All row); the portal's other tiers are stored but not charged. Checked on production data in a
+  rolled-back transaction: Flipkart orders from 20 Oct price unchanged (22,226 orders); Shopsy fixed fees per
+  month are unchanged; the 9 Dec replay closes exactly the 18 legacy Shopsy rows.
 
 ## New fee signals
 

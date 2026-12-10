@@ -11,6 +11,7 @@ import { forEachDbBatch } from '../utils/dbBatch.js';
 import { optionalQueryText, pagination, positiveInt } from '../utils/requestParams.js';
 import { invalidateReportCache, reportCacheMiddleware } from '../services/reportCache.js';
 import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL, masterCategoryScalarSql } from '../services/categorySql.js';
+import { APPLICABLE_FIXED_FEE_ORDER_SQL, ORDER_RATE_CATEGORY_SQL, ORDER_RATE_MARKETPLACE_SQL, orderMarketplaceFilterSql } from '../services/orderRateChannel.js';
 
 const router = express.Router();
 
@@ -1677,7 +1678,7 @@ router.get('/settlement/order-fee-compare', async (req, res) => {
       mpCond = "AND o.marketplace = 'myntra'";
     } else if (marketplace) {
       baseParams.push(marketplace);
-      mpCond = `AND COALESCE(o.marketplace, 'flipkart') = $${baseParams.length}`;
+      mpCond = `AND ${orderMarketplaceFilterSql(`$${baseParams.length}`)}`;
     }
     const detailParams = [...baseParams, ps, offs];
 
@@ -1692,8 +1693,8 @@ router.get('/settlement/order-fee-compare', async (req, res) => {
     const RC_COMM = `COALESCE((
       SELECT rc.rate * COALESCE(o.final_invoice_amount,0)
       FROM rc_commission rc
-      WHERE LOWER(rc.category)=LOWER(o.category)
-        AND rc.marketplace=COALESCE(o.marketplace,'flipkart')
+      WHERE LOWER(rc.category)=${ORDER_RATE_CATEGORY_SQL}
+        AND rc.marketplace=${ORDER_RATE_MARKETPLACE_SQL}
         AND rc.seller_account = COALESCE(o.seller_account, 'default')
         AND (rc.brand_name IS NULL OR rc.brand_name='' OR rc.brand_name=o.brand_name)
         AND (rc.price_min IS NULL OR rc.price_min<=COALESCE(o.final_invoice_amount,0))
@@ -1706,22 +1707,22 @@ router.get('/settlement/order-fee-compare', async (req, res) => {
 
     const RC_FIXED = `COALESCE((
       SELECT rc.rate FROM rc_fixed_fee rc
-      WHERE LOWER(rc.category)=LOWER(o.category)
-        AND rc.marketplace=COALESCE(o.marketplace,'flipkart')
+      WHERE LOWER(rc.category)=${ORDER_RATE_CATEGORY_SQL}
+        AND rc.marketplace=${ORDER_RATE_MARKETPLACE_SQL}
         AND rc.seller_account = COALESCE(o.seller_account, 'default')
         AND (rc.price_min IS NULL OR rc.price_min<=COALESCE(o.final_invoice_amount,0))
         AND (rc.price_max IS NULL OR rc.price_max>=COALESCE(o.final_invoice_amount,0))
         AND (rc.start_date IS NULL OR rc.start_date<=COALESCE(fs.payment_date,o.order_date))
         AND (rc.end_date   IS NULL OR rc.end_date  >=COALESCE(fs.payment_date,o.order_date))
-      ORDER BY rc.start_date DESC NULLS LAST LIMIT 1
+      ORDER BY ${APPLICABLE_FIXED_FEE_ORDER_SQL}, rc.start_date DESC NULLS LAST LIMIT 1
     ),0)`;
 
     const RC_COLL = `COALESCE((
       SELECT CASE WHEN rc.prepaid_type='flat' THEN rc.prepaid
                   ELSE rc.prepaid * COALESCE(o.final_invoice_amount,0) END
       FROM rc_collection_fee rc
-      WHERE LOWER(rc.category)=LOWER(o.category)
-        AND rc.marketplace=COALESCE(o.marketplace,'flipkart')
+      WHERE LOWER(rc.category)=${ORDER_RATE_CATEGORY_SQL}
+        AND rc.marketplace=${ORDER_RATE_MARKETPLACE_SQL}
         AND rc.seller_account = COALESCE(o.seller_account, 'default')
         AND (rc.price_min IS NULL OR rc.price_min<=COALESCE(o.final_invoice_amount,0))
         AND (rc.price_max IS NULL OR rc.price_max>=COALESCE(o.final_invoice_amount,0))
@@ -1732,8 +1733,8 @@ router.get('/settlement/order-fee-compare', async (req, res) => {
 
     const RC_PACK = `COALESCE((
       SELECT rc.rate FROM rc_pick_pack rc
-      WHERE LOWER(rc.category)=LOWER(o.category)
-        AND rc.marketplace=COALESCE(o.marketplace,'flipkart')
+      WHERE LOWER(rc.category)=${ORDER_RATE_CATEGORY_SQL}
+        AND rc.marketplace=${ORDER_RATE_MARKETPLACE_SQL}
         AND rc.seller_account = COALESCE(o.seller_account, 'default')
         AND (rc.price_min IS NULL OR rc.price_min<=COALESCE(o.final_invoice_amount,0))
         AND (rc.price_max IS NULL OR rc.price_max>=COALESCE(o.final_invoice_amount,0))
@@ -2008,7 +2009,7 @@ router.get('/settlement/reco-statement', async (req, res) => {
       mpCond = "AND o.marketplace = 'myntra'";
     } else if (marketplace) {
       mpParams.push(marketplace);
-      mpCond = `AND COALESCE(o.marketplace, 'flipkart') = $${mpParams.length}`;
+      mpCond = `AND ${orderMarketplaceFilterSql(`$${mpParams.length}`)}`;
     }
     const includeFlipkartOnlyCharges = !marketplace || marketplace === 'flipkart';
     const M  = `TO_CHAR(payment_date, 'YYYY-MM')`;
@@ -2098,8 +2099,8 @@ router.get('/settlement/reco-statement', async (req, res) => {
             GREATEST(COALESCE(fk.quantity, o.qty, 1), 1)                   AS qty,
             COALESCE(NULLIF(fk.sale_amount, 0), o.final_invoice_amount, 0)
               / GREATEST(COALESCE(fk.quantity, o.qty, 1), 1)               AS unit_price,
-            REGEXP_REPLACE(LOWER(o.category), '^shopsy_', '')              AS norm_cat,
-            COALESCE(o.marketplace, 'flipkart')                            AS mp,
+            ${ORDER_RATE_CATEGORY_SQL} AS norm_cat,
+            ${ORDER_RATE_MARKETPLACE_SQL} AS mp,
             COALESCE(o.seller_account, 'default')                          AS sa,
             o.brand_name
           FROM unified_settlements fk
@@ -2123,7 +2124,7 @@ router.get('/settlement/reco-statement', async (req, res) => {
           WHERE rc.price_min <= b.unit_price AND rc.price_max >= b.unit_price
             AND (rc.start_date IS NULL OR rc.start_date <= b.order_date)
             AND (rc.end_date   IS NULL OR rc.end_date   >= b.order_date)
-          ORDER BY b.row_id, rc.start_date DESC NULLS LAST, rc.id DESC
+          ORDER BY b.row_id, ${APPLICABLE_FIXED_FEE_ORDER_SQL}, rc.start_date DESC NULLS LAST, rc.id DESC
         ),
         collection_fee AS (
           SELECT DISTINCT ON (b.row_id) b.row_id,
@@ -2350,7 +2351,7 @@ router.get('/settlement/sale-statement', async (req, res) => {
       settlementMpCond = "AND marketplace = 'myntra'";
     } else if (marketplace) {
       mpParams.push(marketplace);
-      mpCond = `AND COALESCE(o.marketplace, 'flipkart') = $${mpParams.length}`;
+      mpCond = `AND ${orderMarketplaceFilterSql(`$${mpParams.length}`)}`;
       settlementMpCond = `AND COALESCE(marketplace, 'flipkart') = $${mpParams.length}`;
     }
 
@@ -2432,10 +2433,10 @@ router.get('/settlement/sale-statement', async (req, res) => {
           o.order_item_id,
           DATE_TRUNC('month', o.order_date) AS month_sort,
           o.order_date,
-          COALESCE(o.marketplace, 'flipkart')          AS mp,
+          ${ORDER_RATE_MARKETPLACE_SQL} AS mp,
           COALESCE(o.seller_account, 'default')        AS sa,
           o.brand_name,
-          LOWER(o.category)                            AS cat,
+          ${ORDER_RATE_CATEGORY_SQL} AS cat,
           COALESCE(o.final_invoice_amount, 0)          AS amt,
           LOWER(COALESCE(o.shipping_zone, 'national')) AS zone,
           COALESCE(o.weight_slab, '')                  AS weight_slab
@@ -2461,7 +2462,7 @@ router.get('/settlement/sale-statement', async (req, res) => {
           AND (rc.price_max IS NULL OR rc.price_max >= b.amt)
           AND (rc.start_date IS NULL OR rc.start_date <= b.order_date)
           AND (rc.end_date   IS NULL OR rc.end_date   >= b.order_date)
-        ORDER BY b.order_item_id, rc.start_date DESC NULLS LAST, rc.id DESC
+        ORDER BY b.order_item_id, ${APPLICABLE_FIXED_FEE_ORDER_SQL}, rc.start_date DESC NULLS LAST, rc.id DESC
       ),
       collection_fee AS (
         SELECT DISTINCT ON (b.order_item_id) b.order_item_id,
@@ -2909,8 +2910,8 @@ router.get('/settlement/fee-leaks', async (req, res) => {
     const RC_COMM = `COALESCE((
       SELECT rc.rate * COALESCE(o.final_invoice_amount,0)
       FROM rc_commission rc
-      WHERE LOWER(rc.category)=LOWER(o.category)
-        AND rc.marketplace=COALESCE(o.marketplace,'flipkart')
+      WHERE LOWER(rc.category)=${ORDER_RATE_CATEGORY_SQL}
+        AND rc.marketplace=${ORDER_RATE_MARKETPLACE_SQL}
         AND rc.seller_account = COALESCE(o.seller_account, 'default')
         AND (rc.brand_name IS NULL OR rc.brand_name='' OR rc.brand_name=o.brand_name)
         AND (rc.price_min IS NULL OR rc.price_min<=COALESCE(o.final_invoice_amount,0))
@@ -2923,22 +2924,22 @@ router.get('/settlement/fee-leaks', async (req, res) => {
 
     const RC_FIXED = `COALESCE((
       SELECT rc.rate FROM rc_fixed_fee rc
-      WHERE LOWER(rc.category)=LOWER(o.category)
-        AND rc.marketplace=COALESCE(o.marketplace,'flipkart')
+      WHERE LOWER(rc.category)=${ORDER_RATE_CATEGORY_SQL}
+        AND rc.marketplace=${ORDER_RATE_MARKETPLACE_SQL}
         AND rc.seller_account = COALESCE(o.seller_account, 'default')
         AND (rc.price_min IS NULL OR rc.price_min<=COALESCE(o.final_invoice_amount,0))
         AND (rc.price_max IS NULL OR rc.price_max>=COALESCE(o.final_invoice_amount,0))
         AND (rc.start_date IS NULL OR rc.start_date<=COALESCE(fs.payment_date,o.order_date))
         AND (rc.end_date   IS NULL OR rc.end_date  >=COALESCE(fs.payment_date,o.order_date))
-      ORDER BY rc.start_date DESC NULLS LAST LIMIT 1
+      ORDER BY ${APPLICABLE_FIXED_FEE_ORDER_SQL}, rc.start_date DESC NULLS LAST LIMIT 1
     ),0)`;
 
     const RC_COLL = `COALESCE((
       SELECT CASE WHEN rc.prepaid_type='flat' THEN rc.prepaid
                   ELSE rc.prepaid * COALESCE(o.final_invoice_amount,0) END
       FROM rc_collection_fee rc
-      WHERE LOWER(rc.category)=LOWER(o.category)
-        AND rc.marketplace=COALESCE(o.marketplace,'flipkart')
+      WHERE LOWER(rc.category)=${ORDER_RATE_CATEGORY_SQL}
+        AND rc.marketplace=${ORDER_RATE_MARKETPLACE_SQL}
         AND rc.seller_account = COALESCE(o.seller_account, 'default')
         AND (rc.price_min IS NULL OR rc.price_min<=COALESCE(o.final_invoice_amount,0))
         AND (rc.price_max IS NULL OR rc.price_max>=COALESCE(o.final_invoice_amount,0))
@@ -2949,8 +2950,8 @@ router.get('/settlement/fee-leaks', async (req, res) => {
 
     const RC_PACK = `COALESCE((
       SELECT rc.rate FROM rc_pick_pack rc
-      WHERE LOWER(rc.category)=LOWER(o.category)
-        AND rc.marketplace=COALESCE(o.marketplace,'flipkart')
+      WHERE LOWER(rc.category)=${ORDER_RATE_CATEGORY_SQL}
+        AND rc.marketplace=${ORDER_RATE_MARKETPLACE_SQL}
         AND rc.seller_account = COALESCE(o.seller_account, 'default')
         AND (rc.price_min IS NULL OR rc.price_min<=COALESCE(o.final_invoice_amount,0))
         AND (rc.price_max IS NULL OR rc.price_max>=COALESCE(o.final_invoice_amount,0))
@@ -3116,7 +3117,7 @@ router.get('/settlement/order-fee-detail', async (req, res) => {
                          / GREATEST(COALESCE(fk.quantity, o.qty, 1), 1)`;
     const TOTAL_SALE = `COALESCE(NULLIF(fk.sale_amount,0), o.final_invoice_amount, 0)`;
     const QTY        = `GREATEST(COALESCE(fk.quantity, o.qty, 1), 1)`;
-    const NORM_CAT   = `REGEXP_REPLACE(LOWER(o.category),'^shopsy_','')`;
+    const NORM_CAT   = ORDER_RATE_CATEGORY_SQL;
 
     const RC_SUBQUERY = {
       collection_fee: `(
@@ -3126,7 +3127,7 @@ router.get('/settlement/order-fee-detail', async (req, res) => {
                END
         FROM rc_collection_fee rc
         WHERE LOWER(rc.category) = ${NORM_CAT}
-          AND rc.marketplace = COALESCE(o.marketplace, 'flipkart')
+          AND rc.marketplace = ${ORDER_RATE_MARKETPLACE_SQL}
               AND rc.seller_account = COALESCE(o.seller_account, 'default')
               AND rc.price_min <= ${UNIT_PRICE}
           AND rc.price_max >= ${UNIT_PRICE}
@@ -3138,7 +3139,7 @@ router.get('/settlement/order-fee-detail', async (req, res) => {
         SELECT rc.rate * ${TOTAL_SALE}
         FROM rc_commission rc
         WHERE LOWER(rc.category) = ${NORM_CAT}
-          AND rc.marketplace = COALESCE(o.marketplace, 'flipkart')
+          AND rc.marketplace = ${ORDER_RATE_MARKETPLACE_SQL}
               AND rc.seller_account = COALESCE(o.seller_account, 'default')
               AND (rc.brand_name IS NULL OR rc.brand_name = '' OR rc.brand_name = o.brand_name)
           AND rc.price_min <= ${UNIT_PRICE}
@@ -3152,19 +3153,19 @@ router.get('/settlement/order-fee-detail', async (req, res) => {
         SELECT rc.rate * ${QTY}
         FROM rc_fixed_fee rc
         WHERE LOWER(rc.category) = ${NORM_CAT}
-          AND rc.marketplace = COALESCE(o.marketplace, 'flipkart')
+          AND rc.marketplace = ${ORDER_RATE_MARKETPLACE_SQL}
               AND rc.seller_account = COALESCE(o.seller_account, 'default')
               AND rc.price_min <= ${UNIT_PRICE}
           AND rc.price_max >= ${UNIT_PRICE}
           AND (rc.start_date IS NULL OR rc.start_date <= o.order_date)
           AND (rc.end_date   IS NULL OR rc.end_date   >= o.order_date)
-        ORDER BY rc.start_date DESC NULLS LAST LIMIT 1
+        ORDER BY ${APPLICABLE_FIXED_FEE_ORDER_SQL}, rc.start_date DESC NULLS LAST LIMIT 1
       )`,
       pick_pack_fee: `(
         SELECT rc.rate * ${QTY}
         FROM rc_pick_pack rc
         WHERE LOWER(rc.category) = ${NORM_CAT}
-          AND rc.marketplace = COALESCE(o.marketplace, 'flipkart')
+          AND rc.marketplace = ${ORDER_RATE_MARKETPLACE_SQL}
               AND rc.seller_account = COALESCE(o.seller_account, 'default')
               AND rc.price_min <= ${UNIT_PRICE}
           AND rc.price_max >= ${UNIT_PRICE}
