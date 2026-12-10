@@ -97,6 +97,7 @@ if (smokeOutput) {
 const stagedExtraction = createStagedExtractionState();
 import { backfillAsOfDate, backfillSummary, loadBackfillState, markBackfillRunning, nextBackfillItem, recordBackfillResult, saveBackfillState, snapshotFingerprint, startBackfill, takeBackfillRequest } from './historicalBackfill.js';
 import { setWorkerTransportObserver } from './workerTransport.js';
+import { restoreCookiesOnLivePage } from './cookieRestore.js';
 const USER_DATA_DIR = app.getPath('userData');
 process.env.RECON_USER_DATA_DIR = USER_DATA_DIR;
 const FLIPKART_BROWSER_PROFILE_DIR = resolveFlipkartBrowserProfileDir({
@@ -1345,10 +1346,10 @@ async function executeInteractiveLogin(marketplace = 'flipkart_shopsy') {
     try {
       if (fs.existsSync(cookiesPath)) {
         const existing = loadMarketplaceCookieSnapshot(cookiesPath, mpConfig.id, 'embedded_login');
-        if (existing?.length) await page.setCookie(...existing);
+        if (existing?.length) await restoreCookiesOnLivePage(page, existing);
       } else if (fs.existsSync(COOKIES_PATH) && (mpConfig.id === 'flipkart_shopsy' || mpConfig.marketplace === 'flipkart')) {
         const existing = loadMarketplaceCookieSnapshot(COOKIES_PATH, mpConfig.id, 'embedded_login');
-        if (existing?.length) await page.setCookie(...existing);
+        if (existing?.length) await restoreCookiesOnLivePage(page, existing);
       }
 
       console.log(`[InteractiveLogin:Embedded] Opening ${mpConfig.name} at ${mpConfig.loginUrl}...`);
@@ -1473,12 +1474,12 @@ async function executeInteractiveLogin(marketplace = 'flipkart_shopsy') {
     if (['unknown', 'snapshot_available'].includes(profileSessionState) && fs.existsSync(cookiesPath)) {
       const existing = loadMarketplaceCookieSnapshot(cookiesPath, mpConfig.id, 'manual_login');
       if (existing && Array.isArray(existing) && existing.length > 0) {
-        await page.setCookie(...existing);
+        await restoreCookiesOnLivePage(page, existing);
       }
     } else if (['unknown', 'snapshot_available'].includes(profileSessionState) && fs.existsSync(COOKIES_PATH) && (mpConfig.id === 'flipkart_shopsy' || mpConfig.marketplace === 'flipkart')) {
       const existing = loadMarketplaceCookieSnapshot(COOKIES_PATH, mpConfig.id, 'manual_login');
       if (existing && Array.isArray(existing) && existing.length > 0) {
-        await page.setCookie(...existing);
+        await restoreCookiesOnLivePage(page, existing);
       }
     }
 
