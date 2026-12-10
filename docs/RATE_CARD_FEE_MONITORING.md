@@ -207,8 +207,8 @@ a brand- or category-limited manual run stays local; the extraction row's `sourc
 - **Judged on the effective fee, not the row.** Seller Hub can replace one band with several (on 9 Dec
   Sangria's kurta commission went from 0/2/4/10/0 % in five bands to one 0 % band). A per-row check
   misses that: the old bands are REMOVED and the new ones ADDED, so no row is MODIFIED. `services/rateCardEffectiveChanges.js`
-  groups the changed rows of one commission brand, one fixed-fee or pick & pack fulfilment, one
-  reverse-shipping or collection weight slab, evaluates them at every price point where the old and new
+  groups the changed rows of one commission brand, one fixed-fee or collection-fee fulfilment, one
+  pick & pack fulfilment and weight band, or one reverse-shipping weight slab, evaluates them at every price point where the old and new
   bands both apply, and flags the group when a fee moves past its threshold: commission 5 pp or 50 %,
   fixed ₹20 or 50 %, pick & pack ₹10 or 50 %, reverse shipping ₹25 on any fee, collection 2 pp
   (percent) or ₹15 (flat). The planner (`planRateCardChanges`) and the desktop review

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { canonicalPriceCeiling, flagEffectiveChanges, OPEN_ENDED_CEILING } from '../services/rateCardEffectiveChanges.js';
+import { detectExtractionAnomalies } from '../services/rateCardDailyValidation.js';
 import { normalizeObservationRow, RATE_TABLES } from '../services/rateCardObservationPlan.js';
 
 const removed = (table, oldRow) => ({ table, changeType: 'REMOVED', oldRow, newRow: null });
@@ -75,5 +76,43 @@ describe('effective rate changes: judged by the fee charged, not by row identity
     const incoming = normalizeObservationRow(descriptor, { marketplace: 'flipkart', seller_account: 'default', category: 'apparel_set', weight_slab: '0.5kg-1kg', weight_min: 0.5, weight_max: 1, price_min: 0, price_max: 10000000, local_fee: 152, zonal_fee: 177, national_fee: 227 }, { marketplace: 'flipkart' });
     expect(stored.price_max).toBe(10000000);
     expect(incoming.price_max).toBe(10000000);
+  });
+
+  it('groups a legacy category spelling with its canonical form, so a band replaced across the two is judged', () => {
+    const diffs = () => [
+      removed('rc_commission', { category: 'saree', brand_name: 'Sangria', price_min: '0.00', price_max: '10000000.00', rate: '0.100000' }),
+      added('rc_commission', { category: 'sari', brand_name: 'Sangria', price_min: 0, price_max: 10000000, rate: 0 })
+    ];
+    const canonicalCategory = value => (value === 'saree' ? 'sari' : value);
+    const canonical = diffs();
+    const summary = flagEffectiveChanges(canonical, { canonicalCategory });
+    expect(summary).toHaveLength(1);
+    expect(canonical.every(d => d.anomaly === true)).toBe(true);
+    expect(summary[0].reason).toMatch(/sari commission for Sangria changed by 10\.00 pp/);
+    expect(flagEffectiveChanges(diffs())).toEqual([]);
+  });
+
+  it('flags a collection fee that changes from 3% to a ₹0.03 flat fee, which a number-only check misses', () => {
+    const base = { category: 'kurta', fulfilment_type: 'FBF', price_min: '0.00', price_max: '999999.00' };
+    const diffs = [
+      removed('rc_collection_fee', { ...base, prepaid: '0.030000', prepaid_type: 'pct', postpaid: '0.030000', postpaid_type: 'pct' }),
+      added('rc_collection_fee', { ...base, price_min: 0, price_max: 10000000, prepaid: 0.03, prepaid_type: 'flat', postpaid: 0.03, postpaid_type: 'flat' })
+    ];
+    const summary = flagEffectiveChanges(diffs);
+    expect(summary).toHaveLength(1);
+    expect(summary[0].reason).toMatch(/collection fee prepaid changed from 3\.00% to ₹0\.03 \(₹30\.00 → ₹0\.03 on a ₹1,000 order\)/);
+  });
+
+  it('reports a grouped commission change once, even when one of its bands also breaches the per-band threshold', () => {
+    const diffs = [
+      { table: 'rc_commission', changeType: 'MODIFIED', type: 'commission', oldRate: 0.1, newRate: 0,
+        oldRow: { category: 'kurta', brand_name: 'Sangria', price_min: '1001.00', price_max: '10000.00', rate: '0.100000' },
+        newRow: { category: 'kurta', brand_name: 'Sangria', price_min: 1001, price_max: 10000, rate: 0 } },
+      { ...added('rc_commission', { category: 'kurta', brand_name: 'Sangria', price_min: 0, price_max: 10000000, rate: 0 }), type: 'commission', oldRate: null, newRate: 0 }
+    ];
+    flagEffectiveChanges(diffs);
+    const { anomalies } = detectExtractionAnomalies(null, diffs, { marketplace: 'flipkart', currentDate: '2026-12-10', effectiveDate: '2026-12-10' });
+    expect(anomalies).toHaveLength(1);
+    expect(anomalies[0].type).toBe('commission_anomaly');
   });
 });

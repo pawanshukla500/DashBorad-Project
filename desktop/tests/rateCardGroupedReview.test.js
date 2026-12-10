@@ -43,3 +43,34 @@ test('a weight slab shared by several brand cards is reported once', () => {
   pushGroupedRateChanges(changes, seen, group);
   assert.equal(changes.length, 1);
 });
+
+const sangriaActive = () => [
+  { price_min: '0.00', price_max: '500.00', rate: '0.000000' }, { price_min: '501.00', price_max: '800.00', rate: '0.020000' },
+  { price_min: '801.00', price_max: '1000.00', rate: '0.040000' }, { price_min: '1001.00', price_max: '10000.00', rate: '0.100000' },
+  { price_min: '10001.00', price_max: '999999.00', rate: '0.000000' }
+];
+const sangriaGroup = () => groupedRateReviewChanges({ table: 'rc_commission', marketplace: 'flipkart', category: 'kurta', brand: 'Sangria',
+  activeRows: sangriaActive(), cardRows: [{ price_min: 0, price_max: 10000000, rate: 0 }] });
+
+test('an incremental reverse charge that rises alone is reported, not ignored', () => {
+  const active = [{ weight_slab: '1kg-1.5kg', weight_min: 1, weight_max: 1.5, price_min: '0.00', price_max: '999999.00', local_fee: '230.00', zonal_fee: '269.00', national_fee: '326.00', local_additional_fee: '0', zonal_additional_fee: '0', national_additional_fee: '0' }];
+  const card = [{ weight_slab: '1kg-1.5kg', weight_min: 1, weight_max: 1.5, price_min: 0, price_max: 10000000, local_fee: 230, zonal_fee: 269, national_fee: 326, local_additional_fee: 40, zonal_additional_fee: 40, national_additional_fee: 40 }];
+  const changes = groupedRateReviewChanges({ table: 'rc_reverse_shipping', marketplace: 'flipkart', category: 'kurta', activeRows: active, cardRows: card });
+  assert.equal(changes.length, 1);
+  assert.match(changes[0].reason, /additional fee/);
+});
+
+test('a slab-count warning does not hide the grouped commission change', () => {
+  const changes = [{ type: 'commission', category: 'kurta', brand: 'Sangria', anomaly: true, slabCount: true, reason: 'Commission slab count changed (DB: 5, New: 1) (⚠️ Anomaly: 4 slab jump)' }];
+  pushGroupedRateChanges(changes, new Set(), sangriaGroup());
+  assert.equal(changes.length, 2);
+  assert.match(changes[1].reason, /commission for Sangria changed by 10\.00 pp/);
+});
+
+test('a band-level anomaly that the grouped summary covers is replaced by it', () => {
+  const group = sangriaGroup();
+  const changes = [{ type: 'commission', category: 'kurta', brand: 'Sangria', anomaly: true, reason: 'Commission rate percentage modified', slab: '₹1001 - ₹10000' }];
+  pushGroupedRateChanges(changes, new Set(), group);
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].groupKey, group[0].groupKey);
+});

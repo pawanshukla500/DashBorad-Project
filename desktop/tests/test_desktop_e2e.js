@@ -300,9 +300,9 @@ async function runE2ETests() {
     const anomalies = diffs.filter(d => d.anomaly);
     assert.strictEqual(anomalies.length, 4, `Expected 4 anomaly records, got ${anomalies.length}`);
 
-    assert(anomalies.some(a => a.type === 'commission' && a.anomalyType === 'commission_shift'));
+    assert(anomalies.some(a => a.type === 'commission' && a.anomalyType === 'effective_rate_shift'));
     assert(anomalies.some(a => a.type === 'fixed_fee' && a.anomalyType === 'fixed_fee_shift'));
-    assert(anomalies.some(a => a.type === 'reverse_shipping' && a.anomalyType === 'reverse_shipping_shift'));
+    assert(anomalies.some(a => a.type === 'reverse_shipping' && a.anomalyType === 'effective_rate_shift'));
     assert(anomalies.some(a => a.type === 'collection_fee' && a.anomalyType === 'collection_fee_shift'));
 
     // Check non-anomaly diff

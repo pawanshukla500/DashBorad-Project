@@ -378,7 +378,7 @@ export async function planRateCardChanges(client, observations, { marketplace, s
       }
     }
   }
-  flagEffectiveChanges(diffs);
+  flagEffectiveChanges(diffs, { canonicalCategory: value => categoryKey(value, marketplace) });
   return { hasChanges: diffs.length > 0, diffCount: diffs.length, effectiveDate, diffs, fingerprint: rateDiffFingerprint(diffs, effectiveDate),
     summary: { added: diffs.filter(d => d.changeType === 'ADDED').length,
       modified: diffs.filter(d => d.changeType === 'MODIFIED').length,
