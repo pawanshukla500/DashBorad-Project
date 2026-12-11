@@ -90,7 +90,9 @@ describe.skipIf(!url)('2026.12.rc-shopsy-legacy-1 migration (PostgreSQL)', () =>
       { marketplace: 'flipkart', seller_account: 'default', category: 'shopsy_ethnic_set', start_date: null, end_date: '2026-10-26' },
       { marketplace: 'shopsy', seller_account: 'default', category: 'shopsy_ethnic_set', start_date: '2026-10-27', end_date: null },
       { marketplace: 'flipkart', seller_account: 'default', category: 'shopsy_saree', start_date: '2026-06-01', end_date: '2026-10-26' },
-      { marketplace: 'shopsy', seller_account: 'default', category: 'shopsy_sari', start_date: '2026-10-27', end_date: null }
+      { marketplace: 'shopsy', seller_account: 'default', category: 'shopsy_sari', start_date: '2026-10-27', end_date: null },
+      { marketplace: 'flipkart', seller_account: 'default', category: 'shopsy_kurta', start_date: '2026-07-01', end_date: null },
+      { marketplace: 'shopsy', seller_account: 'default', category: 'shopsy_kurta', start_date: '2026-10-27', end_date: null }
     ]);
     expect(await rows('rc_fixed_fee')).toEqual([
       { marketplace: 'flipkart', seller_account: 'default', category: 'shopsy_fabric', start_date: '2026-06-17', end_date: '2026-10-26' },
