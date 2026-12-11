@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { normalizeMarketplaceCategory } from './rateCard.js';
+import { canonicalPriceCeiling, flagEffectiveChanges } from './rateCardEffectiveChanges.js';
 // Explicit rc_* contract. Identifiers below are constants, never request data.
 export const rateDiffFingerprint = (diffs, effectiveDate) => createHash('sha256').update(JSON.stringify({
   effectiveDate: effectiveDate || null,
@@ -63,6 +64,7 @@ function normalizeObservationIdentity(descriptor, row, observation = {}) {
 }
 
 export function normalizeObservationRow(descriptor, row, observation = {}) {
+  if (row && row.price_max !== undefined && row.price_max !== null) row = { ...row, price_max: canonicalPriceCeiling(row.price_max) };
   const normalized = normalizeObservationIdentity(descriptor, row, observation);
   row = normalized.row;
   const result = normalized.identity;
@@ -153,8 +155,6 @@ export function validateRateObservations(observations, { marketplace, sellerAcco
 }
 
 export const rateRowIdentity = (descriptor, row) => JSON.stringify([row.category, ...descriptor.keys.map(k => keyValue(k, row[k]))]);
-const rateRowIdentityFromRaw = (descriptor, row, marketplace) =>
-  rateRowIdentity(descriptor, normalizeObservationIdentity(descriptor, row, { marketplace }).identity);
 const identity = rateRowIdentity;
 const value = (descriptor, row) => JSON.stringify(descriptor.values.map(k => row[k]));
 const scope = (descriptor, row, marketplace) => JSON.stringify([categoryKey(row.category, marketplace), descriptor.table === 'rc_commission' ? keyValue('brand_name', row.brand_name) : null]);
@@ -367,16 +367,25 @@ export async function planRateCardChanges(client, observations, { marketplace, s
       const future = await client.query(`SELECT * FROM ${descriptor.table}
         WHERE marketplace = $1 AND COALESCE(NULLIF(TRIM(seller_account), ''), 'default') = $2
           AND start_date > $3`, [marketplace, sellerAccount, effectiveDate]);
+      const priceKeys = ['price_min', 'price_max'];
+      const dimKeys = descriptor.keys.filter(key => !priceKeys.includes(key));
       for (const diff of changedRows) {
         const targetScope = scope(descriptor, diff.newRow, marketplace);
-        const nextPeriod = (future.rows || []).filter(raw => dateOnly(raw.start_date) > effectiveDate &&
-          rawScope(descriptor, raw, marketplace) === targetScope &&
-          rateRowIdentityFromRaw(descriptor, raw, marketplace) === rateRowIdentity(descriptor, diff.newRow))
-          .map(raw => dateOnly(raw.start_date)).sort()[0] || null;
+        // A retroactive row must also stop before a later period whose slab overlaps
+        // its price range, even when that slab is keyed differently (a 501-800 band
+        // inserted for 1 Nov must not stay open beside a 9 Dec 0-10000000 slab).
+        const nextPeriod = (future.rows || []).filter(raw => {
+          if (!(dateOnly(raw.start_date) > effectiveDate) || rawScope(descriptor, raw, marketplace) !== targetScope) return false;
+          const futureRow = normalizeObservationIdentity(descriptor, raw, { marketplace }).identity;
+          return dimKeys.every(key => keyValue(key, futureRow[key]) === keyValue(key, diff.newRow[key])) &&
+            Number(futureRow.price_min) <= Number(diff.newRow.price_max) &&
+            Number(diff.newRow.price_min) <= Number(futureRow.price_max);
+        }).map(raw => dateOnly(raw.start_date)).sort()[0] || null;
         diff.nextPeriodStart = nextPeriod;
       }
     }
   }
+  flagEffectiveChanges(diffs, { canonicalCategory: value => categoryKey(value, marketplace) });
   return { hasChanges: diffs.length > 0, diffCount: diffs.length, effectiveDate, diffs, fingerprint: rateDiffFingerprint(diffs, effectiveDate),
     summary: { added: diffs.filter(d => d.changeType === 'ADDED').length,
       modified: diffs.filter(d => d.changeType === 'MODIFIED').length,

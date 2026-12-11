@@ -1819,9 +1819,9 @@ async function runTests() {
     const changes5Pct = await detectBrandRateChanges([testCard5Pct], mockPool5Pct);
     assert.strictEqual(changes5Pct.length, 1);
     assert.strictEqual(changes5Pct[0].anomaly, true);
-    assert.strictEqual(changes5Pct[0].anomalyType, 'commission_shift');
+    assert.strictEqual(changes5Pct[0].anomalyType, 'effective_rate_shift');
     assert.strictEqual(changes5Pct[0].anomalySeverity, 'high');
-    assert(changes5Pct[0].reason.includes('⚠️ Anomaly'), 'reason must include anomaly badge note');
+    assert(/top commission for Sangria changed by 6\.00 pp/.test(changes5Pct[0].reason), 'reason must name the grouped commission change');
 
     // Commission shift < 5% and < 50% relative (e.g. 10% -> 11%)
     const mockPoolSmall = {
@@ -1868,11 +1868,12 @@ async function runTests() {
       ]
     };
     const changesFixed = await detectBrandRateChanges([testCardFixed], mockPoolFixed);
-    const ffChange = changesFixed.find(c => c.type === 'fixed_fee' && c.oldRate != null);
+    const ffChange = changesFixed.find(c => c.type === 'fixed_fee' && c.anomaly);
     assert(ffChange, 'fixed_fee change must exist');
-    assert.strictEqual(ffChange.anomaly, true);
-    assert.strictEqual(ffChange.anomalyType, 'fixed_fee_shift');
-    assert(ffChange.reason.includes('⚠️ Anomaly'));
+    // The grouped effective-rate summary replaces the band-level entry it covers.
+    assert.strictEqual(ffChange.anomalyType, 'effective_rate_shift');
+    assert(ffChange.reason.includes('fixed closing fee'));
+    assert(ffChange.groupKey.includes('rc_fixed_fee'));
   });
 
   await runTest('syncBrandRateCardsToDatabase stores rich audit snapshot in rate_card_versions (stage 4)', async () => {
@@ -1928,7 +1929,7 @@ async function runTests() {
     assert.strictEqual(insertedSnapshot.actor, 'pawan@vbexports.co.in');
     assert.strictEqual(insertedSnapshot.stats.anomaliesCount, 1);
     assert.strictEqual(insertedSnapshot.summary.anomalies.length, 1);
-    assert.strictEqual(insertedSnapshot.summary.anomalies[0].anomalyType, 'commission_shift');
+    assert.strictEqual(insertedSnapshot.summary.anomalies[0].anomalyType, 'effective_rate_shift');
     assert(Array.isArray(insertedSnapshot.changes), 'snapshot must include full changes array');
   });
 

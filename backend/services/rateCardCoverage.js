@@ -132,10 +132,14 @@ export function assertRateObservationCoverage(observations, coverage) {
     error.code = 'RATE_CARD_COVERAGE_INCOMPLETE';
     throw error;
   }
-  if (unexpected.length) {
-    const error = new Error(`Extraction contains unconfigured rate-card categories: ${unexpected.sort().join(', ')}.`);
+  // A category the account already sells with valid FSNs is new to the rate card, not an error: it is accepted
+  // and must be complete like any other, and its first publish creates its rows. Anything else is still rejected.
+  const sold = new Set(coverage.fsnCategories || []);
+  const unknown = unexpected.filter(category => !sold.has(category));
+  if (unknown.length) {
+    const error = new Error(`Extraction contains unconfigured rate-card categories: ${unknown.sort().join(', ')}.`);
     error.code = 'RATE_CARD_COVERAGE_INCOMPLETE';
     throw error;
   }
-  return [...expected].sort();
+  return [...expected, ...unexpected].sort();
 }

@@ -1201,7 +1201,7 @@ function anomalyGuidance(changes, anomaliesCount) {
   if (added) parts.push(`${added} new fee${added === 1 ? '' : 's'} (adds cost where none existed)`);
   if (modified) parts.push(`${modified} changed rate${modified === 1 ? '' : 's'} (review margin impact before publishing)`);
   if (removed) parts.push(`${removed} removed fee${removed === 1 ? '' : 's'} (cost eliminated)`);
-  return `${anomaliesCount} flagged rate change${anomaliesCount === 1 ? '' : 's'} (>=50% move or >=5pp commission): ` +
+  return `${anomaliesCount} flagged rate change${anomaliesCount === 1 ? '' : 's'} (a fee moved past its review threshold, or a price band was replaced): ` +
     (parts.length ? parts.join('; ') + '. Approve only after reviewing impact.' : 'review before publishing.');
 }
 
