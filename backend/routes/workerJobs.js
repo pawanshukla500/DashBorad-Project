@@ -152,7 +152,16 @@ workersRouter.get('/', async (req, res) => {
       ORDER BY last_heartbeat DESC
       LIMIT 50
     `);
-    res.json({ success: true, workers: result.rows });
+    // Seller Hub session details (cookie names/expiry, backfill state) are admin-only:
+    // the panel that shows them is admin-gated in the UI, so the API must not hand
+    // them to every signed-in role either.
+    const isAdmin = req.user?.role === 'admin';
+    const workers = isAdmin ? result.rows : result.rows.map(row => {
+      if (!row.metadata || typeof row.metadata !== 'object' || !('sellerHub' in row.metadata)) return row;
+      const { sellerHub: _sellerHub, ...metadata } = row.metadata;
+      return { ...row, metadata };
+    });
+    res.json({ success: true, workers });
   } catch (err) {
     console.error('[Worker API] List workers error:', err.message);
     res.status(500).json({ error: 'Failed to list workers' });
