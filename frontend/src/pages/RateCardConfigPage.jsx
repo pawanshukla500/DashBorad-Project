@@ -180,7 +180,7 @@ const FEE_CONFIGS = {
     title: 'Collection Fee',
     icon: '💳',
     color: 'blue',
-    description: 'Payment collection charges. FK mixes flat ₹ and % in the same table — use the ₹/% toggle per slab.',
+    description: 'Payment collection charges. FK mixes flat ₹ and % in the same table — use the ₹/% toggle per slab. Fulfilment rows are stored separately; charges currently use the first matching slab regardless of fulfilment.',
     tableHeaders: ['Fulfilment', 'Order Item Value', 'Prepaid', 'Postpaid (COD)'],
     renderRow: r => [
       r.fulfilment_type || 'ALL',
