@@ -212,6 +212,33 @@ a brand- or category-limited manual run stays local; the extraction row's `sourc
   rolled-back transaction: Flipkart orders from 20 Oct price unchanged (22,226 orders); Shopsy fixed fees per
   month are unchanged; the 9 Dec replay closes exactly the 18 legacy Shopsy rows.
 
+## Effective-rate anomalies, new categories and the Shopsy key (2026-12)
+
+- **Judged on the effective fee, not the row.** Seller Hub can replace one band with several (on 9 Dec
+  Sangria's kurta commission went from 0/2/4/10/0 % in five bands to one 0 % band). A per-row check
+  misses that: the old bands are REMOVED and the new ones ADDED, so no row is MODIFIED. `services/rateCardEffectiveChanges.js`
+  groups the changed rows of one commission brand, one fixed-fee or collection-fee fulfilment, one
+  pick & pack fulfilment and weight band, or one reverse-shipping weight slab, evaluates them at every price point where the old and new
+  bands both apply, and flags the group when a fee moves past its threshold: commission 5 pp or 50 %,
+  fixed ₹20 or 50 %, pick & pack ₹10 or 50 %, reverse shipping ₹25 on any fee, collection 2 pp
+  (percent) or ₹15 (flat). The planner (`planRateCardChanges`) and the desktop review
+  (`groupedRateReviewChanges`, `rateCardService.js`) use the same rule. A group already reported by
+  the per-band checks is not reported twice. The desktop copy must stay byte-identical (drift test
+  in `rateCardEffectiveChanges.test.js`).
+- **Open-ended ceilings.** Seller Hub writes "no upper bound" as ₹999999 in some rows and ₹10000000 in
+  others. `canonicalPriceCeiling()` maps both to ₹10000000 on the incoming and the stored side, so the
+  switch does not create a version. Only exactly 999999 and values at or above 10000000 are changed;
+  a split at 4999999 stays a real split point.
+- **New categories.** A scraped category outside the configured list is accepted when the account
+  already sells it with valid FSNs (`fsnCategories` in `rateCardCoverage.js`). It must be complete like
+  any other category, and its first publish creates its rows, which the review shows as new (ADDED).
+  A category the account does not sell is still rejected (`RATE_CARD_COVERAGE_INCOMPLETE`).
+- **Shopsy key.** Shopsy rates are stored under marketplace `shopsy`. Rows written under `flipkart`
+  for `shopsy_*` categories before the switch (2026-10-27) were never closed, because each run closes
+  only its own marketplace. Migration `2026.12.rc-shopsy-legacy-1` closes each open one the day before its
+  category's first `shopsy` row (in production: 12 fixed and 6 reverse rows). It deletes nothing and
+  keeps the history. `POST /api/rate-card/compare` prices Shopsy from the `shopsy` rate card.
+
 ## New fee signals
 
 A fee the rate card does not model is recorded in `marketplace_fee_signals` (migration
@@ -245,6 +272,8 @@ gates approval.
 **Historical backfill.** `desktop/historicalBackfill.js` reads the Seller Hub rate card for past dates through the portal's date filter. Weekly samples come first; every interval whose two ends differ is bisected until each change is pinned to the first day the portal shows it. The 1 Nov to 9 Dec range needs about nine scrapes instead of thirty-nine daily ones. Each date is reported as a manual full-scope run with its own `localDate`, so the server compares it with the rows active on that date and auto-applies complete changes (`effective_date_source = observed`, the date being the portal's own date filter). The fingerprint ignores the empty `₹0 - ₹0` commission placeholder. The queue is `backfill-request.json` in the worker's data folder; the scheduler takes it, runs one date per tick, and defers to scheduled runs, browser tasks, publications and sign-in. A date that needs a sign-in waits 10 minutes and does not use an attempt; a failed date is retried after 15 minutes and given up after three attempts.
 
 **Limits.** The Seller Hub session expires roughly every three days (4, 7 and 10 Dec). Re-establishing it needs a person: the worker opens the visible sign-in window, and the password and any OTP are entered there. Sign-in is not automated; the window then closes itself once its cookies are saved, so nobody has to close it.
+
+**Retroactive periods never overlap (2026-12-11).** A backfill publish dated in the past caps each inserted row the day before the next later period whose slab overlaps its price range (same scope and non-price keys), even when that later slab is keyed differently — the 1 Nov bands inserted on 10 Dec no longer stay open beside the 9 Dec single slabs (`rateCardObservationPlan.js`, `backend/tests/rateCardRetroOverlap.test.js`). A retroactive `rate_card_versions` row likewise gets `effective_to` the day before the next published version, so published version periods partition instead of overlapping.
 
 **Same value, no rewrite (2026-12-10).** The planner compares each portal row with the active row that has the same identity (category, brand, slab and fulfilment keys) and writes only rows whose values differ. An open-ended ceiling is one band: `keyValue` in `backend/services/rateCardObservationPlan.js` maps `price_max` 999999 to 10000000 for identity, so a band the portal did not change is no longer closed and re-inserted. Regression test: `backend/tests/rateCardCeilingIdentity.test.js`. A read-only replay of the 9 Dec publish (pre-publish state rebuilt from the database and the version's `changeLog`, the 20:23 snapshot as input) gave 655 diffs before this change and 591 after: 22 same-value remove/add pairs disappeared (flipkart commission 17, flipkart collection 1, shopsy commission 4), and 20 reverse-shipping remove/add pairs became one `MODIFIED` change each, with real fee differences. Open decision: the legacy tier-keyed fixed-fee rows (`BRONZE`, `SILVER`, `GOLD`, `DIAMOND`) carry the same rates as the portal's `NON_FBF` and `FBF` rows, but the impact engine (`backend/services/rateCardImpact.js`) matches fixed-fee rows by fulfilment, so the tier rows could not match an order there. They were closed and re-inserted once on 9 Dec; that key change is the only same-value write still made.
 

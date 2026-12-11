@@ -540,6 +540,8 @@ export function detectExtractionAnomalies(vsPrevious, vsDbChanges = [], options 
     });
   }
 
+  // One report per diff, and one per grouped change: a band that also breaches a threshold is not reported again.
+  const alreadyReported = c => (c.anomalyGroup ? anomalies.some(a => a.groupKey === c.anomalyGroup) : anomalies.some(a => a.item === c));
   for (const c of vsDbChanges) {
     const type = c.type || (
       c.table === 'rc_commission' ? 'commission' :
@@ -551,12 +553,14 @@ export function detectExtractionAnomalies(vsPrevious, vsDbChanges = [], options 
     const oldRate = parseRateNumber(c.oldRate);
     const newRate = parseRateNumber(c.newRate);
 
-    if (c.anomaly && !anomalies.some(a => a.item === c)) {
+    // A grouped change (rateCardEffectiveChanges.js) is reported once, not once per band.
+    if (c.anomaly && !alreadyReported(c)) {
       anomalies.push({
         type: `${type || 'rate'}_anomaly`,
         severity: 'high',
         item: c,
-        reason: c.details || `Fee shifted beyond expected threshold in ${c.table || type}.`
+        groupKey: c.anomalyGroup,
+        reason: c.anomalyReason || c.details || `Fee shifted beyond expected threshold in ${c.table || type}.`
       });
     }
 
@@ -565,7 +569,7 @@ export function detectExtractionAnomalies(vsPrevious, vsDbChanges = [], options 
         const delta = Math.abs(newRate - oldRate);
         const rel = oldRate > 0 ? (delta / oldRate) : 1;
         if (delta >= ANOMALY_THRESHOLDS.COMMISSION_PERCENT_POINTS || (oldRate > 0 && rel >= ANOMALY_THRESHOLDS.COMMISSION_RELATIVE_SHIFT)) {
-          anomalies.push({
+          if (!alreadyReported(c)) anomalies.push({
             type: 'commission_anomaly',
             severity: 'high',
             item: c,
@@ -575,7 +579,7 @@ export function detectExtractionAnomalies(vsPrevious, vsDbChanges = [], options 
           c.anomalyType = 'commission_shift';
         }
       } else if (oldRate == null && typeof newRate === 'number' && newRate >= 0.25) {
-        anomalies.push({
+        if (!alreadyReported(c)) anomalies.push({
           type: 'commission_high_initial',
           severity: 'medium',
           item: c,
@@ -589,7 +593,7 @@ export function detectExtractionAnomalies(vsPrevious, vsDbChanges = [], options 
         const delta = Math.abs(newRate - oldRate);
         const rel = oldRate > 0 ? (delta / oldRate) : 1;
         if (delta >= ANOMALY_THRESHOLDS.FIXED_FEE_ABSOLUTE_RUPEES || (oldRate > 0 && rel >= ANOMALY_THRESHOLDS.FIXED_FEE_RELATIVE_SHIFT)) {
-          anomalies.push({
+          if (!alreadyReported(c)) anomalies.push({
             type: 'fixed_fee_anomaly',
             severity: 'high',
             item: c,
@@ -606,7 +610,7 @@ export function detectExtractionAnomalies(vsPrevious, vsDbChanges = [], options 
         const nDelta = Math.abs(c.newFees.national - c.oldFees.national);
         const maxDelta = Math.max(lDelta, zDelta, nDelta);
         if (maxDelta >= ANOMALY_THRESHOLDS.REVERSE_SHIPPING_ABSOLUTE_RUPEES) {
-          anomalies.push({
+          if (!alreadyReported(c)) anomalies.push({
             type: 'reverse_shipping_anomaly',
             severity: 'high',
             item: c,
@@ -622,7 +626,7 @@ export function detectExtractionAnomalies(vsPrevious, vsDbChanges = [], options 
       if (Number.isFinite(oldVal) && Number.isFinite(newVal)) {
         const delta = Math.abs(newVal - oldVal);
         if (delta >= ANOMALY_THRESHOLDS.PICK_PACK_ABSOLUTE_RUPEES || (oldVal > 0 && delta / oldVal >= ANOMALY_THRESHOLDS.PICK_PACK_RELATIVE_SHIFT)) {
-          anomalies.push({
+          if (!alreadyReported(c)) anomalies.push({
             type: 'pick_pack_anomaly',
             severity: 'high',
             item: c,
