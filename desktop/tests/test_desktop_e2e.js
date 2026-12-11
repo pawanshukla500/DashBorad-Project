@@ -301,9 +301,10 @@ async function runE2ETests() {
     assert.strictEqual(anomalies.length, 4, `Expected 4 anomaly records, got ${anomalies.length}`);
 
     assert(anomalies.some(a => a.type === 'commission' && a.anomalyType === 'effective_rate_shift'));
-    assert(anomalies.some(a => a.type === 'fixed_fee' && a.anomalyType === 'fixed_fee_shift'));
+    // Fixed and collection fees are now judged by the grouped effective-rate summary too.
+    assert(anomalies.some(a => a.type === 'fixed_fee' && a.anomalyType === 'effective_rate_shift'));
     assert(anomalies.some(a => a.type === 'reverse_shipping' && a.anomalyType === 'effective_rate_shift'));
-    assert(anomalies.some(a => a.type === 'collection_fee' && a.anomalyType === 'collection_fee_shift'));
+    assert(anomalies.some(a => a.type === 'collection_fee' && a.anomalyType === 'effective_rate_shift'));
 
     // Check non-anomaly diff
     const normalComm = diffs.find(d => d.type === 'commission' && d.priceMin === 501);
