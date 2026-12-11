@@ -77,10 +77,23 @@ export async function getRealTimeBrandFsnSamples(pool = null, { marketplace = nu
     )
     SELECT marketplace, category, brand, seller_account, fsn AS sample_fsn,
       sku AS sample_sku, order_count::int AS order_count
-    FROM ranked WHERE rn = 1 AND UPPER(TRIM(fsn)) ~ '^[A-Z0-9]{16}$'
-    ORDER BY marketplace, category, seller_account, order_count DESC
+    FROM ranked WHERE rn <= 50 AND UPPER(TRIM(fsn)) ~ '^[A-Z0-9]{16}$'
+    ORDER BY marketplace, category, seller_account, brand, rn
   `, params);
-  return result.rows;
+  // One row per (marketplace, category, brand, account): the newest valid FSN
+  // is the sample, the next two distinct FSNs are fallbacks the scraper tries
+  // when Seller Hub rejects the sample's search (dead listing), so one bad
+  // sample cannot abort a whole extraction day.
+  const byGroup = new Map();
+  for (const row of result.rows) {
+    const key = JSON.stringify([row.marketplace, row.category, row.brand, row.seller_account]);
+    if (!byGroup.has(key)) byGroup.set(key, { ...row, alternate_fsns: [] });
+    const group = byGroup.get(key);
+    if (row.sample_fsn !== group.sample_fsn && !group.alternate_fsns.some(alt => alt.fsn === row.sample_fsn)) {
+      if (group.alternate_fsns.length < 2) group.alternate_fsns.push({ fsn: row.sample_fsn, sku: row.sample_sku });
+    }
+  }
+  return [...byGroup.values()];
 }
 
 /** Load one consistent, read-only snapshot of active rates and their FSN catalog. */

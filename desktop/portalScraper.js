@@ -294,38 +294,57 @@ export async function scrapeFlipkartRateCards(config = {}, {
     const data = [];
     const searchSelector = 'input[placeholder="Search Product vertical or FSN"]';
     for (const target of plan) {
-      const { category: vertical, marketplace: queryMarketplace, sample_fsn: fsn, brand } = target;
+      const { category: vertical, marketplace: queryMarketplace, brand } = target;
+      // The sample can be a dead listing Seller Hub no longer searches. Try
+      // the catalog alternates for this target before refusing the run, so
+      // one bad FSN does not lose a whole extraction day (9 Dec failure).
+      const fsnCandidates = [...new Map([
+        { sample_fsn: target.sample_fsn, sample_sku: target.sample_sku },
+        ...(Array.isArray(target.alternates) ? target.alternates : []),
+      ].filter(c => /^[A-Z0-9]{16}$/i.test(String(c?.sample_fsn || '').trim()))
+        .map(c => [String(c.sample_fsn).trim(), { sample_fsn: String(c.sample_fsn).trim(), sample_sku: c.sample_sku }])).values()];
+      if (!fsnCandidates.length) throw new Error('No valid database FSN for ' + vertical + ' / ' + brand + '. Nothing was staged.');
       for (const fulfilment of ['non-fbf', 'fbf']) {
         const mode = fulfilment === 'fbf' ? 'FBF' : 'NON_FBF';
-        Object.assign(context, { stage: 'fsn_search', vertical, brand, fsn, fulfilment: mode });
         const date = effectiveDate + ' 12:00:00';
-        const query = { marketplace: queryMarketplace, fulfillment: fulfilment, date };
-        await onProgress('Searching database FSN ' + fsn + ' / ' + brand + ' / ' + vertical + ' (' + mode + ')...');
-        capture.reset();
-        await safeGoto('https://seller.flipkart.com/index.html#dashboard/payments/rate-card?query=' + encodeURIComponent(JSON.stringify(query)), { waitUntil: 'load', timeout: 35000 });
-        await page.waitForSelector(searchSelector, { visible: true, timeout: 30000 });
-        // Puppeteer appends by default, so the field is cleared through the native setter before each typing attempt
-        // and React observes the new FSN. The widget can reset a typed FSN, so the field is checked before Enter.
-        const searchResult = await submitFsnSearch({
-          clearInput: () => page.evaluate(selector => {
-            const el = document.querySelector(selector);
-            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '');
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-          }, searchSelector),
-          typeFsn: () => page.type(searchSelector, fsn, { delay: 60 }),
-          readInput: () => page.evaluate(selector => document.querySelector(selector)?.value ?? '', searchSelector),
-          // The observed widget submits on Enter; its search icon is hidden after typing.
-          pressEnter: () => page.evaluate(selector => {
-            const input = document.querySelector(selector);
-            if (!input) return false;
-            input.dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', code: 'Enter', charCode: 13, keyCode: 13, which: 13, bubbles: true }));
-            return true;
-          }, searchSelector),
-          readRoute: () => page.evaluate(() => location.hash)
-        }, { fsn, marketplace: queryMarketplace, fulfilment }, { pause: delay });
+        let fsn = fsnCandidates[0].sample_fsn;
+        let sampleSku = fsnCandidates[0].sample_sku;
+        let searchResult = null;
+        const triedFsns = [];
+        for (const candidate of fsnCandidates) {
+          fsn = candidate.sample_fsn;
+          sampleSku = candidate.sample_sku;
+          triedFsns.push(fsn);
+          Object.assign(context, { stage: 'fsn_search', vertical, brand, fsn, fulfilment: mode });
+          capture.reset();
+          const query = { marketplace: queryMarketplace, fulfillment: fulfilment, date };
+          await onProgress('Searching database FSN ' + fsn + ' / ' + brand + ' / ' + vertical + ' (' + mode + ')...');
+          await safeGoto('https://seller.flipkart.com/index.html#dashboard/payments/rate-card?query=' + encodeURIComponent(JSON.stringify(query)), { waitUntil: 'load', timeout: 35000 });
+          await page.waitForSelector(searchSelector, { visible: true, timeout: 30000 });
+          // Puppeteer appends by default, so the field is cleared through the native setter before each typing attempt
+          // and React observes the new FSN. The widget can reset a typed FSN, so the field is checked before Enter.
+          searchResult = await submitFsnSearch({
+            clearInput: () => page.evaluate(selector => {
+              const el = document.querySelector(selector);
+              Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '');
+              el.dispatchEvent(new Event('input', { bubbles: true }));
+            }, searchSelector),
+            typeFsn: () => page.type(searchSelector, fsn, { delay: 60 }),
+            readInput: () => page.evaluate(selector => document.querySelector(selector)?.value ?? '', searchSelector),
+            // The observed widget submits on Enter; its search icon is hidden after typing.
+            pressEnter: () => page.evaluate(selector => {
+              const input = document.querySelector(selector);
+              if (!input) return false;
+              input.dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', code: 'Enter', charCode: 13, keyCode: 13, which: 13, bubbles: true }));
+              return true;
+            }, searchSelector),
+            readRoute: () => page.evaluate(() => location.hash)
+          }, { fsn, marketplace: queryMarketplace, fulfilment }, { pause: delay });
+          if (searchResult.accepted === true) break;
+        }
         if (searchResult.accepted !== true) {
           const detail = (searchResult.route ? 'route ' + String(searchResult.route).slice(0, 160) : 'no route read') + (searchResult.error ? '; last error ' + searchResult.error : '');
-          throw new Error('Seller Hub did not accept FSN search ' + fsn + ' after ' + searchResult.attempts + ' attempts (' + detail + '). Nothing was staged.');
+          throw new Error('Seller Hub did not accept FSN search ' + triedFsns.join(', ') + ' after ' + searchResult.attempts + ' attempts each (' + detail + '). Nothing was staged.');
         }
         Object.assign(context, { stage: 'rate_responses' });
         const readSnapshot = () => capture.snapshot({ fsn, marketplace: queryMarketplace, fulfilment: mode, date });
@@ -348,7 +367,7 @@ export async function scrapeFlipkartRateCards(config = {}, {
           }
         }
         if (snapshot.missing.length) throw new Error('Missing rate responses for ' + fsn + ' / ' + mode + ': ' + snapshot.missing.join(', ') + '. Nothing was staged.');
-        data.push(parsePortalRateSnapshot(snapshot, { vertical, portalVertical: vertical, marketplace: queryMarketplace, fulfilment: mode, effectiveDate, brand, fsn, sku: target.sample_sku, orderCount: target.order_count,
+        data.push(parsePortalRateSnapshot(snapshot, { vertical, portalVertical: vertical, marketplace: queryMarketplace, fulfilment: mode, effectiveDate, brand, fsn, sku: sampleSku, orderCount: target.order_count,
           sellerAccount: config.seller_account || config.sellerAccount || 'default' }));
         if (snapshot.unknownFees?.length) {
           await onProgress('Seller Hub returned unrecognised fee field(s) for ' + fsn + ' / ' + mode + ': ' + snapshot.unknownFees.map(fee => fee.key).join(', ') + '. Recorded as evidence for the server alert.');
