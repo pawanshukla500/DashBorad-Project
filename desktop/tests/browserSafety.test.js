@@ -379,6 +379,14 @@ test('database FSN plan covers every brand/category/channel without static verti
   ];
   assert.equal(buildFsnPlan(catalog).length,3);
   assert.equal(buildFsnPlan(catalog,{marketplace:'shopsy'})[0].marketplace,'shopsy');
+  const withAlternates=buildFsnPlan([{...catalog[0],sample_sku:'SKU-1',alternate_fsns:[
+    {fsn:'1111111111111111',sku:'SKU-2'},{fsn:'ABCDEFGHIJKLMNOP',sku:'SKU-DUP'},{fsn:'2222222222222222',sku:'SKU-3'},{fsn:'3333333333333333',sku:'SKU-4'}]}]);
+  assert.deepEqual(withAlternates[0].alternates,
+    [{sample_fsn:'1111111111111111',sample_sku:'SKU-2'},{sample_fsn:'2222222222222222',sample_sku:'SKU-3'}],
+    'catalog alternates ride on the plan target, deduped against the sample and capped at two');
+  const repeatedRows=buildFsnPlan([catalog[0],{...catalog[0],sample_fsn:'9999999999999999',sample_sku:'SKU-9'}]);
+  assert.deepEqual(repeatedRows[0].alternates,[{sample_fsn:'9999999999999999',sample_sku:'SKU-9'}],
+    'a repeated catalog row for the same target becomes its fallback FSN');
   const plainShopsy=buildFsnPlan([{marketplace:'shopsy',category:'kurta',brand:'Youthnic',sample_fsn:'1234567890ABCDEF'}],
     {marketplace:'shopsy',requiredVerticals:['shopsy_kurta']});
   assert.equal(plainShopsy[0].category,'shopsy_kurta','Shopsy order categories map to the configured Shopsy vertical');

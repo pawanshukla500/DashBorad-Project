@@ -149,8 +149,11 @@ The Windows/Linux app runs the extraction every day without anyone opening it:
   keeps its verified browser open for the worker, and the next run closes it.
 - **FSN search**: the scrape types each FSN, checks that the search field still holds it before pressing Enter, and
   waits up to 10 s for Seller Hub's route to name the search (`desktop/fsnSearchWait.js`). A search that is not
-  accepted is submitted again, up to three attempts. A search still not accepted fails the run with nothing staged,
-  and the error names the route Seller Hub showed. The scheduler then retries the run.
+  accepted is submitted again, up to three attempts. The FSN catalog also carries up to two alternate FSNs per
+  (category, brand) sample (`alternate_fsns` from `getRealTimeBrandFsnSamples`); when Seller Hub rejects the
+  sample's search (a dead listing — the 9 Dec 2026 fabric FSN `FABG4NS3EJ4ZMXES` abort), the scraper tries each
+  alternate for that target before failing. A search still not accepted for any candidate fails the run with
+  nothing staged, and the error names the route Seller Hub showed. The scheduler then retries the run.
 - **Leftover browser after a crash**: a run takes the profile lock first. A Chromium left on the profile by a dead
   desktop process is stopped only when its command line proves it runs on this profile and the recorded owner is
   gone (or is this process with no active lease). A live owner, or a process that is not Chromium for this profile,

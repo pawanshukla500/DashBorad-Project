@@ -44,17 +44,36 @@ describe('Read-only brand/category rate-card catalog', () => {
     const pool = fixturePool();
     const catalog = await getRealTimeBrandFsnSamples(pool);
     const [query, params] = pool.query.mock.calls[0];
-    expect(catalog).toEqual(samples);
+    expect(catalog).toEqual(samples.map(row => ({ ...row, alternate_fsns: [] })));
     expect(query).toContain("UPPER(TRIM(fsn)) ~ '^[A-Z0-9]{16}$'");
     expect(query).toContain('COALESCE(NULLIF(TRIM(brand_name), \'\'), NULLIF(TRIM(brand), \'\'), \'General\')');
     expect(query).toContain("PARTITION BY marketplace, category,");
     expect(query).toContain("ORDER BY CASE WHEN UPPER(TRIM(fsn)) ~ '^[A-Z0-9]{16}$' THEN 0 ELSE 1 END, id DESC");
     expect(query).toContain('COUNT(*) OVER (');
-    expect(query).toContain("WHERE rn = 1 AND UPPER(TRIM(fsn)) ~ '^[A-Z0-9]{16}$'");
+    expect(query).toContain('DISTINCT ON (marketplace, category, brand, seller_account, fsn)');
+    expect(query).toContain('FROM sample_rank WHERE frn <= 3');
     const orderScope = query.slice(query.indexOf('FROM orders'));
     expect(orderScope).not.toContain("fsn IS NOT NULL AND UPPER(TRIM(fsn)) ~ '^[A-Z0-9]{16}$'");
     expect(query).toContain("COALESCE(NULLIF(TRIM(seller_account), ''), 'default')");
     expect(params).toEqual([]);
+  });
+
+  it('keeps the next distinct FSNs of each group as scraper alternates', async () => {
+    const groupRows = [
+      { marketplace: 'flipkart', category: 'kurta', brand: 'Youthnic', seller_account: 'default', sample_fsn: 'AAAAAAAAAAAAAAAA', sample_sku: 'SKU-1', order_count: 9 },
+      { marketplace: 'flipkart', category: 'kurta', brand: 'Youthnic', seller_account: 'default', sample_fsn: 'AAAAAAAAAAAAAAAA', sample_sku: 'SKU-1', order_count: 9 },
+      { marketplace: 'flipkart', category: 'kurta', brand: 'Youthnic', seller_account: 'default', sample_fsn: 'BBBBBBBBBBBBBBBB', sample_sku: 'SKU-2', order_count: 9 },
+      { marketplace: 'flipkart', category: 'kurta', brand: 'Youthnic', seller_account: 'default', sample_fsn: 'CCCCCCCCCCCCCCCC', sample_sku: 'SKU-3', order_count: 9 },
+      { marketplace: 'flipkart', category: 'kurta', brand: 'Youthnic', seller_account: 'default', sample_fsn: 'DDDDDDDDDDDDDDDD', sample_sku: 'SKU-4', order_count: 9 },
+    ];
+    const pool = { query: vi.fn().mockResolvedValue({ rows: groupRows }) };
+    const catalog = await getRealTimeBrandFsnSamples(pool);
+    expect(catalog).toHaveLength(1);
+    expect(catalog[0].sample_fsn).toBe('AAAAAAAAAAAAAAAA');
+    expect(catalog[0].alternate_fsns).toEqual([
+      { fsn: 'BBBBBBBBBBBBBBBB', sku: 'SKU-2' },
+      { fsn: 'CCCCCCCCCCCCCCCC', sku: 'SKU-3' },
+    ]);
   });
 
   it('scopes FSN reads to the requested marketplace and seller account', async () => {
