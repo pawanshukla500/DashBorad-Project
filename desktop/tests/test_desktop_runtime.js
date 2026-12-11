@@ -1868,11 +1868,12 @@ async function runTests() {
       ]
     };
     const changesFixed = await detectBrandRateChanges([testCardFixed], mockPoolFixed);
-    const ffChange = changesFixed.find(c => c.type === 'fixed_fee' && c.oldRate != null);
+    const ffChange = changesFixed.find(c => c.type === 'fixed_fee' && c.anomaly);
     assert(ffChange, 'fixed_fee change must exist');
-    assert.strictEqual(ffChange.anomaly, true);
-    assert.strictEqual(ffChange.anomalyType, 'fixed_fee_shift');
-    assert(ffChange.reason.includes('⚠️ Anomaly'));
+    // The grouped effective-rate summary replaces the band-level entry it covers.
+    assert.strictEqual(ffChange.anomalyType, 'effective_rate_shift');
+    assert(ffChange.reason.includes('fixed closing fee'));
+    assert(ffChange.groupKey.includes('rc_fixed_fee'));
   });
 
   await runTest('syncBrandRateCardsToDatabase stores rich audit snapshot in rate_card_versions (stage 4)', async () => {
