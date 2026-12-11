@@ -739,7 +739,12 @@ async function loadInitialState() {
     // Populate Settings form
     // An analyst-provisioned read-only URL is not usable by privileged roles:
     // show the honest empty state instead of a URL their writes would fail on.
-    document.getElementById('cfg-db-url').value = config.databaseUrlRole === 'analyst' ? '' : (config.databaseUrl || '');
+    const dbUrlInput = document.getElementById('cfg-db-url');
+    dbUrlInput.value = config.databaseUrlRole === 'analyst' ? '' : (config.databaseUrl || '');
+    // Re-mask on every (re)load: Save or a user switch must not leave a revealed URL visible.
+    dbUrlInput.type = 'password';
+    const dbUrlShow = document.getElementById('cfg-db-url-show');
+    if (dbUrlShow) dbUrlShow.checked = false;
     document.getElementById('cfg-hour').value = config.scheduledHour ?? 12;
     document.getElementById('cfg-minute').value = config.scheduledMinute ?? 0;
     document.getElementById('cfg-schedule-enabled').checked = config.scheduleEnabled !== false;
@@ -2466,6 +2471,12 @@ function setupEventListeners() {
       resultSpan.innerText = `✗ Connection failed: ${res.error}`;
       resultSpan.style.color = 'var(--danger-strong)';
     }
+  });
+
+  // Show/hide the database URL. Registered once here (setupEventListeners runs
+  // once at startup); loadInitialState re-masks the field on every (re)load.
+  document.getElementById('cfg-db-url-show')?.addEventListener('change', event => {
+    document.getElementById('cfg-db-url').type = event.target.checked ? 'text' : 'password';
   });
 
   // Save Settings
