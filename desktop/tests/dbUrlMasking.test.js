@@ -21,6 +21,7 @@ function functionBody(source, startMarker) {
 
 test('database URL starts masked in the markup', () => {
   assert.match(indexHtml, /<input type="password"[^>]*id="cfg-db-url"/);
+  assert.match(indexHtml, /<label for="cfg-db-url">DATABASE_URL/, 'visible label associated with the password field');
   assert.match(indexHtml, /<input type="checkbox" id="cfg-db-url-show">/);
 });
 
