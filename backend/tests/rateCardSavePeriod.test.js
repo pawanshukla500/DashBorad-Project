@@ -35,8 +35,8 @@ beforeEach(async () => {
 
 afterEach(() => new Promise(resolve => server.close(resolve)));
 
-function savePeriod(body) {
-  return fetch(`${baseUrl}/api/rate-card/config/commission/save-period`, {
+function savePeriod(body, type = 'commission') {
+  return fetch(`${baseUrl}/api/rate-card/config/${type}/save-period`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -95,6 +95,25 @@ describe('rate-card save-period', () => {
     const insert = statements.find(statement => statement.text.startsWith('INSERT INTO rc_commission'));
     // category, start_date, end_date, marketplace, seller_account, brand_name, price_min, price_max, rate
     expect(insert.params).toEqual(['kurta', '2026-09-01', null, 'flipkart', 'default', '', 0, 999999, 0.1]);
+  });
+
+  it('saves the collection-fee fulfilment type instead of dropping it to the column default', async () => {
+    const response = await savePeriod({
+      ...period,
+      rows: [{
+        fulfilment_type: 'FBF', price_min: 0, price_max: 500,
+        prepaid: 0.003, postpaid: 0.005, prepaid_type: 'pct', postpaid_type: 'pct',
+      }],
+    }, 'collection_fee');
+
+    expect(response.status).toBe(200);
+    const insert = statements.find(statement => statement.text.startsWith('INSERT INTO rc_collection_fee'));
+    expect(insert.text).toContain('fulfilment_type');
+    // category, start_date, end_date, marketplace, seller_account, fulfilment_type,
+    // price_min, price_max, prepaid, postpaid, prepaid_type, postpaid_type
+    expect(insert.params).toEqual([
+      'kurta', '2026-09-01', null, 'flipkart', 'default', 'FBF', 0, 500, 0.003, 0.005, 'pct', 'pct',
+    ]);
   });
 
   it('refuses malformed replacement ids before touching the database', async () => {

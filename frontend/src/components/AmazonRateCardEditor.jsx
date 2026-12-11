@@ -59,12 +59,13 @@ function RuleForm({ catalog, tab, initialRule, onSave, onCancel, saving }) {
       </div>
       <div className="flex flex-wrap gap-4">
         <Field label="Fee type" flex="1 1 120px">
-          <select value={form.fee_code} onChange={e => {
+          <select value={form.fee_code} disabled={!!initialRule?.id} title={initialRule?.id ? 'Fee type cannot change while editing — delete and re-add the rule to move it' : undefined} onChange={e => {
             const next = catalog.find(c => c.code === e.target.value);
+            if (!next) return;
             patch('fee_code', next.code);
             patch('program', next.programs.includes('ALL') ? 'ALL' : next.programs[0]);
             patch('calculation_basis', next.defaultBasis);
-          }} className="input bg-white">
+          }} className="input bg-white disabled:opacity-60">
             {catalog.map(c => <option key={c.code} value={c.code}>{c.label}</option>)}
           </select>
         </Field>
@@ -237,7 +238,6 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
         <div className="border-b border-border px-3 pt-3 flex gap-1 flex-wrap bg-surface-container-low/40">
           {TABS.map(t => {
             const isAct = tab === t.id;
-            const gapCnt = (t.id === tab) ? missingCategories.length : 0; // Only calculate for active tab for perf, or could calculate all
             return (
               <button key={t.id} type="button" onClick={() => { setTab(t.id); setEditing(null); }}
                 className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold rounded-t-xl transition focus-visible:ring-2 focus-visible:ring-primary/40 ${
