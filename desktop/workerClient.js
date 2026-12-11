@@ -141,7 +141,12 @@ export async function fetchConfiguredVerticals(session, marketplace = 'both', se
       .filter(category => channel !== 'flipkart' || !category.toLowerCase().startsWith('shopsy_'))
       .map(category => channel === 'shopsy' && !category.toLowerCase().startsWith('shopsy_') ? `shopsy_${category}` : category);
   }));
-  const result = [...new Set([...selected, ...lists.flat()])];
+  // Seeded verticals: FSN-backed categories with real orders but no published
+  // rows yet (shopsy_dress has a sold order with a valid FSN). Seeding puts
+  // them in the configured scope so extraction can publish their first rows;
+  // the server accepts FSN-backed new categories on publish.
+  const seeded = channels.includes('shopsy') ? ['shopsy_dress'] : [];
+  const result = [...new Set([...selected, ...lists.flat(), ...seeded])];
   if (!result.every(v => typeof v === 'string' && v.trim())) throw new Error('Invalid configured vertical.');
   return result;
 }

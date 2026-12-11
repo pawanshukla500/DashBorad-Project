@@ -331,11 +331,12 @@ test('configured category discovery normalizes marketplace before selecting chan
     assert.equal(requested.filter(url=>url.includes('/api/rate-card/config/')&&url.includes('seller_account=seller_ej')&&url.includes('include_defaults=true')).length,6,
       'named accounts include inherited default categories in extraction discovery');
     assert.equal(requested.some(url=>url.endsWith('marketplace=shopsy')),false,'Flipkart extraction must not add Shopsy categories');
-    assert.deepEqual(await client.fetchConfiguredVerticals({idToken:'fixture'},' ShOpSy '),['shopsy_kurta','shopsy_sari']);
+    assert.deepEqual(await client.fetchConfiguredVerticals({idToken:'fixture'},' ShOpSy '),['shopsy_kurta','shopsy_sari','shopsy_dress'],
+      'the seeded shopsy_dress vertical joins configured Shopsy categories so its first rates can be published');
     assert.equal(requested.filter(url=>url.includes('/api/rate-card/config/')&&url.includes('marketplace=shopsy')).length,6,
       'Shopsy categories are discovered independently from all six configured fee tables');
     assert.deepEqual(await client.fetchConfiguredVerticals({idToken:'fixture'},'flipkart_shopsy'),
-      ['kurta','dress','sari','gown','top','fabric','shopsy_kurta','shopsy_sari']);
+      ['kurta','dress','sari','gown','top','fabric','shopsy_kurta','shopsy_sari','shopsy_dress']);
     const catalog=await client.fetchBrandCatalogFromApi({idToken:'fixture'},{marketplace:'flipkart',sellerAccount:'seller_ej'});
     assert.equal(catalog.catalog[0].sample_fsn,'ABCDEFGHIJKLMNOP');
     assert(requested.some(url=>url==='/api/rate-card/brand-fsn-catalog?marketplace=flipkart&seller_account=seller_ej'),
