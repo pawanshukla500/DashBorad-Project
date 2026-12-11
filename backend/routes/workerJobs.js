@@ -38,6 +38,13 @@ export function sanitizeWorkerMetadata(metadata) {
   };
 }
 
+/** Registration metadata gets the same allow-list as heartbeat: other fields (arch) stay, sellerHub is replaced by its sanitized form. */
+export function safeWorkerMetadata(metadata) {
+  const clean = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? { ...metadata } : {};
+  delete clean.sellerHub;
+  return Object.assign(clean, sanitizeWorkerMetadata(metadata));
+}
+
 /**
  * Hand a finished or failed extraction to the fee-monitoring pipeline (comparison, anomaly
  * detection, audit row, admin alert). Runs after the response and never fails the job request.
@@ -93,7 +100,7 @@ workersRouter.post('/register', async (req, res) => {
         metadata = EXCLUDED.metadata,
         updated_at = NOW()
       RETURNING *
-    `, [id, name, version || '2.0.0', platform || 'unknown', JSON.stringify(capabilities), JSON.stringify(metadata)]);
+    `, [id, name, version || '2.0.0', platform || 'unknown', JSON.stringify(capabilities), JSON.stringify(safeWorkerMetadata(metadata))]);
 
     res.json({ success: true, worker: result.rows[0] });
   } catch (err) {

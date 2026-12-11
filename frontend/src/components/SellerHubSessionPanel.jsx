@@ -45,7 +45,7 @@ export default function SellerHubSessionPanel() {
       )}
       {workers.map(worker => {
         const report = worker.metadata.sellerHub;
-        const cookies = Array.isArray(report.cookies) ? report.cookies : [];
+        const cookies = (Array.isArray(report.cookies) ? report.cookies : []).filter(cookie => cookie && typeof cookie === 'object');
         return (
           <article key={worker.id} className="px-5 py-4 border-b border-border/60 last:border-b-0">
             <h3 className="text-sm font-semibold text-ink">{worker.name || worker.id}</h3>
