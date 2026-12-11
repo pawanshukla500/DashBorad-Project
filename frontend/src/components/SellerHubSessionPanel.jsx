@@ -68,7 +68,8 @@ export default function SellerHubSessionPanel() {
               )}
             </dl>
             {cookies.length > 0 && (
-              <table className="mt-3 w-full text-left text-xs">
+              <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-left text-xs">
                 <thead className="text-secondary">
                   <tr>
                     <th scope="col" className="py-1 pr-4 font-medium">Cookie</th>
@@ -86,6 +87,7 @@ export default function SellerHubSessionPanel() {
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
           </article>
         );
