@@ -9,6 +9,42 @@ import { runInBackground } from '../utils/backgroundJobs.js';
 
 const RATE_CARD_JOB_TYPES = ['RATE_CARD_SCRAPE', 'RATE_CARD_SYNC'];
 
+const SELLER_HUB_REPORT_MAX_CHARS = 20000;
+const SELLER_HUB_BACKFILL_COUNTS = ['total', 'done', 'pending', 'running', 'waitingSignIn', 'failed'];
+const countOf = value => Math.max(0, Math.trunc(Number(value)) || 0);
+const textOf = (value, max) => String(value ?? '').slice(0, max);
+
+// Only session states, counts, cookie names and expiries are stored. Anything else a worker sends is dropped.
+export function sanitizeWorkerMetadata(metadata) {
+  const report = metadata?.sellerHub;
+  if (!report || typeof report !== 'object' || JSON.stringify(report).length > SELLER_HUB_REPORT_MAX_CHARS) return {};
+  const backfill = report.backfill && typeof report.backfill === 'object'
+    ? Object.fromEntries(SELLER_HUB_BACKFILL_COUNTS.map(key => [key, countOf(report.backfill[key])]))
+    : null;
+  const cookies = (Array.isArray(report.cookies) ? report.cookies : []).slice(0, 60).map(cookie => ({
+    name: textOf(cookie?.name, 120),
+    domain: textOf(cookie?.domain, 120),
+    expires: cookie?.expires ? textOf(cookie.expires, 40) : null,
+    session: cookie?.session === true
+  }));
+  return {
+    sellerHub: {
+      profileState: textOf(report.profileState || 'unknown', 40),
+      checkedAt: textOf(report.checkedAt, 40),
+      cookieCount: countOf(report.cookieCount),
+      cookies,
+      backfill
+    }
+  };
+}
+
+/** Registration metadata gets the same allow-list as heartbeat: other fields (arch) stay, sellerHub is replaced by its sanitized form. */
+export function safeWorkerMetadata(metadata) {
+  const clean = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? { ...metadata } : {};
+  delete clean.sellerHub;
+  return Object.assign(clean, sanitizeWorkerMetadata(metadata));
+}
+
 /**
  * Hand a finished or failed extraction to the fee-monitoring pipeline (comparison, anomaly
  * detection, audit row, admin alert). Runs after the response and never fails the job request.
@@ -64,7 +100,7 @@ workersRouter.post('/register', async (req, res) => {
         metadata = EXCLUDED.metadata,
         updated_at = NOW()
       RETURNING *
-    `, [id, name, version || '2.0.0', platform || 'unknown', JSON.stringify(capabilities), JSON.stringify(metadata)]);
+    `, [id, name, version || '2.0.0', platform || 'unknown', JSON.stringify(capabilities), JSON.stringify(safeWorkerMetadata(metadata))]);
 
     res.json({ success: true, worker: result.rows[0] });
   } catch (err) {
@@ -78,16 +114,17 @@ workersRouter.post('/register', async (req, res) => {
  * POST /api/workers/heartbeat
  */
 workersRouter.post('/heartbeat', async (req, res) => {
-  const { id, status = 'online' } = req.body;
+  const { id, status = 'online', metadata } = req.body;
   if (!id) return res.status(400).json({ error: 'Worker id is required' });
 
   const pool = getPool();
   try {
     await pool.query(`
       UPDATE workers 
-      SET last_heartbeat = NOW(), status = $2, updated_at = NOW()
+      SET last_heartbeat = NOW(), status = $2, updated_at = NOW(),
+          metadata = COALESCE(metadata, '{}'::jsonb) || $3::jsonb
       WHERE id = $1
-    `, [id, status]);
+    `, [id, status, JSON.stringify(sanitizeWorkerMetadata(metadata))]);
 
     // Renew lease on any active jobs held by this worker
     await pool.query(`
@@ -122,7 +159,16 @@ workersRouter.get('/', async (req, res) => {
       ORDER BY last_heartbeat DESC
       LIMIT 50
     `);
-    res.json({ success: true, workers: result.rows });
+    // Seller Hub session details (cookie names/expiry, backfill state) are admin-only:
+    // the panel that shows them is admin-gated in the UI, so the API must not hand
+    // them to every signed-in role either.
+    const isAdmin = req.user?.role === 'admin';
+    const workers = isAdmin ? result.rows : result.rows.map(row => {
+      if (!row.metadata || typeof row.metadata !== 'object' || !('sellerHub' in row.metadata)) return row;
+      const { sellerHub: _sellerHub, ...metadata } = row.metadata;
+      return { ...row, metadata };
+    });
+    res.json({ success: true, workers });
   } catch (err) {
     console.error('[Worker API] List workers error:', err.message);
     res.status(500).json({ error: 'Failed to list workers' });

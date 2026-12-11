@@ -98,6 +98,7 @@ const stagedExtraction = createStagedExtractionState();
 import { backfillAsOfDate, backfillSummary, loadBackfillState, markBackfillRunning, nextBackfillItem, recoverInterruptedBackfill, recordBackfillResult, saveBackfillState, snapshotFingerprint, startBackfill, takeBackfillRequest } from './historicalBackfill.js';
 import { setWorkerTransportObserver } from './workerTransport.js';
 import { restoreCookiesOnLivePage } from './cookieRestore.js';
+import { readSellerHubSessionReport, writeSellerHubSessionReport } from './sellerHubSessionReport.js';
 const USER_DATA_DIR = app.getPath('userData');
 process.env.RECON_USER_DATA_DIR = USER_DATA_DIR;
 const FLIPKART_BROWSER_PROFILE_DIR = resolveFlipkartBrowserProfileDir({
@@ -109,6 +110,12 @@ const CONFIG_FILE = path.join(USER_DATA_DIR, 'worker-config.json');
 const SESSION_FILE = path.join(USER_DATA_DIR, 'auth-session.json');
 const COOKIES_PATH = path.join(USER_DATA_DIR, 'cookies.json');
 process.env.RECON_COOKIES_PATH = COOKIES_PATH;
+
+// The heartbeat reports the session as the web app shows it: states, cookie names and expiries, backfill counts.
+function sellerHubHeartbeatMetadata() {
+  const state = loadBackfillState(USER_DATA_DIR);
+  return { sellerHub: { ...(readSellerHubSessionReport(USER_DATA_DIR) || {}), backfill: state ? backfillSummary(state) : null } };
+}
 const STAGING_DIR = path.join(USER_DATA_DIR, 'staging');
 const DIAGNOSTICS_DIR = path.join(STAGING_DIR, 'diagnostics');
 const desktopLogger = createStructuredLogger(DIAGNOSTICS_DIR);
@@ -831,7 +838,7 @@ const workerEngine = createWorkerEngine({
   register: session => registerWorkerWithBackend(session, { id: WORKER_ID,
     name: `${session.user?.name || 'Desktop'} (${require('os').hostname()})`, version: app.getVersion(),
     platform: process.platform, capabilities: ['flipkart','shopsy'], metadata: { arch: process.arch } }),
-  heartbeat: (session, status) => sendWorkerHeartbeat(session, WORKER_ID, status),
+  heartbeat: (session, status) => sendWorkerHeartbeat(session, WORKER_ID, status, sellerHubHeartbeatMetadata()),
   claim: session => claimNextWorkerJob(session, WORKER_ID),
   releaseClaim: (session, job) => releaseClaimedWorkerJob(session, job, WORKER_ID),
   execute: executeBackgroundWorkerJob,
@@ -1798,6 +1805,7 @@ async function executeScrapeProcess(config, onProgress) {
           if (cookies.length) {
             saveEncryptedCookies(getMarketplaceCookiesPath('flipkart_shopsy'), cookies, { expectedGeneration: cookieVaultGeneration });
             saveEncryptedCookies(COOKIES_PATH, cookies, { expectedGeneration: cookieVaultGeneration });
+            writeSellerHubSessionReport(USER_DATA_DIR, { profileState: 'authenticated', cookies });
             onProgress('✓ In-browser authentication complete. Session cookies encrypted and saved. Closing the sign-in window.');
             await externalBrowserSession.close({ profileKey: profileDir, reason: 'sign-in-complete' });
             return { signedIn: true };
