@@ -113,11 +113,24 @@ export async function publishRateCardObservations(observations, options = {}) {
       }
     }
 
+    // A retroactive version ends the day before the next published version starts,
+    // so two published versions never claim the same period.
+    let nextVersionStart = null;
+    if (hasEffectiveToCol.rows.length > 0) {
+      const next = await client.query(`SELECT effective_from FROM rate_card_versions
+        WHERE marketplace = $1 AND seller_account = $2 AND status = 'published' AND effective_from > $3::date
+        ORDER BY effective_from LIMIT 1`, [marketplace, sellerAccount, effectiveDate]);
+      nextVersionStart = next.rows[0] ? iso(next.rows[0].effective_from) : null;
+    }
     let version;
     await forEachDbBatch([snapshot], 5, async () => {
-      version = await client.query(`INSERT INTO rate_card_versions (marketplace,seller_account,version_name,status,effective_from,snapshot,created_at,published_at)
-        VALUES ($1,$2,$3,'published',$4,$5,NOW(),NOW()) RETURNING id,version_name`,
-      [marketplace, sellerAccount, versionName, effectiveDate, JSON.stringify(snapshot)]);
+      version = hasEffectiveToCol.rows.length > 0
+        ? await client.query(`INSERT INTO rate_card_versions (marketplace,seller_account,version_name,status,effective_from,effective_to,snapshot,created_at,published_at)
+          VALUES ($1,$2,$3,'published',$4,$5,$6,NOW(),NOW()) RETURNING id,version_name`,
+          [marketplace, sellerAccount, versionName, effectiveDate, nextVersionStart ? before(nextVersionStart) : null, JSON.stringify(snapshot)])
+        : await client.query(`INSERT INTO rate_card_versions (marketplace,seller_account,version_name,status,effective_from,snapshot,created_at,published_at)
+          VALUES ($1,$2,$3,'published',$4,$5,NOW(),NOW()) RETURNING id,version_name`,
+          [marketplace, sellerAccount, versionName, effectiveDate, JSON.stringify(snapshot)]);
     });
 
     await client.query('COMMIT');
