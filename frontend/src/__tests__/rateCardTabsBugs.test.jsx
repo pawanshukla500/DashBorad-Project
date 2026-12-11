@@ -28,7 +28,7 @@ vi.mock('../api/client', () => new Proxy({}, {
       });
     }
     if (name === 'fetchFilters') {
-      return () => Promise.resolve({ brands: [] });
+      return () => Promise.resolve({ brands: ['Ethnic Junction'] });
     }
     return () => Promise.resolve({ rows: [], accounts: [], versions: [], categories: [], jobs: [], events: [], workers: [] });
   },
@@ -63,6 +63,20 @@ describe('Rate Card tabs', () => {
     fireEvent.change(input, { target: { value: 'Zudio' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(screen.getByText('Zudio')).toBeTruthy());
+  });
+
+  it('does not add the partial search text after selecting a listed brand', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Rate Period' }));
+    const input = await screen.findByPlaceholderText('All brands (generic rate)');
+    fireEvent.change(input, { target: { value: 'Eth' } });
+    fireEvent.focus(input);
+    fireEvent.click(await screen.findByRole('button', { name: /Ethnic Junction/ }));
+    fireEvent.mouseDown(document.body);
+    await waitFor(() => expect(screen.queryByText('Eth', { exact: true })).toBeNull());
+    // Two "Ethnic Junction" texts: the coverage brand-gap chip behind the
+    // drawer, and the one selected chip — no third chip for the partial text.
+    expect(screen.getAllByText('Ethnic Junction')).toHaveLength(2);
   });
 
   it('keeps the typed brand visible when the brand field is focused again', async () => {

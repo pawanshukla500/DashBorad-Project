@@ -1004,7 +1004,10 @@ function MultiBrandSelect({ value = [], onChange, brandList, onRefreshBrands, pl
 
   function toggle(b) {
     if (value.includes(b)) onChange(value.filter(x => x !== b));
-    else onChange([...value, b]);
+    // Clear the search text on select: it was only a filter for picking from
+    // the list, and committing it on outside-click would add the partial
+    // text as a second, unintended brand chip.
+    else { onChange([...value, b]); setQuery(''); }
   }
 
   // A typed brand that is not in the orders list yet still saves (the empty
@@ -1080,7 +1083,7 @@ function MultiBrandSelect({ value = [], onChange, brandList, onRefreshBrands, pl
           {/* "All brands" (clear) row */}
           <button type="button"
             onMouseDown={e => e.preventDefault()}
-            onClick={() => onChange([])}
+            onClick={() => { onChange([]); setQuery(''); }}
             className={`w-full text-left px-3 py-2.5 text-xs border-b border-border transition-colors flex items-center gap-2.5 ${
               value.length === 0 ? 'bg-surface-container-low text-secondary font-semibold' : 'text-outline hover:bg-surface-container-low'
             }`}
