@@ -67,6 +67,37 @@ test('a slab-count warning does not hide the grouped commission change', () => {
   assert.match(changes[1].reason, /commission for Sangria changed by 10\.00 pp/);
 });
 
+test('the desktop review flags a rebanded fixed fee by its effective fee', () => {
+  const active = [
+    { fulfilment_type: 'FBF', price_min: '0.00', price_max: '1500.00', rate: '5.00' },
+    { fulfilment_type: 'FBF', price_min: '1501.00', price_max: '999999.00', rate: '15.00' },
+  ];
+  const changes = groupedRateReviewChanges({ table: 'rc_fixed_fee', marketplace: 'flipkart', category: 'kurta', brand: 'Sangria',
+    activeRows: active, cardRows: [{ fulfilment_type: 'FBF', price_min: 0, price_max: 10000000, rate: 15 }] });
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].type, 'fixed_fee');
+  assert.equal(changes[0].fulfilmentType, 'FBF');
+  assert.match(changes[0].reason, /fixed closing fee/);
+});
+
+test('the desktop review judges a collection basis change in rupees', () => {
+  const active = [{ fulfilment_type: 'All', price_min: '0.00', price_max: '999999.00', prepaid: '0.03', postpaid: '0.03', prepaid_type: 'pct', postpaid_type: 'pct' }];
+  const changes = groupedRateReviewChanges({ table: 'rc_collection_fee', marketplace: 'flipkart', category: 'kurta', brand: 'Sangria',
+    activeRows: active, cardRows: [{ fulfilment_type: 'All', price_min: 0, price_max: 10000000, prepaid: 0.05, postpaid: 5, prepaid_type: 'flat', postpaid_type: 'flat' }] });
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].type, 'collection_fee');
+  assert.match(changes[0].reason, /collection fee/);
+});
+
+test('the desktop review flags a pick & pack fee rise in its weight band', () => {
+  const active = [{ fulfilment_type: 'FBF', weight_min: '0.000', weight_max: '1.000', price_min: '0.00', price_max: '999999.00', rate: '14.00', local_fee: '14.00', zonal_fee: '14.00', national_fee: '14.00' }];
+  const changes = groupedRateReviewChanges({ table: 'rc_pick_pack', marketplace: 'flipkart', category: 'kurta', brand: 'Sangria',
+    activeRows: active, cardRows: [{ fulfilment_type: 'FBF', weight_min: 0, weight_max: 1, price_min: 0, price_max: 10000000, local_fee: 30, zonal_fee: 30, national_fee: 30 }] });
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].type, 'pick_pack');
+  assert.match(changes[0].reason, /pick & pack/);
+});
+
 test('a band-level anomaly that the grouped summary covers is replaced by it', () => {
   const group = sangriaGroup();
   const changes = [{ type: 'commission', category: 'kurta', brand: 'Sangria', anomaly: true, reason: 'Commission rate percentage modified', slab: '₹1001 - ₹10000' }];
