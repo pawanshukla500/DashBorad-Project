@@ -22,7 +22,7 @@ const worker = (over = {}) => ({
         { name: 'connect.sid', domain: 'seller.flipkart.com', expires: '2026-12-12T07:26:58.000Z', session: false },
         { name: 'T', domain: '.flipkart.com', expires: null, session: true }
       ],
-      backfill: { total: 7, done: 2, pending: 5, failed: 0 }
+      backfill: { total: 7, done: 2, pending: 3, running: 1, waitingSignIn: 1, failed: 0 }
     }
   },
   ...over
@@ -40,6 +40,8 @@ describe('SellerHubSessionPanel', () => {
     expect(screen.getByText('connect.sid')).toBeTruthy();
     expect(screen.getByText('Session cookie')).toBeTruthy();
     expect(screen.getByText(/2 of 7 dates done/)).toBeTruthy();
+    expect(screen.getByText(/1 running/)).toBeTruthy();
+    expect(screen.getByText(/1 waiting for sign-in/)).toBeTruthy();
   });
 
   it('renders no cookie value, even if one were sent', async () => {

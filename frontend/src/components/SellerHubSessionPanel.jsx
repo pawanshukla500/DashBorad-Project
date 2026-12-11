@@ -57,7 +57,13 @@ export default function SellerHubSessionPanel() {
               {report.backfill && (
                 <div>
                   <dt className="text-secondary">Backfill</dt>
-                  <dd className="font-medium text-ink">{report.backfill.done} of {report.backfill.total} dates done · {report.backfill.pending} pending · {report.backfill.failed} failed</dd>
+                  <dd className="font-medium text-ink">{[
+                    `${report.backfill.done} of ${report.backfill.total} dates done`,
+                    `${report.backfill.pending} pending`,
+                    ...(report.backfill.running ? [`${report.backfill.running} running`] : []),
+                    ...(report.backfill.waitingSignIn ? [`${report.backfill.waitingSignIn} waiting for sign-in`] : []),
+                    `${report.backfill.failed} failed`,
+                  ].join(' · ')}</dd>
                 </div>
               )}
             </dl>
