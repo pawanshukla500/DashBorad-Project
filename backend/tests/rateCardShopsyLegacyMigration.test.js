@@ -42,6 +42,7 @@ describe.skipIf(!url)('2026.12.rc-shopsy-legacy-1 migration (PostgreSQL)', () =>
     await client.query(`SET search_path TO ${schema}`);
     for (const table of TABLES) {
       await client.query(`CREATE TABLE ${table}(id SERIAL PRIMARY KEY, marketplace TEXT, seller_account TEXT, category TEXT,
+        brand_name TEXT, fulfilment_type TEXT, weight_slab TEXT, weight_min NUMERIC, weight_max NUMERIC,
         start_date DATE, end_date DATE, updated_at TIMESTAMPTZ DEFAULT NOW())`);
     }
     await client.query(`INSERT INTO rc_reverse_shipping(marketplace, seller_account, category, start_date, end_date) VALUES
@@ -55,6 +56,11 @@ describe.skipIf(!url)('2026.12.rc-shopsy-legacy-1 migration (PostgreSQL)', () =>
       ('shopsy',   'default', 'shopsy_ethnic_set', '2026-10-27', NULL),
       ('flipkart', 'default', 'shopsy_saree', '2026-06-01', NULL),
       ('shopsy',   'default', 'shopsy_sari',  '2026-10-27', NULL)`);
+    // Dimension case: a legacy 2-3kg reverse row must stay open when the first
+    // dated Shopsy successor is only the 0-1kg slab.
+    await client.query(`INSERT INTO rc_reverse_shipping(marketplace, seller_account, category, weight_slab, start_date, end_date) VALUES
+      ('flipkart', 'default', 'shopsy_kurta', '2kg-3kg', '2026-07-01', NULL),
+      ('shopsy',   'default', 'shopsy_kurta', '0kg-1kg', '2026-10-27', NULL)`);
     await client.query(`INSERT INTO rc_fixed_fee(marketplace, seller_account, category, start_date, end_date) VALUES
       ('flipkart', 'default', 'shopsy_fabric', '2026-06-17', NULL),
       ('shopsy',   'default', 'shopsy_fabric', '2026-10-27', NULL),
@@ -92,6 +98,13 @@ describe.skipIf(!url)('2026.12.rc-shopsy-legacy-1 migration (PostgreSQL)', () =>
       { marketplace: 'flipkart', seller_account: 'default', category: 'shopsy_sari', start_date: '2026-06-17', end_date: null },
       { marketplace: 'shopsy', seller_account: 'default', category: 'shopsy_sari', start_date: null, end_date: null },
       { marketplace: 'flipkart', seller_account: 'default', category: 'shopsy_fabric', start_date: '2026-11-01', end_date: null }
+    ]);
+    // The 2-3kg legacy row has no successor in its own weight slab, so it stays open.
+    const dimensionRows = (await client.query(`SELECT marketplace, weight_slab, end_date::text AS end_date
+      FROM rc_reverse_shipping WHERE weight_slab IN ('2kg-3kg', '0kg-1kg') ORDER BY weight_slab DESC`)).rows;
+    expect(dimensionRows).toEqual([
+      { marketplace: 'flipkart', weight_slab: '2kg-3kg', end_date: null },
+      { marketplace: 'shopsy', weight_slab: '0kg-1kg', end_date: null },
     ]);
   });
 
