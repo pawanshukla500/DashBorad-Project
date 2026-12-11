@@ -45,8 +45,9 @@ function toDateStr(d) {
 
 // `toDateStr` formats in the user's local timezone, which is what every form
 // date input and `rowStatus` check expects. `new Date().toISOString().slice(0,10)`
-// is UTC-truncated and can be off by a day for IST users at midnight.
-const TODAY = toDateStr(new Date());
+// is UTC-truncated and can be off by a day for IST users at midnight. Today is
+// computed per call (see rowStatus), not frozen at module load, so a page
+// left open overnight does not keep yesterday's notion of "active".
 
 function getTomorrow() {
   const d = new Date();
@@ -84,23 +85,29 @@ function fmtPriceRange(min, max) {
   if (lo === 0) return `₹0 – ₹${hi.toLocaleString('en-IN')}`;
   return `₹${lo.toLocaleString('en-IN')} – ₹${hi.toLocaleString('en-IN')}`;
 }
+// Percent text without float-noise tails: 0.14 * 100 is 14.000000000000002,
+// whose toFixed(2) "14.00" must become "14", not "14.".
+function pctText(pct) {
+  return pct.toFixed(2).replace(/\.?0+$/, '');
+}
 function fmtVal(v) {
   const n = +v;
+  if (!Number.isFinite(n)) return '—';
   if (n === 0) return '₹0';
   if (n > 0 && n < 1) {
-    const pct = n * 100;
-    return `${pct % 1 === 0 ? pct.toFixed(0) : pct.toFixed(2).replace(/0+$/, '')}%`;
+    return `${pctText(n * 100)}%`;
   }
   return `₹${n % 1 === 0 ? n.toFixed(0) : n.toFixed(2)}`;
 }
 // For percentage-based rates (commission, collection_fee) where 0 means "0%", not "₹0"
-// Treats floating-point noise within ±0.005% (|n| < 0.00005) as exactly 0%
+// A rate can never be negative, so values below the noise floor (including
+// negative OCR/float noise such as -0.0007) display as 0%.
 function fmtPct(v) {
   const n = +v;
-  if (Math.abs(n) < 0.0005) return '0%';   // absorbs floating-point noise (e.g. -0.0007 from AI parser)
+  if (!Number.isFinite(n)) return '—';
+  if (n < 0.0005) return '0%';
   if (Math.abs(n) < 1) {
-    const pct = n * 100;
-    return `${pct % 1 === 0 ? pct.toFixed(0) : pct.toFixed(2).replace(/0+$/, '')}%`;
+    return `${pctText(n * 100)}%`;
   }
   // Already stored as a percentage (e.g. 14 means 14%)
   return `${n % 1 === 0 ? n.toFixed(0) : n.toFixed(2)}%`;
@@ -108,14 +115,15 @@ function fmtPct(v) {
 // Collection fee: FK mixes flat ₹0 and 0% in the same table — must distinguish
 function fmtCollVal(v, type) {
   const n = +v;
+  if (!Number.isFinite(n)) return '—';
   if (type === 'flat') return n === 0 ? '₹0' : `₹${n % 1 === 0 ? n.toFixed(0) : n.toFixed(2)}`;
-  if (n === 0) return '0%';
-  const pct = n * 100;
-  return `${pct % 1 === 0 ? pct.toFixed(0) : pct.toFixed(2).replace(/0+$/, '')}%`;
+  if (n < 0.0005) return '0%';
+  if (n >= 1) return `${n % 1 === 0 ? n.toFixed(0) : pctText(n)}%`;
+  return `${pctText(n * 100)}%`;
 }
 
 /* ─── Row status (uses toDateStr to avoid timezone offset) ───── */
-function rowStatus(row, date = TODAY) {
+function rowStatus(row, date = toDateStr(new Date())) {
   const from = toDateStr(row.start_date);
   const to   = toDateStr(row.end_date);
   if (from && from > date) return 'future';
@@ -175,14 +183,14 @@ const FEE_CONFIGS = {
     description: 'Payment collection charges. FK mixes flat ₹ and % in the same table — use the ₹/% toggle per slab.',
     tableHeaders: ['Fulfilment', 'Order Item Value', 'Prepaid', 'Postpaid (COD)'],
     renderRow: r => [
-      r.fulfilment_type || 'All',
+      r.fulfilment_type || 'ALL',
       fmtPriceRange(r.price_min, r.price_max),
       fmtCollVal(r.prepaid,  r.prepaid_type  || 'pct'),
       fmtCollVal(r.postpaid, r.postpaid_type || 'pct'),
     ],
     formFields: [
       { key: 'fulfilment_type', label: 'Fulfilment', type: 'select',
-        options: ['All', 'FBF', 'Non-FBF', 'Self-Ship'], flex: '1 1 90px', help: 'FBF/Non-FBF if rates differ' },
+        options: ['ALL', 'FBF', 'NON_FBF', 'SELF_SHIP'], flex: '1 1 90px', help: 'FBF/Non-FBF if rates differ' },
       { key: 'price_min',  label: 'From ₹',        type: 'number', placeholder: '0',   flex: '1 1 70px' },
       { key: 'price_max',  label: 'To ₹',          type: 'number', placeholder: '∞',   flex: '1 1 70px' },
       { key: 'prepaid',    label: 'Prepaid',        type: 'number', placeholder: '0', step: '0.0001', flex: '1 1 80px',
@@ -191,7 +199,7 @@ const FEE_CONFIGS = {
       { key: 'postpaid',   label: 'Postpaid (COD)', type: 'number', placeholder: '0', step: '0.0001', flex: '1 1 80px' },
       { key: 'postpaid_type', label: 'Type', type: 'rate_type', flex: '0 0 60px' },
     ],
-    defaultSlab: () => ({ fulfilment_type: 'All', price_min: '', price_max: '',
+    defaultSlab: () => ({ fulfilment_type: 'ALL', price_min: '', price_max: '',
       prepaid: '', postpaid: '', prepaid_type: 'pct', postpaid_type: 'pct' }),
     formHint: '💡 Toggle ₹/% per slab — FK uses ₹0 flat for some slabs and 0% for others (they differ!). % as decimal: 0.003 = 0.3%.',
   },
@@ -270,24 +278,6 @@ const FEE_BUTTON_BG = {
 };
 
 const TABS = ['commission','fixed_fee', 'collection_fee', 'pick_pack', 'reverse_shipping', 'franchise_fee'];
-const TAB_COLORS = {
-  commission: 'indigo',
-  fixed_fee: 'violet',
-  collection_fee: 'blue',
-  pick_pack: 'cyan',
-  reverse_shipping: 'rose',
-  franchise_fee: 'amber'
-};
-
-const ACTIVE_MAP = {
-  indigo: 'bg-primary text-white',
-  violet: 'bg-violet-600 text-white',
-  blue: 'bg-blue-600 text-white',
-  cyan: 'bg-cyan-600 text-white',
-  rose: 'bg-rose-600 text-white',
-  amber: 'bg-amber-600 text-white',
-  orange: 'bg-orange-600 text-white'
-};
 
 
 // Franchise fee is optional (not all categories charge it)
@@ -847,7 +837,7 @@ function BrandCombobox({ value, onChange, brandList, onRefreshBrands, placeholde
           type="text"
           value={open ? query : (value || '')}
           onChange={handleInputChange}
-          onFocus={() => { setOpen(true); setQuery(''); }}
+          onFocus={() => { setOpen(true); setQuery(value || ''); }}
           placeholder={value && !open ? value : (brandList.length > 0 ? 'Pick or type brand…' : (placeholder || 'Brand name…'))}
           className="flex-1 text-xs px-2 py-2 outline-none bg-transparent min-w-0 text-ink font-medium"
         />
@@ -961,6 +951,10 @@ function MultiBrandSelect({ value = [], onChange, brandList, onRefreshBrands, pl
   const [dropPos, setDropPos] = useState(null);
   const rootRef  = useRef(null);
   const inputRef = useRef(null);
+  const queryRef = useRef('');
+  const valueRef = useRef(value);
+  queryRef.current = query;
+  valueRef.current = value;
 
   // Recalculate dropdown position whenever it opens or window scrolls/resizes
   useEffect(() => {
@@ -983,6 +977,7 @@ function MultiBrandSelect({ value = [], onChange, brandList, onRefreshBrands, pl
     if (!open) return;
     const h = e => {
       if (rootRef.current && !rootRef.current.contains(e.target)) {
+        commitTypedBrand();
         setOpen(false); setQuery('');
       }
     };
@@ -1010,6 +1005,17 @@ function MultiBrandSelect({ value = [], onChange, brandList, onRefreshBrands, pl
   function toggle(b) {
     if (value.includes(b)) onChange(value.filter(x => x !== b));
     else onChange([...value, b]);
+  }
+
+  // A typed brand that is not in the orders list yet still saves (the empty
+  // state in the dropdown promises this): commit it as a chip on Enter and
+  // when the dropdown closes, instead of silently dropping the text. Reads
+  // live refs because the outside-click handler closes over the render in
+  // which the dropdown opened, before the user typed or picked anything.
+  function commitTypedBrand(text = queryRef.current) {
+    const b = text.trim();
+    const current = valueRef.current;
+    if (b && !current.some(v => v.toLowerCase() === b.toLowerCase())) onChange([...current, b]);
   }
 
   function removeChip(b, e) {
@@ -1048,6 +1054,7 @@ function MultiBrandSelect({ value = [], onChange, brandList, onRefreshBrands, pl
           type="text"
           value={query}
           onChange={e => setQuery(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commitTypedBrand(); setQuery(''); } }}
           onFocus={() => setOpen(true)}
           placeholder={value.length === 0 ? (placeholder || 'All brands (generic rate)') : '+ add brand…'}
           className="flex-1 text-xs outline-none bg-transparent min-w-[60px] text-ink py-0.5"
@@ -2184,7 +2191,7 @@ function RatePeriodDrawer({
             <p className="text-outline text-sm mt-1 mb-5">Add one rate period per product category to get started</p>
             <button
               onClick={() => setDrawer({ category: '', rows: [], editIds: null, isCopy: false, copyFromCat: null })}
-              className="text-sm px-5 py-2.5 bg-primary text-white rounded-xl hover:bg-primary font-semibold shadow-sm"
+              className="text-sm px-5 py-2.5 bg-primary text-white rounded-xl hover:bg-primary/90 font-semibold shadow-sm"
             >
               + Add First Rate Period
             </button>
@@ -2534,7 +2541,7 @@ function RateCardVersionPanel({ marketplace, sellerAccount, onRestored }) {
         marketplace,
         seller_account: sellerAccount,
         version_name: name.trim() || undefined,
-        effective_from: new Date().toISOString().slice(0, 10),
+        effective_from: toDateStr(new Date()),
       });
       setName('');
       await load();
@@ -2844,7 +2851,7 @@ function FlipkartAutomationPanel({ onSyncComplete }) {
             type="button"
             onClick={handleSyncAll}
             disabled={syncing || inspecting}
-            className="px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary-hover active:scale-95 transition shadow-sm flex items-center gap-1.5 disabled:opacity-50"
+            className="px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary/90 active:scale-95 transition shadow-sm flex items-center gap-1.5 disabled:opacity-50"
           >
             {syncing ? (
               <>
@@ -3022,7 +3029,7 @@ function FlipkartAutomationPanel({ onSyncComplete }) {
                     type="button"
                     onClick={handleCommitInspected}
                     disabled={inspecting}
-                    className="px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-bold hover:bg-primary-hover shadow-sm active:scale-95 transition"
+                    className="px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-bold hover:bg-primary/90 shadow-sm active:scale-95 transition"
                   >
                     💾 Save to Database
                   </button>
@@ -3165,7 +3172,7 @@ function RateCardNotificationPanel() {
         {loading ? <span className="text-outline">Checking Resend setup…</span> : data ? (
           <div className="space-y-1">
             <p className={data.configured ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
-              {data.configured ? `Ready to notify ${data.recipient}` : `Not ready — add ${data.missing.join(' and ')} on the VPS`}
+              {data.configured ? `Ready to notify ${data.recipient}` : `Not ready — add ${(data.missing || []).join(' and ')} on the VPS`}
             </p>
             <p className="text-secondary">{data.deliveryMeaning}</p>
           </div>
@@ -3284,13 +3291,9 @@ export default function RateCardConfigPage() {
         );
         gaps[type] = allCats.filter(c => !activeCats.has(c));
       });
-      // The /config/categories endpoint returns brand names as a flat
-      // `brands` array (because it doesn't know which category each brand
-      // belongs to from this query). The page consumes `brandGaps`, so we
-      // surface a global brand list under a synthetic `*` key. Each
-      // category card can then decide whether to show the chip row.
-      const brandList = catData.brands || [];
-      const brandGaps = brandList.length > 0 ? { '*': brandList } : {};
+      // Per-category brands sold without an active brand commission row;
+      // the coverage panel shows them as chips under each missing category.
+      const brandGaps = catData.brandGaps || {};
       setCoverage({ allCategories: allCats, gaps, brandGaps });
     }).catch(err => {
       console.error('Failed to load coverage', err);
@@ -3408,6 +3411,8 @@ export default function RateCardConfigPage() {
         sellerAccount={sellerAccount}
         onRestored={handleCoverageDirty}
       />
+
+      <RateCardNotificationPanel />
 
       {/* ── 2. Fee Type Tabs Bar ── */}
       <div id="fee-type-tabs" className="bg-surface rounded-2xl border border-border shadow-sm overflow-hidden">

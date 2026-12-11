@@ -72,7 +72,7 @@ const DEFAULT_SELLER_ACCOUNT_SQL = "COALESCE(NULLIF(TRIM(seller_account), ''), '
 const TABLE_EXTRA_COLUMNS = {
   commission:      ['brand_name', 'price_min', 'price_max', 'rate'],
   fixed_fee:       ['fulfilment_type', 'price_min', 'price_max', 'rate'],
-  collection_fee:  ['price_min', 'price_max', 'prepaid', 'postpaid', 'prepaid_type', 'postpaid_type'],
+  collection_fee:  ['fulfilment_type', 'price_min', 'price_max', 'prepaid', 'postpaid', 'prepaid_type', 'postpaid_type'],
   pick_pack:       ['fulfilment_type', 'price_min', 'price_max', 'rate'],
   reverse_shipping:['price_min', 'price_max', 'weight_slab', 'local_fee', 'zonal_fee', 'national_fee'],
   franchise_fee:   ['brand_name', 'price_min', 'price_max', 'rate'],
@@ -297,6 +297,36 @@ router.get('/config/template', async (req, res) => {
   }
 });
 
+/**
+ * Per-category commission brand gaps for the Rate Cards coverage panel.
+ * `soldRows`: distinct (category, brand_name) sold in orders for the account.
+ * `coveredRows`: distinct (category, brand_name) with an active brand-specific
+ * commission row. A sold brand is a gap for a category when it has no active
+ * brand row there (the category is already known to lack a generic row —
+ * that is why the panel lists it).
+ */
+export function computeCommissionBrandGaps({ soldRows = [], coveredRows = [], categories = [], marketplace } = {}) {
+  const brandsByCat = rows => {
+    const byCat = new Map();
+    for (const r of rows) {
+      if (!r.brand_name) continue;
+      const cat = normalizeMarketplaceCategory(r.category, marketplace);
+      if (!byCat.has(cat)) byCat.set(cat, new Set());
+      byCat.get(cat).add(r.brand_name);
+    }
+    return byCat;
+  };
+  const coveredByCat = brandsByCat(coveredRows);
+  const soldByCat = brandsByCat(soldRows);
+  const gaps = {};
+  for (const cat of categories) {
+    const covered = coveredByCat.get(cat);
+    const missing = [...(soldByCat.get(cat) || [])].filter(b => !covered?.has(b)).sort();
+    if (missing.length) gaps[cat] = missing;
+  }
+  return gaps;
+}
+
 // GET /api/rate-card/config/categories — distinct categories for a marketplace
 // Supports ?includeBrands=true to also return brand-level categories
 router.get('/config/categories', async (req, res) => {
@@ -342,7 +372,28 @@ router.get('/config/categories', async (req, res) => {
           [marketplace, sellerAccount],
         );
         const brands = brandRows.map(r => r.brand_name).filter(Boolean).sort();
-        return res.json({ categories, brands });
+
+        // Brand gaps per category: brands sold in orders for the category
+        // with no active brand-specific commission row. The coverage panel
+        // reads brandGaps[category]; a flat brand list cannot answer it.
+        const [{ rows: soldRows }, { rows: coveredRows }] = await Promise.all([
+          pool.query(
+            `SELECT DISTINCT COALESCE(vb_export_category, category) AS category, brand_name
+             FROM orders
+             WHERE ${orderCond} AND brand_name IS NOT NULL AND brand_name != ''`,
+            orderParams,
+          ),
+          pool.query(
+            `SELECT DISTINCT category, brand_name FROM rc_commission
+             WHERE marketplace = $1 AND ${DEFAULT_SELLER_ACCOUNT_SQL} = $2
+               AND brand_name IS NOT NULL AND brand_name != ''
+               AND (start_date IS NULL OR start_date <= CURRENT_DATE)
+               AND (end_date IS NULL OR end_date >= CURRENT_DATE)`,
+            [marketplace, sellerAccount],
+          ),
+        ]);
+        const brandGaps = computeCommissionBrandGaps({ soldRows, coveredRows, categories, marketplace });
+        return res.json({ categories, brands, brandGaps });
       } catch { /* ignore */ }
     }
 

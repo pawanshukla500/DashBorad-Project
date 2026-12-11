@@ -1,0 +1,78 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+// Commission tab has one active generic row for kurta; gown has none, and
+// Ethnic Junction is sold on gown without a commission row (brand gap).
+const COMMISSION_ROW = {
+  id: '1', category: 'kurta', brand_name: '', price_min: 0, price_max: 999999,
+  rate: 0.14, start_date: '2026-01-01', end_date: null,
+};
+
+vi.mock('../api/client', () => new Proxy({}, {
+  get(_target, name) {
+    if (name === '__esModule') return true;
+    if (name === 'then') return undefined;
+    if (name === 'fetchMarketplaceAccounts') {
+      return () => Promise.resolve({ accounts: [{ account_id: 'default', display_name: 'Default' }] });
+    }
+    if (name === 'fetchRateCardConfig') {
+      return type => Promise.resolve({ rows: type === 'commission' ? [COMMISSION_ROW] : [] });
+    }
+    if (name === 'fetchRateCardCategoryList') {
+      return () => Promise.resolve({
+        categories: ['kurta', 'gown'],
+        brands: ['Ethnic Junction'],
+        brandGaps: { gown: ['Ethnic Junction'] },
+      });
+    }
+    if (name === 'fetchFilters') {
+      return () => Promise.resolve({ brands: [] });
+    }
+    return () => Promise.resolve({ rows: [], accounts: [], versions: [], categories: [], jobs: [], events: [], workers: [] });
+  },
+  has: () => true,
+}));
+vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: 'admin', email: 'a@example.test' } }) }));
+
+const { default: RateCardConfigPage } = await import('../pages/RateCardConfigPage');
+
+function renderPage() {
+  return render(
+    <MemoryRouter useTransitions={false} initialEntries={['/rate-card-config?marketplace=flipkart&account=default']}>
+      <RateCardConfigPage />
+    </MemoryRouter>,
+  );
+}
+
+afterEach(() => { cleanup(); });
+
+describe('Rate Card tabs', () => {
+  it('shows a 14% commission as "14%", not "14.%", and brand-gap chips for missing categories', async () => {
+    renderPage();
+    expect(await screen.findByText('14%')).toBeTruthy();
+    expect(screen.queryByText('14.%')).toBeNull();
+    expect(await screen.findByText('Ethnic Junction')).toBeTruthy();
+  });
+
+  it('keeps a typed multi-brand as a chip instead of dropping it', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Rate Period' }));
+    const input = await screen.findByPlaceholderText('All brands (generic rate)');
+    fireEvent.change(input, { target: { value: 'Zudio' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(screen.getByText('Zudio')).toBeTruthy());
+  });
+
+  it('keeps the typed brand visible when the brand field is focused again', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /Franchise Fee/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Add First Rate Period/ }));
+    const input = await screen.findByPlaceholderText('Pick or type brand…');
+    fireEvent.change(input, { target: { value: 'Ethnic' } });
+    fireEvent.mouseDown(document.body);
+    fireEvent.focus(input);
+    await waitFor(() => expect(input.value).toBe('Ethnic'));
+  });
+});
