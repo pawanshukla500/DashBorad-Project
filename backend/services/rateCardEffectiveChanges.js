@@ -54,7 +54,7 @@ const FIELDS = {
   rc_commission: ['rate'],
   rc_fixed_fee: ['rate'],
   rc_collection_fee: ['prepaid', 'postpaid'],
-  rc_pick_pack: ['rate', 'local_fee', 'zonal_fee', 'national_fee'],
+  rc_pick_pack: ['rate', 'local_fee', 'zonal_fee', 'national_fee', 'local_additional_fee', 'zonal_additional_fee', 'national_additional_fee'],
   rc_reverse_shipping: ['local_fee', 'zonal_fee', 'national_fee', 'local_additional_fee', 'zonal_additional_fee', 'national_additional_fee']
 };
 

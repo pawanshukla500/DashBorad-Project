@@ -98,6 +98,14 @@ test('the desktop review flags a pick & pack fee rise in its weight band', () =>
   assert.match(changes[0].reason, /pick & pack/);
 });
 
+test('the desktop review flags a pick & pack additional-fee change at the same base fee', () => {
+  const active = [{ fulfilment_type: 'FBF', weight_min: 0, weight_max: 1, price_min: 0, price_max: 999999, local_fee: 14, zonal_fee: 14, national_fee: 14, local_additional_fee: 0, zonal_additional_fee: 0, national_additional_fee: 0 }];
+  const changes = groupedRateReviewChanges({ table: 'rc_pick_pack', marketplace: 'flipkart', category: 'kurta', brand: 'Sangria',
+    activeRows: active, cardRows: [{ fulfilment_type: 'FBF', weight_min: 0, weight_max: 1, price_min: 0, price_max: 10000000, local_fee: 14, zonal_fee: 14, national_fee: 14, local_additional_fee: 18, zonal_additional_fee: 18, national_additional_fee: 18 }] });
+  assert.equal(changes.length, 1);
+  assert.match(changes[0].reason, /local_additional_fee changed by ₹18/);
+});
+
 test('a band-level anomaly that the grouped summary covers is replaced by it', () => {
   const group = sangriaGroup();
   const changes = [{ type: 'commission', category: 'kurta', brand: 'Sangria', anomaly: true, reason: 'Commission rate percentage modified', slab: '₹1001 - ₹10000' }];

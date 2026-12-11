@@ -239,7 +239,7 @@ const reverseFeesDiffer = (a, b) => REVERSE_FEE_KEYS.some(key => Math.abs(Number
 const rateValues = (table, row) => {
   if (table === 'rc_commission' || table === 'rc_fixed_fee') return [Number(row.rate)];
   if (table === 'rc_collection_fee') return [Number(row.prepaid ?? 0), Number(row.postpaid ?? 0), row.prepaid_type || 'flat', row.postpaid_type || 'flat'];
-  if (table === 'rc_pick_pack') return ['local_fee', 'zonal_fee', 'national_fee'].map(key => Number(row[key] ?? 0));
+  if (table === 'rc_pick_pack') return ['local_fee', 'zonal_fee', 'national_fee', 'local_additional_fee', 'zonal_additional_fee', 'national_additional_fee', 'base_weight', 'increment_weight'].map(key => Number(row[key] ?? 0)).concat(row.price_scope || 'range');
   return REVERSE_FEE_KEYS.map(key => Number(row[key] ?? 0));
 };
 const GROUPED_TYPES = { rc_commission: 'commission', rc_fixed_fee: 'fixed_fee', rc_collection_fee: 'collection_fee', rc_pick_pack: 'pick_pack', rc_reverse_shipping: 'reverse_shipping' };
