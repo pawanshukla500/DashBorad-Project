@@ -740,6 +740,9 @@ async function loadInitialState() {
     // An analyst-provisioned read-only URL is not usable by privileged roles:
     // show the honest empty state instead of a URL their writes would fail on.
     document.getElementById('cfg-db-url').value = config.databaseUrlRole === 'analyst' ? '' : (config.databaseUrl || '');
+    document.getElementById('cfg-db-url-show')?.addEventListener('change', event => {
+      document.getElementById('cfg-db-url').type = event.target.checked ? 'text' : 'password';
+    });
     document.getElementById('cfg-hour').value = config.scheduledHour ?? 12;
     document.getElementById('cfg-minute').value = config.scheduledMinute ?? 0;
     document.getElementById('cfg-schedule-enabled').checked = config.scheduleEnabled !== false;
