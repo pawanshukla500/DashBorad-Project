@@ -375,4 +375,20 @@ describe.skipIf(!url)('Fee monitoring pipeline on real PostgreSQL', () => {
     expect(await runRow(result.extractionId)).toMatchObject({ status: 'published', seller_account: sellerAccount, effective_date_source: 'observed' });
     expect((await run(cards, '2026-12-08', { sellerAccount })).outcome).toBe('duplicate');
   });
+
+  it('a same-day replay of the same fees is decided again once the active card has changed, and corrects it', async () => {
+    const sellerAccount = 'replay-after-change';
+    const cards = buildCards().map(card => ({ ...card, seller_account: sellerAccount }));
+    const first = await run(cards, '2026-12-07', { sellerAccount, effectiveDate: '2026-12-07' });
+    expect(first.outcome).toBe('published');
+    // A later backfill publish left an open commission band that the portal no longer reports.
+    const band = (await q(`SELECT category, brand_name FROM rc_commission WHERE seller_account = $1 AND end_date IS NULL ORDER BY id LIMIT 1`, [sellerAccount])).rows[0];
+    await q(`INSERT INTO rc_commission (marketplace, seller_account, category, brand_name, price_min, price_max, rate, start_date, end_date)
+      VALUES ('flipkart', $1, $2, $3, 900000, 999999, 0.05, '2026-11-01', NULL)`, [sellerAccount, band.category, band.brand_name]);
+    const replay = await run(cards, '2026-12-07', { sellerAccount, effectiveDate: '2026-12-07' });
+    expect(replay.outcome).toBe('published');
+    expect((await q(`SELECT end_date::text AS end_date FROM rc_commission WHERE seller_account = $1 AND price_min = 900000`, [sellerAccount])).rows[0].end_date).toBe('2026-12-06');
+    // The same fees decided against the corrected card are one run.
+    expect((await run(cards, '2026-12-07', { sellerAccount, effectiveDate: '2026-12-07' })).outcome).toBe('duplicate');
+  });
 });

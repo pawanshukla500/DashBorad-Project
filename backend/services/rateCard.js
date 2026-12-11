@@ -24,7 +24,7 @@ function inRange(orderDate, startVal, endVal) {
 }
 
 // ── Category normalisation ───────────────────────────────────────────────────
-const CAT_MAP = {
+export const CAT_MAP = {
   'saree': 'sari', 'sarees': 'sari', 'sari': 'sari',
   'ethnic set': 'ethnic_set', 'ethnic sets': 'ethnic_set',
   'kurta': 'kurta', 'kurtas': 'kurta',

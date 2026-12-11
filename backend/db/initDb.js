@@ -21,6 +21,7 @@ import { reencryptMarketplaceCredentials } from '../utils/credentialCrypto.js';
 import { runRateCardDimensionalMigration } from './rateCardDimensionalMigration.js';
 import { runRateCardIdentityKeyMigration } from './rateCardIdentityKeyMigration.js';
 import { runRateCardShopsyLegacyMigration } from './rateCardShopsyLegacyMigration.js';
+import { runShopsyChannelMigration } from './shopsyChannelMigration.js';
 import { runRateCardMonitoringMigration } from './rateCardMonitoringMigration.js';
 import { runFeeSignalsMigration } from './feeSignalsMigration.js';
 
@@ -3779,6 +3780,10 @@ export async function ensureRateCardWorkerSchema(pool) {
   const migShopsyLegacy = await runRateCardShopsyLegacyMigration(pool, runVersionedMigration);
   if (migShopsyLegacy === false) {
     console.error('[db] 2026.12.rc-shopsy-legacy-1 is pending; Shopsy rows still keyed under flipkart stay open until it applies on a later start.');
+  }
+  const migShopsyChannel = await runShopsyChannelMigration(pool, runVersionedMigration);
+  if (migShopsyChannel === false) {
+    console.error('[db] 2026.12.shopsy-channel-1 is pending; Shopsy rates stay under flipkart until it applies on a later start.');
   }
 
   const mig4 = await runVersionedMigration(pool, '2026.11.ratecard-extractions-1', async (tx) => {

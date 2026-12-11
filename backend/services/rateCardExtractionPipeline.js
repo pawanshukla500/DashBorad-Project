@@ -19,13 +19,13 @@ import { sendAdminRateCardAlert } from './rateCardAlerts.js';
 import { recordFeeSignals } from './feeSignals.js';
 import { estimateFeeImpact } from './rateCardImpact.js';
 import {
-  compileDailyValidationReport, extractionContentHash, getLastValidatedExtraction, parseRateNumber,
-  saveRateCardExtraction, validateExtractionCompleteness,
+  compileDailyValidationReport, decisionContentHash, extractionContentHash, getLastValidatedExtraction, parseRateNumber,
+  repeatRunOf, saveRateCardExtraction, validateExtractionCompleteness,
 } from './rateCardDailyValidation.js';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-/** Version of the automatic decision rule: bump it when what is applied, held or alerted changes, so a run held under an older rule is decided again. */
-const DECISION_RULE_VERSION = 2;
+/** Version of the automatic decision rule: bump it when what is applied, held or alerted changes, or what makes a run a repeat, so a run held under an older rule is decided again. */
+const DECISION_RULE_VERSION = 3;
 const TABLE_TYPE = { rc_commission: 'commission', rc_fixed_fee: 'fixed_fee', rc_collection_fee: 'collection_fee', rc_reverse_shipping: 'reverse_shipping', rc_pick_pack: 'pick_pack' };
 const pipelineError = (status, code, message) => Object.assign(new Error(message), { status, code });
 const validDate = value => {
@@ -135,19 +135,23 @@ export async function processRateCardExtraction(pool, input = {}) {
     return finishWithoutChange({ status: 'incomplete', error, outcome: 'incomplete', validation, log: [decision('incomplete_extraction', { error })] });
   }
 
-  // 3. A repeat of the same fees on the same day changes nothing.
-  const repeat = await pool.query(
-    `SELECT id, status FROM rate_card_extractions WHERE marketplace = $1 AND seller_account = $2 AND extraction_date = $3::date AND content_hash = $4`,
-    [marketplace, sellerAccount, extractionDate, contentHash]);
-  if (repeat.rows[0]) {
-    // The run still happened: keep liveness (missed-run alerts) current.
-    await pool.query('UPDATE rate_card_extractions SET extracted_at = NOW() WHERE id = $1', [repeat.rows[0].id]).catch(() => {});
-    return { outcome: 'duplicate', extractionId: repeat.rows[0].id, status: repeat.rows[0].status };
-  }
-
   // 4. Dual comparison: last validated run (gap-aware) + active database rates.
   const previous = await getLastValidatedExtraction(pool, { marketplace, sellerAccount, beforeDate: extractionDate });
   const plan = await withClient(pool, client => compareScrapedRatesWithActive(observations, { marketplace, sellerAccount, effectiveDate, dbClient: client }));
+  // 4b. A repeat of the same fees on the same day changes nothing while the active card decides it the same way. The active card
+  // can change after a run (a backfilled earlier date does that): then the same fees are a new decision with its own identity.
+  const scopeRule = `${input.scopedRun ? 'scoped' : 'full'}|rule-${DECISION_RULE_VERSION}`;
+  const priorRuns = (await pool.query(
+    `SELECT id, status, content_hash, plan_fingerprint FROM rate_card_extractions
+      WHERE marketplace = $1 AND seller_account = $2 AND extraction_date = $3::date AND content_hash IS NOT NULL`,
+    [marketplace, sellerAccount, extractionDate])).rows;
+  const repeat = repeatRunOf(priorRuns, { cards, discriminator: scopeRule, planFingerprint: plan.fingerprint, planHasChanges: plan.hasChanges });
+  if (repeat) {
+    // The run still happened: keep liveness (missed-run alerts) current.
+    await pool.query('UPDATE rate_card_extractions SET extracted_at = NOW() WHERE id = $1', [repeat.id]).catch(() => {});
+    return { outcome: 'duplicate', extractionId: repeat.id, status: repeat.status };
+  }
+  scope.contentHash = decisionContentHash(cards, scopeRule, plan.fingerprint);
   const detection = plan.diffs.map(d => ({ ...d, type: TABLE_TYPE[d.table] || d.table, oldRate: parseRateNumber(d.oldRate), newRate: parseRateNumber(d.newRate) }));
   const report = compileDailyValidationReport({
     currentCards: cards, previousExtractionRecord: previous, activeDbChanges: detection,

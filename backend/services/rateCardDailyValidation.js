@@ -455,6 +455,20 @@ export function extractionContentHash(cards, discriminator = '') {
   return createHash('sha256').update(JSON.stringify([entries, discriminator])).digest('hex');
 }
 
+/** The identity of a run's decision: its fees, scope and rule, decided against this comparison with the active card. */
+export function decisionContentHash(cards, discriminator, planFingerprint) {
+  return extractionContentHash(cards, `${discriminator}|plan-${planFingerprint || ''}`);
+}
+
+/**
+ * The earlier run this one repeats. The active card can change after a run (a backfilled earlier date does that),
+ * so the same fees repeat a decision only while the comparison with the active card is the same.
+ */
+export function repeatRunOf(rows, { cards, discriminator, planFingerprint, planHasChanges }) {
+  return (rows || []).find(row => row.content_hash === decisionContentHash(cards, discriminator, row.plan_fingerprint)
+    && (!planHasChanges || row.plan_fingerprint === planFingerprint)) || null;
+}
+
 /** Share of previously validated parameters that vanish at which a run is treated as incomplete, not as removals. */
 export const PARTIAL_EXTRACTION_MISSING_RATIO = 0.3;
 

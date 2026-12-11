@@ -20,7 +20,8 @@ export const RATE_TABLES = [
 ];
 
 const brand = value => !String(value || '').trim() || ['general', 'all brands'].includes(String(value).trim().toLowerCase()) ? null : String(value).trim();
-const keyValue = (key, value) => key === 'brand_name' && value ? value.toLowerCase() : value;
+// Open-ended ceilings are one band: the portal sends 10000000, older rows store 999999.
+const keyValue = (key, value) => (key === 'brand_name' && value ? value.toLowerCase() : key === 'price_max' && Number(value) === 999999 ? 10000000 : value);
 const categoryKey = (value, marketplace) => normalizeMarketplaceCategory(value, marketplace);
 const mode = value => String(value || 'ALL').toUpperCase().replace(/[ -]/g, '_');
 const decimal = (value, name, precision) => {

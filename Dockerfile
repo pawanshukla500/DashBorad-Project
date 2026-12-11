@@ -3,7 +3,7 @@ FROM node:22-bookworm-slim AS client-builder
 
 WORKDIR /app/frontend
 COPY frontend/package*.json ./
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm npm ci --fetch-retries=5 --fetch-retry-mintimeout=10000 --fetch-retry-maxtimeout=60000 --fetch-timeout=120000
 COPY frontend/ ./
 RUN npm run build
 
@@ -12,7 +12,7 @@ FROM node:22-bookworm-slim
 
 WORKDIR /app
 COPY backend/package*.json ./backend/
-RUN npm ci --prefix backend --omit=dev
+RUN --mount=type=cache,target=/root/.npm npm ci --prefix backend --omit=dev --fetch-retries=5 --fetch-retry-mintimeout=10000 --fetch-retry-maxtimeout=60000 --fetch-timeout=120000
 
 COPY backend/ ./backend/
 COPY --from=client-builder /app/frontend/dist ./frontend/dist

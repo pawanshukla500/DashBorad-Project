@@ -225,3 +225,23 @@ describe('worker rate-card category coverage boundary', () => {
     });
   });
 });
+
+describe('results when the database connection breaks mid-comparison', () => {
+  it('answers 503 DATABASE_UNAVAILABLE, not a generic 500, so the desktop sends the results again', async () => {
+    mockState.configRows = { rc_commission: [{ category: 'kurta' }], rc_fixed_fee: [], rc_collection_fee: [], rc_pick_pack: [], rc_reverse_shipping: [], rc_franchise_fee: [] };
+    mockState.fsnRows = [{ category: 'kurta', order_rows: 1, valid_fsn_order_rows: 1 }];
+    mockState.compare.mockRejectedValueOnce(Object.assign(new Error('read ECONNRESET'), { name: 'DatabaseUnavailableError' }));
+    const response = await post(await listen(), 'rate-job-1/results', { results: observations });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: 'DATABASE_UNAVAILABLE', retryable: true });
+  });
+
+  it('keeps a programming error a 500 with a stable code and no retry promise', async () => {
+    mockState.configRows = { rc_commission: [{ category: 'kurta' }], rc_fixed_fee: [], rc_collection_fee: [], rc_pick_pack: [], rc_reverse_shipping: [], rc_franchise_fee: [] };
+    mockState.fsnRows = [{ category: 'kurta', order_rows: 1, valid_fsn_order_rows: 1 }];
+    mockState.compare.mockRejectedValueOnce(new Error('boom'));
+    const response = await post(await listen(), 'rate-job-1/results', { results: observations });
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({ code: 'RESULTS_PROCESSING_FAILED', retryable: false });
+  });
+});
