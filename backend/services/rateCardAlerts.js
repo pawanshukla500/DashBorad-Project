@@ -44,6 +44,7 @@ export function anomalyFromDiff(d) {
 }
 
 export function alertEventType(alert) {
+  if (alert.validationStatus === 'coverage_digest') return 'coverage_digest';
   if (alert.error || alert.validationStatus === 'incomplete_extraction') return 'extraction_failed';
   if (alert.anomalies?.length) return 'rate_anomaly_detected';
   return alert.autoApplied ? 'rate_card_updated' : 'rate_card_pending_approval';
@@ -94,15 +95,19 @@ export function adminAlertDedupeKey(alert, channel) {
 
 export function buildAdminAlert(alert) {
   const isFailure = alertEventType(alert) === 'extraction_failed';
+  const isDigest = alertEventType(alert) === 'coverage_digest';
   const hasAnomalies = alert.anomalies.length > 0;
-  const approval = alert.autoApplied ? '✅ Auto-applied (verified)'
+  const approval = isDigest ? 'ℹ️ Daily coverage digest — informational, nothing applied'
+    : alert.autoApplied ? '✅ Auto-applied (verified)'
     : alert.approvedBy ? `✅ Approved by ${alert.approvedBy}` : '⏳ Requires administrator approval';
-  const badge = isFailure ? ['#dc2626', 'Extraction Failed']
+  const badge = isDigest ? ['#2563eb', 'Coverage Digest']
+    : isFailure ? ['#dc2626', 'Extraction Failed']
     : hasAnomalies ? ['#d97706', 'Requires Administrator Approval']
     : alert.autoApplied || alert.approvedBy ? ['#059669', alert.autoApplied ? 'Auto-Applied to DB' : 'Approved and Applied'] : ['#d97706', 'Pending Verification'];
-  const icon = isFailure ? '🚨' : hasAnomalies ? '⚠️' : 'ℹ️';
+  const icon = isDigest ? '📋' : isFailure ? '🚨' : hasAnomalies ? '⚠️' : 'ℹ️';
   const mp = upper(alert.marketplace);
-  const subject = isFailure ? `🚨 [ALERT] ${mp} Fee Extraction Failed (${alert.extractionDate})`
+  const subject = isDigest ? `📋 [DIGEST] ${mp} Rate Card Coverage (${alert.extractionDate})`
+    : isFailure ? `🚨 [ALERT] ${mp} Fee Extraction Failed (${alert.extractionDate})`
     : hasAnomalies ? `⚠️ [ANOMALY ALERT] ${mp} Rate Card Shift: ${alert.anomalyCount} Anomaly Flagged (${alert.extractionDate})`
     : `ℹ️ [RATE UPDATE] ${mp} Rate Card: ${alert.changeCount} Parameter Change(s) (${alert.extractionDate})`;
 
@@ -313,6 +318,135 @@ export async function alertMissedExtractions(pool, { staleHours = 26 } = {}) {
   });
 }
 
+let lastCoverageDigestDate = null;
+
+const REQUIRED_RC_TABLES = {
+  commission: { table: 'rc_commission', dims: ['brand_name', 'price_min', 'price_max'] },
+  fixed_fee: { table: 'rc_fixed_fee', dims: ['fulfilment_type', 'price_min', 'price_max'] },
+  collection_fee: { table: 'rc_collection_fee', dims: ['fulfilment_type', 'price_min', 'price_max'] },
+  pick_pack: { table: 'rc_pick_pack', dims: ['fulfilment_type', 'price_min', 'price_max'] },
+  reverse_shipping: { table: 'rc_reverse_shipping', dims: ['weight_slab', 'price_min', 'price_max'] },
+};
+
+// Digest keys mirror the SQL report joins (lowercased raw category), not the
+// JS canonical aliases: settlement SQL prices on raw categories, so an alias
+// like sarees->sari must not hide a gap the SQL paths would miss. Shopsy rows
+// strip their prefix only on the shopsy channel itself.
+const digestKey = (cat, mp) => {
+  let k = String(cat || '').trim().toLowerCase();
+  if (mp === 'shopsy') k = k.replace(/^shopsy_/, '');
+  return k;
+};
+const dimKey = (row, dims) => dims.map(d => String(row[d] ?? '')).join('|');
+
+/**
+ * Daily digest of rate-card hygiene: categories sold in orders with no active
+ * rate (reconciliation silently defaults those to zero) and identical slabs
+ * with overlapping open periods. One alert per day, only when something is
+ * wrong. The day is recorded only after a successful sweep, so a failed
+ * query retries on the next sweep instead of suppressing the whole day.
+ */
+export async function sweepCoverageDigest(pool) {
+  const today = new Date().toISOString().slice(0, 10);
+  if (lastCoverageDigestDate === today) return [];
+  const anomalies = await withClient(pool, async client => {
+    const found = [];
+    // Amazon rates live outside these tables (Amazon FC settings), and its
+    // order categories are VB master names — including it would flag every
+    // Amazon category as a false gap.
+    const { rows: accountRows } = await client.query(`
+      SELECT DISTINCT marketplace, COALESCE(NULLIF(TRIM(seller_account), ''), 'default') AS account
+        FROM orders WHERE marketplace <> 'amazon' ORDER BY 1, 2 LIMIT 50`);
+    for (const { marketplace, account } of accountRows) {
+      const { rows: orderRows } = await client.query(`
+        SELECT DISTINCT category FROM orders
+         WHERE marketplace = $1 AND COALESCE(NULLIF(TRIM(seller_account), ''), 'default') = $2
+           AND category IS NOT NULL AND category != ''`, [marketplace, account]);
+      const sold = new Set(orderRows.map(r => digestKey(r.category, marketplace)).filter(Boolean));
+      if (!sold.size) continue;
+      // The fee loader falls back to 'default' rows for non-default accounts
+      // (loadFromDb), so coverage checks the same account set engines price from.
+      const rateAccounts = account === 'default' ? ['default'] : [account, 'default'];
+      // Shopsy-prefixed raws stored under flipkart price from the shopsy
+      // channel; check them against shopsy rows instead of dropping them.
+      const shopsySold = marketplace === 'flipkart' ? [...sold].filter(c => c.startsWith('shopsy_')) : [];
+      // A fee type with no rows at all for this channel is not charged there
+      // (e.g. Myntra collection fee) — flagging it daily would be pure noise.
+      const presentTypes = new Set();
+      for (const [type, { table }] of Object.entries(REQUIRED_RC_TABLES)) {
+        const channels = shopsySold.length ? [marketplace, 'shopsy'] : [marketplace];
+        for (const channel of channels) {
+          const { rows: countRows } = await client.query(
+            `SELECT COUNT(*)::int AS c FROM ${table} WHERE marketplace = $1 AND COALESCE(NULLIF(TRIM(seller_account), ''), 'default') = ANY($2::text[])`,
+            [channel, rateAccounts]);
+          if (countRows[0]?.c > 0) presentTypes.add(type);
+        }
+      }
+      for (const [type, { table, dims }] of Object.entries(REQUIRED_RC_TABLES)) {
+        if (!presentTypes.has(type)) continue;
+        const activeSql = mp => `
+          SELECT DISTINCT category FROM ${table}
+           WHERE marketplace = $1 AND COALESCE(NULLIF(TRIM(seller_account), ''), 'default') = ANY($2::text[])
+             AND (start_date IS NULL OR start_date <= CURRENT_DATE)
+             AND (end_date IS NULL OR end_date >= CURRENT_DATE)`;
+        const { rows: activeRows } = await client.query(activeSql(marketplace), [marketplace, rateAccounts]);
+        const covered = new Set(activeRows.map(r => digestKey(r.category, marketplace)).filter(Boolean));
+        let shopsyCovered = covered;
+        if (shopsySold.length) {
+          const { rows: shopsyRows } = await client.query(activeSql('shopsy'), ['shopsy', rateAccounts]);
+          // Keyed under flipkart so the shopsy_ prefix survives for comparison.
+          shopsyCovered = new Set(shopsyRows.map(r => digestKey(r.category, 'flipkart')).filter(Boolean));
+        }
+        const gaps = [...sold]
+          .filter(c => !(c.startsWith('shopsy_') ? shopsyCovered : covered).has(c))
+          .sort();
+        if (gaps.length) {
+          found.push({
+            type: 'coverage_gap', severity: 'high',
+            reason: `${marketplace} (${account}) ${type}: no active rate for ${gaps.join(', ')} — reconciliation defaults these to zero.`,
+          });
+        }
+        // Overlaps only count within an identical slab (same brand/fulfilment/
+        // price band/weight): different slabs per category are valid rates.
+        const collectOverlaps = async (channel, keyMp, labelMp) => {
+          const { rows: openRows } = await client.query(`
+            SELECT category, start_date, ${dims.join(', ')} FROM ${table}
+             WHERE marketplace = $1 AND COALESCE(NULLIF(TRIM(seller_account), ''), 'default') = ANY($2::text[])
+               AND end_date IS NULL AND (start_date IS NULL OR start_date <= CURRENT_DATE)
+             LIMIT 500`, [channel, rateAccounts]);
+          const groups = new Map();
+          for (const row of openRows) {
+            const cat = digestKey(row.category, keyMp);
+            if (!cat) continue;
+            const gk = `${cat}|${dimKey(row, dims)}`;
+            if (!groups.has(gk)) groups.set(gk, { cat, starts: new Set() });
+            groups.get(gk).starts.add(row.start_date ? String(row.start_date).slice(0, 10) : 'no-date');
+          }
+          for (const { cat, starts } of groups.values()) {
+            if (starts.size > 1) {
+              found.push({
+                type: 'overlap', severity: 'medium',
+                reason: `${labelMp} (${account}) ${type} ${cat}: ${starts.size} open periods overlap — auto-close the earlier ones on Rate Cards.`,
+              });
+            }
+          }
+        };
+        await collectOverlaps(marketplace, marketplace, marketplace);
+        if (shopsySold.length) await collectOverlaps('shopsy', 'flipkart', 'shopsy');
+      }
+    }
+    if (found.length) {
+      await enqueueAdminRateCardAlert(client, {
+        marketplace: 'all', sellerAccount: 'all', extractionDate: today, effectiveDate: today,
+        validationStatus: 'coverage_digest', anomalies: found, changes: [], requiresApproval: false, autoApplied: false,
+      });
+    }
+    return found;
+  });
+  lastCoverageDigestDate = today;
+  return anomalies;
+}
+
 /**
  * Background sweeper: alerts for runs written by the desktop worker, then delivery and
  * retry of anything due. Production-style environments only (the caller gates it) so a
@@ -327,6 +461,7 @@ export function startRateCardAlertSweeper(pool, env = process.env) {
     sweepExtractionAlerts(pool)
       .catch(error => console.warn('[rate-card-alerts] extraction sweep failed:', error.message))
       .then(() => alertMissedExtractions(pool).catch(error => console.warn('[rate-card-alerts] missed-run check failed:', error.message)))
+      .then(() => sweepCoverageDigest(pool).catch(error => console.warn('[rate-card-alerts] coverage digest failed:', error.message)))
       .then(() => import('./feeSignals.js').then(m => m.alertPendingFeeSignals(pool)))
       .then(() => dispatchRateCardAlerts(pool))
       .catch(error => console.warn('[rate-card-alerts] sweep failed:', error.message));

@@ -22,6 +22,18 @@ export const ORDER_RATE_CATEGORY_SQL =
 export const APPLICABLE_FIXED_FEE_ORDER_SQL =
   `(CASE WHEN rc.fulfilment_type IN ('Gold', 'NON_FBF', 'FBF') THEN 0 WHEN rc.fulfilment_type IN ('All', 'ALL') THEN 1 ELSE 2 END)`;
 
+// Collection-fee fulfilment matching (owner decision 2026-12-12): the slab for
+// the order's exact fulfilment wins, then the generic ALL slab; other
+// fulfilment slabs never apply. Mirrors matchCollectionFee in rateCard.js.
+export const fulfilmentNormSql = expr =>
+  `(CASE WHEN REPLACE(REPLACE(REPLACE(REPLACE(UPPER(TRIM(COALESCE(NULLIF(${expr}, ''), 'ALL'))), '-', '_'), ' ', '_'), 'NONFBF', 'NON_FBF'), 'SELFSHIP', 'SELF_SHIP') = 'FLIPKART' THEN 'FBF' ELSE REPLACE(REPLACE(REPLACE(REPLACE(UPPER(TRIM(COALESCE(NULLIF(${expr}, ''), 'ALL'))), '-', '_'), ' ', '_'), 'NONFBF', 'NON_FBF'), 'SELFSHIP', 'SELF_SHIP') END)`;
+export const ORDER_FULFILMENT_SQL = fulfilmentNormSql('o.fulfilment_type');
+export const collectionFulfilmentWhereSql = (rcAlias, orderExpr) =>
+  `(${fulfilmentNormSql(`${rcAlias}.fulfilment_type`)} = ${orderExpr} OR ${fulfilmentNormSql(`${rcAlias}.fulfilment_type`)} = 'ALL')`;
+export const collectionFulfilmentOrderSql = (rcAlias, orderExpr) =>
+  `((${fulfilmentNormSql(`${rcAlias}.fulfilment_type`)} = ${orderExpr}) DESC)`;
+export const BASE_FULFILMENT_SQL = fulfilmentNormSql('b.fulfilment_type');
+
 // The orders of a marketplace filter. "shopsy" selects the Shopsy channel (Shopsy orders are stored under
 // flipkart); any other value keeps the stored marketplace, so a Flipkart filter still includes Shopsy orders.
 export const orderMarketplaceFilterSql = param =>

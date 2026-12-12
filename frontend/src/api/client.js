@@ -358,7 +358,7 @@ export const fetchRateCardConfig       = (type, marketplace = 'flipkart', seller
   api.get(`/rate-card/config/${type}`, { params: { marketplace, seller_account: sellerAccount } }).then(r => r.data);
 export const fetchRateCardCategoryList = (marketplace = 'flipkart', sellerAccount = 'default', includeBrands = false) =>
   api.get('/rate-card/config/categories', { params: { marketplace, seller_account: sellerAccount, includeBrands } }).then(r => r.data);
-export const downloadRateCardTemplate = (mp, sellerAccount) => api.get('/rate-card/config/template', { params: { marketplace: mp, seller_account: sellerAccount }, responseType: 'blob' }).then(r => r.data);
+export const downloadRateCardTemplate = (mp, sellerAccount, type = 'commission') => api.get('/rate-card/config/template', { params: { marketplace: mp, seller_account: sellerAccount, type }, responseType: 'blob' }).then(r => r.data);
 export const addRateCardRow    = (type, body)       => api.post(`/rate-card/config/${type}`, body).then(r => r.data);
 export const updateRateCardRow = (type, id, body)   => api.put(`/rate-card/config/${type}/${id}`, body).then(r => r.data);
 export const deleteRateCardRow = (type, id, marketplace = 'flipkart', sellerAccount = 'default', notify = true) =>

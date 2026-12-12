@@ -35,7 +35,7 @@ function ValidationIssues({ validation }) {
  * Admin queue for fee-monitoring runs that need a decision: an anomaly, a future date, or an effective
  * date the marketplace never documented (the admin must then enter the verified date to approve).
  */
-export default function FeeMonitoringApprovalPanel({ onApproved }) {
+export default function FeeMonitoringApprovalPanel({ onApproved, onQueueChanged }) {
   const [runs, setRuns] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
@@ -47,12 +47,15 @@ export default function FeeMonitoringApprovalPanel({ onApproved }) {
     try {
       const data = await fetchFeeMonitoringRuns('anomalies_detected', QUEUE_LIMIT);
       setRuns(Array.isArray(data?.runs) ? data.runs : []);
+      // Lets the page header badge recount after rejects and manual refreshes,
+      // not only after approvals (which also bump the rates version).
+      onQueueChanged?.();
     } catch (error) {
       setMessage(errorText(error));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [onQueueChanged]);
 
   useEffect(() => { void refresh(); }, [refresh]);
 

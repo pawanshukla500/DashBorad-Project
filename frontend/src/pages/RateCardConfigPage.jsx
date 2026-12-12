@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Percent, Tag, CreditCard, Package, RotateCcw, Building2, Lightbulb, Pencil, Copy, Search, Zap, ShoppingCart, Sparkles, Save, Truck } from 'lucide-react';
+import { Percent, Tag, CreditCard, Package, RotateCcw, Building2, Lightbulb, Pencil, Copy, Search, Zap, ShoppingCart, Sparkles, Save, Truck, X, Download } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { RATE_CARD_MARKETPLACES, rateCardSelectionFromParams, withRateCardSelection } from '../utils/rateCardLinks';
 import { useAuth } from '../context/AuthContext';
@@ -11,12 +11,13 @@ import {
   fetchRateCardConfig, fetchRateCardCategoryList, saveRateCardPeriod, closeRateCardPeriod,
   autoCloseSupersededPeriods,
   deleteRateCardRow, seedRateCard, parseRateCardImage,
-  fetchMarketplaceAccounts,
+  fetchMarketplaceAccounts, downloadRateCardTemplate,
   fetchFilters, backfillBrands, fetchRateCardVersions, createRateCardVersion,
   publishRateCardVersion, rollbackRateCardVersion,
   fetchRateCardNotificationStatus, sendRateCardNotificationTest,
   fetchFlipkartSyncStatus, fetchUnconfiguredCategories, checkCategoryRateCard, syncFlipkartRateCards,
   fetchWorkers, fetchWorkerJobs, fetchWorkerJob, publishWorkerJob, cancelWorkerJob,
+  fetchFeeMonitoringRuns,
 } from '../api/client';
 
 /* ─── Date helpers ────────────────────────────────────────────────
@@ -123,6 +124,19 @@ function fmtCollVal(v, type) {
   return `${pctText(n * 100)}%`;
 }
 
+// Excel starter sheet for one fee type (backend builds per-type columns).
+async function downloadFeeTemplate(type, marketplace, sellerAccount) {
+  const blob = await downloadRateCardTemplate(marketplace, sellerAccount, type);
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', `RateCard_${type}_Template.xlsx`);
+  document.body.appendChild(link);
+  link.click();
+  link.parentNode.removeChild(link);
+  window.URL.revokeObjectURL(url);
+}
+
 /* ─── Row status (uses toDateStr to avoid timezone offset) ───── */
 function rowStatus(row, date = toDateStr(new Date())) {
   const from = toDateStr(row.start_date);
@@ -181,7 +195,7 @@ const FEE_CONFIGS = {
     title: 'Collection Fee',
     icon: CreditCard,
     color: 'blue',
-    description: 'Payment collection charges. FK mixes flat ₹ and % in the same table — use the ₹/% toggle per slab. Fulfilment rows are stored separately; charges currently use the first matching slab regardless of fulfilment.',
+    description: 'Payment collection charges. FK mixes flat ₹ and % in the same table — use the ₹/% toggle per slab. Fulfilment rows are stored separately; the exact fulfilment slab wins, then the ALL slab.',
     tableHeaders: ['Fulfilment', 'Order Item Value', 'Prepaid', 'Postpaid (COD)'],
     renderRow: r => [
       r.fulfilment_type || 'ALL',
@@ -390,7 +404,7 @@ function CategoryCard({ category, allRows, config, onEdit, onEditPeriod, onCopyP
       {/* Card header — clean white surface with a thin burgundy accent bar
           on the left so the category name reads as a strong, dark heading
           instead of being washed out against a pastel gradient. */}
-      <div className="relative px-5 py-4 flex items-center justify-between gap-3 border-b border-border bg-surface">
+      <div className="relative px-5 py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border bg-surface">
         <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-primary/85 rounded-r-sm" />
         <div className="pl-3">
           <h3 className="text-body-lg font-bold text-ink">{category}</h3>
@@ -414,7 +428,7 @@ function CategoryCard({ category, allRows, config, onEdit, onEditPeriod, onCopyP
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           {sortedPeriods.length > 0 && (
             <button
               onClick={() => setShowHistory(v => !v)}
@@ -1197,6 +1211,9 @@ function RatePeriodDrawer({
   );
   const [endDate, setEndDate]           = useState(initialTo   || '');
   const [autoClose, setAutoClose]       = useState(!isEditPeriod);
+  // Two-step save: first click snapshots the form into a preview; any edit
+  // after that changes the key and drops back to the normal Save button.
+  const [previewKey, setPreviewKey]     = useState(null);
   const [slabs, setSlabs]               = useState(
     currentRows.length > 0
       ? currentRows.map(r => {
@@ -1344,6 +1361,11 @@ function RatePeriodDrawer({
     setSlabChecks(c => c.map((check, j) => (j === i ? null : check)));
   }
 
+  const formKey = JSON.stringify([category, effectiveFrom, endDate, slabs, extraCategories, autoClose]);
+  const confirming = previewKey !== null && previewKey === formKey;
+  const flaggedSlabs = slabChecks.filter(c => c?.errors?.length).length;
+  const expandedRowCount = slabs.reduce((n, s) => n + (Array.isArray(s.brand_name) && s.brand_name.length ? s.brand_name.length : 1), 0);
+
   async function handleSave() {
     setErr(null);
     if (!category.trim())        { setErr('Please select or enter a category'); return; }
@@ -1355,6 +1377,7 @@ function RatePeriodDrawer({
     }
     if (endDate && endDate <= effectiveFrom) { setErr('End Date must be after Effective From date'); return; }
     if (slabs.length === 0)      { setErr('Add at least one slab/row'); return; }
+    if (!confirming) { setPreviewKey(formKey); return; }
     setSaving(true); setSaveProgress('');
     try {
       // Expand multi-brand slabs: each selected brand becomes its own DB row
@@ -1844,10 +1867,35 @@ function RatePeriodDrawer({
               </span>
               <span className="text-outline">{mpMeta.label}</span>
             </div>
+            {confirming && (
+              <div className="mb-3 rounded-xl border-2 border-primary/30 bg-primary-container/25 px-4 py-3 text-sm">
+                <p className="font-bold text-ink mb-1">Preview before saving</p>
+                <p className="text-secondary text-xs leading-relaxed">
+                  {config.title} for <strong className="text-ink">{category.trim()}</strong>
+                  {extraCategories.length > 0 && <> (+{extraCategories.length} more categor{extraCategories.length === 1 ? 'y' : 'ies'})</>}
+                  {' '}· {expandedRowCount} row{expandedRowCount === 1 ? '' : 's'} from {effectiveFrom ? fmtDate(effectiveFrom) : '—'}
+                  {endDate ? <> until {fmtDate(endDate)}</> : ' (open-ended)'}
+                </p>
+                <p className="text-secondary text-xs mt-1">
+                  {isEditPeriod
+                    ? <>Replaces {editPeriodIds.length} existing row{editPeriodIds.length === 1 ? '' : 's'} in this period.</>
+                    : showAutoClose && autoClose
+                      ? <>Auto-close on: the previous open rate ends {effectiveFrom ? fmtDate(dateMinus1(effectiveFrom)) : '—'}.</>
+                      : endDate
+                        ? 'Historical entry — nothing is auto-closed.'
+                        : 'Auto-close off: the previous open rate stays open, so periods may overlap.'}
+                </p>
+                {flaggedSlabs > 0 && (
+                  <p className="text-amber-800 bg-amber-100 border border-amber-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold mt-2">
+                    {flaggedSlabs} slab{flaggedSlabs === 1 ? '' : 's'} ha{flaggedSlabs === 1 ? 's' : 've'} validation errors — review them above before confirming.
+                  </p>
+                )}
+              </div>
+            )}
             <div className="flex gap-3">
-            <button onClick={onClose}
+            <button onClick={confirming ? () => setPreviewKey(null) : onClose}
               className="flex-1 py-2.5 border border-border text-secondary rounded-xl text-sm hover:bg-surface-container-low font-semibold transition-colors">
-              Cancel
+              {confirming ? 'Back to edit' : 'Cancel'}
             </button>
             <button
               onClick={handleSave}
@@ -1861,7 +1909,9 @@ function RatePeriodDrawer({
                   </svg>
                   {saveProgress || 'Saving to PostgreSQL…'}
                 </span>
-              ) : isEditPeriod
+              ) : confirming
+                ? '✓ Confirm save'
+                : isEditPeriod
                 ? '✓ Save Edited Period'
                 : isCopy
                   ? '✓ Save Copied Period'
@@ -1885,6 +1935,7 @@ function RatePeriodDrawer({
     const [loading, setLoading]   = useState(true);
     const [err, setErr]           = useState(null);
     const [viewMode, setViewMode] = useState('active');
+    const [catQuery, setCatQuery] = useState('');
     const [drawer, setDrawer]     = useState(null);
     // Toast-style banner for ephemeral success / error feedback, replacing
     // window.alert / window.confirm.
@@ -1917,6 +1968,10 @@ function RatePeriodDrawer({
   const visibleCategories = viewMode === 'active'
     ? allCategories.filter(cat => byCategory[cat].some(r => rowStatus(r) === 'active'))
     : allCategories;
+  const catQueryLower = catQuery.trim().toLowerCase();
+  const filteredCategories = catQueryLower
+    ? visibleCategories.filter(cat => cat.toLowerCase().includes(catQueryLower))
+    : visibleCategories;
 
   function handleClosePeriod(category, periodRows, closeOn) {
     const start = toDateStr(periodRows[0]?.start_date);
@@ -2160,7 +2215,43 @@ function RatePeriodDrawer({
         {/* Controls bar */}
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <p className="text-sm text-secondary flex-1">{config.description}</p>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-outline pointer-events-none" aria-hidden="true" />
+              <input
+                type="search"
+                value={catQuery}
+                onChange={e => setCatQuery(e.target.value)}
+                placeholder="Search categories…"
+                aria-label="Search categories"
+                className="pl-8 pr-9 py-1.5 w-40 sm:w-48 max-w-full text-xs rounded-lg border border-border bg-surface text-ink placeholder:text-outline focus:ring-2 focus:ring-primary/40 focus:border-primary focus:outline-none transition-colors"
+              />
+              {catQuery && (
+                <button
+                  type="button"
+                  onClick={() => setCatQuery('')}
+                  aria-label="Clear category search"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded-full text-outline hover:text-ink transition-colors"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await downloadFeeTemplate(type, marketplace, sellerAccount);
+                } catch (e) {
+                  setBanner({ tone: 'error', text: e.response?.data?.error || e.message });
+                }
+              }}
+              title={`Download ${config.title} Excel template`}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-xs font-semibold text-secondary hover:text-primary hover:border-primary/40 transition-colors whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              Template
+            </button>
             <div className="flex bg-surface-container rounded-xl p-0.5">
               {[['active', '● Active Now'], ['all', '⊙ All History']].map(([v, l]) => (
                 <button key={v} onClick={() => setViewMode(v)}
@@ -2190,7 +2281,19 @@ function RatePeriodDrawer({
         </p>
 
         {/* Category cards */}
-        {visibleCategories.length === 0 ? (
+        {catQueryLower && filteredCategories.length === 0 ? (
+          <div className="text-center py-12 border-2 border-dashed border-border rounded-2xl">
+            <p className="text-secondary font-bold">No categories match “{catQuery.trim()}”</p>
+            <p className="text-outline text-sm mt-1 mb-4">Try a different spelling, or clear the search to see all categories.</p>
+            <button
+              type="button"
+              onClick={() => setCatQuery('')}
+              className="text-sm px-4 py-2 bg-primary text-on-primary rounded-xl hover:bg-primary/90 font-semibold shadow-sm transition-colors"
+            >
+              Clear search
+            </button>
+          </div>
+        ) : visibleCategories.length === 0 ? (
           <div className="text-center py-16 border-2 border-dashed border-border rounded-2xl">
             <config.icon className="w-12 h-12 mx-auto mb-3 text-primary/50" aria-hidden="true" />
             <p className="text-secondary font-bold text-base">No rates configured yet for {mpMeta.label}</p>
@@ -2204,7 +2307,7 @@ function RatePeriodDrawer({
           </div>
         ) : (
           <div className="space-y-3">
-            {visibleCategories.map(cat => (
+            {filteredCategories.map(cat => (
               <CategoryCard
                 key={cat}
                 category={cat}
@@ -2403,35 +2506,25 @@ function FeeTypeCoveragePanel({ feeType, coverage, marketplace, sellerAccount, o
         <div className="px-4 pb-4 border-t border-orange-100/80">
           <div className="flex flex-wrap items-center justify-between gap-3 py-2">
             <p className="text-2xs text-secondary">
-              Missing {cfg.title.toLowerCase()} defaults to zero in reconciliation — configure each category.
+              {isOptional
+                ? `${cfg.title} is optional — add rows only for categories that charge it.`
+                : `Missing ${cfg.title.toLowerCase()} defaults to zero in reconciliation — configure each category.`}
             </p>
-            {feeType === 'commission' && (
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    const { downloadRateCardTemplate } = await import('../api/client');
-                    const blob = await downloadRateCardTemplate(marketplace, sellerAccount);
-                    const url = window.URL.createObjectURL(blob);
-                    const link = document.createElement('a');
-                    link.href = url;
-                    link.setAttribute('download', `RateCard_Commission_Template.xlsx`);
-                    document.body.appendChild(link);
-                    link.click();
-                    link.parentNode.removeChild(link);
-                  } catch(e) {
-                    console.error('Failed to download template', e);
-                    alert('Failed to download template: ' + (e.message || 'Unknown error'));
-                  }
-                }}
-                className="shrink-0 flex items-center gap-1.5 text-2xs font-semibold text-primary bg-primary-container/50 hover:bg-primary-container px-2.5 py-1 rounded transition-colors"
-              >
-                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                </svg>
-                Download Excel Template (FSN/Category/Brand)
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await downloadFeeTemplate(feeType, marketplace, sellerAccount);
+                } catch(e) {
+                  console.error('Failed to download template', e);
+                  alert('Failed to download template: ' + (e.response?.data?.error || e.message || 'Unknown error'));
+                }
+              }}
+              className="shrink-0 flex items-center gap-1.5 text-2xs font-semibold text-primary bg-primary-container/50 hover:bg-primary-container px-2.5 py-1 rounded transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              Download Excel Template
+            </button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {missing.map(cat => {
@@ -3259,6 +3352,29 @@ export default function RateCardConfigPage() {
   // Bumped when an approval changes live rates: remounts the fee tables and version history so they reload.
   const [ratesVer, setRatesVer] = useState(0);
   const [showHelp, setShowHelp] = useState(false);
+  // Pending fee-monitoring approvals, mirrored in a header badge so the queue
+  // stays visible now that the panel renders below the fee tables.
+  const [pendingApprovals, setPendingApprovals] = useState(0);
+  const [approvalTick, setApprovalTick] = useState(0);
+  const handleQueueChanged = useCallback(() => setApprovalTick(t => t + 1), []);
+
+  useEffect(() => {
+    if (!isAdmin) return undefined;
+    let cancelled = false;
+    fetchFeeMonitoringRuns('anomalies_detected', 200)
+      .then(data => {
+        if (cancelled) return;
+        const runs = Array.isArray(data?.runs) ? data.runs : [];
+        setPendingApprovals(runs.filter(r => r.status === 'anomalies_detected').length);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [isAdmin, ratesVer, approvalTick]);
+
+  const scrollToApprovals = () => {
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    document.getElementById('fee-monitoring-approvals')?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+  };
 
   const handleCoverageDirty = useCallback(() => {
     setCoverageVer(v => v + 1);
@@ -3314,11 +3430,21 @@ export default function RateCardConfigPage() {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
-      <PageHeader 
-        title="Rate Card Config" 
+      <PageHeader
+        title="Rate Card Config"
         subtitle="Manage fee rates per marketplace & category · Saved to PostgreSQL · Used in reconciliation"
-        actions={<div />}
-      />
+      >
+        {isAdmin && pendingApprovals > 0 && (
+          <button
+            type="button"
+            onClick={scrollToApprovals}
+            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-xs font-bold hover:bg-amber-200 transition-colors whitespace-nowrap"
+          >
+            <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" aria-hidden="true" />
+            {pendingApprovals >= 200 ? '200+' : pendingApprovals} fee change{pendingApprovals === 1 ? '' : 's'} awaiting approval
+          </button>
+        )}
+      </PageHeader>
 
       {/* ── 1. Top Marketplace Selector Navigation Bar ── */}
       <div className="bg-surface rounded-2xl border border-border shadow-sm p-4">
@@ -3457,7 +3583,11 @@ export default function RateCardConfigPage() {
         <FlipkartAutomationPanel onSyncComplete={handleCoverageDirty} />
       )}
 
-      {isAdmin && <FeeMonitoringApprovalPanel onApproved={handleRatesApproved} />}
+      {isAdmin && (
+        <div id="fee-monitoring-approvals" className="scroll-mt-24">
+          <FeeMonitoringApprovalPanel onApproved={handleRatesApproved} onQueueChanged={handleQueueChanged} />
+        </div>
+      )}
 
       {isAdmin && <SellerHubSessionPanel />}
 

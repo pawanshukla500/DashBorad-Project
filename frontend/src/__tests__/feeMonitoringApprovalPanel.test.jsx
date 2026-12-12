@@ -140,6 +140,17 @@ describe('Fee changes awaiting approval', () => {
     expect(screen.getByText('…and 1 more.')).toBeTruthy();
   });
 
+  it('notifies the page after a reject and after a manual refresh, so the header badge can recount', async () => {
+    const onQueueChanged = vi.fn();
+    render(<FeeMonitoringApprovalPanel onQueueChanged={onQueueChanged} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Reject' }));
+    await waitFor(() => expect(api.rejectFeeMonitoringRun).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onQueueChanged.mock.calls.length).toBeGreaterThanOrEqual(2)); // mount load + post-reject refresh
+    const afterReject = onQueueChanged.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(onQueueChanged.mock.calls.length).toBeGreaterThan(afterReject));
+  });
+
   it('says so when nothing is waiting', async () => {
     api.fetchFeeMonitoringRuns.mockResolvedValue({ runs: [] });
     render(<FeeMonitoringApprovalPanel />);
