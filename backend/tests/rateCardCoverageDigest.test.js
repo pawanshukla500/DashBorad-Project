@@ -14,7 +14,7 @@ function mockPool() {
         return { rows: [{ marketplace: 'flipkart', account: 'default' }] };
       }
       if (sql.includes('SELECT DISTINCT category FROM orders')) {
-        return { rows: [{ category: 'Kurta' }, { category: 'Gown' }, { category: 'Saree' }] };
+        return { rows: [{ category: 'Kurta' }, { category: 'Gown' }, { category: 'Saree' }, { category: 'Shopsy_Fabric' }] };
       }
       if (sql.includes('COUNT(*)')) {
         return { rows: [{ c: sql.includes('rc_collection_fee') ? 0 : 1 }] };
@@ -28,8 +28,11 @@ function mockPool() {
           : { rows: [] };
       }
       if (sql.includes('SELECT DISTINCT category FROM')) {
+        if (sql.includes("marketplace = 'shopsy'")) return { rows: [{ category: 'shopsy_fabric' }] };
+        // Commission: kurta on the account, gown only on the default fallback
+        // account the loader also prices from — gown must NOT be a gap.
         return sql.includes('rc_commission')
-          ? { rows: [{ category: 'kurta' }] }
+          ? { rows: [{ category: 'kurta' }, { category: 'gown' }] }
           : { rows: [{ category: 'kurta' }, { category: 'gown' }, { category: 'sari' }] };
       }
       return { rows: [] };
@@ -43,7 +46,9 @@ describe('coverage digest sweep', () => {
     const anomalies = await sweepCoverageDigest(pool);
     expect(anomalies).toHaveLength(2);
     expect(anomalies[0]).toMatchObject({ type: 'coverage_gap' });
-    expect(anomalies[0].reason).toContain('flipkart (default) commission: no active rate for gown, sari');
+    expect(anomalies[0].reason).toContain('flipkart (default) commission: no active rate for sari');
+    expect(anomalies[0].reason).not.toContain('gown');
+    expect(anomalies[0].reason).not.toContain('shopsy_fabric');
     expect(anomalies[1]).toMatchObject({ type: 'overlap' });
     expect(anomalies[1].reason).toContain('pick_pack kurta: 2 open periods overlap');
     // One outbox row per channel (email + whatsapp).

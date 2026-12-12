@@ -359,29 +359,44 @@ export async function sweepCoverageDigest(pool) {
            AND category IS NOT NULL AND category != ''`, [marketplace, account]);
       const sold = new Set(orderRows
         .map(r => normalizeMarketplaceCategory(r.category, marketplace))
-        .filter(Boolean)
-        // Shopsy-prefixed raws stored under flipkart price from the shopsy
-        // channel (its own account loop), not from flipkart rows.
-        .filter(c => !(marketplace === 'flipkart' && c.startsWith('shopsy_'))));
+        .filter(Boolean));
       if (!sold.size) continue;
+      // The fee loader falls back to 'default' rows for non-default accounts
+      // (loadFromDb), so coverage checks the same account set engines price from.
+      const rateAccounts = account === 'default' ? ['default'] : [account, 'default'];
+      // Shopsy-prefixed raws stored under flipkart price from the shopsy
+      // channel; check them against shopsy rows instead of dropping them.
+      const shopsySold = marketplace === 'flipkart' ? [...sold].filter(c => c.startsWith('shopsy_')) : [];
       // A fee type with no rows at all for this channel is not charged there
       // (e.g. Myntra collection fee) — flagging it daily would be pure noise.
       const presentTypes = new Set();
       for (const [type, table] of Object.entries(REQUIRED_RC_TABLES)) {
         const { rows: countRows } = await client.query(
-          `SELECT COUNT(*)::int AS c FROM ${table} WHERE marketplace = $1 AND COALESCE(NULLIF(TRIM(seller_account), ''), 'default') = $2`,
-          [marketplace, account]);
+          `SELECT COUNT(*)::int AS c FROM ${table} WHERE marketplace = $1 AND COALESCE(NULLIF(TRIM(seller_account), ''), 'default') = ANY($2::text[])`,
+          [marketplace, rateAccounts]);
         if (countRows[0]?.c > 0) presentTypes.add(type);
       }
       for (const [type, table] of Object.entries(REQUIRED_RC_TABLES)) {
         if (!presentTypes.has(type)) continue;
         const { rows: activeRows } = await client.query(`
           SELECT DISTINCT category FROM ${table}
-           WHERE marketplace = $1 AND COALESCE(NULLIF(TRIM(seller_account), ''), 'default') = $2
+           WHERE marketplace = $1 AND COALESCE(NULLIF(TRIM(seller_account), ''), 'default') = ANY($2::text[])
              AND (start_date IS NULL OR start_date <= CURRENT_DATE)
-             AND (end_date IS NULL OR end_date >= CURRENT_DATE)`, [marketplace, account]);
+             AND (end_date IS NULL OR end_date >= CURRENT_DATE)`, [marketplace, rateAccounts]);
         const covered = new Set(activeRows.map(r => normalizeMarketplaceCategory(r.category, marketplace)).filter(Boolean));
-        const gaps = [...sold].filter(c => !covered.has(c)).sort();
+        let shopsyCovered = covered;
+        if (shopsySold.length) {
+          const { rows: shopsyRows } = await client.query(`
+            SELECT DISTINCT category FROM ${table}
+             WHERE marketplace = 'shopsy' AND COALESCE(NULLIF(TRIM(seller_account), ''), 'default') = ANY($1::text[])
+               AND (start_date IS NULL OR start_date <= CURRENT_DATE)
+               AND (end_date IS NULL OR end_date >= CURRENT_DATE)`, [rateAccounts]);
+          // Normalized under flipkart so the shopsy_ prefix survives for comparison.
+          shopsyCovered = new Set(shopsyRows.map(r => normalizeMarketplaceCategory(r.category, 'flipkart')).filter(Boolean));
+        }
+        const gaps = [...sold]
+          .filter(c => !(c.startsWith('shopsy_') ? shopsyCovered : covered).has(c))
+          .sort();
         if (gaps.length) {
           anomalies.push({
             type: 'coverage_gap', severity: 'high',
@@ -390,9 +405,9 @@ export async function sweepCoverageDigest(pool) {
         }
         const { rows: openRows } = await client.query(`
           SELECT category, start_date FROM ${table}
-           WHERE marketplace = $1 AND COALESCE(NULLIF(TRIM(seller_account), ''), 'default') = $2
+           WHERE marketplace = $1 AND COALESCE(NULLIF(TRIM(seller_account), ''), 'default') = ANY($2::text[])
              AND end_date IS NULL AND (start_date IS NULL OR start_date <= CURRENT_DATE)
-           LIMIT 500`, [marketplace, account]);
+           LIMIT 500`, [marketplace, rateAccounts]);
         const periodsByCategory = new Map();
         for (const row of openRows) {
           const cat = normalizeMarketplaceCategory(row.category, marketplace);
