@@ -34,6 +34,23 @@ describe('Data Upload SOP page (Flipkart)', () => {
       .toContain('dataset=fk-settlement');
   });
 
+  it('shows newcomer detail and watch-out guidance per step', () => {
+    renderPage();
+    expect(screen.getByText(/Open Flipkart Seller Hub at seller\.flipkart\.com/)).toBeTruthy();
+    expect(screen.getByText(/Use the Before Discount Amount column/)).toBeTruthy();
+  });
+
+  it('switches the whole SOP to Hindi and remembers the choice', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'हिंदी' }));
+    expect(screen.getByText('Flipkart Seller Hub पर जाएँ')).toBeTruthy();
+    expect(screen.getByText(/डेटा अपलोड SOP — मार्केटप्लेस के अनुसार/)).toBeTruthy();
+    expect(localStorage.getItem('sop-lang')).toBe('hi');
+    fireEvent.click(screen.getByRole('button', { name: 'English' }));
+    expect(screen.getByText('Go to Flipkart Seller Hub')).toBeTruthy();
+    expect(localStorage.getItem('sop-lang')).toBe('en');
+  });
+
   it('switches to the return flow', () => {
     renderPage();
     fireEvent.click(screen.getByRole('tab', { name: 'Return Data Upload' }));
