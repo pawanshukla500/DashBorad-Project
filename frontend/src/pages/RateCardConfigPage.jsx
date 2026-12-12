@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Percent, Tag, CreditCard, Package, RotateCcw, Building2, Lightbulb, Pencil, Copy, Search, Zap, ShoppingCart, Sparkles, Save } from 'lucide-react';
+import { Percent, Tag, CreditCard, Package, RotateCcw, Building2, Lightbulb, Pencil, Copy, Search, Zap, ShoppingCart, Sparkles, Save, Truck } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { RATE_CARD_MARKETPLACES, rateCardSelectionFromParams, withRateCardSelection } from '../utils/rateCardLinks';
 import { useAuth } from '../context/AuthContext';
@@ -3088,7 +3088,7 @@ function FlipkartAutomationPanel({ onSyncComplete }) {
               {/* Reverse Shipping */}
               <div className="p-3 rounded-lg bg-surface border border-border space-y-1.5">
                 <p className="font-bold text-ink flex items-center gap-1">
-                  <span>🚚</span> Reverse Shipping Slabs ({inspectResult.rates?.reverseShippingCount || 0})
+                  <Truck className="w-4 h-4" aria-hidden="true" /> Reverse Shipping Slabs ({inspectResult.rates?.reverseShippingCount || 0})
                 </p>
                 <div className="space-y-1 text-secondary">
                   {(inspectResult.rates?.data?.reverseShipping || []).slice(0, 2).map((r, idx) => (

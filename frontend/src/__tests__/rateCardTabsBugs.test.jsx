@@ -30,6 +30,15 @@ vi.mock('../api/client', () => new Proxy({}, {
     if (name === 'fetchFilters') {
       return () => Promise.resolve({ brands: ['Ethnic Junction'] });
     }
+    if (name === 'checkCategoryRateCard') {
+      return () => Promise.resolve({
+        success: true, category: 'gown', isConfiguredInDb: false, synced: false, changesCount: 0,
+        rates: {
+          commissionsCount: 0, fixedFeesCount: 0, reverseShippingCount: 1,
+          data: { commissions: [], fixedFees: [], reverseShipping: [{ local_fee: 102 }] },
+        },
+      });
+    }
     return () => Promise.resolve({ rows: [], accounts: [], versions: [], categories: [], jobs: [], events: [], workers: [] });
   },
   has: () => true,
@@ -87,9 +96,13 @@ describe('Rate Card tabs', () => {
     // DOCUMENT_POSITION_FOLLOWING (4): automation panel renders after the tabs.
     expect(tabs.compareDocumentPosition(automation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getAllByText('Account:')).toHaveLength(1);
+    // Exercise the Flipkart inspection result (reverse-shipping card) too.
+    fireEvent.change(await screen.findByPlaceholderText(/Check ANY category/), { target: { value: 'gown' } });
+    fireEvent.click(await screen.findByRole('button', { name: /Inspect Rates/ }));
+    expect(await screen.findByText(/Reverse Shipping Slabs/)).toBeTruthy();
     // Open the drawer too: its header and screenshot section must stay emoji-free.
     fireEvent.click(await screen.findByRole('button', { name: 'Add Rate Period' }));
-    expect(container.textContent).not.toMatch(/🛒|🛍️|👗|💰|🏷️|💳|📦|🏢|💡|✨|💾|🔍|⚡/);
+    expect(container.textContent).not.toMatch(/🛒|🛍️|👗|💰|🏷️|💳|📦|🏢|💡|✨|💾|🔍|⚡|🚚/);
   });
 
   it('keeps the typed brand visible when the brand field is focused again', async () => {
