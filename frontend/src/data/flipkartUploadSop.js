@@ -19,7 +19,8 @@ export const FLIPKART_UPLOAD_SOP = {
         "Reports",
         "Report Center",
         "Request New Reports",
-        "Sales Reports"
+        "Tax Reports",
+        "Sales Report"
       ],
       "steps": [
         {
@@ -345,10 +346,11 @@ export const FLIPKART_UPLOAD_SOP = {
       "labelHi": "ऑर्डर डेटा अपलोड",
       "portalPathHi": [
         "Flipkart Seller Hub",
-        "रिपोर्ट्स",
+        "Reports",
         "Report Center",
-        "नई रिपोर्ट्स का अनुरोध करें",
-        "सेल्स रिपोर्ट्स"
+        "Request New Reports",
+        "Tax Reports",
+        "Sales Report"
       ]
     },
     {
