@@ -20,6 +20,8 @@ describe('Data Upload SOP page (Flipkart)', () => {
     expect(screen.getByText('Mention the upload month in Remarks')).toBeTruthy();
     expect(screen.getAllByText(/Report Center/).length).toBeGreaterThan(0);
     expect(screen.getByAltText(/Sales \/ Orders selected/)).toBeTruthy();
+    expect(screen.getByAltText(/Report Center list/)).toBeTruthy();
+    expect(screen.getByAltText(/Tax Reports tab/)).toBeTruthy();
     expect(screen.getByRole('link', { name: /Open Uploads/ }).getAttribute('href'))
       .toContain('dataset=orders');
   });
@@ -32,6 +34,27 @@ describe('Data Upload SOP page (Flipkart)', () => {
     expect(screen.getByAltText(/FK Settlement Report selected/)).toBeTruthy();
     expect(screen.getByRole('link', { name: /Open Uploads/ }).getAttribute('href'))
       .toContain('dataset=fk-settlement');
+  });
+
+  it('shows newcomer detail and watch-out guidance per step', () => {
+    renderPage();
+    expect(screen.getByText(/Open Flipkart Seller Hub at seller\.flipkart\.com/)).toBeTruthy();
+    expect(screen.getByText(/Inside Tax Reports, choose the Sales Report item/)).toBeTruthy();
+    expect(screen.getByText(/Use the Before Discount Amount column/)).toBeTruthy();
+  });
+
+  it('switches the whole SOP to Hindi and remembers the choice', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'हिंदी' }));
+    expect(screen.getByText('Flipkart Seller Hub पर जाएँ')).toBeTruthy();
+    // Newcomer guidance localizes too (no English detail left in Hindi mode).
+    expect(screen.getByText(/seller\.flipkart\.com पर खोलें|Flipkart Seller Hub खोलें/)).toBeTruthy();
+    expect(screen.queryByText(/Open Flipkart Seller Hub at seller\.flipkart\.com/)).toBeNull();
+    expect(screen.getByText(/डेटा अपलोड SOP — मार्केटप्लेस के अनुसार/)).toBeTruthy();
+    expect(localStorage.getItem('sop-lang')).toBe('hi');
+    fireEvent.click(screen.getByRole('button', { name: 'English' }));
+    expect(screen.getByText('Go to Flipkart Seller Hub')).toBeTruthy();
+    expect(localStorage.getItem('sop-lang')).toBe('en');
   });
 
   it('switches to the return flow', () => {
