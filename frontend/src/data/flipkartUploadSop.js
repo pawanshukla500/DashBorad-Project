@@ -84,26 +84,26 @@ export const FLIPKART_UPLOAD_SOP = {
           "step": "Tax Reports",
           "tool": "Flipkart Website",
           "extra": "Records not in the master: add them to the master using VLOOKUP from the new listing file.",
-          "detail": "The workbook next step is named Tax Reports. Check whether records in the new file are already in the master, and add any missing record to the master using VLOOKUP from the new listing file.",
+          "detail": "In the Request New Report drawer, open the Tax Reports tab. It contains the Sales Report used for orders. Also download the listing file here for the master updates in the note.",
           "watchOut": "A record left out of the master cannot be matched cleanly in the later lookup steps.",
           "hi": {
             "step": "टैक्स रिपोर्ट्स",
             "note": "",
             "extra": "मास्टर में नहीं मौजूद रिकॉर्ड: नई लिस्टिंग फ़ाइल से VLOOKUP का उपयोग करके उन्हें मास्टर में जोड़ें।",
-            "detail": "Workbook का अगला step Tax Reports नाम का है। देखें कि नई file के records master में पहले से हैं या नहीं, और जो record master में न हो, उसे नई listing file से VLOOKUP लगाकर master में जोड़ें।",
+            "detail": "Request New Report drawer में Tax Reports tab खोलें। इसी में orders के लिए Sales Report है। यहाँ से listing file भी download करें, ताकि आगे master update हो सके।",
             "watchOut": "जो record master में छूट गया, वह बाद के lookup steps में ठीक से match नहीं होगा।"
           }
         },
         {
           "step": "Sales Reports",
           "tool": "Flipkart Website",
-          "detail": "Choose Sales Reports, the report type named at the end of this flow portal path. Request the sales or orders report for the period you are uploading.",
+          "detail": "Inside Tax Reports, choose the Sales Report item and click REQUEST REPORT. This downloads the sales (orders) report for the period you are uploading.",
           "watchOut": "Choosing a different report type downloads the wrong file for the orders upload.",
           "hi": {
             "step": "सेल्स रिपोर्ट्स",
             "note": "",
             "extra": "",
-            "detail": "Sales Reports चुनें, यही इस flow के portal path के अंत में दिया गया report type है। जिस अवधि का upload कर रहे हैं, उसी की sales या orders report माँगें।",
+            "detail": "Tax Reports के अंदर Sales Report item चुनें और REQUEST REPORT पर click करें। इससे upload किए जाने वाले period की sales (orders) report download होगी।",
             "watchOut": "दूसरा report type चुनने से orders upload के लिए गलत file download होगी।"
           }
         },
@@ -795,13 +795,13 @@ export const FLIPKART_UPLOAD_SOP = {
         {
           "step": "Done",
           "tool": "ReconCentral",
-          "detail": "Wait until the result shows the rows saved across the sheets. UploadPage.jsx polls the settlement job and shows a result or an error when it ends.",
+          "detail": "Wait until the result confirms the rows are saved for every sheet you uploaded. If you upload sheets one at a time, repeat this check for each sheet before treating the settlement as complete.",
           "watchOut": "Closing or retrying early can start the same settlement upload again. Wait for Done or an error first.",
           "hi": {
             "step": "हो गया",
             "note": "",
             "extra": "",
-            "detail": "result में sheets में save हुई rows दिखें, तब तक इंतज़ार करें। UploadPage.jsx settlement job को poll करता है और खत्म होने पर result या error दिखाता है।",
+            "detail": "Result में rows save होने की पुष्टि होने तक प्रतीक्षा करें। अगर आप sheets एक-एक करके upload कर रहे हैं, तो settlement को पूरा मानने से पहले हर sheet के लिए यह पुष्टि दोहराएँ।",
             "watchOut": "जल्दी बंद करने या फिर कोशिश करने से वही settlement upload फिर शुरू हो सकता है। पहले Done या error का इंतज़ार करें।"
           }
         },

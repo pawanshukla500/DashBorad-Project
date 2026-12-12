@@ -101,7 +101,6 @@ export default function SopDataUploadPage() {
       </PageHeader>
 
       <section
-        lang={lang === 'hi' ? 'hi' : undefined}
         aria-label={t('Data Upload SOP — Marketplace wise')}
         className="border border-border rounded-2xl bg-surface p-4 md:p-5 shadow-sm"
       >
@@ -147,7 +146,7 @@ export default function SopDataUploadPage() {
           ))}
         </div>
 
-        <div key={`${flow.key}-${lang}`} className="animate-[pageEnter_0.35s_ease-out]">
+        <div key={`${flow.key}-${lang}`} lang={lang} className="animate-[pageEnter_0.35s_ease-out]">
           <p className="text-xs text-secondary mt-4">
             <span className="font-semibold text-ink">{t('Portal path:')}</span>{' '}
             {portalPath.map((crumb, i) => (
@@ -205,7 +204,7 @@ export default function SopDataUploadPage() {
           {PORTAL_SHOTS[flow.key]?.length > 0 && (
             <div className="grid gap-4 sm:grid-cols-2 mt-5">
               {PORTAL_SHOTS[flow.key].map((p, i) => (
-                <figure key={`${flow.key}-portal-${i}`}>
+                <figure key={`${flow.key}-portal-${i}`} lang="en">
                   <img src={p.src} alt={p.alt} loading="lazy" className="sop-shot w-full rounded-xl" />
                   {p.caption && <figcaption className="text-xs text-secondary mt-1.5">{p.caption}</figcaption>}
                 </figure>
@@ -214,7 +213,7 @@ export default function SopDataUploadPage() {
           )}
 
           {shot && (
-            <figure className="mt-5">
+            <figure className="mt-5" lang="en">
               <img
                 src={shot.src}
                 alt={shot.alt}

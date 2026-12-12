@@ -39,6 +39,7 @@ describe('Data Upload SOP page (Flipkart)', () => {
   it('shows newcomer detail and watch-out guidance per step', () => {
     renderPage();
     expect(screen.getByText(/Open Flipkart Seller Hub at seller\.flipkart\.com/)).toBeTruthy();
+    expect(screen.getByText(/Inside Tax Reports, choose the Sales Report item/)).toBeTruthy();
     expect(screen.getByText(/Use the Before Discount Amount column/)).toBeTruthy();
   });
 
