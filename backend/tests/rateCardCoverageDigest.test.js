@@ -5,7 +5,7 @@ function mockPool() {
   const inserts = [];
   return {
     inserts,
-    async query(sql) {
+    async query(sql, params) {
       if (sql.includes('INSERT INTO rate_card_notification_log')) {
         inserts.push(sql);
         return { rows: [{ id: inserts.length }] };
@@ -19,7 +19,8 @@ function mockPool() {
       if (sql.includes('COUNT(*)')) {
         return { rows: [{ c: sql.includes('rc_collection_fee') ? 0 : 1 }] };
       }
-      if (sql.includes('SELECT category, start_date FROM')) {
+      if (sql.includes('SELECT category, start_date')) {
+        if (params?.[0] === 'shopsy') return { rows: [] };
         return sql.includes('rc_pick_pack')
           ? { rows: [
               { category: 'Kurta', start_date: '2026-01-01' },
@@ -28,12 +29,12 @@ function mockPool() {
           : { rows: [] };
       }
       if (sql.includes('SELECT DISTINCT category FROM')) {
-        if (sql.includes("marketplace = 'shopsy'")) return { rows: [{ category: 'shopsy_fabric' }] };
+        if (params?.[0] === 'shopsy') return { rows: [{ category: 'shopsy_fabric' }] };
         // Commission: kurta on the account, gown only on the default fallback
         // account the loader also prices from — gown must NOT be a gap.
         return sql.includes('rc_commission')
           ? { rows: [{ category: 'kurta' }, { category: 'gown' }] }
-          : { rows: [{ category: 'kurta' }, { category: 'gown' }, { category: 'sari' }] };
+          : { rows: [{ category: 'kurta' }, { category: 'gown' }, { category: 'saree' }] };
       }
       return { rows: [] };
     },
@@ -46,11 +47,12 @@ describe('coverage digest sweep', () => {
     const anomalies = await sweepCoverageDigest(pool);
     expect(anomalies).toHaveLength(2);
     expect(anomalies[0]).toMatchObject({ type: 'coverage_gap' });
-    expect(anomalies[0].reason).toContain('flipkart (default) commission: no active rate for sari');
+    // Raw basis: 'Saree' sold, only 'sari' rows exist — a real SQL-join gap.
+    expect(anomalies[0].reason).toContain('flipkart (default) commission: no active rate for saree');
     expect(anomalies[0].reason).not.toContain('gown');
     expect(anomalies[0].reason).not.toContain('shopsy_fabric');
     expect(anomalies[1]).toMatchObject({ type: 'overlap' });
-    expect(anomalies[1].reason).toContain('pick_pack kurta: 2 open periods overlap');
+    expect(anomalies[1].reason).toContain('flipkart (default) pick_pack kurta: 2 open periods overlap');
     // One outbox row per channel (email + whatsapp).
     expect(pool.inserts).toHaveLength(2);
     // Same-day second sweep is a no-op.

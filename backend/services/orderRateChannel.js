@@ -26,7 +26,7 @@ export const APPLICABLE_FIXED_FEE_ORDER_SQL =
 // the order's exact fulfilment wins, then the generic ALL slab; other
 // fulfilment slabs never apply. Mirrors matchCollectionFee in rateCard.js.
 export const fulfilmentNormSql = expr =>
-  `(REPLACE(REPLACE(UPPER(TRIM(COALESCE(NULLIF(${expr}, ''), 'ALL'))), 'NONFBF', 'NON_FBF'), ' ', '_'))`;
+  `(CASE WHEN REPLACE(REPLACE(REPLACE(REPLACE(UPPER(TRIM(COALESCE(NULLIF(${expr}, ''), 'ALL'))), '-', '_'), ' ', '_'), 'NONFBF', 'NON_FBF'), 'SELFSHIP', 'SELF_SHIP') = 'FLIPKART' THEN 'FBF' ELSE REPLACE(REPLACE(REPLACE(REPLACE(UPPER(TRIM(COALESCE(NULLIF(${expr}, ''), 'ALL'))), '-', '_'), ' ', '_'), 'NONFBF', 'NON_FBF'), 'SELFSHIP', 'SELF_SHIP') END)`;
 export const ORDER_FULFILMENT_SQL = fulfilmentNormSql('o.fulfilment_type');
 export const collectionFulfilmentWhereSql = (rcAlias, orderExpr) =>
   `(${fulfilmentNormSql(`${rcAlias}.fulfilment_type`)} = ${orderExpr} OR ${fulfilmentNormSql(`${rcAlias}.fulfilment_type`)} = 'ALL')`;

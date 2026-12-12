@@ -37,4 +37,22 @@ describe('collection fee fulfilment matching', () => {
     const rc = rcWith([ALL_ROW, FBF_ROW]);
     expect(calculateFees(rc, BASE).collectionFee).toBe(3);
   });
+
+  // CodeAnt review: seller-account rows price before default-fallback rows,
+  // so a seller-specific ALL beats a default exact slab.
+  it('seller-account ALL beats default exact (account tier outranks fulfilment)', () => {
+    const rc = rcWith([
+      { fulfilmentType: 'FBF', prepaid: 0.01, sellerAccount: 'default' },
+      { fulfilmentType: 'ALL', prepaid: 0.007, sellerAccount: 'acc-1' },
+    ]);
+    expect(calculateFees(rc, { ...BASE, fulfilmentType: 'FBF', sellerAccount: 'acc-1' }).collectionFee).toBe(7);
+  });
+
+  it('default account still sees the default exact slab', () => {
+    const rc = rcWith([
+      { fulfilmentType: 'FBF', prepaid: 0.01, sellerAccount: 'default' },
+      { fulfilmentType: 'ALL', prepaid: 0.007, sellerAccount: 'acc-1' },
+    ]);
+    expect(calculateFees(rc, { ...BASE, fulfilmentType: 'FBF', sellerAccount: 'default' }).collectionFee).toBe(10);
+  });
 });

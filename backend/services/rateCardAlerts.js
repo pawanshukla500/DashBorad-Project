@@ -13,7 +13,6 @@
  */
 import { createHash } from 'node:crypto';
 import { getPool } from '../db/index.js';
-import { normalizeMarketplaceCategory } from './rateCard.js';
 import { deliverEmail, deliverWhatsApp, escapeHtml, printableValue } from './rateCardNotifications.js';
 
 export const MAX_ALERT_ATTEMPTS = 5;
@@ -319,29 +318,39 @@ export async function alertMissedExtractions(pool, { staleHours = 26 } = {}) {
   });
 }
 
+let lastCoverageDigestDate = null;
+
 const REQUIRED_RC_TABLES = {
-  commission: 'rc_commission',
-  fixed_fee: 'rc_fixed_fee',
-  collection_fee: 'rc_collection_fee',
-  pick_pack: 'rc_pick_pack',
-  reverse_shipping: 'rc_reverse_shipping',
+  commission: { table: 'rc_commission', dims: ['brand_name', 'price_min', 'price_max'] },
+  fixed_fee: { table: 'rc_fixed_fee', dims: ['fulfilment_type', 'price_min', 'price_max'] },
+  collection_fee: { table: 'rc_collection_fee', dims: ['fulfilment_type', 'price_min', 'price_max'] },
+  pick_pack: { table: 'rc_pick_pack', dims: ['fulfilment_type', 'price_min', 'price_max'] },
+  reverse_shipping: { table: 'rc_reverse_shipping', dims: ['weight_slab', 'price_min', 'price_max'] },
 };
 
-// Once per UTC day per process; the outbox dedupe key (which includes the
-// extraction date) stops a restart from sending the same day's digest twice.
-let lastCoverageDigestDate = '';
+// Digest keys mirror the SQL report joins (lowercased raw category), not the
+// JS canonical aliases: settlement SQL prices on raw categories, so an alias
+// like sarees->sari must not hide a gap the SQL paths would miss. Shopsy rows
+// strip their prefix only on the shopsy channel itself.
+const digestKey = (cat, mp) => {
+  let k = String(cat || '').trim().toLowerCase();
+  if (mp === 'shopsy') k = k.replace(/^shopsy_/, '');
+  return k;
+};
+const dimKey = (row, dims) => dims.map(d => String(row[d] ?? '')).join('|');
 
 /**
  * Daily digest of rate-card hygiene: categories sold in orders with no active
- * rate (reconciliation silently defaults those to zero) and categories with
- * overlapping open periods. One alert per day, only when something is wrong.
+ * rate (reconciliation silently defaults those to zero) and identical slabs
+ * with overlapping open periods. One alert per day, only when something is
+ * wrong. The day is recorded only after a successful sweep, so a failed
+ * query retries on the next sweep instead of suppressing the whole day.
  */
 export async function sweepCoverageDigest(pool) {
   const today = new Date().toISOString().slice(0, 10);
   if (lastCoverageDigestDate === today) return [];
-  lastCoverageDigestDate = today;
-  return withClient(pool, async client => {
-    const anomalies = [];
+  const anomalies = await withClient(pool, async client => {
+    const found = [];
     // Amazon rates live outside these tables (Amazon FC settings), and its
     // order categories are VB master names — including it would flag every
     // Amazon category as a false gap.
@@ -349,17 +358,11 @@ export async function sweepCoverageDigest(pool) {
       SELECT DISTINCT marketplace, COALESCE(NULLIF(TRIM(seller_account), ''), 'default') AS account
         FROM orders WHERE marketplace <> 'amazon' ORDER BY 1, 2 LIMIT 50`);
     for (const { marketplace, account } of accountRows) {
-      // Sold categories use the RAW marketplace category: fee engines join on
-      // it (ORDER_RATE_CATEGORY_SQL), while vb_export_category is the VB master
-      // taxonomy. Comparing master names flags phantom gaps (e.g. master
-      // 'Kurti' over covered raw 'kurta'/'kurtis') that price fine today.
       const { rows: orderRows } = await client.query(`
         SELECT DISTINCT category FROM orders
          WHERE marketplace = $1 AND COALESCE(NULLIF(TRIM(seller_account), ''), 'default') = $2
            AND category IS NOT NULL AND category != ''`, [marketplace, account]);
-      const sold = new Set(orderRows
-        .map(r => normalizeMarketplaceCategory(r.category, marketplace))
-        .filter(Boolean));
+      const sold = new Set(orderRows.map(r => digestKey(r.category, marketplace)).filter(Boolean));
       if (!sold.size) continue;
       // The fee loader falls back to 'default' rows for non-default accounts
       // (loadFromDb), so coverage checks the same account set engines price from.
@@ -370,68 +373,78 @@ export async function sweepCoverageDigest(pool) {
       // A fee type with no rows at all for this channel is not charged there
       // (e.g. Myntra collection fee) — flagging it daily would be pure noise.
       const presentTypes = new Set();
-      for (const [type, table] of Object.entries(REQUIRED_RC_TABLES)) {
-        const { rows: countRows } = await client.query(
-          `SELECT COUNT(*)::int AS c FROM ${table} WHERE marketplace = $1 AND COALESCE(NULLIF(TRIM(seller_account), ''), 'default') = ANY($2::text[])`,
-          [marketplace, rateAccounts]);
-        if (countRows[0]?.c > 0) presentTypes.add(type);
+      for (const [type, { table }] of Object.entries(REQUIRED_RC_TABLES)) {
+        const channels = shopsySold.length ? [marketplace, 'shopsy'] : [marketplace];
+        for (const channel of channels) {
+          const { rows: countRows } = await client.query(
+            `SELECT COUNT(*)::int AS c FROM ${table} WHERE marketplace = $1 AND COALESCE(NULLIF(TRIM(seller_account), ''), 'default') = ANY($2::text[])`,
+            [channel, rateAccounts]);
+          if (countRows[0]?.c > 0) presentTypes.add(type);
+        }
       }
-      for (const [type, table] of Object.entries(REQUIRED_RC_TABLES)) {
+      for (const [type, { table, dims }] of Object.entries(REQUIRED_RC_TABLES)) {
         if (!presentTypes.has(type)) continue;
-        const { rows: activeRows } = await client.query(`
+        const activeSql = mp => `
           SELECT DISTINCT category FROM ${table}
            WHERE marketplace = $1 AND COALESCE(NULLIF(TRIM(seller_account), ''), 'default') = ANY($2::text[])
              AND (start_date IS NULL OR start_date <= CURRENT_DATE)
-             AND (end_date IS NULL OR end_date >= CURRENT_DATE)`, [marketplace, rateAccounts]);
-        const covered = new Set(activeRows.map(r => normalizeMarketplaceCategory(r.category, marketplace)).filter(Boolean));
+             AND (end_date IS NULL OR end_date >= CURRENT_DATE)`;
+        const { rows: activeRows } = await client.query(activeSql(marketplace), [marketplace, rateAccounts]);
+        const covered = new Set(activeRows.map(r => digestKey(r.category, marketplace)).filter(Boolean));
         let shopsyCovered = covered;
         if (shopsySold.length) {
-          const { rows: shopsyRows } = await client.query(`
-            SELECT DISTINCT category FROM ${table}
-             WHERE marketplace = 'shopsy' AND COALESCE(NULLIF(TRIM(seller_account), ''), 'default') = ANY($1::text[])
-               AND (start_date IS NULL OR start_date <= CURRENT_DATE)
-               AND (end_date IS NULL OR end_date >= CURRENT_DATE)`, [rateAccounts]);
-          // Normalized under flipkart so the shopsy_ prefix survives for comparison.
-          shopsyCovered = new Set(shopsyRows.map(r => normalizeMarketplaceCategory(r.category, 'flipkart')).filter(Boolean));
+          const { rows: shopsyRows } = await client.query(activeSql('shopsy'), ['shopsy', rateAccounts]);
+          // Keyed under flipkart so the shopsy_ prefix survives for comparison.
+          shopsyCovered = new Set(shopsyRows.map(r => digestKey(r.category, 'flipkart')).filter(Boolean));
         }
         const gaps = [...sold]
           .filter(c => !(c.startsWith('shopsy_') ? shopsyCovered : covered).has(c))
           .sort();
         if (gaps.length) {
-          anomalies.push({
+          found.push({
             type: 'coverage_gap', severity: 'high',
             reason: `${marketplace} (${account}) ${type}: no active rate for ${gaps.join(', ')} — reconciliation defaults these to zero.`,
           });
         }
-        const { rows: openRows } = await client.query(`
-          SELECT category, start_date FROM ${table}
-           WHERE marketplace = $1 AND COALESCE(NULLIF(TRIM(seller_account), ''), 'default') = ANY($2::text[])
-             AND end_date IS NULL AND (start_date IS NULL OR start_date <= CURRENT_DATE)
-           LIMIT 500`, [marketplace, rateAccounts]);
-        const periodsByCategory = new Map();
-        for (const row of openRows) {
-          const cat = normalizeMarketplaceCategory(row.category, marketplace);
-          if (!cat) continue;
-          if (!periodsByCategory.has(cat)) periodsByCategory.set(cat, new Set());
-          periodsByCategory.get(cat).add(row.start_date ? String(row.start_date).slice(0, 10) : 'no-date');
-        }
-        for (const [cat, starts] of periodsByCategory) {
-          if (starts.size > 1) {
-            anomalies.push({
-              type: 'overlap', severity: 'medium',
-              reason: `${marketplace} (${account}) ${type} ${cat}: ${starts.size} open periods overlap — auto-close the earlier ones on Rate Cards.`,
-            });
+        // Overlaps only count within an identical slab (same brand/fulfilment/
+        // price band/weight): different slabs per category are valid rates.
+        const collectOverlaps = async (channel, keyMp, labelMp) => {
+          const { rows: openRows } = await client.query(`
+            SELECT category, start_date, ${dims.join(', ')} FROM ${table}
+             WHERE marketplace = $1 AND COALESCE(NULLIF(TRIM(seller_account), ''), 'default') = ANY($2::text[])
+               AND end_date IS NULL AND (start_date IS NULL OR start_date <= CURRENT_DATE)
+             LIMIT 500`, [channel, rateAccounts]);
+          const groups = new Map();
+          for (const row of openRows) {
+            const cat = digestKey(row.category, keyMp);
+            if (!cat) continue;
+            const gk = `${cat}|${dimKey(row, dims)}`;
+            if (!groups.has(gk)) groups.set(gk, { cat, starts: new Set() });
+            groups.get(gk).starts.add(row.start_date ? String(row.start_date).slice(0, 10) : 'no-date');
           }
-        }
+          for (const { cat, starts } of groups.values()) {
+            if (starts.size > 1) {
+              found.push({
+                type: 'overlap', severity: 'medium',
+                reason: `${labelMp} (${account}) ${type} ${cat}: ${starts.size} open periods overlap — auto-close the earlier ones on Rate Cards.`,
+              });
+            }
+          }
+        };
+        await collectOverlaps(marketplace, marketplace, marketplace);
+        if (shopsySold.length) await collectOverlaps('shopsy', 'flipkart', 'shopsy');
       }
     }
-    if (!anomalies.length) return [];
-    await enqueueAdminRateCardAlert(client, {
-      marketplace: 'all', sellerAccount: 'all', extractionDate: today, effectiveDate: today,
-      validationStatus: 'coverage_digest', anomalies, changes: [], requiresApproval: false, autoApplied: false,
-    });
-    return anomalies;
+    if (found.length) {
+      await enqueueAdminRateCardAlert(client, {
+        marketplace: 'all', sellerAccount: 'all', extractionDate: today, effectiveDate: today,
+        validationStatus: 'coverage_digest', anomalies: found, changes: [], requiresApproval: false, autoApplied: false,
+      });
+    }
+    return found;
   });
+  lastCoverageDigestDate = today;
+  return anomalies;
 }
 
 /**

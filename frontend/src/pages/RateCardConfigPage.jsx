@@ -2281,7 +2281,7 @@ function RatePeriodDrawer({
         </p>
 
         {/* Category cards */}
-        {catQueryLower && filteredCategories.length === 0 && visibleCategories.length > 0 ? (
+        {catQueryLower && filteredCategories.length === 0 ? (
           <div className="text-center py-12 border-2 border-dashed border-border rounded-2xl">
             <p className="text-secondary font-bold">No categories match “{catQuery.trim()}”</p>
             <p className="text-outline text-sm mt-1 mb-4">Try a different spelling, or clear the search to see all categories.</p>

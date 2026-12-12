@@ -110,7 +110,7 @@ function blankRateError(type, row, { partial = false } = {}) {
 }
 
 function resolveTable(type) {
-  const table = TABLE_MAP[type];
+  const table = Object.hasOwn(TABLE_MAP, type) ? TABLE_MAP[type] : undefined;
   if (!table) throw Object.assign(new Error(`Unknown rate card type: ${type}`), { status: 400 });
   return table;
 }
