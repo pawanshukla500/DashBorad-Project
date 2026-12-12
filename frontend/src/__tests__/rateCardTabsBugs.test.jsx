@@ -105,6 +105,19 @@ describe('Rate Card tabs', () => {
     expect(container.textContent).not.toMatch(/🛒|🛍️|👗|💰|🏷️|💳|📦|🏢|💡|✨|💾|🔍|⚡|🚚/);
   });
 
+  it('filters category cards by the search box, case-insensitively', async () => {
+    renderPage();
+    expect(await screen.findByRole('heading', { name: 'kurta' })).toBeTruthy();
+    const search = screen.getByLabelText('Search categories');
+    fireEvent.change(search, { target: { value: 'gown' } });
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'kurta' })).toBeNull());
+    expect(screen.getByText(/No categories match/)).toBeTruthy();
+    fireEvent.change(search, { target: { value: 'KUR' } });
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'kurta' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Clear category search' }));
+    await waitFor(() => expect(search.value).toBe(''));
+  });
+
   it('keeps the typed brand visible when the brand field is focused again', async () => {
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: /Franchise Fee/ }));

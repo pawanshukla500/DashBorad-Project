@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Percent, Tag, CreditCard, Package, RotateCcw, Building2, Lightbulb, Pencil, Copy, Search, Zap, ShoppingCart, Sparkles, Save, Truck } from 'lucide-react';
+import { Percent, Tag, CreditCard, Package, RotateCcw, Building2, Lightbulb, Pencil, Copy, Search, Zap, ShoppingCart, Sparkles, Save, Truck, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { RATE_CARD_MARKETPLACES, rateCardSelectionFromParams, withRateCardSelection } from '../utils/rateCardLinks';
 import { useAuth } from '../context/AuthContext';
@@ -1885,6 +1885,7 @@ function RatePeriodDrawer({
     const [loading, setLoading]   = useState(true);
     const [err, setErr]           = useState(null);
     const [viewMode, setViewMode] = useState('active');
+    const [catQuery, setCatQuery] = useState('');
     const [drawer, setDrawer]     = useState(null);
     // Toast-style banner for ephemeral success / error feedback, replacing
     // window.alert / window.confirm.
@@ -1917,6 +1918,10 @@ function RatePeriodDrawer({
   const visibleCategories = viewMode === 'active'
     ? allCategories.filter(cat => byCategory[cat].some(r => rowStatus(r) === 'active'))
     : allCategories;
+  const catQueryLower = catQuery.trim().toLowerCase();
+  const filteredCategories = catQueryLower
+    ? visibleCategories.filter(cat => cat.toLowerCase().includes(catQueryLower))
+    : visibleCategories;
 
   function handleClosePeriod(category, periodRows, closeOn) {
     const start = toDateStr(periodRows[0]?.start_date);
@@ -2161,6 +2166,27 @@ function RatePeriodDrawer({
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <p className="text-sm text-secondary flex-1">{config.description}</p>
           <div className="flex items-center gap-2 shrink-0">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-outline pointer-events-none" aria-hidden="true" />
+              <input
+                type="search"
+                value={catQuery}
+                onChange={e => setCatQuery(e.target.value)}
+                placeholder="Search categories…"
+                aria-label="Search categories"
+                className="pl-8 pr-7 py-1.5 w-40 text-xs rounded-lg border border-border bg-surface text-ink placeholder:text-outline focus:ring-2 focus:ring-primary/40 focus:border-primary focus:outline-none transition-colors"
+              />
+              {catQuery && (
+                <button
+                  type="button"
+                  onClick={() => setCatQuery('')}
+                  aria-label="Clear category search"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 w-4 h-4 flex items-center justify-center rounded-full text-outline hover:text-ink transition-colors"
+                >
+                  <X className="w-3 h-3" aria-hidden="true" />
+                </button>
+              )}
+            </div>
             <div className="flex bg-surface-container rounded-xl p-0.5">
               {[['active', '● Active Now'], ['all', '⊙ All History']].map(([v, l]) => (
                 <button key={v} onClick={() => setViewMode(v)}
@@ -2190,7 +2216,19 @@ function RatePeriodDrawer({
         </p>
 
         {/* Category cards */}
-        {visibleCategories.length === 0 ? (
+        {catQueryLower && filteredCategories.length === 0 && visibleCategories.length > 0 ? (
+          <div className="text-center py-12 border-2 border-dashed border-border rounded-2xl">
+            <p className="text-secondary font-bold">No categories match “{catQuery.trim()}”</p>
+            <p className="text-outline text-sm mt-1 mb-4">Try a different spelling, or clear the search to see all categories.</p>
+            <button
+              type="button"
+              onClick={() => setCatQuery('')}
+              className="text-sm px-4 py-2 bg-primary text-on-primary rounded-xl hover:bg-primary/90 font-semibold shadow-sm transition-colors"
+            >
+              Clear search
+            </button>
+          </div>
+        ) : visibleCategories.length === 0 ? (
           <div className="text-center py-16 border-2 border-dashed border-border rounded-2xl">
             <config.icon className="w-12 h-12 mx-auto mb-3 text-primary/50" aria-hidden="true" />
             <p className="text-secondary font-bold text-base">No rates configured yet for {mpMeta.label}</p>
@@ -2204,7 +2242,7 @@ function RatePeriodDrawer({
           </div>
         ) : (
           <div className="space-y-3">
-            {visibleCategories.map(cat => (
+            {filteredCategories.map(cat => (
               <CategoryCard
                 key={cat}
                 category={cat}
