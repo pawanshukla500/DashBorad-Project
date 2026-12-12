@@ -79,6 +79,17 @@ describe('Rate Card tabs', () => {
     expect(screen.getAllByText('Ethnic Junction')).toHaveLength(2);
   });
 
+  it('puts fee tabs before ops panels, one Account label, and no emoji icons', async () => {
+    const { container } = renderPage();
+    await screen.findByText('14%');
+    const tabs = container.querySelector('#fee-type-tabs');
+    const automation = screen.getByText(/Flipkart Live Rate Card Automation/);
+    // DOCUMENT_POSITION_FOLLOWING (4): automation panel renders after the tabs.
+    expect(tabs.compareDocumentPosition(automation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByText('Account:')).toHaveLength(1);
+    expect(container.textContent).not.toMatch(/🛒|🛍️|👗|💰|🏷️|💳|📦|🏢|💡/);
+  });
+
   it('keeps the typed brand visible when the brand field is focused again', async () => {
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: /Franchise Fee/ }));
