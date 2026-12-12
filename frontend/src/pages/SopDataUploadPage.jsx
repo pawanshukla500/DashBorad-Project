@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import PageHeader from '../components/PageHeader';
 import { FLIPKART_UPLOAD_SOP, SOP_UI_STRINGS } from '../data/flipkartUploadSop';
 import { uploadHref } from '../utils/uploadLinks';
@@ -56,7 +56,9 @@ export default function SopDataUploadPage() {
   const [lang, setLang] = useState(initialLang);
   const [marketplaceKey, setMarketplaceKey] = useState(SOP_MARKETPLACES[0].marketplace);
   const sop = SOP_MARKETPLACES.find(m => m.marketplace === marketplaceKey) || SOP_MARKETPLACES[0];
-  const [flowKey, setFlowKey] = useState(sop.flows[0].key);
+  const [searchParams] = useSearchParams();
+  const initialFlow = sop.flows.find(f => f.key === searchParams.get('flow'))?.key || sop.flows[0].key;
+  const [flowKey, setFlowKey] = useState(initialFlow);
   const flow = sop.flows.find(f => f.key === flowKey) || sop.flows[0];
   const [shotLoaded, setShotLoaded] = useState(false);
   const shot = SCREENSHOTS[flow.key];

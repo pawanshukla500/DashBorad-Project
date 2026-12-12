@@ -13,6 +13,15 @@ const renderPage = () => render(
 );
 
 describe('Data Upload SOP page (Flipkart)', () => {
+  it('opens the flow named by ?flow= (Uploads page deep link)', () => {
+    render(
+      <MemoryRouter useTransitions={false} initialEntries={['/sop/data-upload?flow=payment']}>
+        <SopDataUploadPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getAllByText('Settled Transactions').length).toBeGreaterThan(0);
+    cleanup();
+  });
   it('shows the marketplace-wise card with the Flipkart order steps from the SOP workbook', () => {
     renderPage();
     expect(screen.getByText(/Data Upload SOP — Marketplace wise/)).toBeTruthy();
