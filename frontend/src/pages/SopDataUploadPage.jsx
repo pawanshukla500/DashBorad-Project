@@ -136,7 +136,7 @@ export default function SopDataUploadPage() {
   const goTo = (fk, idx) => {
     setFlowKey(fk);
     setStepIdx(idx);
-    setSearchParams({ flow: fk, step: stepIdOf(fk, idx) }, { replace: true });
+    setSearchParams({ flow: fk, step: stepIdOf(fk, idx) });
   };
 
   const t = key => SOP_UI_STRINGS[lang]?.[key] ?? key;
