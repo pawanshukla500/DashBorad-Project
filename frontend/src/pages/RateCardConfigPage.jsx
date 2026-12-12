@@ -2224,16 +2224,16 @@ function RatePeriodDrawer({
                 onChange={e => setCatQuery(e.target.value)}
                 placeholder="Search categories…"
                 aria-label="Search categories"
-                className="pl-8 pr-7 py-1.5 w-48 text-xs rounded-lg border border-border bg-surface text-ink placeholder:text-outline focus:ring-2 focus:ring-primary/40 focus:border-primary focus:outline-none transition-colors"
+                className="pl-8 pr-9 py-1.5 w-48 text-xs rounded-lg border border-border bg-surface text-ink placeholder:text-outline focus:ring-2 focus:ring-primary/40 focus:border-primary focus:outline-none transition-colors"
               />
               {catQuery && (
                 <button
                   type="button"
                   onClick={() => setCatQuery('')}
                   aria-label="Clear category search"
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 w-4 h-4 flex items-center justify-center rounded-full text-outline hover:text-ink transition-colors"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded-full text-outline hover:text-ink transition-colors"
                 >
-                  <X className="w-3 h-3" aria-hidden="true" />
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -3355,6 +3355,8 @@ export default function RateCardConfigPage() {
   // Pending fee-monitoring approvals, mirrored in a header badge so the queue
   // stays visible now that the panel renders below the fee tables.
   const [pendingApprovals, setPendingApprovals] = useState(0);
+  const [approvalTick, setApprovalTick] = useState(0);
+  const handleQueueChanged = useCallback(() => setApprovalTick(t => t + 1), []);
 
   useEffect(() => {
     if (!isAdmin) return undefined;
@@ -3367,7 +3369,7 @@ export default function RateCardConfigPage() {
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [isAdmin, ratesVer]);
+  }, [isAdmin, ratesVer, approvalTick]);
 
   const scrollToApprovals = () => {
     document.getElementById('fee-monitoring-approvals')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -3582,7 +3584,7 @@ export default function RateCardConfigPage() {
 
       {isAdmin && (
         <div id="fee-monitoring-approvals" className="scroll-mt-24">
-          <FeeMonitoringApprovalPanel onApproved={handleRatesApproved} />
+          <FeeMonitoringApprovalPanel onApproved={handleRatesApproved} onQueueChanged={handleQueueChanged} />
         </div>
       )}
 
