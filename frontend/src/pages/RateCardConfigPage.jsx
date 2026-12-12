@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Percent, Tag, CreditCard, Package, RotateCcw, Building2, Lightbulb, Pencil, Copy, Search, Zap, ShoppingCart, Sparkles, Save, Truck } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { RATE_CARD_MARKETPLACES, rateCardSelectionFromParams, withRateCardSelection } from '../utils/rateCardLinks';
 import { useAuth } from '../context/AuthContext';
@@ -142,7 +143,7 @@ const MARKETPLACES = RATE_CARD_MARKETPLACES;
 const FEE_CONFIGS = {
   commission: {
     title: 'Commission',
-    icon: '💰',
+    icon: Percent,
     color: 'indigo',
     description: 'Charged as % of seller price by Order Item Value slab. Add brand-specific rows to override the generic rate.',
     tableHeaders: ['Brand', 'Order Item Value', 'Rate'],
@@ -156,11 +157,11 @@ const FEE_CONFIGS = {
         hint: 'Decimal: 0.14 = 14%, 0 = 0%', help: 'Enter as decimal: 14% → 0.14' },
     ],
     defaultSlab: () => ({ brand_name: [], price_min: '', price_max: '', rate: '' }),
-    formHint: '💡 Commission rate as decimal — 0.14 = 14%, 0.05 = 5%, 0 = free. Add brand rows for brand-specific rates.',
+    formHint: 'Commission rate as decimal — 0.14 = 14%, 0.05 = 5%, 0 = free. Add brand rows for brand-specific rates.',
   },
   fixed_fee: {
     title: 'Fixed Fee',
-    icon: '🏷️',
+    icon: Tag,
     color: 'violet',
     description: 'Flat ₹ per successful sale. Depends on seller tier (Bronze / Silver / Gold / Diamond).',
     tableHeaders: ['Seller Tier', 'Order Item Value', 'Fee (₹)'],
@@ -174,11 +175,11 @@ const FEE_CONFIGS = {
         help: 'Flat rupee amount charged per order' },
     ],
     defaultSlab: () => ({ fulfilment_type: 'Silver', price_min: '', price_max: '', rate: '' }),
-    formHint: '💡 Add one row per tier — e.g. Silver ₹6, Gold ₹4',
+    formHint: 'Add one row per tier — e.g. Silver ₹6, Gold ₹4',
   },
   collection_fee: {
     title: 'Collection Fee',
-    icon: '💳',
+    icon: CreditCard,
     color: 'blue',
     description: 'Payment collection charges. FK mixes flat ₹ and % in the same table — use the ₹/% toggle per slab. Fulfilment rows are stored separately; charges currently use the first matching slab regardless of fulfilment.',
     tableHeaders: ['Fulfilment', 'Order Item Value', 'Prepaid', 'Postpaid (COD)'],
@@ -201,11 +202,11 @@ const FEE_CONFIGS = {
     ],
     defaultSlab: () => ({ fulfilment_type: 'ALL', price_min: '', price_max: '',
       prepaid: '', postpaid: '', prepaid_type: 'pct', postpaid_type: 'pct' }),
-    formHint: '💡 Toggle ₹/% per slab — FK uses ₹0 flat for some slabs and 0% for others (they differ!). % as decimal: 0.003 = 0.3%.',
+    formHint: 'Toggle ₹/% per slab — FK uses ₹0 flat for some slabs and 0% for others (they differ!). % as decimal: 0.003 = 0.3%.',
   },
   pick_pack: {
     title: 'Pick & Pack',
-    icon: '📦',
+    icon: Package,
     color: 'cyan',
     description: 'Fulfillment fee per order. Use Fulfilment Type to differentiate FBA vs Flex vs FBF rates.',
     tableHeaders: ['Fulfilment Type', 'Order Item Value', 'Fee (₹)'],
@@ -220,11 +221,11 @@ const FEE_CONFIGS = {
         help: 'Flat ₹ charged per order for this fulfilment type' },
     ],
     defaultSlab: () => ({ fulfilment_type: 'ALL', price_min: '', price_max: '', rate: '' }),
-    formHint: '💡 For Amazon: add FBA row (₹37–87) and FLEX row (₹30–78) separately per category. For Flipkart: use FBF / NON_FBF.',
+    formHint: 'For Amazon: add FBA row (₹37–87) and FLEX row (₹30–78) separately per category. For Flipkart: use FBF / NON_FBF.',
   },
   reverse_shipping: {
     title: 'Reverse Shipping',
-    icon: '🔄',
+    icon: RotateCcw,
     color: 'rose',
     description: 'Return pick-up charges. The matched rate uses order-item value, weight slab, and delivery zone.',
     tableHeaders: ['Order Item Value', 'Weight Slab', 'Local (₹)', 'Zonal (₹)', 'National (₹)'],
@@ -242,11 +243,11 @@ const FEE_CONFIGS = {
         help: 'Highest charge — cross-state delivery' },
     ],
     defaultSlab: () => ({ price_min: '', price_max: '', weight_slab: '', local_fee: '', zonal_fee: '', national_fee: '' }),
-    formHint: '💡 Add one row per order-value and weight band. Example: ₹0–500 / 0–0.5 kg, then ₹501+ / 0–0.5 kg.',
+    formHint: 'Add one row per order-value and weight band. Example: ₹0–500 / 0–0.5 kg, then ₹501+ / 0–0.5 kg.',
   },
   franchise_fee: {
     title: 'Franchise Fee',
-    icon: '🏢',
+    icon: Building2,
     color: 'amber',
     description: 'Flat ₹ per order franchise fee charged by Flipkart for specific brands or categories. Included in GST basis.',
     tableHeaders: ['Category', 'Brand', 'Order Item Value', 'Fee (₹)'],
@@ -260,7 +261,7 @@ const FEE_CONFIGS = {
         help: 'Flat ₹ charged per order as franchise fee' },
     ],
     defaultSlab: () => ({ brand_name: '', price_min: '', price_max: '', rate: '' }),
-    formHint: '💡 Set brand-specific franchise fee — e.g. Youthnic = ₹25.50. Leave brand blank for a catch-all rate.',
+    formHint: 'Set brand-specific franchise fee — e.g. Youthnic = ₹25.50. Leave brand blank for a catch-all rate.',
   },
 };
 
@@ -305,11 +306,12 @@ function StatusBadge({ status }) {
 function RateSlabTable({ rows, config, compact = false }) {
   if (!rows || rows.length === 0) return null;
   return (
-    <table className="w-full text-xs">
+    <div className="overflow-x-auto">
+    <table className="w-full min-w-[520px] text-sm">
       <thead>
         <tr className="border-b border-border">
           {config.tableHeaders.map(h => (
-            <th key={h} className={`text-left font-semibold text-secondary pr-6 ${compact ? 'py-1.5' : 'py-2'}`}>{h}</th>
+            <th key={h} className={`text-left text-2xs font-semibold uppercase tracking-wider text-secondary pr-6 ${compact ? 'py-1.5' : 'py-2'}`}>{h}</th>
           ))}
         </tr>
       </thead>
@@ -328,6 +330,7 @@ function RateSlabTable({ rows, config, compact = false }) {
         })}
       </tbody>
     </table>
+    </div>
   );
 }
 
@@ -336,7 +339,7 @@ function ModalSection({ step, title, children, className = '' }) {
   return (
     <section className={`rounded-xl border border-border/80 bg-surface-container-low/40 p-4 ${className}`}>
       <div className="flex items-center gap-2.5 mb-3">
-        <span className="w-7 h-7 rounded-lg bg-primary text-white text-xs font-bold flex items-center justify-center shadow-sm shrink-0">
+        <span className="w-7 h-7 rounded-lg bg-primary text-on-primary text-xs font-bold flex items-center justify-center shadow-sm shrink-0">
           {step}
         </span>
         <h3 className="text-sm font-bold text-ink">{title}</h3>
@@ -390,7 +393,7 @@ function CategoryCard({ category, allRows, config, onEdit, onEditPeriod, onCopyP
       <div className="relative px-5 py-4 flex items-center justify-between gap-3 border-b border-border bg-surface">
         <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-primary/85 rounded-r-sm" />
         <div className="pl-3">
-          <h3 className="font-bold text-ink text-body-lg font-semibold">{category}</h3>
+          <h3 className="text-body-lg font-bold text-ink">{category}</h3>
           {activePeriodStart ? (
             <p className="text-xs text-emerald-600 mt-0.5 flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block animate-pulse" />
@@ -415,7 +418,7 @@ function CategoryCard({ category, allRows, config, onEdit, onEditPeriod, onCopyP
           {sortedPeriods.length > 0 && (
             <button
               onClick={() => setShowHistory(v => !v)}
-              className="text-xs px-3 py-1.5 border border-border text-secondary rounded-lg hover:bg-surface-container focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 transition-colors"
+              className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 border border-border text-secondary rounded-lg hover:bg-surface-container focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 transition-colors whitespace-nowrap shrink-0"
             >
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -425,7 +428,7 @@ function CategoryCard({ category, allRows, config, onEdit, onEditPeriod, onCopyP
           )}
           <button
             onClick={() => onEdit(category, activeRows)}
-            className="text-xs px-4 py-1.5 bg-primary text-white rounded-lg hover:bg-primary/90 active:bg-primary focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 flex items-center gap-1.5 font-semibold shadow-sm transition-colors"
+            className="text-xs px-4 py-1.5 bg-primary text-on-primary rounded-lg hover:bg-primary/90 active:bg-primary focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 flex items-center gap-1.5 font-semibold shadow-sm transition-colors"
           >
             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
@@ -670,7 +673,7 @@ function AdditionalCategoriesSelector({ marketplace, sellerAccount = 'default', 
           <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
           </svg>
-          Also apply to {value.length > 0 ? <span className="bg-primary text-white px-1.5 py-0.5 rounded-full text-2xs ml-1">{value.length} selected</span> : 'other categories'}
+          Also apply to {value.length > 0 ? <span className="bg-primary text-on-primary px-1.5 py-0.5 rounded-full text-2xs ml-1">{value.length} selected</span> : 'other categories'}
         </span>
         <button
           type="button"
@@ -709,7 +712,7 @@ function AdditionalCategoriesSelector({ marketplace, sellerAccount = 'default', 
       {value.length > 0 && (
         <div className="mt-2 pt-2 border-t border-primary flex flex-wrap gap-1.5">
           {value.map(cat => (
-            <span key={cat} className="inline-flex items-center gap-1 px-2 py-0.5 bg-primary text-white text-2xs font-semibold rounded-full">
+            <span key={cat} className="inline-flex items-center gap-1 px-2 py-0.5 bg-primary text-on-primary text-2xs font-semibold rounded-full">
               {cat}
               <button type="button" onClick={() => onChange(value.filter(c => c !== cat))} aria-label={`Remove ${cat}`} className="ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full leading-none hover:text-red-300 focus-visible:ring-2 focus-visible:ring-white/80">
                 <span className="material-symbols-outlined text-[12px]" aria-hidden="true">close</span>
@@ -719,7 +722,7 @@ function AdditionalCategoriesSelector({ marketplace, sellerAccount = 'default', 
         </div>
       )}
       <p className="text-2xs text-primary mt-2">
-        💡 Rates will be saved separately for each category — same slabs, same dates, one click
+        Rates will be saved separately for each category — same slabs, same dates, one click
       </p>
     </div>
   );
@@ -747,7 +750,7 @@ function FormHintTip({ hint }) {
           <span>Tip</span>
         </button>
         {show && (
-          <div className="absolute bottom-full right-0 mb-2 w-64 bg-primary text-white text-2xs rounded-xl px-3 py-2.5 shadow-xl leading-relaxed z-50 pointer-events-none">
+          <div className="absolute bottom-full right-0 mb-2 w-64 bg-primary text-on-primary text-2xs rounded-xl px-3 py-2.5 shadow-xl leading-relaxed z-50 pointer-events-none">
             <div className="absolute bottom-0 right-3 translate-y-full w-0 h-0 border-l-4 border-r-4 border-t-4 border-l-transparent border-r-transparent border-t-primary" />
             {hint}
           </div>
@@ -829,7 +832,7 @@ function BrandCombobox({ value, onChange, brandList, onRefreshBrands, placeholde
   return (
     <div ref={rootRef} className="relative">
       {/* ── Input row ── */}
-      <div className={`flex items-center border-2 rounded-lg bg-surface transition duration-150 ${
+      <div className={`flex items-center border-2 rounded-lg bg-surface transition-colors duration-150 ${
         open ? 'border-primary ring-2 ring-primary' : 'border-primary hover:border-primary'
       }`}>
         <input
@@ -901,7 +904,7 @@ function BrandCombobox({ value, onChange, brandList, onRefreshBrands, placeholde
                 }`}
               >
                 <span className={`w-5 h-5 rounded-full text-2xs flex items-center justify-center shrink-0 font-bold ${
-                  value === b ? 'bg-primary text-white' : 'bg-surface-container text-secondary'
+                  value === b ? 'bg-primary text-on-primary' : 'bg-surface-container text-secondary'
                 }`}>{b[0]?.toUpperCase()}</span>
                 <span className="flex-1 truncate">{b}</span>
                 {value === b && (
@@ -924,7 +927,7 @@ function BrandCombobox({ value, onChange, brandList, onRefreshBrands, placeholde
               onMouseDown={e => e.preventDefault()}
               onClick={handleSync}
               disabled={syncing}
-              className="shrink-0 text-2xs px-2.5 py-1 rounded-lg bg-primary text-white hover:bg-primary disabled:opacity-60 transition-colors font-semibold flex items-center gap-1 whitespace-nowrap"
+              className="shrink-0 text-2xs px-2.5 py-1 rounded-lg bg-primary text-on-primary hover:bg-primary disabled:opacity-60 transition-colors font-semibold flex items-center gap-1 whitespace-nowrap"
               title="Sync brand names from SKU Master → orders table"
             >
               <svg className={`w-2.5 h-2.5 ${syncing ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1032,7 +1035,7 @@ function MultiBrandSelect({ value = [], onChange, brandList, onRefreshBrands, pl
     <div ref={rootRef} className="relative">
       {/* ── Tag chips + search input ── */}
       <div
-        className={`flex flex-wrap items-center gap-1 border-2 rounded-lg bg-surface px-2 py-1.5 min-h-[34px] cursor-text transition duration-150 ${
+        className={`flex flex-wrap items-center gap-1 border-2 rounded-lg bg-surface px-2 py-1.5 min-h-[34px] cursor-text transition-colors duration-150 ${
           open ? 'border-primary ring-2 ring-primary' : 'border-primary hover:border-primary'
         }`}
         onClick={() => { setOpen(true); setTimeout(() => inputRef.current?.focus(), 0); }}
@@ -1115,11 +1118,11 @@ function MultiBrandSelect({ value = [], onChange, brandList, onRefreshBrands, pl
                   }`}
                 >
                   <span className={`w-5 h-5 rounded-full text-2xs flex items-center justify-center shrink-0 font-bold ${
-                    sel ? 'bg-primary text-white' : 'bg-surface-container text-secondary'
+                    sel ? 'bg-primary text-on-primary' : 'bg-surface-container text-secondary'
                   }`}>{b[0]?.toUpperCase()}</span>
                   <span className="flex-1 truncate">{b}</span>
                   {/* checkbox-style indicator */}
-                  <span className={`w-4 h-4 rounded border-2 flex items-center justify-center shrink-0 transition ${
+                  <span className={`w-4 h-4 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${
                     sel ? 'bg-primary border-primary' : 'border-border'
                   }`}>
                     {sel && <svg className="w-2.5 h-2.5 text-white" fill="currentColor" viewBox="0 0 20 20">
@@ -1144,7 +1147,7 @@ function MultiBrandSelect({ value = [], onChange, brandList, onRefreshBrands, pl
               onMouseDown={e => e.preventDefault()}
               onClick={handleSync}
               disabled={syncing}
-              className="shrink-0 text-2xs px-2.5 py-1 rounded-lg bg-primary text-white hover:bg-primary disabled:opacity-60 transition-colors font-semibold flex items-center gap-1 whitespace-nowrap"
+              className="shrink-0 text-2xs px-2.5 py-1 rounded-lg bg-primary text-on-primary hover:bg-primary disabled:opacity-60 transition-colors font-semibold flex items-center gap-1 whitespace-nowrap"
               title="Sync brand names from SKU Master → orders table"
             >
               <svg className={`w-2.5 h-2.5 ${syncing ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1418,8 +1421,8 @@ function RatePeriodDrawer({
   const drawerSubtitle = isEditPeriod
     ? `Editing: ${fmtDate(initialFrom)} → ${fmtDate(initialTo || null)} · Changes saved to PostgreSQL`
     : isCopy
-      ? `Copied from: ${copyFromCategory} · ${config.title} · ${mpMeta.emoji} ${mpMeta.label}`
-      : `${config.title} · ${mpMeta.emoji} ${mpMeta.label}`;
+      ? `Copied from: ${copyFromCategory} · ${config.title} · ${mpMeta.label}`
+      : `${config.title} · ${mpMeta.label}`;
 
   return (
     <>
@@ -1436,10 +1439,10 @@ function RatePeriodDrawer({
           <div className={`px-5 sm:px-6 py-4 border-b border-border shrink-0 ${isEditPeriod ? 'bg-gradient-to-r from-amber-50 to-orange-50' : isCopy ? 'bg-gradient-to-r from-teal-50 to-emerald-50' : 'bg-gradient-to-r from-primary-container via-white to-blue-50'}`}>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-lg shadow-sm ${
-                  isEditPeriod ? 'bg-amber-100' : isCopy ? 'bg-teal-100' : 'bg-primary-container'
+                <div className={`w-10 h-10 rounded-xl flex items-center justify-center shadow-sm ${
+                  isEditPeriod ? 'bg-amber-100 text-amber-700' : isCopy ? 'bg-teal-100 text-teal-700' : 'bg-primary-container text-primary'
                 }`}>
-                  {isEditPeriod ? '✏️' : isCopy ? '📋' : '💰'}
+                  {isEditPeriod ? <Pencil className="w-5 h-5" aria-hidden="true" /> : isCopy ? <Copy className="w-5 h-5" aria-hidden="true" /> : <config.icon className="w-5 h-5" aria-hidden="true" />}
                 </div>
                 <div>
                   <h2 className="font-bold text-ink text-headline-md">{drawerTitle}</h2>
@@ -1483,7 +1486,7 @@ function RatePeriodDrawer({
                 }`}>
                   <span className={`w-5 h-5 rounded-full flex items-center justify-center text-2xs shrink-0 ${
                     (i === 0 && category) || (i === 1 && effectiveFrom) || (i === 2 && slabs.length > 0)
-                      ? 'bg-primary text-white' : 'bg-surface-container-high text-secondary'
+                      ? 'bg-primary text-on-primary' : 'bg-surface-container-high text-secondary'
                   }`}>{i + 1}</span>
                   <span className="hidden sm:inline">{label}</span>
                 </div>
@@ -1566,7 +1569,7 @@ function RatePeriodDrawer({
                 <strong>Historical entry</strong> — {fmtDate(effectiveFrom)} → {fmtDate(endDate)}. Auto-close is off.
               </div>
             ) : (
-              <label className="mt-3 flex items-start gap-3.5 p-3.5 bg-primary-container/25 rounded-2xl border-2 border-primary/30 cursor-pointer hover:border-primary transition shadow-sm">
+              <label className="mt-3 flex items-start gap-3.5 p-3.5 bg-primary-container/25 rounded-2xl border-2 border-primary/30 cursor-pointer hover:border-primary transition-colors shadow-sm">
                 <input
                   type="checkbox"
                   checked={autoClose}
@@ -1576,7 +1579,7 @@ function RatePeriodDrawer({
                 <span className="flex-1">
                   <span className="text-sm font-bold text-ink flex items-center gap-2">
                     Auto-close current active rate
-                    <span className="text-2xs bg-primary text-white font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
+                    <span className="text-2xs bg-primary text-on-primary font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
                       Recommended
                     </span>
                   </span>
@@ -1596,7 +1599,7 @@ function RatePeriodDrawer({
               className="w-full px-4 py-3 flex items-center justify-between gap-2 hover:bg-purple-50/60 transition-colors text-left"
             >
               <div className="flex items-center gap-2">
-                <span className="text-base">✨</span>
+                <Sparkles className="w-4 h-4 text-purple-600" aria-hidden="true" />
                 <span className="text-sm font-bold text-ink">Auto-fill from Screenshot</span>
                 <span className="text-2xs bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded-full font-bold uppercase">AI · Gemini Vision</span>
                 {aiImage && <span className="text-2xs text-emerald-600 font-semibold">· Image loaded</span>}
@@ -1628,9 +1631,9 @@ function RatePeriodDrawer({
                             type="button"
                             onClick={handleParseImage}
                             disabled={aiParsing}
-                            className="flex items-center gap-1.5 px-4 py-2 bg-purple-600 text-white rounded-xl text-xs font-bold hover:bg-purple-700 disabled:opacity-60 shadow-sm transition"
+                            className="flex items-center gap-1.5 px-4 py-2 bg-purple-600 text-white rounded-xl text-xs font-bold hover:bg-purple-700 disabled:opacity-60 shadow-sm transition-colors"
                           >
-                            {aiParsing ? 'Parsing…' : '✨ Extract All Slabs'}
+                            {aiParsing ? 'Parsing…' : <span className="inline-flex items-center gap-1.5"><Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> Extract All Slabs</span>}
                           </button>
                           <button
                             type="button"
@@ -1683,7 +1686,7 @@ function RatePeriodDrawer({
 
             {slabs.length === 0 && (
               <div className="text-center py-8 border-2 border-dashed border-border rounded-2xl">
-                <div className="text-3xl mb-2">📋</div>
+                <Copy className="w-8 h-8 mx-auto mb-2 text-outline" aria-hidden="true" />
                 <p className="text-secondary font-medium text-sm">No slabs yet</p>
                 <p className="text-outline text-xs mt-1">Click "+ Add Slab" above to start</p>
               </div>
@@ -1723,10 +1726,10 @@ function RatePeriodDrawer({
                               {[['pct', '%'], ['flat', '₹']].map(([val, lbl]) => (
                                 <button key={val} type="button"
                                   onClick={() => setSlabField(i, field.key, val)}
-                                  className={`flex-1 text-[12px] font-bold transition ${
+                                  className={`flex-1 text-[12px] font-bold transition-colors ${
                                     cur === val
                                       ? val === 'pct'
-                                        ? 'bg-primary text-white'
+                                        ? 'bg-primary text-on-primary'
                                         : 'bg-emerald-500 text-white'
                                       : 'text-outline hover:bg-surface-container-low'
                                   }`}
@@ -1817,7 +1820,7 @@ function RatePeriodDrawer({
             </button>
 
             {/* formHint — collapsed into a small ℹ tooltip, not a yellow bar */}
-            {config.formHint && <FormHintTip hint={config.formHint.replace('💡 ', '')} />}
+            {config.formHint && <FormHintTip hint={config.formHint} />}
           </ModalSection>
 
           {/* Error */}
@@ -1839,7 +1842,7 @@ function RatePeriodDrawer({
                 {effectiveFrom && <> · from {fmtDate(effectiveFrom)}</>}
                 {slabs.length > 0 && <> · {slabs.length} slab{slabs.length !== 1 ? 's' : ''}</>}
               </span>
-              <span className="text-outline">{mpMeta.emoji} {mpMeta.label}</span>
+              <span className="text-outline">{mpMeta.label}</span>
             </div>
             <div className="flex gap-3">
             <button onClick={onClose}
@@ -1849,7 +1852,7 @@ function RatePeriodDrawer({
             <button
               onClick={handleSave}
               disabled={saving || !category || !effectiveFrom || slabs.length === 0}
-              className={`flex-[1.4] py-2.5 text-white rounded-xl text-sm font-bold disabled:opacity-50 ${btnColor} hover:opacity-90 shadow-md transition`}
+              className={`flex-[1.4] py-2.5 text-on-primary rounded-xl text-sm font-bold disabled:opacity-50 ${btnColor} hover:opacity-90 shadow-md transition-colors`}
             >
               {saving ? (
                 <span className="flex items-center justify-center gap-2">
@@ -2106,8 +2109,8 @@ function RatePeriodDrawer({
         {supersededCount > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-amber-50/90 border border-amber-200 rounded-2xl text-amber-900 shadow-sm animate-[modal-fade-in_200ms_ease-out]">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center text-amber-700 shrink-0 font-bold text-lg">
-                ⚡
+              <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center text-amber-700 shrink-0">
+                <Zap className="w-5 h-5" aria-hidden="true" />
               </div>
               <div>
                 <p className="text-sm font-bold text-amber-950">
@@ -2122,7 +2125,7 @@ function RatePeriodDrawer({
               type="button"
               onClick={handleAutoCloseAllSuperseded}
               disabled={autoClosingAll}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-amber-700 text-white rounded-xl text-xs font-bold hover:bg-amber-800 disabled:opacity-50 transition shadow-sm"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-amber-700 text-white rounded-xl text-xs font-bold hover:bg-amber-800 disabled:opacity-50 transition-colors shadow-sm"
             >
               {autoClosingAll ? (
                 <>
@@ -2168,7 +2171,7 @@ function RatePeriodDrawer({
             </div>
             <button
               onClick={() => setDrawer({ category: '', rows: [], editIds: null, isCopy: false, copyFromCat: null })}
-              className={`flex items-center gap-1.5 text-xs px-4 py-2 rounded-xl text-white font-semibold ${addButtonBg} hover:opacity-90 shadow-sm transition`}
+              className={`flex items-center gap-1.5 text-xs px-4 py-2 rounded-xl text-white font-semibold ${addButtonBg} hover:opacity-90 shadow-sm transition-colors`}
             >
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
@@ -2189,12 +2192,12 @@ function RatePeriodDrawer({
         {/* Category cards */}
         {visibleCategories.length === 0 ? (
           <div className="text-center py-16 border-2 border-dashed border-border rounded-2xl">
-            <div className="text-5xl mb-3">{config.icon}</div>
+            <config.icon className="w-12 h-12 mx-auto mb-3 text-primary/50" aria-hidden="true" />
             <p className="text-secondary font-bold text-base">No rates configured yet for {mpMeta.label}</p>
             <p className="text-outline text-sm mt-1 mb-5">Add one rate period per product category to get started</p>
             <button
               onClick={() => setDrawer({ category: '', rows: [], editIds: null, isCopy: false, copyFromCat: null })}
-              className="text-sm px-5 py-2.5 bg-primary text-white rounded-xl hover:bg-primary/90 font-semibold shadow-sm"
+              className="text-sm px-5 py-2.5 bg-primary text-on-primary rounded-xl hover:bg-primary/90 font-semibold shadow-sm"
             >
               + Add First Rate Period
             </button>
@@ -2318,13 +2321,13 @@ function AccountStrip({ marketplace, value, onChange }) {
         <button
           key={a.account_id}
           onClick={() => onChange(a.account_id, marketplace)}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
             value === a.account_id
-              ? 'bg-primary text-white border-primary shadow-sm'
+              ? 'bg-primary text-on-primary border-primary shadow-sm'
               : 'bg-surface text-secondary border-border hover:border-primary hover:text-primary'
           }`}
         >
-          {a.account_id === 'default' ? `${mpMeta.emoji} ${a.display_name}` : `${isMyntra ? '🏷️' : '🏢'} ${a.display_name}`}
+          {a.display_name}
         </button>
       ))}
       <Link
@@ -2376,8 +2379,8 @@ function FeeTypeCoveragePanel({ feeType, coverage, marketplace, sellerAccount, o
         className="w-full flex items-center gap-3 px-4 py-3 hover:bg-orange-50 transition-colors text-left"
         onClick={() => setOpen(o => !o)}
       >
-        <div className="w-8 h-8 rounded-lg bg-orange-500 flex items-center justify-center shrink-0 text-white text-sm">
-          {cfg.icon}
+        <div className="w-8 h-8 rounded-lg bg-orange-500 flex items-center justify-center shrink-0 text-white">
+          <cfg.icon className="w-4 h-4" aria-hidden="true" />
         </div>
         <div className="flex-1 min-w-0">
           <p className="text-sm font-bold text-orange-900">
@@ -2385,7 +2388,7 @@ function FeeTypeCoveragePanel({ feeType, coverage, marketplace, sellerAccount, o
             {isOptional && <span className="ml-1.5 text-2xs font-semibold text-orange-600 uppercase">(optional)</span>}
           </p>
           <p className="text-2xs text-orange-700 mt-0.5">
-            {mpMeta.emoji} {mpMeta.label} · click a category below to add its rate period
+            {mpMeta.label} · click a category below to add its rate period
           </p>
         </div>
         <span className="shrink-0 text-2xs text-orange-600 font-semibold flex items-center gap-1">
@@ -2484,7 +2487,6 @@ function MarketplaceCoverageSummary({ coverage, marketplace }) {
   if (totalRequired === 0 && totalOptional === 0) {
     return (
       <div className="flex items-center gap-2 px-4 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-700 font-medium">
-        <span className="text-base">{mpMeta.emoji}</span>
         <span><strong>{mpMeta.label}</strong> — all fee types configured across {coverage.allCategories?.length || 0} categories</span>
       </div>
     );
@@ -2493,7 +2495,7 @@ function MarketplaceCoverageSummary({ coverage, marketplace }) {
   return (
     <div className="px-4 py-3 bg-surface-container-low border border-border rounded-xl">
       <p className="text-2xs font-bold text-outline uppercase tracking-wider mb-2">
-        {mpMeta.emoji} {mpMeta.label} — missing configs by fee type
+        {mpMeta.label} — missing configs by fee type
       </p>
       <div className="flex flex-wrap gap-2">
         {perType.map(({ type, count, cfg }) => (
@@ -2505,7 +2507,7 @@ function MarketplaceCoverageSummary({ coverage, marketplace }) {
                 : 'bg-emerald-50 border-emerald-200 text-emerald-700'
             }`}
           >
-            <span>{cfg.icon}</span>
+            <cfg.icon className="w-3.5 h-3.5" aria-hidden="true" />
             {cfg.title}
             <span className={`min-w-[18px] h-[18px] px-1 rounded-full text-2xs flex items-center justify-center ${
               count > 0 ? 'bg-orange-500 text-white' : 'bg-emerald-500 text-white'
@@ -2587,7 +2589,7 @@ function RateCardVersionPanel({ marketplace, sellerAccount, onRestored }) {
           <button
             onClick={createVersion}
             disabled={busy === 'create'}
-            className="shrink-0 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+            className="shrink-0 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-on-primary disabled:opacity-50"
           >
             Save snapshot
           </button>
@@ -2817,8 +2819,8 @@ function FlipkartAutomationPanel({ onSyncComplete }) {
       {/* Header bar */}
       <div className="p-4 sm:p-5 bg-gradient-to-r from-primary/10 via-primary-container/20 to-surface border-b border-border flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center text-white text-xl shadow-md">
-            🛒
+          <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center text-on-primary shadow-md">
+            <ShoppingCart className="w-5 h-5" aria-hidden="true" />
           </div>
           <div>
             <div className="flex items-center gap-2">
@@ -2854,7 +2856,7 @@ function FlipkartAutomationPanel({ onSyncComplete }) {
             type="button"
             onClick={handleSyncAll}
             disabled={syncing || inspecting}
-            className="px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary/90 active:scale-95 transition shadow-sm flex items-center gap-1.5 disabled:opacity-50"
+            className="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-primary/90 active:scale-95 transition-colors shadow-sm flex items-center gap-1.5 disabled:opacity-50"
           >
             {syncing ? (
               <>
@@ -2905,7 +2907,7 @@ function FlipkartAutomationPanel({ onSyncComplete }) {
                 <button
                   type="button"
                   onClick={handleCancelJob}
-                  className="px-2.5 py-1 rounded-lg border border-rose-300 text-rose-700 font-bold text-xs hover:bg-rose-50 active:scale-95 transition"
+                  className="px-2.5 py-1 rounded-lg border border-rose-300 text-rose-700 font-bold text-xs hover:bg-rose-50 active:scale-95 transition-colors"
                 >
                   Cancel Job
                 </button>
@@ -2915,7 +2917,7 @@ function FlipkartAutomationPanel({ onSyncComplete }) {
                   type="button"
                   onClick={() => handlePublishJob(activeJob.id)}
                   disabled={publishing}
-                  className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-bold text-xs hover:bg-emerald-700 active:scale-95 transition shadow-sm flex items-center gap-1 disabled:opacity-50"
+                  className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-bold text-xs hover:bg-emerald-700 active:scale-95 transition-colors shadow-sm flex items-center gap-1 disabled:opacity-50"
                 >
                   {publishing ? 'Publishing...' : 'Approve & Publish to PostgreSQL'}
                 </button>
@@ -2961,13 +2963,13 @@ function FlipkartAutomationPanel({ onSyncComplete }) {
                   type="button"
                   onClick={() => handleCheckCategory(c.category)}
                   disabled={inspecting}
-                  className="px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold transition flex items-center gap-1.5 active:scale-95 disabled:opacity-50"
+                  className="px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold transition-colors flex items-center gap-1.5 active:scale-95 disabled:opacity-50"
                 >
                   <span>{c.category}</span>
                   <span className="px-1.5 py-0.2 rounded-full bg-amber-200/80 text-2xs text-amber-800">
                     {c.order_count} orders
                   </span>
-                  <span className="text-amber-700 font-bold">🔍 Check</span>
+                  <span className="text-amber-700 font-bold inline-flex items-center gap-1"><Search className="w-3.5 h-3.5" aria-hidden="true" /> Check</span>
                 </button>
               ))}
             </div>
@@ -2995,7 +2997,7 @@ function FlipkartAutomationPanel({ onSyncComplete }) {
               <span>Inspecting Flipkart...</span>
             ) : (
               <>
-                <span>🔍 Inspect Rates</span>
+                <span className="inline-flex items-center gap-1.5"><Search className="w-3.5 h-3.5" aria-hidden="true" /> Inspect Rates</span>
               </>
             )}
           </button>
@@ -3005,7 +3007,7 @@ function FlipkartAutomationPanel({ onSyncComplete }) {
             disabled={inspecting || !customCat.trim()}
             className="px-3.5 py-2 rounded-xl bg-primary-container hover:bg-primary-container/80 text-primary text-xs font-bold transition-colors disabled:opacity-40 flex items-center gap-1"
           >
-            <span>⚡ Inspect & Sync to DB</span>
+            <span className="inline-flex items-center gap-1.5"><Zap className="w-3.5 h-3.5" aria-hidden="true" /> Inspect & Sync to DB</span>
           </button>
         </div>
 
@@ -3032,9 +3034,9 @@ function FlipkartAutomationPanel({ onSyncComplete }) {
                     type="button"
                     onClick={handleCommitInspected}
                     disabled={inspecting}
-                    className="px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-bold hover:bg-primary/90 shadow-sm active:scale-95 transition"
+                    className="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-bold hover:bg-primary/90 shadow-sm active:scale-95 transition-colors"
                   >
-                    💾 Save to Database
+                    <span className="inline-flex items-center gap-1.5"><Save className="w-3.5 h-3.5" aria-hidden="true" /> Save to Database</span>
                   </button>
                 )}
                 <button
@@ -3052,7 +3054,7 @@ function FlipkartAutomationPanel({ onSyncComplete }) {
               {/* Commission */}
               <div className="p-3 rounded-lg bg-surface border border-border space-y-1.5">
                 <p className="font-bold text-ink flex items-center gap-1">
-                  <span>💰</span> Commission Slabs ({inspectResult.rates?.commissionsCount || 0})
+                  <Percent className="w-4 h-4" aria-hidden="true" /> Commission Slabs ({inspectResult.rates?.commissionsCount || 0})
                 </p>
                 <div className="space-y-1 text-secondary">
                   {(inspectResult.rates?.data?.commissions || []).slice(0, 4).map((c, idx) => (
@@ -3070,7 +3072,7 @@ function FlipkartAutomationPanel({ onSyncComplete }) {
               {/* Fixed Fee */}
               <div className="p-3 rounded-lg bg-surface border border-border space-y-1.5">
                 <p className="font-bold text-ink flex items-center gap-1">
-                  <span>🏷️</span> Fixed Fee Slabs ({inspectResult.rates?.fixedFeesCount || 0})
+                  <Tag className="w-4 h-4" aria-hidden="true" /> Fixed Fee Slabs ({inspectResult.rates?.fixedFeesCount || 0})
                 </p>
                 <div className="space-y-1 text-secondary">
                   {(inspectResult.rates?.data?.fixedFees || [])
@@ -3088,7 +3090,7 @@ function FlipkartAutomationPanel({ onSyncComplete }) {
               {/* Reverse Shipping */}
               <div className="p-3 rounded-lg bg-surface border border-border space-y-1.5">
                 <p className="font-bold text-ink flex items-center gap-1">
-                  <span>🚚</span> Reverse Shipping Slabs ({inspectResult.rates?.reverseShippingCount || 0})
+                  <Truck className="w-4 h-4" aria-hidden="true" /> Reverse Shipping Slabs ({inspectResult.rates?.reverseShippingCount || 0})
                 </p>
                 <div className="space-y-1 text-secondary">
                   {(inspectResult.rates?.data?.reverseShipping || []).slice(0, 2).map((r, idx) => (
@@ -3104,7 +3106,7 @@ function FlipkartAutomationPanel({ onSyncComplete }) {
             {/* Changes detected count */}
             {inspectResult.changesCount > 0 && (
               <div className="text-2xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2 font-medium">
-                ⚡ <strong>{inspectResult.changesCount} rate differences detected</strong> compared to currently active rates.
+                <Zap className="w-3.5 h-3.5 inline-block -mt-0.5" aria-hidden="true" /> <strong>{inspectResult.changesCount} rate differences detected</strong> compared to currently active rates.
                 {!inspectResult.synced && ' Click "Save to Database" to auto-close prior periods and activate these rates.'}
               </div>
             )}
@@ -3167,7 +3169,7 @@ function RateCardNotificationPanel() {
           <p className="text-xs text-secondary mt-0.5">Every add, edit, deletion, rate period, publish, and rollback is logged and notified.</p>
         </div>
         <button type="button" onClick={sendTest} disabled={loading || testing || !data?.configured}
-          className="px-3 py-2 rounded-lg bg-primary text-white text-xs font-bold hover:bg-primary disabled:opacity-50 transition-colors">
+          className="px-3 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold hover:bg-primary disabled:opacity-50 transition-colors">
           {testing ? 'Sending test…' : 'Send test email'}
         </button>
       </div>
@@ -3331,7 +3333,7 @@ export default function RateCardConfigPage() {
             </span>
           )}
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2.5">
           {MARKETPLACES.map(mp => {
             const isSelected = marketplace === mp.id;
             return (
@@ -3339,22 +3341,24 @@ export default function RateCardConfigPage() {
                 key={mp.id}
                 type="button"
                 onClick={() => handleMarketplaceChange(mp.id)}
-                className={`flex flex-col items-start gap-1 p-3 rounded-xl border text-left transition ${
+                className={`flex flex-col items-start gap-1 p-3 rounded-xl border text-left transition-colors ${
                   isSelected
-                    ? 'bg-primary text-white border-primary shadow-md ring-2 ring-primary/25'
+                    ? 'bg-primary text-on-primary border-primary shadow-md ring-2 ring-primary/25'
                     : 'bg-surface text-secondary border-border hover:border-primary/40 hover:bg-primary-container/20'
                 }`}
               >
                 <div className="flex items-center justify-between w-full">
-                  <span className="text-xl">{mp.emoji}</span>
+                  <span aria-hidden="true" className={`w-9 h-9 rounded-lg flex items-center justify-center font-display text-sm font-bold ${isSelected ? 'bg-white/15 text-on-primary' : 'bg-primary-container text-primary'}`}>
+                    {mp.label.charAt(0)}
+                  </span>
                   {isSelected && (
                     <span className="w-2 h-2 rounded-full bg-white/80 animate-pulse" />
                   )}
                 </div>
-                <span className={`text-xs font-bold mt-1 ${isSelected ? 'text-white' : 'text-ink'}`}>
+                <span className={`text-sm font-bold mt-1 ${isSelected ? 'text-on-primary' : 'text-ink'}`}>
                   {mp.label}
                 </span>
-                <span className={`text-2xs ${isSelected ? 'text-white/80' : 'text-outline'}`}>
+                <span className={`text-2xs ${isSelected ? 'text-on-primary/80' : 'text-outline'}`}>
                   {mp.id.includes('myntra') ? 'Myntra MJIPL' : mp.id === 'flipkart' ? 'Flipkart & Shopsy' : 'Active Channel'}
                 </span>
               </button>
@@ -3365,7 +3369,6 @@ export default function RateCardConfigPage() {
         {/* Account strip & utility bar */}
         <div className="mt-4 pt-3.5 border-t border-border flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-secondary">Account:</span>
             <AccountStrip marketplace={marketplace} value={sellerAccount} onChange={setAccount} />
           </div>
           <div className="flex items-center gap-2">
@@ -3386,7 +3389,7 @@ export default function RateCardConfigPage() {
       {showHelp && (
         <div className="rounded-2xl border border-primary/30 bg-primary-container/30 p-4 text-xs text-secondary leading-relaxed space-y-2 animate-[modal-fade-in_200ms_ease-out]">
           <div className="flex items-center gap-2 text-primary font-bold">
-            <span>💡</span>
+            <Lightbulb className="w-4 h-4" aria-hidden="true" />
             <span>Rate Card Workflow Guide</span>
           </div>
           <p>① <strong>Pick Marketplace &amp; Account</strong> above to configure rates specific to that legal entity.</p>
@@ -3400,26 +3403,9 @@ export default function RateCardConfigPage() {
         <MarketplaceCoverageSummary coverage={coverage} marketplace={marketplace} />
       )}
 
-      {marketplace === 'flipkart' && (
-        <FlipkartAutomationPanel onSyncComplete={handleCoverageDirty} />
-      )}
-
-      {isAdmin && <FeeMonitoringApprovalPanel onApproved={handleRatesApproved} />}
-
-      {isAdmin && <SellerHubSessionPanel />}
-
-      <RateCardVersionPanel
-        key={`versions-${ratesVer}`}
-        marketplace={marketplace}
-        sellerAccount={sellerAccount}
-        onRestored={handleCoverageDirty}
-      />
-
-      <RateCardNotificationPanel />
-
       {/* ── 2. Fee Type Tabs Bar ── */}
       <div id="fee-type-tabs" className="bg-surface rounded-2xl border border-border shadow-sm overflow-hidden">
-        <div className="border-b border-border px-3 pt-3 flex gap-1.5 flex-wrap bg-surface-container-low/40">
+        <div className="border-b border-border px-3 pt-3 flex gap-1.5 overflow-x-auto bg-surface-container-low/40">
           {TABS.map(key => {
             const cfg    = FEE_CONFIGS[key];
             const isAct  = tab === key;
@@ -3429,23 +3415,23 @@ export default function RateCardConfigPage() {
                 key={key}
                 type="button"
                 onClick={() => setTab(key)}
-                className={`flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-semibold rounded-t-xl transition ${
+                className={`flex items-center gap-2 px-3 py-3 text-xs sm:text-sm font-semibold rounded-t-xl whitespace-nowrap shrink-0 transition-colors ${
                   isAct
-                    ? 'bg-primary text-white -mb-px border-t border-x border-primary shadow-sm'
+                    ? 'bg-primary text-on-primary -mb-px border-t border-x border-primary shadow-sm'
                     : 'text-secondary hover:text-ink hover:bg-surface-container-low border-t border-x border-transparent'
                 }`}
               >
-                <span className="text-base">{cfg.icon}</span>
+                <cfg.icon className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{cfg.title}</span>
                 {coverage && (
                   gapCnt > 0 ? (
                     <span className={`ml-1 min-w-[20px] h-[20px] px-1 text-2xs font-bold rounded-full leading-none flex items-center justify-center ${
-                      isAct ? 'bg-white/20 text-white' : 'bg-amber-500 text-white'
+                      isAct ? 'bg-white/20 text-on-primary' : 'bg-amber-500 text-white'
                     }`}>
                       {gapCnt}
                     </span>
                   ) : (
-                    <span className={`ml-1 text-2xs font-bold ${isAct ? 'text-white/90' : 'text-emerald-600'}`}>
+                    <span className={`ml-1 text-2xs font-bold ${isAct ? 'text-on-primary/90' : 'text-emerald-600'}`}>
                       ✓
                     </span>
                   )
@@ -3465,6 +3451,24 @@ export default function RateCardConfigPage() {
           />
         </div>
       </div>
+
+      {/* ── 3. Operations panels (below the fee tables they support) ── */}
+      {marketplace === 'flipkart' && (
+        <FlipkartAutomationPanel onSyncComplete={handleCoverageDirty} />
+      )}
+
+      {isAdmin && <FeeMonitoringApprovalPanel onApproved={handleRatesApproved} />}
+
+      {isAdmin && <SellerHubSessionPanel />}
+
+      <RateCardVersionPanel
+        key={`versions-${ratesVer}`}
+        marketplace={marketplace}
+        sellerAccount={sellerAccount}
+        onRestored={handleCoverageDirty}
+      />
+
+      <RateCardNotificationPanel />
     </div>
   );
 }
