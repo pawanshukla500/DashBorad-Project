@@ -40,6 +40,7 @@ const SorMyntraJabongPage   = lazy(() => import('./pages/Sor/SorMyntraJabongPage
 const SorZeptoPage          = lazy(() => import('./pages/Sor/SorZeptoPage'));
 const SorRelianceAjioPage   = lazy(() => import('./pages/Sor/SorRelianceAjioPage'));
 const SorCocobluPage        = lazy(() => import('./pages/Sor/SorCocobluPage'));
+const SopDataUploadPage     = lazy(() => import('./pages/SopDataUploadPage'));
 
 function FullScreenLoader() {
   return (
@@ -224,6 +225,8 @@ function AppRoutes({ user }) {
         element={user.role === 'admin' ? <RateCardConfigPage /> : <Navigate to="/upload" replace />}
       />
       <Route path="/rate-card" element={<Navigate to="/rate-card-config" replace />} />
+      <Route path="/sop" element={<Navigate to="/sop/data-upload" replace />} />
+      <Route path="/sop/data-upload" element={<SopDataUploadPage />} />
       <Route path="/insights" element={<InsightsPage />} />
       <Route path="/exceptions" element={<ExceptionInboxPage />} />
       <Route

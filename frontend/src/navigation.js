@@ -34,6 +34,7 @@ export const ROUTE_FILTERS = {
   '/charges':          { marketplace: false, dates: false, groupBy: false, advanced: false },
   '/audit-log':        { marketplace: false, dates: false, groupBy: false, advanced: false },
   '/settings/amazon-fc': { marketplace: false, dates: false, groupBy: false, advanced: false },
+  '/sop/data-upload': { marketplace: false, dates: false, groupBy: false, advanced: false },
 };
 
 export function filtersForPath(pathname) {
@@ -117,6 +118,17 @@ export const WORKSPACES = [
     tabs: [
       { path: '/upload', label: 'Uploads' },
       { path: '/rate-card-config', label: 'Rate Cards', roles: ['admin'] },
+    ],
+  },
+  {
+    key: 'sop',
+    label: 'SOP',
+    description: 'Standard operating procedures',
+    job: 'Step-by-step marketplace data upload SOPs',
+    path: '/sop/data-upload',
+    paths: ['/sop'],
+    tabs: [
+      { path: '/sop/data-upload', label: 'Data Upload SOP' },
     ],
   },
   {

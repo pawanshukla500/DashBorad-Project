@@ -270,6 +270,20 @@ with rule-based insights and an action plan. Full design:
 - **Roles** — reads: any signed-in role; import: operator/admin; delete: admin
   (`protectMutations('/api/mp-analysis')`).
 
+## SOP Workspace
+
+**Data Upload SOP** (sidebar **SOP** → `/sop/data-upload`, all signed-in roles; no
+role gate) is the in-app home for marketplace-wise upload SOPs:
+`frontend/src/pages/SopDataUploadPage.jsx` renders one card ("Data Upload SOP —
+Marketplace wise") per marketplace with Order / Return / Payment flow tabs, a
+numbered steps table (Step | Tool | Notes, transcribed from the operator Excel
+workbooks), the portal menu path, and a ReconCentral Uploads screenshot per
+flow linking to the real upload (`uploadHref`). Flipkart is built in full
+(`frontend/src/data/flipkartUploadSop.js`, screenshots in
+`frontend/src/assets/sop/`); each further marketplace is added one by one as
+another SOP object of the same shape — never invented steps. Portal-side
+screenshots are not faked: steps name the exact Seller Hub menu path.
+
 ## Reliability, Performance & UI Gates (2026-12)
 
 Root-cause rules from the 2026-12-01 "colorBgMap is not defined" outage on
@@ -531,7 +545,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
   4. Merge with `gh pr merge <n> --squash` once all of these hold: every check passes, CodeAnt has reviewed the PR and rates it low risk or every finding is fixed or answered, no human review comment is unanswered, and the branch is mergeable. Stacked PRs merge bottom-up, each after the one below it.
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging is not deploying**: a push to `master` only runs CI. Production (Hostinger) deploys only through a manual `workflow_dispatch` of `.github/workflows/deploy-hostinger.yml`.
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-11 with the effective-rate and session-panel PRs: 140 files, 1252 tests, of which 4 files / 88 tests are skipped locally (136 files / 1164 tests pass; `backend/vitest.config.js` runs the files one at a time when `RATECARD_TEST_DATABASE_URL` is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 19 files, 215 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-11 with the effective-rate and session-panel PRs: 140 files, 1252 tests, of which 4 files / 88 tests are skipped locally (136 files / 1164 tests pass; `backend/vitest.config.js` runs the files one at a time when `RATECARD_TEST_DATABASE_URL` is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 20 files, 219 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 
