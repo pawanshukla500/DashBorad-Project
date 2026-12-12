@@ -380,19 +380,35 @@ with rule-based insights and an action plan. Full design:
 **Data Upload SOP** (sidebar **SOP** → `/sop/data-upload`, all signed-in roles; no
 role gate) is the in-app home for marketplace-wise upload SOPs:
 `frontend/src/pages/SopDataUploadPage.jsx` renders one card ("Data Upload SOP —
-Marketplace wise") per marketplace with Order / Return / Payment flow tabs, a
-numbered steps table (Step | Tool | Notes, transcribed from the operator Excel
-workbooks), the portal menu path, and a ReconCentral Uploads screenshot per
-flow linking to the real upload (`uploadHref`). Flipkart is built in full
-(`frontend/src/data/flipkartUploadSop.js`, screenshots in
-`frontend/src/assets/sop/`); each further marketplace is added one by one as
-another SOP object of the same shape — never invented steps. Each step also carries newcomer `detail`/`watchOut` guidance and a Hindi (`hi`) variant;
-the page has an English/Hिंदी switch (localStorage `sop-lang`) with pageEnter animations
-(disabled under the global reduced-motion rule). The Uploads page links here via “How to upload — SOP” (dataset-aware `?flow=` deep link).
-The page also has step search, a Print/PDF button (print CSS shows only the SOP card),
-and a `lastUpdated` line. Portal-side (Seller Hub) screenshots are captured live after owner login (`PORTAL_SHOTS`
-per flow in the page, files under `src/assets/sop/portal/`, Chrome banner cropped) — only
-navigation and report-request screens, never order/customer/metric data screens.
+Marketplace wise") per marketplace as a guided stepper: Order / Return /
+Payment flow tabs, a sticky step list on desktop (native select picker on
+mobile), one active step paired with its screenshot, and Back/Next plus a
+progress heading. The URL is the source of truth — `?flow=&step=<flow>-NN`
+(step IDs are derived from flow + index, never stored) syncs both ways after
+mount, so deep links, browser Back/Forward and arriving via the bare sidebar
+path (reset to the first step) all land correctly; bad params fall back to
+step 1. Each step carries the workbook instruction plus newcomer
+`detail`/`watchOut` guidance and a Hindi (`hi`) variant; the page has an
+English/Hिंदी switch (localStorage `sop-lang`). Steps come from the operator
+Excel workbooks (`frontend/src/data/flipkartUploadSop.js`), Flipkart built in
+full; each further marketplace is another SOP object of the same shape —
+never invented steps. Per flow, an expandable "Field map & example file"
+details block carries the checklist (report, format, date basis, access,
+destination), file checks, the parser field map with synthetic example rows,
+a copyable Remarks example naming source + From/To dates, the coverage note
+(cumulative stored range vs requested range) and where the rows land
+downstream. The last step's Open Uploads link uses `uploadHref` and is shown
+only to operator/admin (`hasRole` + `OPS_ROLES`), so viewers/analysts read
+the handoff without a dead end. Step search matches EN+HI text, keeps the
+original numbering, and picking a result navigates and clears the search.
+Print/PDF prints the complete selected flow expanded (all steps, shots,
+field map) with screen controls and the page header hidden
+(`.page-header` print CSS). The Uploads page links here via "How to upload —
+SOP" (dataset-aware `?flow=` deep link, Flipkart only). Screenshots sit in
+`frontend/src/assets/sop/` (ReconCentral) and `src/assets/sop/portal/`
+(live Seller Hub captures, Chrome banner cropped, only navigation/request/
+status/download screens — never order/customer/metric data); a step's
+highlight box is %-of-image geometry placed from the real screen.
 
 ## Reliability, Performance & UI Gates (2026-12)
 
@@ -682,7 +698,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
   4. Merge with `gh pr merge <n> --squash` once all of these hold: every check passes, CodeAnt has reviewed the PR and rates it low risk or every finding is fixed or answered, no human review comment is unanswered, and the branch is mergeable. Stacked PRs merge bottom-up, each after the one below it.
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging is not deploying**: a push to `master` only runs CI. Production (Hostinger) deploys only through a manual `workflow_dispatch` of `.github/workflows/deploy-hostinger.yml`.
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-11 with the effective-rate and session-panel PRs: 140 files, 1252 tests, of which 4 files / 88 tests are skipped locally (136 files / 1164 tests pass; `backend/vitest.config.js` runs the files one at a time when `RATECARD_TEST_DATABASE_URL` is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 20 files, 223 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-11 with the effective-rate and session-panel PRs: 140 files, 1252 tests, of which 4 files / 88 tests are skipped locally (136 files / 1164 tests pass; `backend/vitest.config.js` runs the files one at a time when `RATECARD_TEST_DATABASE_URL` is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 20 files, 230 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 
