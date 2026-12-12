@@ -355,14 +355,14 @@ export const FLIPKART_UPLOAD_SOP = {
       "checklist": {
         "en": {
           "report": "Sales Report — Tax Reports tab (Request New Reports → Tax Reports → Sales Report)",
-          "format": ".csv, .tsv, .txt, .xlsx or .xls · max 50 MB · first sheet · row 1 = headers",
+          "format": ".csv, .xlsx or .xls · max 50 MB · first sheet · row 1 = headers",
           "dateBasis": "Order Date — use the same From/To you record in Remarks",
           "access": "Seller Hub sign-in + ReconCentral operator account",
           "destination": "Uploads → Flipkart → Sale Orders, then Sales Analysis (/sales)"
         },
         "hi": {
           "report": "Sales Report — टैक्स रिपोर्ट्स टैब",
-          "format": ".csv, .tsv, .txt, .xlsx या .xls · अधिकतम 50 MB · पहली शीट ·_row 1 = हेडर",
+          "format": ".csv, .xlsx या .xls · अधिकतम 50 MB · पहली शीट · row 1 = हेडर",
           "dateBasis": "ऑर्डर डेट — वही From/To जो रिमार्क में लिखें",
           "access": "Seller Hub लॉगिन + ReconCentral ऑपरेटर अकाउंट",
           "destination": "Uploads → Flipkart → Sale Orders, फिर Sales Analysis (/sales)"
@@ -830,14 +830,14 @@ export const FLIPKART_UPLOAD_SOP = {
       "checklist": {
         "en": {
           "report": "Returns — Fulfilment Reports tab (Request New Reports → Fulfilment Reports → Returns)",
-          "format": ".csv, .tsv, .txt, .xlsx or .xls · Return Data / Returns sheet preferred · row 1 = headers",
+          "format": ".csv, .xlsx or .xls · Return Data / Returns sheet preferred · row 1 = headers",
           "dateBasis": "Portal Select Date Range; coverage counts the return requested date",
           "access": "Seller Hub sign-in + ReconCentral operator account",
           "destination": "Uploads → Flipkart → Returns, then Return Analysis (/returns)"
         },
         "hi": {
           "report": "Returns — फुलफिलमेंट रिपोर्ट्स टैब",
-          "format": ".csv, .tsv, .txt, .xlsx या .xls · Return Data / Returns शीट बेहतर · row 1 = हेडर",
+          "format": ".csv, .xlsx या .xls · Return Data / Returns शीट बेहतर · row 1 = हेडर",
           "dateBasis": "पोर्टल Select Date Range; कवरेज रिटर्न माँगने की डेट गिनता है",
           "access": "Seller Hub लॉगिन + ReconCentral ऑपरेटर अकाउंट",
           "destination": "Uploads → Flipkart → Returns, फिर Return Analysis (/returns)"
@@ -859,14 +859,14 @@ export const FLIPKART_UPLOAD_SOP = {
         {
           "sourceHeader": "return_id",
           "targetHeader": "return_id",
-          "required": true,
+          "required": false,
           "type": "text",
           "example": "RET001"
         },
         {
           "sourceHeader": "order_item_id",
           "targetHeader": "order_item_id",
-          "required": true,
+          "required": false,
           "type": "text",
           "example": "123456789012345678"
         },
@@ -1081,6 +1081,10 @@ export const FLIPKART_UPLOAD_SOP = {
           "example": "RET_RET001"
         }
       ],
+      "fieldMapNote": {
+        "en": "A row needs return_id or order_item_id — at least one of the two. A row with neither is skipped; a row with return_id only is saved under a RET_… key with no linked order.",
+        "hi": "एक row के लिए return_id या order_item_id चाहिए — दोनों में से कम से कम एक। दोनों न हों तो row छूट जाती है; सिर्फ़ return_id हो तो रिटर्न RET_… key से सेव होता है, बिना जुड़े ऑर्डर के।"
+      },
       "fixtures": {
         "ordersRows": [],
         "returnsRows": [
