@@ -27,6 +27,18 @@ describe('Analytics: Profit & Loss is the only P&L home', () => {
   });
 });
 
+describe('SOP workspace owns the marketplace-wise Data Upload SOP', () => {
+  const sop = WORKSPACES.find(workspace => workspace.key === 'sop');
+
+  it('is a sidebar workspace landing on /sop/data-upload', () => {
+    expect(sop.label).toBe('SOP');
+    expect(sop.path).toBe('/sop/data-upload');
+    expect(sop.tabs).toEqual([{ path: '/sop/data-upload', label: 'Data Upload SOP' }]);
+    expect(workspaceForPath('/sop/data-upload').key).toBe('sop');
+    expect(ROUTE_FILTERS['/sop/data-upload']).toEqual({ marketplace: false, dates: false, groupBy: false, advanced: false });
+  });
+});
+
 describe('Dashboard keeps health, Sales owns the sales reports', () => {
   it('drops Group By from the Dashboard (no trend) and keeps it on Sales', () => {
     expect(ROUTE_FILTERS['/'].groupBy).toBe(false);

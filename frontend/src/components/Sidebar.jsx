@@ -10,6 +10,7 @@ const ICONS = {
   payouts: 'payments',
   profitability: 'analytics',
   data: 'database',
+  sop: 'fact_check',
   sor: 'receipt_long',
   admin: 'admin_panel_settings',
 };
