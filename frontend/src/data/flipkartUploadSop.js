@@ -830,7 +830,8 @@ export const FLIPKART_UPLOAD_SOP = {
         "सेटल्ड ट्रांज़ैक्शंस"
       ]
     }
-  ]
+  ],
+  "lastUpdated": "12 Dec 2026"
 };
 
 export const SOP_UI_STRINGS = {
@@ -846,7 +847,11 @@ export const SOP_UI_STRINGS = {
     "Open Uploads": "Open Uploads",
     "Order Data Upload": "Order Data Upload",
     "Return Data Upload": "Return Data Upload",
-    "Payment Data Upload": "Payment Data Upload"
+    "Payment Data Upload": "Payment Data Upload",
+    "Search steps…": "Search steps…",
+    "No steps match your search": "No steps match your search",
+    "Last updated:": "Last updated:",
+    "Print / PDF": "Print / PDF"
   },
   "hi": {
     "Data Upload SOP": "डेटा अपलोड SOP",
@@ -860,6 +865,10 @@ export const SOP_UI_STRINGS = {
     "Open Uploads": "अपलोड खोलें",
     "Order Data Upload": "ऑर्डर डेटा अपलोड",
     "Return Data Upload": "रिटर्न डेटा अपलोड",
-    "Payment Data Upload": "पेमेंट डेटा अपलोड"
+    "Payment Data Upload": "पेमेंट डेटा अपलोड",
+    "Search steps…": "Steps खोजें…",
+    "No steps match your search": "आपकी खोज से कोई step match नहीं हुआ — खोज साफ़ करें",
+    "Last updated:": "अंतिम update:",
+    "Print / PDF": "Print / PDF"
   }
 };

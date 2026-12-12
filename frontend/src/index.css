@@ -181,3 +181,11 @@ textarea:focus:not(:focus-visible) {
   outline: 1px solid rgba(0, 0, 0, 0.1);
   outline-offset: -1px;
 }
+
+/* SOP print/PDF: print only the SOP card, full width, tables intact. */
+@media print {
+  aside, header, nav { display: none !important; }
+  .sop-print-area { border: none !important; box-shadow: none !important; }
+  .sop-print-area table { break-inside: auto; }
+  .sop-print-area tr { break-inside: avoid; }
+}

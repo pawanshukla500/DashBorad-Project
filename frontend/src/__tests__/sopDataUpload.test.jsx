@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import SopDataUploadPage from '../pages/SopDataUploadPage';
 
 afterEach(() => cleanup());
@@ -13,6 +13,27 @@ const renderPage = () => render(
 );
 
 describe('Data Upload SOP page (Flipkart)', () => {
+  it('search filters steps, print button fires, last-updated shows', () => {
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
+    renderPage();
+    expect(screen.getByText(/Last updated: 12 Dec 2026/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Search steps…'), { target: { value: 'warehouse city' } });
+    expect(screen.getByText(/VLOOKUP warehouse city/)).toBeTruthy();
+    expect(screen.queryByText('Remove double quotes from SKU and FSN columns')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Print / PDF' }));
+    expect(printSpy).toHaveBeenCalled();
+    printSpy.mockRestore();
+    cleanup();
+  });
+  it('opens the flow named by ?flow= (Uploads page deep link)', () => {
+    render(
+      <MemoryRouter useTransitions={false} initialEntries={['/sop/data-upload?flow=payment']}>
+        <SopDataUploadPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getAllByText('Settled Transactions').length).toBeGreaterThan(0);
+    cleanup();
+  });
   it('shows the marketplace-wise card with the Flipkart order steps from the SOP workbook', () => {
     renderPage();
     expect(screen.getByText(/Data Upload SOP — Marketplace wise/)).toBeTruthy();
@@ -50,6 +71,7 @@ describe('Data Upload SOP page (Flipkart)', () => {
     // Newcomer guidance localizes too (no English detail left in Hindi mode).
     expect(screen.getByText(/seller\.flipkart\.com पर खोलें|Flipkart Seller Hub खोलें/)).toBeTruthy();
     expect(screen.queryByText(/Open Flipkart Seller Hub at seller\.flipkart\.com/)).toBeNull();
+    expect(screen.getByText(/report Generated होने पर Download दबाएँ/)).toBeTruthy();
     expect(screen.getByText(/डेटा अपलोड SOP — मार्केटप्लेस के अनुसार/)).toBeTruthy();
     expect(localStorage.getItem('sop-lang')).toBe('hi');
     fireEvent.click(screen.getByRole('button', { name: 'English' }));
