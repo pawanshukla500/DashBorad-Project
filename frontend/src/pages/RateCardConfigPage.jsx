@@ -404,7 +404,7 @@ function CategoryCard({ category, allRows, config, onEdit, onEditPeriod, onCopyP
       {/* Card header — clean white surface with a thin burgundy accent bar
           on the left so the category name reads as a strong, dark heading
           instead of being washed out against a pastel gradient. */}
-      <div className="relative px-5 py-4 flex items-center justify-between gap-3 border-b border-border bg-surface">
+      <div className="relative px-5 py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border bg-surface">
         <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-primary/85 rounded-r-sm" />
         <div className="pl-3">
           <h3 className="text-body-lg font-bold text-ink">{category}</h3>
@@ -428,7 +428,7 @@ function CategoryCard({ category, allRows, config, onEdit, onEditPeriod, onCopyP
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           {sortedPeriods.length > 0 && (
             <button
               onClick={() => setShowHistory(v => !v)}
@@ -2188,7 +2188,7 @@ function RatePeriodDrawer({
                 onChange={e => setCatQuery(e.target.value)}
                 placeholder="Search categories…"
                 aria-label="Search categories"
-                className="pl-8 pr-7 py-1.5 w-40 text-xs rounded-lg border border-border bg-surface text-ink placeholder:text-outline focus:ring-2 focus:ring-primary/40 focus:border-primary focus:outline-none transition-colors"
+                className="pl-8 pr-7 py-1.5 w-48 text-xs rounded-lg border border-border bg-surface text-ink placeholder:text-outline focus:ring-2 focus:ring-primary/40 focus:border-primary focus:outline-none transition-colors"
               />
               {catQuery && (
                 <button
@@ -2470,7 +2470,9 @@ function FeeTypeCoveragePanel({ feeType, coverage, marketplace, sellerAccount, o
         <div className="px-4 pb-4 border-t border-orange-100/80">
           <div className="flex flex-wrap items-center justify-between gap-3 py-2">
             <p className="text-2xs text-secondary">
-              Missing {cfg.title.toLowerCase()} defaults to zero in reconciliation — configure each category.
+              {isOptional
+                ? `${cfg.title} is optional — add rows only for categories that charge it.`
+                : `Missing ${cfg.title.toLowerCase()} defaults to zero in reconciliation — configure each category.`}
             </p>
             <button
               type="button"

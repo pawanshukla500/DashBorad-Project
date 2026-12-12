@@ -132,6 +132,13 @@ describe('Rate Card tabs', () => {
     expect(await screen.findByRole('button', { name: /2 fee changes awaiting approval/ })).toBeTruthy();
   });
 
+  it('describes franchise fee as optional in the coverage panel', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /Franchise Fee/ }));
+    expect(await screen.findByText(/Franchise Fee is optional — add rows only/)).toBeTruthy();
+    expect(screen.queryByText(/Missing franchise fee defaults to zero/)).toBeNull();
+  });
+
   it('keeps the typed brand visible when the brand field is focused again', async () => {
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: /Franchise Fee/ }));
