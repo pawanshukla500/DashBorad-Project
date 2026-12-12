@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Percent, Tag, CreditCard, Package, RotateCcw, Building2, Lightbulb, Pencil, Copy, Search, Zap, ShoppingCart, Sparkles, Save, Truck, X } from 'lucide-react';
+import { Percent, Tag, CreditCard, Package, RotateCcw, Building2, Lightbulb, Pencil, Copy, Search, Zap, ShoppingCart, Sparkles, Save, Truck, X, Download } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { RATE_CARD_MARKETPLACES, rateCardSelectionFromParams, withRateCardSelection } from '../utils/rateCardLinks';
 import { useAuth } from '../context/AuthContext';
@@ -11,7 +11,7 @@ import {
   fetchRateCardConfig, fetchRateCardCategoryList, saveRateCardPeriod, closeRateCardPeriod,
   autoCloseSupersededPeriods,
   deleteRateCardRow, seedRateCard, parseRateCardImage,
-  fetchMarketplaceAccounts,
+  fetchMarketplaceAccounts, downloadRateCardTemplate,
   fetchFilters, backfillBrands, fetchRateCardVersions, createRateCardVersion,
   publishRateCardVersion, rollbackRateCardVersion,
   fetchRateCardNotificationStatus, sendRateCardNotificationTest,
@@ -122,6 +122,19 @@ function fmtCollVal(v, type) {
   if (n < 0.0005) return '0%';
   if (n >= 1) return `${n % 1 === 0 ? n.toFixed(0) : pctText(n)}%`;
   return `${pctText(n * 100)}%`;
+}
+
+// Excel starter sheet for one fee type (backend builds per-type columns).
+async function downloadFeeTemplate(type, marketplace, sellerAccount) {
+  const blob = await downloadRateCardTemplate(marketplace, sellerAccount, type);
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', `RateCard_${type}_Template.xlsx`);
+  document.body.appendChild(link);
+  link.click();
+  link.parentNode.removeChild(link);
+  window.URL.revokeObjectURL(url);
 }
 
 /* ─── Row status (uses toDateStr to avoid timezone offset) ───── */
@@ -2188,6 +2201,21 @@ function RatePeriodDrawer({
                 </button>
               )}
             </div>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await downloadFeeTemplate(type, marketplace, sellerAccount);
+                } catch (e) {
+                  setBanner({ tone: 'error', text: e.response?.data?.error || e.message });
+                }
+              }}
+              title={`Download ${config.title} Excel template`}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-xs font-semibold text-secondary hover:text-primary hover:border-primary/40 transition-colors whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              Template
+            </button>
             <div className="flex bg-surface-container rounded-xl p-0.5">
               {[['active', '● Active Now'], ['all', '⊙ All History']].map(([v, l]) => (
                 <button key={v} onClick={() => setViewMode(v)}
@@ -2444,33 +2472,21 @@ function FeeTypeCoveragePanel({ feeType, coverage, marketplace, sellerAccount, o
             <p className="text-2xs text-secondary">
               Missing {cfg.title.toLowerCase()} defaults to zero in reconciliation — configure each category.
             </p>
-            {feeType === 'commission' && (
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    const { downloadRateCardTemplate } = await import('../api/client');
-                    const blob = await downloadRateCardTemplate(marketplace, sellerAccount);
-                    const url = window.URL.createObjectURL(blob);
-                    const link = document.createElement('a');
-                    link.href = url;
-                    link.setAttribute('download', `RateCard_Commission_Template.xlsx`);
-                    document.body.appendChild(link);
-                    link.click();
-                    link.parentNode.removeChild(link);
-                  } catch(e) {
-                    console.error('Failed to download template', e);
-                    alert('Failed to download template: ' + (e.message || 'Unknown error'));
-                  }
-                }}
-                className="shrink-0 flex items-center gap-1.5 text-2xs font-semibold text-primary bg-primary-container/50 hover:bg-primary-container px-2.5 py-1 rounded transition-colors"
-              >
-                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                </svg>
-                Download Excel Template (FSN/Category/Brand)
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await downloadFeeTemplate(feeType, marketplace, sellerAccount);
+                } catch(e) {
+                  console.error('Failed to download template', e);
+                  alert('Failed to download template: ' + (e.response?.data?.error || e.message || 'Unknown error'));
+                }
+              }}
+              className="shrink-0 flex items-center gap-1.5 text-2xs font-semibold text-primary bg-primary-container/50 hover:bg-primary-container px-2.5 py-1 rounded transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              Download Excel Template
+            </button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {missing.map(cat => {

@@ -245,11 +245,44 @@ export function parseRcEntryOrdersQuery(query = {}) {
 
 // ── FIXED-ROUTE HANDLERS (must come BEFORE parameterized routes) ────────────
 
-// GET /api/rate-card/config/template — download Excel template
+// Starter-sheet columns per fee type. `type` defaults to commission so older
+// callers keep working; unknown types are a 400 via resolveTable.
+export const TEMPLATE_COLUMNS = {
+  commission: row => ({
+    Marketplace: row.marketplace, Category: row.category, Brand: row.brand || 'ANY',
+    'Sample SKU (FSN)': row.sample_sku || '', 'Min Price': 0, 'Max Price': 99999, 'Commission Rate (%)': '',
+  }),
+  fixed_fee: row => ({
+    Marketplace: row.marketplace, Category: row.category, 'Seller Tier': 'All',
+    'Sample SKU (FSN)': row.sample_sku || '', 'Min Price': 0, 'Max Price': 99999, 'Fee (₹)': '',
+  }),
+  collection_fee: row => ({
+    Marketplace: row.marketplace, Category: row.category, Fulfilment: 'ALL',
+    'Sample SKU (FSN)': row.sample_sku || '', 'Min Price': 0, 'Max Price': 99999,
+    Prepaid: '', 'Prepaid Type': '%', Postpaid: '', 'Postpaid Type': '%',
+  }),
+  pick_pack: row => ({
+    Marketplace: row.marketplace, Category: row.category, 'Fulfilment Type': 'ALL',
+    'Sample SKU (FSN)': row.sample_sku || '', 'Min Price': 0, 'Max Price': 99999, 'Fee (₹)': '',
+  }),
+  reverse_shipping: row => ({
+    Marketplace: row.marketplace, Category: row.category,
+    'Sample SKU (FSN)': row.sample_sku || '', 'Min Price': 0, 'Max Price': 99999, 'Weight Slab': '0-0.5kg',
+    'Local (₹)': '', 'Zonal (₹)': '', 'National (₹)': '',
+  }),
+  franchise_fee: row => ({
+    Marketplace: row.marketplace, Category: row.category, Brand: row.brand || 'ANY',
+    'Sample SKU (FSN)': row.sample_sku || '', 'Min Price': 0, 'Max Price': 99999, 'Fee (₹)': '',
+  }),
+};
+
+// GET /api/rate-card/config/template?type=<fee_type> — download Excel template
 router.get('/config/template', async (req, res) => {
   try {
     if (!(await isDbConfigured())) return res.status(503).json({ error: 'DB not configured' });
     const pool = getPool();
+    const feeType = String(req.query.type || 'commission');
+    resolveTable(feeType);
     const { marketplace, sellerAccount } = resolveMarketplaceAndAccount(req.query.marketplace, req.query.seller_account);
 
     const { rows } = await pool.query(`
@@ -265,21 +298,13 @@ router.get('/config/template', async (req, res) => {
       ORDER BY category, brand
     `, [marketplace]);
 
-    const data = rows.map(row => ({
-      Marketplace: row.marketplace,
-      Category: row.category,
-      Brand: row.brand || 'ANY',
-      'Sample SKU (FSN)': row.sample_sku || '',
-      'Min Price': 0,
-      'Max Price': 99999,
-      'Commission Rate (%)': ''
-    }));
+    const toTemplateRow = TEMPLATE_COLUMNS[feeType];
+    const data = rows.map(toTemplateRow);
 
     if (data.length === 0) {
-      data.push({
-        Marketplace: marketplace, Category: 'Example Category', Brand: 'ANY',
-        'Sample SKU (FSN)': 'SKU123', 'Min Price': 0, 'Max Price': 99999, 'Commission Rate (%)': ''
-      });
+      data.push(toTemplateRow({
+        marketplace, category: 'Example Category', brand: null, sample_sku: 'SKU123',
+      }));
     }
     
     const XLSXLIB = await import('xlsx');
@@ -288,12 +313,12 @@ router.get('/config/template', async (req, res) => {
     XLSXLIB.utils.book_append_sheet(wb, ws, 'Template');
     const buffer = XLSXLIB.write(wb, { type: 'buffer', bookType: 'xlsx' });
     
-    res.setHeader('Content-Disposition', `attachment; filename="RateCard_Commission_Template.xlsx"`);
+    res.setHeader('Content-Disposition', `attachment; filename="RateCard_${feeType}_Template.xlsx"`);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.send(buffer);
   } catch (err) {
     console.error('[rate-card/template]', err);
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
