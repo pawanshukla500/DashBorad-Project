@@ -337,12 +337,14 @@ export default function UploadPage() {
           <h1 className="font-display text-headline-lg font-semibold text-ink">Upload Data</h1>
           <p className="text-sm text-secondary mt-1">Guided recon checklist — upload files in order for accurate dashboards</p>
         </div>
-        <Link
-          to={sopHref}
-          className="inline-flex items-center gap-1.5 min-h-10 px-3 py-1.5 rounded-lg border border-border bg-surface text-xs font-semibold text-secondary hover:text-ink transition-colors"
-        >
-          How to upload — SOP
-        </Link>
+        {marketplace === 'flipkart' && (
+          <Link
+            to={sopHref}
+            className="inline-flex items-center gap-1.5 min-h-10 px-3 py-1.5 rounded-lg border border-border bg-surface text-xs font-semibold text-secondary hover:text-ink transition-colors"
+          >
+            How to upload — SOP
+          </Link>
+        )}
       </div>
 
       {/* Linkage health / checklist */}
