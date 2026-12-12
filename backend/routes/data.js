@@ -11,7 +11,7 @@ import { forEachDbBatch } from '../utils/dbBatch.js';
 import { optionalQueryText, pagination, positiveInt } from '../utils/requestParams.js';
 import { invalidateReportCache, reportCacheMiddleware } from '../services/reportCache.js';
 import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL, masterCategoryScalarSql } from '../services/categorySql.js';
-import { APPLICABLE_FIXED_FEE_ORDER_SQL, ORDER_RATE_CATEGORY_SQL, ORDER_RATE_MARKETPLACE_SQL, orderMarketplaceFilterSql } from '../services/orderRateChannel.js';
+import { APPLICABLE_FIXED_FEE_ORDER_SQL, ORDER_FULFILMENT_SQL, ORDER_RATE_CATEGORY_SQL, ORDER_RATE_MARKETPLACE_SQL, BASE_FULFILMENT_SQL, collectionFulfilmentOrderSql, collectionFulfilmentWhereSql, orderMarketplaceFilterSql } from '../services/orderRateChannel.js';
 
 const router = express.Router();
 
@@ -1724,11 +1724,12 @@ router.get('/settlement/order-fee-compare', async (req, res) => {
       WHERE LOWER(rc.category)=${ORDER_RATE_CATEGORY_SQL}
         AND rc.marketplace=${ORDER_RATE_MARKETPLACE_SQL}
         AND rc.seller_account = COALESCE(o.seller_account, 'default')
+        AND ${collectionFulfilmentWhereSql('rc', ORDER_FULFILMENT_SQL)}
         AND (rc.price_min IS NULL OR rc.price_min<=COALESCE(o.final_invoice_amount,0))
         AND (rc.price_max IS NULL OR rc.price_max>=COALESCE(o.final_invoice_amount,0))
         AND (rc.start_date IS NULL OR rc.start_date<=COALESCE(fs.payment_date,o.order_date))
         AND (rc.end_date   IS NULL OR rc.end_date  >=COALESCE(fs.payment_date,o.order_date))
-      ORDER BY rc.start_date DESC NULLS LAST LIMIT 1
+      ORDER BY ${collectionFulfilmentOrderSql('rc', ORDER_FULFILMENT_SQL)}, rc.start_date DESC NULLS LAST LIMIT 1
     ),0)`;
 
     const RC_PACK = `COALESCE((
@@ -2102,6 +2103,7 @@ router.get('/settlement/reco-statement', async (req, res) => {
             ${ORDER_RATE_CATEGORY_SQL} AS norm_cat,
             ${ORDER_RATE_MARKETPLACE_SQL} AS mp,
             COALESCE(o.seller_account, 'default')                          AS sa,
+            o.fulfilment_type,
             o.brand_name
           FROM unified_settlements fk
           INNER JOIN orders o ON o.order_item_id = fk.order_item_id
@@ -2131,10 +2133,11 @@ router.get('/settlement/reco-statement', async (req, res) => {
                  CASE WHEN rc.prepaid_type = 'flat' THEN rc.prepaid * b.qty ELSE rc.prepaid * b.inv_amt END AS fee
           FROM base b
           JOIN rc_collection_fee rc ON LOWER(rc.category) = b.norm_cat AND rc.marketplace = b.mp AND rc.seller_account = b.sa
-          WHERE rc.price_min <= b.unit_price AND rc.price_max >= b.unit_price
+          WHERE ${collectionFulfilmentWhereSql('rc', BASE_FULFILMENT_SQL)}
+            AND rc.price_min <= b.unit_price AND rc.price_max >= b.unit_price
             AND (rc.start_date IS NULL OR rc.start_date <= b.order_date)
             AND (rc.end_date   IS NULL OR rc.end_date   >= b.order_date)
-          ORDER BY b.row_id, rc.start_date DESC NULLS LAST, rc.id DESC
+          ORDER BY b.row_id, ${collectionFulfilmentOrderSql('rc', BASE_FULFILMENT_SQL)}, rc.start_date DESC NULLS LAST, rc.id DESC
         ),
         pick_pack AS (
           SELECT DISTINCT ON (b.row_id) b.row_id, rc.rate * b.qty AS fee
@@ -2437,6 +2440,7 @@ router.get('/settlement/sale-statement', async (req, res) => {
           COALESCE(o.seller_account, 'default')        AS sa,
           o.brand_name,
           ${ORDER_RATE_CATEGORY_SQL} AS cat,
+          o.fulfilment_type,
           COALESCE(o.final_invoice_amount, 0)          AS amt,
           LOWER(COALESCE(o.shipping_zone, 'national')) AS zone,
           COALESCE(o.weight_slab, '')                  AS weight_slab
@@ -2469,11 +2473,12 @@ router.get('/settlement/sale-statement', async (req, res) => {
                CASE WHEN rc.prepaid_type = 'flat' THEN rc.prepaid ELSE rc.prepaid * b.amt END AS fee
         FROM base b
         JOIN rc_collection_fee rc ON LOWER(rc.category) = b.cat AND rc.marketplace = b.mp
-        WHERE (rc.price_min IS NULL OR rc.price_min <= b.amt)
+        WHERE ${collectionFulfilmentWhereSql('rc', BASE_FULFILMENT_SQL)}
+          AND (rc.price_min IS NULL OR rc.price_min <= b.amt)
           AND (rc.price_max IS NULL OR rc.price_max >= b.amt)
           AND (rc.start_date IS NULL OR rc.start_date <= b.order_date)
           AND (rc.end_date   IS NULL OR rc.end_date   >= b.order_date)
-        ORDER BY b.order_item_id, rc.start_date DESC NULLS LAST, rc.id DESC
+        ORDER BY b.order_item_id, ${collectionFulfilmentOrderSql('rc', BASE_FULFILMENT_SQL)}, rc.start_date DESC NULLS LAST, rc.id DESC
       ),
       pick_pack AS (
         SELECT DISTINCT ON (b.order_item_id) b.order_item_id, rc.rate AS fee
@@ -2941,11 +2946,12 @@ router.get('/settlement/fee-leaks', async (req, res) => {
       WHERE LOWER(rc.category)=${ORDER_RATE_CATEGORY_SQL}
         AND rc.marketplace=${ORDER_RATE_MARKETPLACE_SQL}
         AND rc.seller_account = COALESCE(o.seller_account, 'default')
+        AND ${collectionFulfilmentWhereSql('rc', ORDER_FULFILMENT_SQL)}
         AND (rc.price_min IS NULL OR rc.price_min<=COALESCE(o.final_invoice_amount,0))
         AND (rc.price_max IS NULL OR rc.price_max>=COALESCE(o.final_invoice_amount,0))
         AND (rc.start_date IS NULL OR rc.start_date<=COALESCE(fs.payment_date,o.order_date))
         AND (rc.end_date   IS NULL OR rc.end_date  >=COALESCE(fs.payment_date,o.order_date))
-      ORDER BY rc.start_date DESC NULLS LAST LIMIT 1
+      ORDER BY ${collectionFulfilmentOrderSql('rc', ORDER_FULFILMENT_SQL)}, rc.start_date DESC NULLS LAST LIMIT 1
     ),0)`;
 
     const RC_PACK = `COALESCE((
@@ -3129,11 +3135,12 @@ router.get('/settlement/order-fee-detail', async (req, res) => {
         WHERE LOWER(rc.category) = ${NORM_CAT}
           AND rc.marketplace = ${ORDER_RATE_MARKETPLACE_SQL}
               AND rc.seller_account = COALESCE(o.seller_account, 'default')
+              AND ${collectionFulfilmentWhereSql('rc', ORDER_FULFILMENT_SQL)}
               AND rc.price_min <= ${UNIT_PRICE}
           AND rc.price_max >= ${UNIT_PRICE}
           AND (rc.start_date IS NULL OR rc.start_date <= o.order_date)
           AND (rc.end_date   IS NULL OR rc.end_date   >= o.order_date)
-        ORDER BY rc.start_date DESC NULLS LAST LIMIT 1
+        ORDER BY ${collectionFulfilmentOrderSql('rc', ORDER_FULFILMENT_SQL)}, rc.start_date DESC NULLS LAST LIMIT 1
       )`,
       commission: `(
         SELECT rc.rate * ${TOTAL_SALE}

@@ -197,7 +197,7 @@ async function loadFromDb(marketplace = 'flipkart', sellerAccount = 'default') {
     const [commRes, fixRes, colRes, ppRes, revRes, franRes] = await Promise.all([
       pool.query(`SELECT category, COALESCE(brand_name, '') AS brand_name, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, price_min, price_max, rate FROM rc_commission WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy}, category, NULLIF(brand_name,'') NULLS LAST, price_min`, [marketplace, accounts]),
       pool.query(`SELECT category, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, fulfilment_type, price_min, price_max, rate FROM rc_fixed_fee WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy}, category, price_min`, [marketplace, accounts]),
-      pool.query(`SELECT category, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, price_min, price_max, prepaid, postpaid, COALESCE(prepaid_type,'pct') AS prepaid_type, COALESCE(postpaid_type,'pct') AS postpaid_type FROM rc_collection_fee WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy}, category, price_min`, [marketplace, accounts]),
+      pool.query(`SELECT category, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, COALESCE(fulfilment_type,'ALL') AS fulfilment_type, price_min, price_max, prepaid, postpaid, COALESCE(prepaid_type,'pct') AS prepaid_type, COALESCE(postpaid_type,'pct') AS postpaid_type FROM rc_collection_fee WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy}, category, price_min`, [marketplace, accounts]),
       pool.query(`SELECT *, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, COALESCE(fulfilment_type,'ALL') AS fulfilment_type FROM rc_pick_pack WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy}, category, price_min`, [marketplace, accounts]),
       reverseShippingQuery,
       pool.query(`SELECT category, COALESCE(brand_name,'') AS brand_name, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, price_min, price_max, rate FROM rc_franchise_fee WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy}, category, NULLIF(brand_name,'') NULLS LAST, price_min`, [marketplace, accounts]).catch(() => ({ rows: [] })),
@@ -205,7 +205,7 @@ async function loadFromDb(marketplace = 'flipkart', sellerAccount = 'default') {
     // normalizeCategory so DB categories match lookup keys regardless of stored case
     const commission      = commRes.rows.map(r => ({ category: normalizeCategory(r.category), brandName: r.brand_name || null, startDate: r.start_date, endDate: r.end_date, priceMin: +r.price_min, priceMax: +r.price_max, rate: +r.rate }));
     const fixedFee        = fixRes.rows.map(r  => ({ category: normalizeCategory(r.category), startDate: r.start_date, endDate: r.end_date, fulfilmentType: r.fulfilment_type || 'ALL', priceMin: +r.price_min, priceMax: +r.price_max, rate: +r.rate }));
-    const collectionFee   = colRes.rows.map(r  => ({ category: normalizeCategory(r.category), startDate: r.start_date, endDate: r.end_date, priceMin: +r.price_min, priceMax: +r.price_max, prepaid: +r.prepaid, postpaid: +r.postpaid, prepaidType: r.prepaid_type, postpaidType: r.postpaid_type }));
+    const collectionFee   = colRes.rows.map(r  => ({ category: normalizeCategory(r.category), startDate: r.start_date, endDate: r.end_date, fulfilmentType: r.fulfilment_type || 'ALL', priceMin: +r.price_min, priceMax: +r.price_max, prepaid: +r.prepaid, postpaid: +r.postpaid, prepaidType: r.prepaid_type, postpaidType: r.postpaid_type }));
     const dimensions = r => ({ weightMin: r.weight_min == null ? undefined : +r.weight_min,
       weightMax: r.weight_max == null ? undefined : +r.weight_max, baseWeight: +(r.base_weight ?? 0),
       incrementWeight: +(r.increment_weight ?? 0), localAdditional: +(r.local_additional_fee ?? 0),
@@ -281,6 +281,7 @@ export function buildRateCardTables(raw = {}) {
     const base = workbookBase(row, index + 2, TABS.collectionFee, { priceMinIndex: 3, priceMaxIndex: 4 });
     return {
       ...base,
+      fulfilmentType: 'ALL',
       prepaid: workbookRate(row[5], `${base.prefix} prepaid rate`, { max: 1 }),
       postpaid: workbookRate(row[6], `${base.prefix} postpaid rate`, { max: 1 }),
     };
@@ -445,12 +446,16 @@ function matchFixedFee(rc, cat, fulfilmentType, price, orderDate) {
   ) ?? null;
 }
 
-function matchCollectionFee(rc, cat, price, orderDate) {
-  return rc.collectionFee.find(r =>
-    r.category === cat &&
+function matchCollectionFee(rc, cat, fulfilmentType, price, orderDate) {
+  // Owner decision 2026-12-12: the order's exact fulfilment slab wins, then
+  // the generic ALL slab; other fulfilment slabs never apply.
+  const ft = canonicalFulfilmentType(String(fulfilmentType || 'ALL').replace('FLIPKART', 'FBF'));
+  const inSlab = r => r.category === cat &&
     inRange(orderDate, r.startDate, r.endDate) &&
-    price >= r.priceMin && price <= r.priceMax
-  ) ?? null;
+    price >= r.priceMin && price <= r.priceMax;
+  return rc.collectionFee.find(r => inSlab(r) && canonicalFulfilmentType(r.fulfilmentType) === ft)
+      ?? rc.collectionFee.find(r => inSlab(r) && canonicalFulfilmentType(r.fulfilmentType) === 'ALL')
+      ?? null;
 }
 
 function matchPickAndPack(rc, cat, fulfilmentType, price, orderDate, weight) {
@@ -535,7 +540,7 @@ export function calculateFees(rc, params) {
   const fixedFeeRow = matchFixedFee(rc, cat, fulfilmentType, p, orderDate);
   const fixedFee    = fixedFeeRow?.rate ?? null;
 
-  const collFeeRow    = matchCollectionFee(rc, cat, p, orderDate);
+  const collFeeRow    = matchCollectionFee(rc, cat, fulfilmentType, p, orderDate);
   const colPt         = (paymentType || 'prepaid').toLowerCase();
   const colIsPost     = colPt === 'postpaid';
   const colRate       = collFeeRow ? (colIsPost ? collFeeRow.postpaid : collFeeRow.prepaid) : null;
