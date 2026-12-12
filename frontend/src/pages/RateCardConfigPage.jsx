@@ -17,6 +17,7 @@ import {
   fetchRateCardNotificationStatus, sendRateCardNotificationTest,
   fetchFlipkartSyncStatus, fetchUnconfiguredCategories, checkCategoryRateCard, syncFlipkartRateCards,
   fetchWorkers, fetchWorkerJobs, fetchWorkerJob, publishWorkerJob, cancelWorkerJob,
+  fetchFeeMonitoringRuns,
 } from '../api/client';
 
 /* ─── Date helpers ────────────────────────────────────────────────
@@ -3297,6 +3298,26 @@ export default function RateCardConfigPage() {
   // Bumped when an approval changes live rates: remounts the fee tables and version history so they reload.
   const [ratesVer, setRatesVer] = useState(0);
   const [showHelp, setShowHelp] = useState(false);
+  // Pending fee-monitoring approvals, mirrored in a header badge so the queue
+  // stays visible now that the panel renders below the fee tables.
+  const [pendingApprovals, setPendingApprovals] = useState(0);
+
+  useEffect(() => {
+    if (!isAdmin) return undefined;
+    let cancelled = false;
+    fetchFeeMonitoringRuns('anomalies_detected', 200)
+      .then(data => {
+        if (cancelled) return;
+        const runs = Array.isArray(data?.runs) ? data.runs : [];
+        setPendingApprovals(runs.filter(r => r.status === 'anomalies_detected').length);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [isAdmin, ratesVer]);
+
+  const scrollToApprovals = () => {
+    document.getElementById('fee-monitoring-approvals')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const handleCoverageDirty = useCallback(() => {
     setCoverageVer(v => v + 1);
@@ -3352,11 +3373,21 @@ export default function RateCardConfigPage() {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
-      <PageHeader 
-        title="Rate Card Config" 
+      <PageHeader
+        title="Rate Card Config"
         subtitle="Manage fee rates per marketplace & category · Saved to PostgreSQL · Used in reconciliation"
-        actions={<div />}
-      />
+      >
+        {isAdmin && pendingApprovals > 0 && (
+          <button
+            type="button"
+            onClick={scrollToApprovals}
+            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-xs font-bold hover:bg-amber-200 transition-colors whitespace-nowrap"
+          >
+            <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" aria-hidden="true" />
+            {pendingApprovals} fee change{pendingApprovals === 1 ? '' : 's'} awaiting approval
+          </button>
+        )}
+      </PageHeader>
 
       {/* ── 1. Top Marketplace Selector Navigation Bar ── */}
       <div className="bg-surface rounded-2xl border border-border shadow-sm p-4">
@@ -3495,7 +3526,11 @@ export default function RateCardConfigPage() {
         <FlipkartAutomationPanel onSyncComplete={handleCoverageDirty} />
       )}
 
-      {isAdmin && <FeeMonitoringApprovalPanel onApproved={handleRatesApproved} />}
+      {isAdmin && (
+        <div id="fee-monitoring-approvals" className="scroll-mt-24">
+          <FeeMonitoringApprovalPanel onApproved={handleRatesApproved} />
+        </div>
+      )}
 
       {isAdmin && <SellerHubSessionPanel />}
 

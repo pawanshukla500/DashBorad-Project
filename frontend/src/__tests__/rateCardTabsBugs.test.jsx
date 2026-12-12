@@ -30,6 +30,15 @@ vi.mock('../api/client', () => new Proxy({}, {
     if (name === 'fetchFilters') {
       return () => Promise.resolve({ brands: ['Ethnic Junction'] });
     }
+    if (name === 'fetchFeeMonitoringRuns') {
+      return () => Promise.resolve({
+        runs: [
+          { id: 'r1', status: 'anomalies_detected' },
+          { id: 'r2', status: 'anomalies_detected' },
+          { id: 'r3', status: 'applied' },
+        ],
+      });
+    }
     if (name === 'checkCategoryRateCard') {
       return () => Promise.resolve({
         success: true, category: 'gown', isConfiguredInDb: false, synced: false, changesCount: 0,
@@ -116,6 +125,11 @@ describe('Rate Card tabs', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'kurta' })).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: 'Clear category search' }));
     await waitFor(() => expect(search.value).toBe(''));
+  });
+
+  it('shows a header badge counting only pending fee approvals', async () => {
+    renderPage();
+    expect(await screen.findByRole('button', { name: /2 fee changes awaiting approval/ })).toBeTruthy();
   });
 
   it('keeps the typed brand visible when the brand field is focused again', async () => {
