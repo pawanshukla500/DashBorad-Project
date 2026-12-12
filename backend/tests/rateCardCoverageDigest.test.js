@@ -13,7 +13,7 @@ function mockPool() {
       if (sql.includes("marketplace <> 'amazon'")) {
         return { rows: [{ marketplace: 'flipkart', account: 'default' }] };
       }
-      if (sql.includes('COALESCE(vb_export_category, category) AS category')) {
+      if (sql.includes('SELECT DISTINCT category FROM orders')) {
         return { rows: [{ category: 'Kurta' }, { category: 'Gown' }, { category: 'Saree' }] };
       }
       if (sql.includes('COUNT(*)')) {

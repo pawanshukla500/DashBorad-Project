@@ -349,13 +349,20 @@ export async function sweepCoverageDigest(pool) {
       SELECT DISTINCT marketplace, COALESCE(NULLIF(TRIM(seller_account), ''), 'default') AS account
         FROM orders WHERE marketplace <> 'amazon' ORDER BY 1, 2 LIMIT 50`);
     for (const { marketplace, account } of accountRows) {
+      // Sold categories use the RAW marketplace category: fee engines join on
+      // it (ORDER_RATE_CATEGORY_SQL), while vb_export_category is the VB master
+      // taxonomy. Comparing master names flags phantom gaps (e.g. master
+      // 'Kurti' over covered raw 'kurta'/'kurtis') that price fine today.
       const { rows: orderRows } = await client.query(`
-        SELECT DISTINCT COALESCE(vb_export_category, category) AS category
-          FROM orders
+        SELECT DISTINCT category FROM orders
          WHERE marketplace = $1 AND COALESCE(NULLIF(TRIM(seller_account), ''), 'default') = $2
-           AND COALESCE(vb_export_category, category) IS NOT NULL
-           AND COALESCE(vb_export_category, category) != ''`, [marketplace, account]);
-      const sold = new Set(orderRows.map(r => normalizeMarketplaceCategory(r.category, marketplace)).filter(Boolean));
+           AND category IS NOT NULL AND category != ''`, [marketplace, account]);
+      const sold = new Set(orderRows
+        .map(r => normalizeMarketplaceCategory(r.category, marketplace))
+        .filter(Boolean)
+        // Shopsy-prefixed raws stored under flipkart price from the shopsy
+        // channel (its own account loop), not from flipkart rows.
+        .filter(c => !(marketplace === 'flipkart' && c.startsWith('shopsy_'))));
       if (!sold.size) continue;
       // A fee type with no rows at all for this channel is not charged there
       // (e.g. Myntra collection fee) — flagging it daily would be pure noise.
