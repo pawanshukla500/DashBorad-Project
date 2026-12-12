@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import SopDataUploadPage from '../pages/SopDataUploadPage';
 
 afterEach(() => cleanup());
@@ -13,6 +13,18 @@ const renderPage = () => render(
 );
 
 describe('Data Upload SOP page (Flipkart)', () => {
+  it('search filters steps, print button fires, last-updated shows', () => {
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
+    renderPage();
+    expect(screen.getByText(/Last updated: 12 Dec 2026/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Search steps…'), { target: { value: 'warehouse city' } });
+    expect(screen.getByText(/VLOOKUP warehouse city/)).toBeTruthy();
+    expect(screen.queryByText('Remove double quotes from SKU and FSN columns')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Print / PDF' }));
+    expect(printSpy).toHaveBeenCalled();
+    printSpy.mockRestore();
+    cleanup();
+  });
   it('opens the flow named by ?flow= (Uploads page deep link)', () => {
     render(
       <MemoryRouter useTransitions={false} initialEntries={['/sop/data-upload?flow=payment']}>

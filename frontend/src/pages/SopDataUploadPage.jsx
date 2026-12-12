@@ -61,6 +61,7 @@ export default function SopDataUploadPage() {
   const [flowKey, setFlowKey] = useState(initialFlow);
   const flow = sop.flows.find(f => f.key === flowKey) || sop.flows[0];
   const [shotLoaded, setShotLoaded] = useState(false);
+  const [query, setQuery] = useState('');
   const shot = SCREENSHOTS[flow.key];
   const href = uploadHref(sop.marketplace, '', flow.dataset);
 
@@ -78,6 +79,12 @@ export default function SopDataUploadPage() {
   const extraText = s => (lang === 'hi' ? s.hi?.extra || s.extra || '' : s.extra || '');
   const detailText = s => (lang === 'hi' ? s.hi?.detail || s.detail || '' : s.detail || '');
   const watchOutText = s => (lang === 'hi' ? s.hi?.watchOut || s.watchOut || '' : s.watchOut || '');
+  const q = query.trim().toLowerCase();
+  const indexedSteps = flow.steps.map((s, i) => ({ s, i }));
+  const visibleSteps = q
+    ? indexedSteps.filter(({ s }) => [s.step, s.detail, s.watchOut, s.note, s.extra, s.hi?.step, s.hi?.detail, s.hi?.watchOut, s.hi?.note, s.hi?.extra]
+        .filter(Boolean).join(' ').toLowerCase().includes(q))
+    : indexedSteps;
 
   const langBtn = code => (
     <button
@@ -96,21 +103,45 @@ export default function SopDataUploadPage() {
   return (
     <div className="space-y-4">
       <PageHeader title={t('Data Upload SOP')} subtitle={t('Marketplace-wise, step-by-step SOPs for order, return and payment data uploads.')}>
-        <div className="flex items-center gap-1.5" role="group" aria-label={lang === 'hi' ? 'भाषा चुनें' : 'Choose language'}>
-          {langBtn('en')}
-          {langBtn('hi')}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <input
+            type="search"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            placeholder={t('Search steps…')}
+            aria-label={t('Search steps…')}
+            className="min-h-10 w-44 max-w-full px-3 py-1.5 text-xs rounded-lg border border-border bg-surface text-ink placeholder:text-outline focus:ring-2 focus:ring-primary/40 focus:border-primary focus:outline-none transition-colors"
+          />
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="min-h-10 px-3 py-1.5 rounded-lg border border-border bg-surface text-xs font-semibold text-secondary hover:text-ink transition-[transform,background-color,color] duration-150 active:scale-[0.97]"
+          >
+            {t('Print / PDF')}
+          </button>
+          <div className="flex items-center gap-1.5" role="group" aria-label={lang === 'hi' ? 'भाषा चुनें' : 'Choose language'}>
+            {langBtn('en')}
+            {langBtn('hi')}
+          </div>
         </div>
       </PageHeader>
 
       <section
         aria-label={t('Data Upload SOP — Marketplace wise')}
-        className="border border-border rounded-2xl bg-surface p-4 md:p-5 shadow-sm"
+        className="sop-print-area border border-border rounded-2xl bg-surface p-4 md:p-5 shadow-sm"
       >
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="font-display text-headline-md font-semibold text-ink [text-wrap:balance]">
-            {t('Data Upload SOP — Marketplace wise')}
-          </h2>
-          <span className="ml-auto flex flex-wrap gap-1.5" role="group" aria-label="Marketplace">
+          <div>
+            <h2 className="font-display text-headline-md font-semibold text-ink [text-wrap:balance]">
+              {t('Data Upload SOP — Marketplace wise')}
+            </h2>
+            {sop.lastUpdated && (
+              <p className="text-xs text-outline mt-0.5">
+                {t('Last updated:')} {sop.lastUpdated}
+              </p>
+            )}
+          </div>
+          <span className="ml-auto flex flex-wrap gap-1.5 print:hidden" role="group" aria-label="Marketplace">
             {SOP_MARKETPLACES.map(m => (
               <button
                 key={m.marketplace}
@@ -129,7 +160,7 @@ export default function SopDataUploadPage() {
           </span>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 mt-4" role="tablist" aria-label={`${sop.label} upload flows`}>
+        <div className="flex flex-wrap gap-1.5 mt-4 print:hidden" role="tablist" aria-label={`${sop.label} upload flows`}>
           {sop.flows.map(f => (
             <button
               key={f.key}
@@ -170,7 +201,21 @@ export default function SopDataUploadPage() {
                 </tr>
               </thead>
               <tbody>
-                {flow.steps.map((s, i) => (
+                {visibleSteps.length === 0 && (
+                  <tr className="border-t border-border">
+                    <td colSpan={4} className="px-3 py-6 text-center text-secondary text-sm">
+                      {t('No steps match your search')}
+                      <button
+                        type="button"
+                        onClick={() => setQuery('')}
+                        className="ml-2 font-semibold text-primary hover:underline"
+                      >
+                        {lang === 'hi' ? 'साफ़ करें' : 'Clear'}
+                      </button>
+                    </td>
+                  </tr>
+                )}
+                {visibleSteps.map(({ s, i }) => (
                   <tr key={`${flow.key}-${i}`} className="border-t border-border align-top">
                     <td className="px-3 py-2 text-secondary" data-numeric>{i + 1}</td>
                     <td className="px-3 py-2">
