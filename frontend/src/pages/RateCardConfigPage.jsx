@@ -2215,7 +2215,7 @@ function RatePeriodDrawer({
         {/* Controls bar */}
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <p className="text-sm text-secondary flex-1">{config.description}</p>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 flex-wrap">
             <div className="relative">
               <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-outline pointer-events-none" aria-hidden="true" />
               <input
@@ -2224,7 +2224,7 @@ function RatePeriodDrawer({
                 onChange={e => setCatQuery(e.target.value)}
                 placeholder="Search categories…"
                 aria-label="Search categories"
-                className="pl-8 pr-9 py-1.5 w-48 text-xs rounded-lg border border-border bg-surface text-ink placeholder:text-outline focus:ring-2 focus:ring-primary/40 focus:border-primary focus:outline-none transition-colors"
+                className="pl-8 pr-9 py-1.5 w-40 sm:w-48 max-w-full text-xs rounded-lg border border-border bg-surface text-ink placeholder:text-outline focus:ring-2 focus:ring-primary/40 focus:border-primary focus:outline-none transition-colors"
               />
               {catQuery && (
                 <button
