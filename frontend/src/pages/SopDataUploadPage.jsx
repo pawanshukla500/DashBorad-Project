@@ -74,6 +74,8 @@ export default function SopDataUploadPage() {
   const stepText = s => (lang === 'hi' ? s.hi?.step || s.step : s.step);
   const noteText = s => (lang === 'hi' ? s.hi?.note || s.note || '' : s.note || '');
   const extraText = s => (lang === 'hi' ? s.hi?.extra || s.extra || '' : s.extra || '');
+  const detailText = s => (lang === 'hi' ? s.hi?.detail || s.detail || '' : s.detail || '');
+  const watchOutText = s => (lang === 'hi' ? s.hi?.watchOut || s.watchOut || '' : s.watchOut || '');
 
   const langBtn = code => (
     <button
@@ -172,12 +174,12 @@ export default function SopDataUploadPage() {
                     <td className="px-3 py-2 text-secondary" data-numeric>{i + 1}</td>
                     <td className="px-3 py-2">
                       <span className="text-ink font-medium [text-wrap:pretty]">{stepText(s)}</span>
-                      {s.detail && (
-                        <span className="block text-xs text-secondary mt-1 leading-relaxed [text-wrap:pretty]">{s.detail}</span>
+                      {detailText(s) && (
+                        <span className="block text-xs text-secondary mt-1 leading-relaxed [text-wrap:pretty]">{detailText(s)}</span>
                       )}
-                      {s.watchOut && (
+                      {watchOutText(s) && (
                         <span className="block text-xs mt-1 text-amber-800">
-                          <span className="font-semibold">{lang === 'hi' ? 'सावधान:' : 'Watch out:'}</span> {s.watchOut}
+                          <span className="font-semibold">{lang === 'hi' ? 'सावधान:' : 'Watch out:'}</span> {watchOutText(s)}
                         </span>
                       )}
                     </td>
