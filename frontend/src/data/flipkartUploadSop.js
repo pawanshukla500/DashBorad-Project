@@ -1403,7 +1403,7 @@ export const FLIPKART_UPLOAD_SOP = {
           "sourceHeader": "Orders: NEFT ID",
           "targetHeader": "fk_settlement_orders.neft_id",
           "required": true,
-          "type": "decimal",
+          "type": "text",
           "example": "NEFT240401001"
         },
         {
@@ -1424,14 +1424,14 @@ export const FLIPKART_UPLOAD_SOP = {
           "sourceHeader": "Orders: Order ID",
           "targetHeader": "fk_settlement_orders.order_id",
           "required": true,
-          "type": "decimal",
+          "type": "text",
           "example": "OD12345678901"
         },
         {
           "sourceHeader": "Orders: Order item ID",
           "targetHeader": "fk_settlement_orders.order_item_id",
           "required": true,
-          "type": "decimal",
+          "type": "text",
           "example": "123456789012345678"
         },
         {

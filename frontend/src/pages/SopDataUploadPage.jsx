@@ -157,7 +157,7 @@ export default function SopDataUploadPage() {
 
   const active = flow.steps[stepIdx] || flow.steps[0];
   const flowShots = STEP_SHOTS[flow.key] || {};
-  const DROPZONE_STEP = { orders: 17, returns: 9, payment: 8 };
+  const DROPZONE_STEP = { orders: 21, returns: 9, payment: 8 };
   const activeShot = flowShots[stepIdx]
     || (active.tool === 'ReconCentral'
       ? { ...RC_SHOTS[flow.key], caption: `ReconCentral → Data & Setup → Uploads → ${sop.label} → ${flow.datasetLabel}`, captionHi: `ReconCentral → Data & Setup → Uploads → ${sop.label} → ${flow.datasetLabel}`, hl: DROPZONE_STEP[flow.key] === stepIdx ? HL.dropzone : null }
