@@ -306,7 +306,8 @@ function StatusBadge({ status }) {
 function RateSlabTable({ rows, config, compact = false }) {
   if (!rows || rows.length === 0) return null;
   return (
-    <table className="w-full text-sm">
+    <div className="overflow-x-auto">
+    <table className="w-full min-w-[520px] text-sm">
       <thead>
         <tr className="border-b border-border">
           {config.tableHeaders.map(h => (
@@ -329,6 +330,7 @@ function RateSlabTable({ rows, config, compact = false }) {
         })}
       </tbody>
     </table>
+    </div>
   );
 }
 
