@@ -327,7 +327,7 @@ export default function UploadPage() {
     (l.marketplace || '').toLowerCase() === marketplace && l.data_type === logTypeKey
   ) || null;
   // SOP deep link: Flipkart upload datasets map to SOP flow keys (fk-settlement = payment).
-  const sopFlow = { orders: 'orders', returns: 'returns', 'fk-settlement': 'payment' }[dataType];
+  const sopFlow = marketplace === 'flipkart' ? { orders: 'orders', returns: 'returns', 'fk-settlement': 'payment' }[dataType] : undefined;
   const sopHref = `/sop/data-upload${sopFlow ? `?flow=${sopFlow}` : ''}`;
 
   return (
