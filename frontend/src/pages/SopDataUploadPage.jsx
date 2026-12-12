@@ -19,17 +19,17 @@ import paymentTabShot from '../assets/sop/portal/seller-hub-payment-tab.png';
 const SOP_MARKETPLACES = [FLIPKART_UPLOAD_SOP];
 const PORTAL_SHOTS = {
   orders: [
-    { src: centreShot, alt: 'Flipkart Seller Hub Report Center list with requested reports and Download links', caption: 'Seller Hub → Reports → Report Center: requested reports list; use Download when the report is Generated.' },
-    { src: taxShot, alt: 'Request New Report drawer on the Tax Reports tab showing the Sales Report item', caption: 'Request New Report → Tax Reports → Sales Report → REQUEST REPORT.' },
-    { src: dateformShot, alt: 'Sales Report request form with One Time Request and Select Date Range fields', caption: 'Sales Report → One Time Request → Select Date Range → SUBMIT.' },
+    { src: centreShot, alt: 'Flipkart Seller Hub Report Center list with requested reports and Download links', caption: 'Seller Hub → Reports → Report Center: requested reports list; use Download when the report is Generated.', captionHi: 'Seller Hub → Reports → Report Center: requested reports की list; report Generated होने पर Download दबाएँ।' },
+    { src: taxShot, alt: 'Request New Report drawer on the Tax Reports tab showing the Sales Report item', caption: 'Request New Report → Tax Reports → Sales Report → REQUEST REPORT.', captionHi: 'Request New Report → Tax Reports → Sales Report में REQUEST REPORT दबाएँ।' },
+    { src: dateformShot, alt: 'Sales Report request form with One Time Request and Select Date Range fields', caption: 'Sales Report → One Time Request → Select Date Range → SUBMIT.', captionHi: 'Sales Report → One Time Request → Select Date Range चुनकर SUBMIT दबाएँ।' },
   ],
   returns: [
-    { src: centreShot, alt: 'Flipkart Seller Hub Report Center list with requested reports and Download links', caption: 'Seller Hub → Reports → Report Center: requested reports list; use Download when the report is Generated.' },
-    { src: fulfilmentShot, alt: 'Request New Report drawer on the Fulfilment Reports tab showing the Returns item', caption: 'Request New Report → Fulfilment Reports → Returns → REQUEST REPORT.' },
+    { src: centreShot, alt: 'Flipkart Seller Hub Report Center list with requested reports and Download links', caption: 'Seller Hub → Reports → Report Center: requested reports list; use Download when the report is Generated.', captionHi: 'Seller Hub → Reports → Report Center: requested reports की list; report Generated होने पर Download दबाएँ।' },
+    { src: fulfilmentShot, alt: 'Request New Report drawer on the Fulfilment Reports tab showing the Returns item', caption: 'Request New Report → Fulfilment Reports → Returns → REQUEST REPORT.', captionHi: 'Request New Report → Fulfilment Reports → Returns में REQUEST REPORT दबाएँ।' },
   ],
   payment: [
-    { src: centreShot, alt: 'Flipkart Seller Hub Report Center list with requested reports and Download links', caption: 'Seller Hub → Reports → Report Center: requested reports list; use Download when the report is Generated.' },
-    { src: paymentTabShot, alt: 'Request New Report drawer on the Payment Reports tab showing the Settled Transactions item', caption: 'Request New Report → Payment Reports → Settled Transactions → REQUEST REPORT.' },
+    { src: centreShot, alt: 'Flipkart Seller Hub Report Center list with requested reports and Download links', caption: 'Seller Hub → Reports → Report Center: requested reports list; use Download when the report is Generated.', captionHi: 'Seller Hub → Reports → Report Center: requested reports की list; report Generated होने पर Download दबाएँ।' },
+    { src: paymentTabShot, alt: 'Request New Report drawer on the Payment Reports tab showing the Settled Transactions item', caption: 'Request New Report → Payment Reports → Settled Transactions → REQUEST REPORT.', captionHi: 'Request New Report → Payment Reports → Settled Transactions में REQUEST REPORT दबाएँ।' },
   ],
 };
 const SCREENSHOTS = {
@@ -206,19 +206,20 @@ export default function SopDataUploadPage() {
           {PORTAL_SHOTS[flow.key]?.length > 0 && (
             <div className="grid gap-4 sm:grid-cols-2 mt-5">
               {PORTAL_SHOTS[flow.key].map((p, i) => (
-                <figure key={`${flow.key}-portal-${i}`} lang="en">
-                  <img src={p.src} alt={p.alt} loading="lazy" className="sop-shot w-full rounded-xl" />
-                  {p.caption && <figcaption className="text-xs text-secondary mt-1.5">{p.caption}</figcaption>}
+                <figure key={`${flow.key}-portal-${i}`}>
+                  <img src={p.src} alt={p.alt} lang="en" loading="lazy" className="sop-shot w-full rounded-xl" />
+                  {(lang === 'hi' ? p.captionHi : p.caption) && <figcaption className="text-xs text-secondary mt-1.5">{lang === 'hi' ? p.captionHi : p.caption}</figcaption>}
                 </figure>
               ))}
             </div>
           )}
 
           {shot && (
-            <figure className="mt-5" lang="en">
+            <figure className="mt-5">
               <img
                 src={shot.src}
                 alt={shot.alt}
+                lang="en"
                 loading="lazy"
                 onLoad={() => setShotLoaded(true)}
                 className={`sop-shot w-full rounded-xl transition-opacity duration-500 ${shotLoaded ? 'opacity-100' : 'opacity-0'}`}

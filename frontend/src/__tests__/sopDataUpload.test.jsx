@@ -59,6 +59,7 @@ describe('Data Upload SOP page (Flipkart)', () => {
     // Newcomer guidance localizes too (no English detail left in Hindi mode).
     expect(screen.getByText(/seller\.flipkart\.com पर खोलें|Flipkart Seller Hub खोलें/)).toBeTruthy();
     expect(screen.queryByText(/Open Flipkart Seller Hub at seller\.flipkart\.com/)).toBeNull();
+    expect(screen.getByText(/report Generated होने पर Download दबाएँ/)).toBeTruthy();
     expect(screen.getByText(/डेटा अपलोड SOP — मार्केटप्लेस के अनुसार/)).toBeTruthy();
     expect(localStorage.getItem('sop-lang')).toBe('hi');
     fireEvent.click(screen.getByRole('button', { name: 'English' }));
