@@ -6,12 +6,32 @@ import { uploadHref } from '../utils/uploadLinks';
 import ordersShot from '../assets/sop/flipkart-upload-orders.png';
 import returnsShot from '../assets/sop/flipkart-upload-returns.png';
 import paymentShot from '../assets/sop/flipkart-upload-payment.png';
+import centreShot from '../assets/sop/portal/seller-hub-report-centre.png';
+import taxShot from '../assets/sop/portal/seller-hub-tax-tab.png';
+import dateformShot from '../assets/sop/portal/seller-hub-request-dateform.png';
+import fulfilmentShot from '../assets/sop/portal/seller-hub-fulfilment-tab.png';
+import paymentTabShot from '../assets/sop/portal/seller-hub-payment-tab.png';
 
 // Marketplace-wise data-upload SOPs. Flipkart is built in full; add each next
 // marketplace as its own SOP object (same shape as FLIPKART_UPLOAD_SOP) and a
-// screenshot set under src/assets/sop/. Portal (Seller Hub) screenshots go in
-// flow.portalShots as [{src, alt, caption}] and render automatically.
+// screenshot set under src/assets/sop/. Portal (Seller Hub) screenshots keyed
+// by flow render above the ReconCentral upload screenshot.
 const SOP_MARKETPLACES = [FLIPKART_UPLOAD_SOP];
+const PORTAL_SHOTS = {
+  orders: [
+    { src: centreShot, alt: 'Flipkart Seller Hub Report Center list with requested reports and Download links', caption: 'Seller Hub → Reports → Report Center: requested reports list; use Download when the report is Generated.' },
+    { src: taxShot, alt: 'Request New Report drawer on the Tax Reports tab showing the Sales Report item', caption: 'Request New Report → Tax Reports → Sales Report → REQUEST REPORT.' },
+    { src: dateformShot, alt: 'Sales Report request form with One Time Request and Select Date Range fields', caption: 'Sales Report → One Time Request → Select Date Range → SUBMIT.' },
+  ],
+  returns: [
+    { src: centreShot, alt: 'Flipkart Seller Hub Report Center list with requested reports and Download links', caption: 'Seller Hub → Reports → Report Center: requested reports list; use Download when the report is Generated.' },
+    { src: fulfilmentShot, alt: 'Request New Report drawer on the Fulfilment Reports tab showing the Returns item', caption: 'Request New Report → Fulfilment Reports → Returns → REQUEST REPORT.' },
+  ],
+  payment: [
+    { src: centreShot, alt: 'Flipkart Seller Hub Report Center list with requested reports and Download links', caption: 'Seller Hub → Reports → Report Center: requested reports list; use Download when the report is Generated.' },
+    { src: paymentTabShot, alt: 'Request New Report drawer on the Payment Reports tab showing the Settled Transactions item', caption: 'Request New Report → Payment Reports → Settled Transactions → REQUEST REPORT.' },
+  ],
+};
 const SCREENSHOTS = {
   orders: { src: ordersShot, alt: 'ReconCentral Uploads screen with Flipkart and Sales / Orders selected' },
   returns: { src: returnsShot, alt: 'ReconCentral Uploads screen with Flipkart and Returns selected' },
@@ -180,9 +200,9 @@ export default function SopDataUploadPage() {
             </table>
           </div>
 
-          {Array.isArray(flow.portalShots) && flow.portalShots.length > 0 && (
+          {PORTAL_SHOTS[flow.key]?.length > 0 && (
             <div className="grid gap-4 sm:grid-cols-2 mt-5">
-              {flow.portalShots.map((p, i) => (
+              {PORTAL_SHOTS[flow.key].map((p, i) => (
                 <figure key={`${flow.key}-portal-${i}`}>
                   <img src={p.src} alt={p.alt} loading="lazy" className="sop-shot w-full rounded-xl" />
                   {p.caption && <figcaption className="text-xs text-secondary mt-1.5">{p.caption}</figcaption>}

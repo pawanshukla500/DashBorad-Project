@@ -20,6 +20,8 @@ describe('Data Upload SOP page (Flipkart)', () => {
     expect(screen.getByText('Mention the upload month in Remarks')).toBeTruthy();
     expect(screen.getAllByText(/Report Center/).length).toBeGreaterThan(0);
     expect(screen.getByAltText(/Sales \/ Orders selected/)).toBeTruthy();
+    expect(screen.getByAltText(/Report Center list/)).toBeTruthy();
+    expect(screen.getByAltText(/Tax Reports tab/)).toBeTruthy();
     expect(screen.getByRole('link', { name: /Open Uploads/ }).getAttribute('href'))
       .toContain('dataset=orders');
   });

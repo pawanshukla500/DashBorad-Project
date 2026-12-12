@@ -283,9 +283,9 @@ flow linking to the real upload (`uploadHref`). Flipkart is built in full
 `frontend/src/assets/sop/`); each further marketplace is added one by one as
 another SOP object of the same shape — never invented steps. Each step also carries newcomer `detail`/`watchOut` guidance and a Hindi (`hi`) variant;
 the page has an English/Hिंदी switch (localStorage `sop-lang`) with pageEnter animations
-(disabled under the global reduced-motion rule). Portal-side screenshots go in
-`flow.portalShots` as they are captured after Seller Hub login — never faked: until then
-steps name the exact Seller Hub menu path.
+(disabled under the global reduced-motion rule). Portal-side (Seller Hub) screenshots are captured live after owner login (`PORTAL_SHOTS`
+per flow in the page, files under `src/assets/sop/portal/`, Chrome banner cropped) — only
+navigation and report-request screens, never order/customer/metric data screens.
 
 ## Reliability, Performance & UI Gates (2026-12)
 
