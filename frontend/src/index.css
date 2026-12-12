@@ -185,6 +185,8 @@ textarea:focus:not(:focus-visible) {
 /* SOP print/PDF: print only the SOP card, full width, tables intact. */
 @media print {
   aside, header, nav { display: none !important; }
+  .page-header { display: none !important; }
+  .sop-step-figure { break-inside: avoid; }
   .sop-print-area { border: none !important; box-shadow: none !important; }
   .sop-print-area table { break-inside: auto; }
   .sop-print-area tr { break-inside: avoid; }

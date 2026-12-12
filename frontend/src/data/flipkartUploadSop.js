@@ -351,7 +351,236 @@ export const FLIPKART_UPLOAD_SOP = {
         "Request New Reports",
         "Tax Reports",
         "Sales Report"
-      ]
+      ],
+      "checklist": {
+        "en": {
+          "report": "Sales Report — Tax Reports tab (Request New Reports → Tax Reports → Sales Report)",
+          "format": ".csv, .xlsx or .xls · max 50 MB · first sheet · row 1 = headers",
+          "dateBasis": "Order Date — use the same From/To you record in Remarks",
+          "access": "Seller Hub sign-in + ReconCentral operator account",
+          "destination": "Uploads → Flipkart → Sale Orders, then Sales Analysis (/sales)"
+        },
+        "hi": {
+          "report": "Sales Report — टैक्स रिपोर्ट्स टैब",
+          "format": ".csv, .xlsx या .xls · अधिकतम 50 MB · पहली शीट · row 1 = हेडर",
+          "dateBasis": "ऑर्डर डेट — वही From/To जो रिमार्क में लिखें",
+          "access": "Seller Hub लॉगिन + ReconCentral ऑपरेटर अकाउंट",
+          "destination": "Uploads → Flipkart → Sale Orders, फिर Sales Analysis (/sales)"
+        }
+      },
+      "fileChecks": {
+        "en": [
+          "One row per Order Item ID — re-uploading updates that order in place.",
+          "A wrong file extension is refused before anything is saved.",
+          "Headers must be on row 1; completely blank rows are ignored."
+        ],
+        "hi": [
+          "हर Order Item ID के लिए एक row — दोबारा अपलोड उसी ऑर्डर को update करता है।",
+          "गलत एक्सटेंशन वाली फ़ाइल कुछ भी सेव होने से पहले रुक जाती है।",
+          "हेडर row 1 पर होना चाहिए; पूरी तरह खाली rows छोड़ी जाती हैं।"
+        ]
+      },
+      "fieldMap": [
+        {
+          "sourceHeader": "Before Discount Amount (portal sales report)",
+          "targetHeader": "Amount -> final_invoice_amount",
+          "required": true,
+          "type": "decimal",
+          "example": "899"
+        },
+        {
+          "sourceHeader": "Order ID",
+          "targetHeader": "order_id",
+          "required": true,
+          "type": "text",
+          "example": "OD12345678901"
+        },
+        {
+          "sourceHeader": "Order Item ID",
+          "targetHeader": "order_item_id",
+          "required": true,
+          "type": "text",
+          "example": "123456789012345678"
+        },
+        {
+          "sourceHeader": "FSN",
+          "targetHeader": "fsn",
+          "required": false,
+          "type": "text",
+          "example": "FSNABC0001"
+        },
+        {
+          "sourceHeader": "SKU",
+          "targetHeader": "sku",
+          "required": false,
+          "type": "text",
+          "example": "SKU-TEE-BLK-M"
+        },
+        {
+          "sourceHeader": "Selling Channel",
+          "targetHeader": "selling_channel",
+          "required": false,
+          "type": "text",
+          "example": "Flipkart"
+        },
+        {
+          "sourceHeader": "Category",
+          "targetHeader": "category",
+          "required": false,
+          "type": "text",
+          "example": "Apparel"
+        },
+        {
+          "sourceHeader": "Brand",
+          "targetHeader": "brand",
+          "required": false,
+          "type": "text",
+          "example": "Youthnic"
+        },
+        {
+          "sourceHeader": "HSN Code",
+          "targetHeader": "hsn_code",
+          "required": false,
+          "type": "text",
+          "example": "61091000"
+        },
+        {
+          "sourceHeader": "Order Type",
+          "targetHeader": "order_type",
+          "required": false,
+          "type": "text",
+          "example": "Customer"
+        },
+        {
+          "sourceHeader": "Fulfilment Type",
+          "targetHeader": "fulfilment_type",
+          "required": false,
+          "type": "text",
+          "example": "FBF"
+        },
+        {
+          "sourceHeader": "Order Date",
+          "targetHeader": "order_date",
+          "required": true,
+          "type": "date",
+          "example": "2026-04-05"
+        },
+        {
+          "sourceHeader": "QTY",
+          "targetHeader": "qty",
+          "required": true,
+          "type": "integer",
+          "example": "1"
+        },
+        {
+          "sourceHeader": "Amount",
+          "targetHeader": "final_invoice_amount",
+          "required": true,
+          "type": "decimal",
+          "example": "899"
+        },
+        {
+          "sourceHeader": "Customer's Delivery State",
+          "targetHeader": "delivery_state",
+          "required": false,
+          "type": "text",
+          "example": "Maharashtra"
+        },
+        {
+          "sourceHeader": "Customer's Delivery Pincode",
+          "targetHeader": "delivery_pincode",
+          "required": false,
+          "type": "text",
+          "example": "400001"
+        },
+        {
+          "sourceHeader": "Warehouse ID",
+          "targetHeader": "warehouse_id",
+          "required": false,
+          "type": "text",
+          "example": "WH-MUM-01"
+        },
+        {
+          "sourceHeader": "Warehouse City",
+          "targetHeader": "warehouse_city",
+          "required": false,
+          "type": "text",
+          "example": "Mumbai"
+        },
+        {
+          "sourceHeader": "Google Sheet dataset (VLOOKUP/INDEX-MATCH)",
+          "targetHeader": "Selling Channel / Category / Brand",
+          "required": false,
+          "type": "text",
+          "example": "Flipkart / Apparel / Youthnic"
+        }
+      ],
+      "fixtures": {
+        "ordersRows": [
+          {
+            "Order ID": "OD12345678901",
+            "Order Item ID": "123456789012345678",
+            "FSN": "FSNABC0001",
+            "SKU": "SKU-TEE-BLK-M",
+            "Selling Channel": "Flipkart",
+            "Category": "Apparel",
+            "Brand": "Youthnic",
+            "HSN Code": "61091000",
+            "Order Type": "Customer",
+            "Fulfilment Type": "FBF",
+            "Order Date": "2026-04-05",
+            "QTY": "1",
+            "Amount": "899",
+            "Customer's Delivery State": "Maharashtra",
+            "Customer's Delivery Pincode": "400001",
+            "Warehouse ID": "WH-MUM-01",
+            "Warehouse City": "Mumbai",
+            "_note": "synthetic, verbatim TEMPLATE_SAMPLES.orders[0] backend/routes/upload.js:106"
+          },
+          {
+            "Order ID": "OD12345678902",
+            "Order Item ID": "123456789012345679",
+            "FSN": "FSNABC0002",
+            "SKU": "SKU-TEE-WHT-L",
+            "Selling Channel": "Flipkart",
+            "Category": "Apparel",
+            "Brand": "Youthnic",
+            "HSN Code": "61091000",
+            "Order Type": "Customer",
+            "Fulfilment Type": "FBF",
+            "Order Date": "2026-04-06",
+            "QTY": "2",
+            "Amount": "1598",
+            "Customer's Delivery State": "Karnataka",
+            "Customer's Delivery Pincode": "560001",
+            "Warehouse ID": "WH-BLR-02",
+            "Warehouse City": "Bengaluru",
+            "_note": "synthetic, verbatim TEMPLATE_SAMPLES.orders[1] backend/routes/upload.js:107"
+          }
+        ],
+        "returnsRows": [],
+        "paymentSheets": []
+      },
+      "remarksExample": {
+        "en": "Nov 2026 orders batch — Sales Report downloaded 12 Dec 2026, Order Date 1 Nov 2026 to 30 Nov 2026.",
+        "hi": "Nov 2026 ऑर्डर्स बैच — Sales Report डाउनलोड 12 Dec 2026, Order Date 1 Nov 2026 से 30 Nov 2026।"
+      },
+      "coverageNote": {
+        "en": "Coverage shows the stored Order Date range across all history, not just this batch. After uploading, the range on Uploads should include your From/To dates.",
+        "hi": "कवरेज पूरे इतिहास की सेव Order Date रेंज दिखाता है, सिर्फ़ यह बैच नहीं। अपलोड के बाद Uploads पर रेंज में आपकी From/To डेट्स आनी चाहिए।"
+      },
+      "downstream": {
+        "en": {
+          "page": "Sales Analysis",
+          "path": "/sales",
+          "trace": "Use the Dashboard header search or click an Order Item ID in Sales to open its order drawer."
+        },
+        "hi": {
+          "page": "Sales Analysis",
+          "path": "/sales",
+          "trace": "Dashboard सर्च इस्तेमाल करें या Sales में Order Item ID पर क्लिक करें।"
+        }
+      }
     },
     {
       "key": "returns",
@@ -597,7 +826,323 @@ export const FLIPKART_UPLOAD_SOP = {
         "नई रिपोर्ट का अनुरोध करें",
         "फ़ुलफ़िलमेंट रिपोर्ट",
         "रिटर्न"
-      ]
+      ],
+      "checklist": {
+        "en": {
+          "report": "Returns — Fulfilment Reports tab (Request New Reports → Fulfilment Reports → Returns)",
+          "format": ".csv, .xlsx or .xls · Return Data / Returns sheet preferred · row 1 = headers",
+          "dateBasis": "Portal Select Date Range; coverage counts the return requested date",
+          "access": "Seller Hub sign-in + ReconCentral operator account",
+          "destination": "Uploads → Flipkart → Returns, then Return Analysis (/returns)"
+        },
+        "hi": {
+          "report": "Returns — फुलफिलमेंट रिपोर्ट्स टैब",
+          "format": ".csv, .xlsx या .xls · Return Data / Returns शीट बेहतर · row 1 = हेडर",
+          "dateBasis": "पोर्टल Select Date Range; कवरेज रिटर्न माँगने की डेट गिनता है",
+          "access": "Seller Hub लॉगिन + ReconCentral ऑपरेटर अकाउंट",
+          "destination": "Uploads → Flipkart → Returns, फिर Return Analysis (/returns)"
+        }
+      },
+      "fileChecks": {
+        "en": [
+          "One row per Order Item ID; a return with no Order Item ID is still saved under a RET_… key.",
+          "Return Data or Returns sheet is preferred when the file has one.",
+          "Headers must be on row 1."
+        ],
+        "hi": [
+          "हर Order Item ID के लिए एक row; बिना Order Item ID का रिटर्न भी RET_… key से सेव होता है।",
+          "फ़ाइल में Return Data या Returns शीट हो तो वही ली जाती है।",
+          "हेडर row 1 पर होना चाहिए।"
+        ]
+      },
+      "fieldMap": [
+        {
+          "sourceHeader": "return_id",
+          "targetHeader": "return_id",
+          "required": false,
+          "type": "text",
+          "example": "RET001"
+        },
+        {
+          "sourceHeader": "order_item_id",
+          "targetHeader": "order_item_id",
+          "required": false,
+          "type": "text",
+          "example": "123456789012345678"
+        },
+        {
+          "sourceHeader": "fulfilment_type",
+          "targetHeader": "fulfilment_type",
+          "required": false,
+          "type": "text",
+          "example": "FBF"
+        },
+        {
+          "sourceHeader": "return_requested_date",
+          "targetHeader": "return_requested_date",
+          "required": false,
+          "type": "date",
+          "example": "2026-04-10"
+        },
+        {
+          "sourceHeader": "return_approval_date",
+          "targetHeader": "return_approval_date",
+          "required": false,
+          "type": "date",
+          "example": "2026-04-11"
+        },
+        {
+          "sourceHeader": "return_status",
+          "targetHeader": "return_status",
+          "required": false,
+          "type": "text",
+          "example": "Completed"
+        },
+        {
+          "sourceHeader": "return_reason",
+          "targetHeader": "return_reason",
+          "required": false,
+          "type": "text",
+          "example": "Size issue"
+        },
+        {
+          "sourceHeader": "return_sub_reason",
+          "targetHeader": "return_sub_reason",
+          "required": false,
+          "type": "text",
+          "example": "Too large"
+        },
+        {
+          "sourceHeader": "return_type",
+          "targetHeader": "return_type",
+          "required": false,
+          "type": "text",
+          "example": "customer_return"
+        },
+        {
+          "sourceHeader": "return_result",
+          "targetHeader": "return_result",
+          "required": false,
+          "type": "text",
+          "example": "Approved"
+        },
+        {
+          "sourceHeader": "return_expectation",
+          "targetHeader": "return_expectation",
+          "required": false,
+          "type": "text",
+          "example": "Refund"
+        },
+        {
+          "sourceHeader": "reverse_logistics_tracking_id",
+          "targetHeader": "reverse_logistics_tracking_id",
+          "required": false,
+          "type": "text",
+          "example": "RL123456"
+        },
+        {
+          "sourceHeader": "sku",
+          "targetHeader": "sku",
+          "required": false,
+          "type": "text",
+          "example": "SKU-TEE-BLK-M"
+        },
+        {
+          "sourceHeader": "fsn",
+          "targetHeader": "fsn",
+          "required": false,
+          "type": "text",
+          "example": "FSNABC0001"
+        },
+        {
+          "sourceHeader": "product_title",
+          "targetHeader": "product_title",
+          "required": false,
+          "type": "text",
+          "example": "Black Tee M"
+        },
+        {
+          "sourceHeader": "quantity",
+          "targetHeader": "quantity",
+          "required": false,
+          "type": "integer",
+          "example": "1"
+        },
+        {
+          "sourceHeader": "return_completion_type",
+          "targetHeader": "return_completion_type",
+          "required": false,
+          "type": "text",
+          "example": "Completed"
+        },
+        {
+          "sourceHeader": "primary_pv_output",
+          "targetHeader": "primary_pv_output",
+          "required": false,
+          "type": "text",
+          "example": "PASS"
+        },
+        {
+          "sourceHeader": "detailed_pv_output",
+          "targetHeader": "detailed_pv_output",
+          "required": false,
+          "type": "text",
+          "example": "No damage"
+        },
+        {
+          "sourceHeader": "final_condition_of_returned_product",
+          "targetHeader": "final_condition",
+          "required": false,
+          "type": "text",
+          "example": "Good"
+        },
+        {
+          "sourceHeader": "tech_visit_sla",
+          "targetHeader": "tech_visit_sla",
+          "required": false,
+          "type": "text",
+          "example": ""
+        },
+        {
+          "sourceHeader": "tech_visit_by_date",
+          "targetHeader": "tech_visit_by_date",
+          "required": false,
+          "type": "date",
+          "example": ""
+        },
+        {
+          "sourceHeader": "tech_visit_completion_datetime",
+          "targetHeader": "tech_visit_completion_datetime",
+          "required": false,
+          "type": "text",
+          "example": ""
+        },
+        {
+          "sourceHeader": "tech_visit_completion_breach",
+          "targetHeader": "tech_visit_completion_breach",
+          "required": false,
+          "type": "text",
+          "example": ""
+        },
+        {
+          "sourceHeader": "return_completion_sla",
+          "targetHeader": "return_completion_sla",
+          "required": false,
+          "type": "text",
+          "example": ""
+        },
+        {
+          "sourceHeader": "return_complete_by_date",
+          "targetHeader": "return_complete_by_date",
+          "required": false,
+          "type": "date",
+          "example": "2026-04-18"
+        },
+        {
+          "sourceHeader": "return_completion_date",
+          "targetHeader": "return_completion_date",
+          "required": false,
+          "type": "date",
+          "example": ""
+        },
+        {
+          "sourceHeader": "return_completion_breach",
+          "targetHeader": "return_completion_breach",
+          "required": false,
+          "type": "text",
+          "example": ""
+        },
+        {
+          "sourceHeader": "return_cancellation_date",
+          "targetHeader": "return_cancellation_date",
+          "required": false,
+          "type": "date",
+          "example": ""
+        },
+        {
+          "sourceHeader": "return_cancellation_reason",
+          "targetHeader": "return_cancellation_reason",
+          "required": false,
+          "type": "text",
+          "example": ""
+        },
+        {
+          "sourceHeader": "(order_id column, RETURN_FIELDS only)",
+          "targetHeader": "order_id",
+          "required": false,
+          "type": "text",
+          "example": "OD12345678901"
+        },
+        {
+          "sourceHeader": "(blank order_item_id + present return_id)",
+          "targetHeader": "order_item_id = RET_<return_id>",
+          "required": false,
+          "type": "text",
+          "example": "RET_RET001"
+        }
+      ],
+      "fieldMapNote": {
+        "en": "A row needs return_id or order_item_id — at least one of the two. A row with neither is skipped; a row with return_id only is saved under a RET_… key with no linked order.",
+        "hi": "एक row के लिए return_id या order_item_id चाहिए — दोनों में से कम से कम एक। दोनों न हों तो row छूट जाती है; सिर्फ़ return_id हो तो रिटर्न RET_… key से सेव होता है, बिना जुड़े ऑर्डर के।"
+      },
+      "fixtures": {
+        "ordersRows": [],
+        "returnsRows": [
+          {
+            "_case": "matched",
+            "return_id": "RET001",
+            "order_item_id": "123456789012345678",
+            "fulfilment_type": "FBF",
+            "return_requested_date": "2026-04-10",
+            "return_approval_date": "2026-04-11",
+            "return_status": "Completed",
+            "return_reason": "Size issue",
+            "return_sub_reason": "Too large",
+            "return_type": "customer_return",
+            "return_result": "Approved",
+            "return_expectation": "Refund",
+            "reverse_logistics_tracking_id": "RL123456",
+            "sku": "SKU-TEE-BLK-M",
+            "fsn": "FSNABC0001",
+            "product_title": "Black Tee M",
+            "quantity": "1",
+            "_note": "order_item_id matches fixtures.orders[0]; synthetic, adapted from TEMPLATE_SAMPLES.returns[0] upload.js:111"
+          },
+          {
+            "_case": "unmatched RET_ fallback",
+            "return_id": "RETX999",
+            "order_item_id": "",
+            "fulfilment_type": "FBF",
+            "return_requested_date": "2026-04-12",
+            "return_approval_date": "2026-04-13",
+            "return_status": "Completed",
+            "return_reason": "DAMAGED PRODUCT",
+            "quantity": "1",
+            "_note": "blank order_item_id + return_id -> parser synthesises order_item_id RET_RETX999 (upload.js:776-778), which matches no order downstream"
+          }
+        ],
+        "paymentSheets": []
+      },
+      "remarksExample": {
+        "en": "Nov 2026 returns batch — Returns report downloaded 12 Dec 2026, requested 1 Nov 2026 to 30 Nov 2026.",
+        "hi": "Nov 2026 रिटर्न्स बैच — Returns रिपोर्ट डाउनलोड 12 Dec 2026, माँग 1 Nov 2026 से 30 Nov 2026।"
+      },
+      "coverageNote": {
+        "en": "Coverage shows the stored return requested dates across all history, not just this batch. After uploading, the range on Uploads should include your From/To dates.",
+        "hi": "कवरेज पूरे इतिहास की सेव रिटर्न डेट्स दिखाता है, सिर्फ़ यह बैच नहीं। अपलोड के बाद Uploads पर रेंज में आपकी From/To डेट्स आनी चाहिए।"
+      },
+      "downstream": {
+        "en": {
+          "page": "Return Analysis",
+          "path": "/returns",
+          "trace": "Open the return's Order Item ID — matched returns show their order; RET_… keys have no order row."
+        },
+        "hi": {
+          "page": "Return Analysis",
+          "path": "/returns",
+          "trace": "रिटर्न का Order Item ID खोलें — मैच किए रिटर्न अपना ऑर्डर दिखाते हैं; RET_… key का कोई ऑर्डर नहीं होता।"
+        }
+      }
     },
     {
       "key": "payment",
@@ -828,7 +1373,207 @@ export const FLIPKART_UPLOAD_SOP = {
         "Report Center",
         "नई रिपोर्ट का अनुरोध करें",
         "सेटल्ड ट्रांज़ैक्शंस"
-      ]
+      ],
+      "checklist": {
+        "en": {
+          "report": "Settled Transactions — Payment Reports tab (Request New Reports → Payment Reports → Settled Transactions)",
+          "format": "Seller Hub workbook as-is · sheets Orders, Non_Order_SPF, Storage_Recall, Ads, Google Ads Services · headers on row 2",
+          "dateBasis": "Payment Date — the portal Select Date Range",
+          "access": "Seller Hub sign-in + ReconCentral operator account",
+          "destination": "Uploads → Flipkart → FK Settlement Report, then Payment Check (/payments)"
+        },
+        "hi": {
+          "report": "Settled Transactions — पेमेंट रिपोर्ट्स टैब",
+          "format": "Seller Hub वर्कबुक जैसी है वैसी · शीट्स Orders, Non_Order_SPF, Storage_Recall, Ads, Google Ads Services · हेडर row 2 पर",
+          "dateBasis": "पेमेंट डेट — पोर्टल Select Date Range",
+          "access": "Seller Hub लॉगिन + ReconCentral ऑपरेटर अकाउंट",
+          "destination": "Uploads → Flipkart → FK Settlement Report, फिर Payment Check (/payments)"
+        }
+      },
+      "fileChecks": {
+        "en": [
+          "Only the five named sheets are read; other sheets in the workbook are ignored.",
+          "Headers are on the second row — never delete the first row of the file.",
+          "One malformed row can hold back its whole NEFT batch."
+        ],
+        "hi": [
+          "केवल पाँच नाम वाली शीट्स पढ़ी जाती हैं; बाकी शीट्स छोड़ी जाती हैं।",
+          "हेडर दूसरी row पर है — फ़ाइल की पहली row कभी न हटाएँ।",
+          "एक खराब row पूरे NEFT बैच को रोक सकती है।"
+        ]
+      },
+      "fieldMap": [
+        {
+          "sourceHeader": "Orders: NEFT ID",
+          "targetHeader": "fk_settlement_orders.neft_id",
+          "required": true,
+          "type": "text",
+          "example": "NEFT240401001"
+        },
+        {
+          "sourceHeader": "Orders: Payment Date",
+          "targetHeader": "fk_settlement_orders.payment_date",
+          "required": true,
+          "type": "date",
+          "example": "2026-04-15"
+        },
+        {
+          "sourceHeader": "Orders: Bank Settlement Value (Rs.) \\n= SUM(J:R)",
+          "targetHeader": "fk_settlement_orders.bank_settlement",
+          "required": true,
+          "type": "decimal",
+          "example": "650.00"
+        },
+        {
+          "sourceHeader": "Orders: Order ID",
+          "targetHeader": "fk_settlement_orders.order_id",
+          "required": true,
+          "type": "text",
+          "example": "OD12345678901"
+        },
+        {
+          "sourceHeader": "Orders: Order item ID",
+          "targetHeader": "fk_settlement_orders.order_item_id",
+          "required": true,
+          "type": "text",
+          "example": "123456789012345678"
+        },
+        {
+          "sourceHeader": "Orders: Sale Amount (Rs.)",
+          "targetHeader": "fk_settlement_orders.sale_amount",
+          "required": true,
+          "type": "decimal",
+          "example": "899.00"
+        },
+        {
+          "sourceHeader": "Non_Order_SPF: (prefix neft_id)",
+          "targetHeader": "fk_spf_claims.neft_id",
+          "required": true,
+          "type": "text",
+          "example": "0"
+        },
+        {
+          "sourceHeader": "Non_Order_SPF: (prefix claim_id)",
+          "targetHeader": "fk_spf_claims.claim_id",
+          "required": true,
+          "type": "text",
+          "example": "0"
+        },
+        {
+          "sourceHeader": "Storage_Recall: (prefix neft_id)",
+          "targetHeader": "fk_storage_recall.neft_id",
+          "required": true,
+          "type": "text",
+          "example": "0"
+        },
+        {
+          "sourceHeader": "Ads: (prefix neft_id)",
+          "targetHeader": "fk_ads.neft_id",
+          "required": true,
+          "type": "text",
+          "example": "0"
+        },
+        {
+          "sourceHeader": "Google Ads Services: (prefix neft_id)",
+          "targetHeader": "fk_google_ads.neft_id",
+          "required": true,
+          "type": "text",
+          "example": "0"
+        }
+      ],
+      "fieldMapNote": {
+        "en": "Required Orders-sheet columns shown. The importer also reads the fee columns and the Non_Order_SPF, Storage_Recall, Ads and Google Ads Services sheets — upload the Seller Hub workbook as-is.",
+        "hi": "Orders शीट के ज़रूरी कॉलम दिखाए गए हैं। इंपोर्टर फ़ीस कॉलम और बाकी शीट्स भी पढ़ता है — Seller Hub वर्कबुक जैसी है वैसी अपलोड करें।"
+      },
+      "fixtures": {
+        "ordersRows": [],
+        "returnsRows": [],
+        "paymentSheets": [
+          {
+            "sheet": "Orders",
+            "sheetKey": "orders",
+            "targetTable": "fk_settlement_orders",
+            "replacementKey": "neft_id (delete+insert in one transaction)",
+            "row": {
+              "NEFT ID": "NEFT240401001",
+              "Payment Date": "2026-04-15",
+              "Bank Settlement Value (Rs.)": "650.00",
+              "Order ID": "OD12345678901",
+              "Order item ID": "123456789012345678",
+              "Sale Amount (Rs.)": "899.00",
+              "Commission (Rs.)": "107.88"
+            }
+          },
+          {
+            "sheet": "Non_Order_SPF",
+            "sheetKey": "spf",
+            "targetTable": "fk_spf_claims",
+            "replacementKey": "neft_id; UNIQUE(claim_id, neft_id)",
+            "row": {
+              "NEFT ID": "NEFT240401001",
+              "Claim ID": "SPF-CLAIM-001",
+              "Order Item ID": "123456789012345678",
+              "Settlement Value": "450.00"
+            }
+          },
+          {
+            "sheet": "Storage_Recall",
+            "sheetKey": "storage",
+            "targetTable": "fk_storage_recall",
+            "replacementKey": "neft_id",
+            "row": {
+              "NEFT ID": "NEFT240401001",
+              "Payment Date": "2026-04-15",
+              "Settlement Value": "-120.00",
+              "Service Name": "Storage Fee"
+            }
+          },
+          {
+            "sheet": "Ads",
+            "sheetKey": "ads",
+            "targetTable": "fk_ads",
+            "replacementKey": "neft_id",
+            "row": {
+              "NEFT ID": "NEFT240401001",
+              "Payment Date": "2026-04-15",
+              "Settlement Value": "-200.00",
+              "Type": "Wallet Redeem"
+            }
+          },
+          {
+            "sheet": "Google Ads Services",
+            "sheetKey": "google_ads",
+            "targetTable": "fk_google_ads",
+            "replacementKey": "neft_id",
+            "row": {
+              "NEFT ID": "NEFT240401001",
+              "Payment Date": "2026-04-15",
+              "Settlement Value": "-75.00",
+              "Service Name": "Google Ads"
+            }
+          }
+        ]
+      },
+      "remarksExample": {
+        "en": "Nov 2026 settlement batch — Settled Transactions downloaded 12 Dec 2026, Payment Date 1 Nov 2026 to 30 Nov 2026 (NEFT cycles in file).",
+        "hi": "Nov 2026 सेटलमेंट बैच — Settled Transactions डाउनलोड 12 Dec 2026, Payment Date 1 Nov 2026 से 30 Nov 2026 (NEFT साइकिल फ़ाइल में)।"
+      },
+      "coverageNote": {
+        "en": "Coverage shows the stored Payment Dates across all history, not just this batch. After uploading, the range on Uploads should include your From/To dates.",
+        "hi": "कवरेज पूरे इतिहास की सेव Payment Dates दिखाता है, सिर्फ़ यह बैच नहीं। अपलोड के बाद Uploads पर रेंज में आपकी From/To डेट्स आनी चाहिए।"
+      },
+      "downstream": {
+        "en": {
+          "page": "Payment Check",
+          "path": "/payments",
+          "trace": "Open the order's Order Item ID — settlement rows appear by NEFT cycle with their payment date."
+        },
+        "hi": {
+          "page": "Payment Check",
+          "path": "/payments",
+          "trace": "ऑर्डर का Order Item ID खोलें — सेटलमेंट rows NEFT साइकिल के हिसाब से दिखेंगे।"
+        }
+      }
     }
   ],
   "lastUpdated": "12 Dec 2026"
@@ -851,7 +1596,30 @@ export const SOP_UI_STRINGS = {
     "Search steps…": "Search steps…",
     "No steps match your search": "No steps match your search",
     "Last updated:": "Last updated:",
-    "Print / PDF": "Print / PDF"
+    "Print / PDF": "Print / PDF",
+    "Back": "Back",
+    "Next": "Next",
+    "Step": "Step",
+    "Field map & example file": "Field map & example file",
+    "File checks": "File checks",
+    "Remarks example": "Remarks example",
+    "Where the rows land": "Where the rows land",
+    "Coverage": "Coverage",
+    "Checklist": "Checklist",
+    "Report": "Report",
+    "Format": "Format",
+    "Date basis": "Date basis",
+    "Access": "Access",
+    "Destination": "Destination",
+    "Enlarge screenshot": "Enlarge screenshot",
+    "Close": "Close",
+    "Download from Seller Hub": "Download from Seller Hub",
+    "Upload in ReconCentral": "Upload in ReconCentral",
+    "Required": "Required",
+    "Example value": "Example value",
+    "Portal file header": "Portal file header",
+    "ReconCentral field": "ReconCentral field",
+    "Type": "Type"
   },
   "hi": {
     "Data Upload SOP": "डेटा अपलोड SOP",
@@ -869,6 +1637,29 @@ export const SOP_UI_STRINGS = {
     "Search steps…": "Steps खोजें…",
     "No steps match your search": "आपकी खोज से कोई step match नहीं हुआ — खोज साफ़ करें",
     "Last updated:": "अंतिम update:",
-    "Print / PDF": "Print / PDF"
+    "Print / PDF": "Print / PDF",
+    "Back": "पीछे",
+    "Next": "आगे",
+    "Step": "स्टेप",
+    "Field map & example file": "फ़ील्ड मैप और उदाहरण फ़ाइल",
+    "File checks": "फ़ाइल जांच",
+    "Remarks example": "रिमार्क उदाहरण",
+    "Where the rows land": "डेटा कहाँ जाता है",
+    "Coverage": "कवरेज",
+    "Checklist": "चेकलिस्ट",
+    "Report": "रिपोर्ट",
+    "Format": "फ़ॉर्मैट",
+    "Date basis": "डेट का आधार",
+    "Access": "पहुँच",
+    "Destination": "गंतव्य",
+    "Enlarge screenshot": "स्क्रीनशॉट बड़ा देखें",
+    "Close": "बंद करें",
+    "Download from Seller Hub": "Seller Hub से डाउनलोड",
+    "Upload in ReconCentral": "ReconCentral में अपलोड",
+    "Required": "ज़रूरी",
+    "Example value": "उदाहरण मान",
+    "Portal file header": "पोर्टल फ़ाइल हेडर",
+    "ReconCentral field": "ReconCentral फ़ील्ड",
+    "Type": "प्रकार"
   }
 };
