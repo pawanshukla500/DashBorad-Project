@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Percent, Tag, CreditCard, Package, RotateCcw, Building2, Lightbulb, Pencil, Copy, Search, Zap, ShoppingCart } from 'lucide-react';
+import { Percent, Tag, CreditCard, Package, RotateCcw, Building2, Lightbulb, Pencil, Copy, Search, Zap, ShoppingCart, Sparkles, Save } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { RATE_CARD_MARKETPLACES, rateCardSelectionFromParams, withRateCardSelection } from '../utils/rateCardLinks';
 import { useAuth } from '../context/AuthContext';
@@ -310,7 +310,7 @@ function RateSlabTable({ rows, config, compact = false }) {
       <thead>
         <tr className="border-b border-border">
           {config.tableHeaders.map(h => (
-            <th key={h} className={`text-left text-2xs font-semibold uppercase tracking-wider text-outline pr-6 ${compact ? 'py-1.5' : 'py-2'}`}>{h}</th>
+            <th key={h} className={`text-left text-2xs font-semibold uppercase tracking-wider text-secondary pr-6 ${compact ? 'py-1.5' : 'py-2'}`}>{h}</th>
           ))}
         </tr>
       </thead>
@@ -1597,7 +1597,7 @@ function RatePeriodDrawer({
               className="w-full px-4 py-3 flex items-center justify-between gap-2 hover:bg-purple-50/60 transition-colors text-left"
             >
               <div className="flex items-center gap-2">
-                <span className="text-base">✨</span>
+                <Sparkles className="w-4 h-4 text-purple-600" aria-hidden="true" />
                 <span className="text-sm font-bold text-ink">Auto-fill from Screenshot</span>
                 <span className="text-2xs bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded-full font-bold uppercase">AI · Gemini Vision</span>
                 {aiImage && <span className="text-2xs text-emerald-600 font-semibold">· Image loaded</span>}
@@ -1631,7 +1631,7 @@ function RatePeriodDrawer({
                             disabled={aiParsing}
                             className="flex items-center gap-1.5 px-4 py-2 bg-purple-600 text-white rounded-xl text-xs font-bold hover:bg-purple-700 disabled:opacity-60 shadow-sm transition-colors"
                           >
-                            {aiParsing ? 'Parsing…' : '✨ Extract All Slabs'}
+                            {aiParsing ? 'Parsing…' : <span className="inline-flex items-center gap-1.5"><Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> Extract All Slabs</span>}
                           </button>
                           <button
                             type="button"
@@ -1850,7 +1850,7 @@ function RatePeriodDrawer({
             <button
               onClick={handleSave}
               disabled={saving || !category || !effectiveFrom || slabs.length === 0}
-              className={`flex-[1.4] py-2.5 text-white rounded-xl text-sm font-bold disabled:opacity-50 ${btnColor} hover:opacity-90 shadow-md transition-colors`}
+              className={`flex-[1.4] py-2.5 text-on-primary rounded-xl text-sm font-bold disabled:opacity-50 ${btnColor} hover:opacity-90 shadow-md transition-colors`}
             >
               {saving ? (
                 <span className="flex items-center justify-center gap-2">
@@ -3034,7 +3034,7 @@ function FlipkartAutomationPanel({ onSyncComplete }) {
                     disabled={inspecting}
                     className="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-bold hover:bg-primary/90 shadow-sm active:scale-95 transition-colors"
                   >
-                    💾 Save to Database
+                    <span className="inline-flex items-center gap-1.5"><Save className="w-3.5 h-3.5" aria-hidden="true" /> Save to Database</span>
                   </button>
                 )}
                 <button
@@ -3331,7 +3331,7 @@ export default function RateCardConfigPage() {
             </span>
           )}
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-7 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2.5">
           {MARKETPLACES.map(mp => {
             const isSelected = marketplace === mp.id;
             return (
