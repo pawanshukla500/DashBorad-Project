@@ -1211,6 +1211,9 @@ function RatePeriodDrawer({
   );
   const [endDate, setEndDate]           = useState(initialTo   || '');
   const [autoClose, setAutoClose]       = useState(!isEditPeriod);
+  // Two-step save: first click snapshots the form into a preview; any edit
+  // after that changes the key and drops back to the normal Save button.
+  const [previewKey, setPreviewKey]     = useState(null);
   const [slabs, setSlabs]               = useState(
     currentRows.length > 0
       ? currentRows.map(r => {
@@ -1358,6 +1361,11 @@ function RatePeriodDrawer({
     setSlabChecks(c => c.map((check, j) => (j === i ? null : check)));
   }
 
+  const formKey = JSON.stringify([category, effectiveFrom, endDate, slabs, extraCategories, autoClose]);
+  const confirming = previewKey !== null && previewKey === formKey;
+  const flaggedSlabs = slabChecks.filter(c => c?.errors?.length).length;
+  const expandedRowCount = slabs.reduce((n, s) => n + (Array.isArray(s.brand_name) && s.brand_name.length ? s.brand_name.length : 1), 0);
+
   async function handleSave() {
     setErr(null);
     if (!category.trim())        { setErr('Please select or enter a category'); return; }
@@ -1369,6 +1377,7 @@ function RatePeriodDrawer({
     }
     if (endDate && endDate <= effectiveFrom) { setErr('End Date must be after Effective From date'); return; }
     if (slabs.length === 0)      { setErr('Add at least one slab/row'); return; }
+    if (!confirming) { setPreviewKey(formKey); return; }
     setSaving(true); setSaveProgress('');
     try {
       // Expand multi-brand slabs: each selected brand becomes its own DB row
@@ -1858,10 +1867,35 @@ function RatePeriodDrawer({
               </span>
               <span className="text-outline">{mpMeta.label}</span>
             </div>
+            {confirming && (
+              <div className="mb-3 rounded-xl border-2 border-primary/30 bg-primary-container/25 px-4 py-3 text-sm">
+                <p className="font-bold text-ink mb-1">Preview before saving</p>
+                <p className="text-secondary text-xs leading-relaxed">
+                  {config.title} for <strong className="text-ink">{category.trim()}</strong>
+                  {extraCategories.length > 0 && <> (+{extraCategories.length} more categor{extraCategories.length === 1 ? 'y' : 'ies'})</>}
+                  {' '}· {expandedRowCount} row{expandedRowCount === 1 ? '' : 's'} from {effectiveFrom ? fmtDate(effectiveFrom) : '—'}
+                  {endDate ? <> until {fmtDate(endDate)}</> : ' (open-ended)'}
+                </p>
+                <p className="text-secondary text-xs mt-1">
+                  {isEditPeriod
+                    ? <>Replaces {editPeriodIds.length} existing row{editPeriodIds.length === 1 ? '' : 's'} in this period.</>
+                    : showAutoClose && autoClose
+                      ? <>Auto-close on: the previous open rate ends {effectiveFrom ? fmtDate(dateMinus1(effectiveFrom)) : '—'}.</>
+                      : endDate
+                        ? 'Historical entry — nothing is auto-closed.'
+                        : 'Auto-close off: the previous open rate stays open, so periods may overlap.'}
+                </p>
+                {flaggedSlabs > 0 && (
+                  <p className="text-amber-800 bg-amber-100 border border-amber-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold mt-2">
+                    {flaggedSlabs} slab{flaggedSlabs === 1 ? '' : 's'} ha{flaggedSlabs === 1 ? 's' : 've'} validation errors — review them above before confirming.
+                  </p>
+                )}
+              </div>
+            )}
             <div className="flex gap-3">
-            <button onClick={onClose}
+            <button onClick={confirming ? () => setPreviewKey(null) : onClose}
               className="flex-1 py-2.5 border border-border text-secondary rounded-xl text-sm hover:bg-surface-container-low font-semibold transition-colors">
-              Cancel
+              {confirming ? 'Back to edit' : 'Cancel'}
             </button>
             <button
               onClick={handleSave}
@@ -1875,7 +1909,9 @@ function RatePeriodDrawer({
                   </svg>
                   {saveProgress || 'Saving to PostgreSQL…'}
                 </span>
-              ) : isEditPeriod
+              ) : confirming
+                ? '✓ Confirm save'
+                : isEditPeriod
                 ? '✓ Save Edited Period'
                 : isCopy
                   ? '✓ Save Copied Period'

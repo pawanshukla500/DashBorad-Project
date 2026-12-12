@@ -10,8 +10,13 @@ const COMMISSION_ROW = {
   rate: 0.14, start_date: '2026-01-01', end_date: null,
 };
 
+const hoisted = vi.hoisted(() => ({ savePeriodCalls: 0 }));
+
 vi.mock('../api/client', () => new Proxy({}, {
   get(_target, name) {
+    if (name === 'saveRateCardPeriod') {
+      return () => { hoisted.savePeriodCalls += 1; return Promise.resolve({ success: true }); };
+    }
     if (name === '__esModule') return true;
     if (name === 'then') return undefined;
     if (name === 'fetchMarketplaceAccounts') {
@@ -137,6 +142,18 @@ describe('Rate Card tabs', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Franchise Fee/ }));
     expect(await screen.findByText(/Franchise Fee is optional — add rows only/)).toBeTruthy();
     expect(screen.queryByText(/Missing franchise fee defaults to zero/)).toBeNull();
+  });
+
+  it('previews before saving and only saves on confirm', async () => {
+    hoisted.savePeriodCalls = 0;
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /New Rate Period/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Save Rate Period/ }));
+    expect(await screen.findByText('Preview before saving')).toBeTruthy();
+    expect(screen.getByText(/Auto-close on: the previous open rate ends/)).toBeTruthy();
+    expect(hoisted.savePeriodCalls).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: /Confirm save/ }));
+    await waitFor(() => expect(hoisted.savePeriodCalls).toBe(1));
   });
 
   it('keeps the typed brand visible when the brand field is focused again', async () => {
