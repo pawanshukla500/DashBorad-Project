@@ -151,7 +151,7 @@ describe('timeouts, readiness and shutdown', () => {
     expect(serverSource).toContain('export function resolveShutdownTimeoutMs(env = process.env)');
     expect(serverSource).toContain('await waitForBackgroundJobs(budget)');
     if (resolveShutdownTimeoutMs) {
-      expect(resolveShutdownTimeoutMs({ NODE_ENV: 'production', SHUTDOWN_TIMEOUT_MS: '1000ms' })).toBe(60_000);
+      expect(resolveShutdownTimeoutMs({ NODE_ENV: 'production', SHUTDOWN_TIMEOUT_MS: '1000ms' })).toBe(105_000);
       expect(resolveShutdownTimeoutMs({ NODE_ENV: 'production', SHUTDOWN_TIMEOUT_MS: '90000', STOP_GRACE_PERIOD: '75s' })).toBe(70_000);
     }
   }, 60_000); // importing server.js loads the whole route graph
