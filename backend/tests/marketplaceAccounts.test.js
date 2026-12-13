@@ -105,6 +105,7 @@ describe('Marketplace Credentials Security & AES-256-GCM Crypto', () => {
       delete process.env.ENCRYPTION_KEY;
       delete process.env.JWT_SECRET;
       delete process.env.CREDENTIALS_PREVIOUS_KEYS;
+      delete process.env.PREVIOUS_ENCRYPTION_KEYS;
       process.env.NODE_ENV = 'test';
       const legacyEncrypted = encryptCredential('LegacyPassword987!');
 

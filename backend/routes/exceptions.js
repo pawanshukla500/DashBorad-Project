@@ -102,7 +102,7 @@ router.get('/', async (req, res) => {
         ORDER BY count DESC
       `),
       pool.query(`
-        SELECT o.marketplace, o.seller_account, o.category, COUNT(*) AS count
+        SELECT ${ORDER_RATE_MARKETPLACE_SQL} AS marketplace, o.seller_account, o.category, COUNT(*) AS count
         FROM orders o
         LEFT JOIN rc_commission rc
           ON rc.marketplace = ${ORDER_RATE_MARKETPLACE_SQL}
@@ -113,7 +113,7 @@ router.get('/', async (req, res) => {
         WHERE o.category IS NOT NULL AND o.category <> ''
           AND o.order_date >= CURRENT_DATE - INTERVAL '90 days'
           AND rc.id IS NULL
-        GROUP BY o.marketplace, o.seller_account, o.category
+        GROUP BY ${ORDER_RATE_MARKETPLACE_SQL}, o.seller_account, o.category
         ORDER BY count DESC LIMIT 25
       `),
       pool.query(`SELECT exception_key, status, note, resolved_at FROM exception_resolutions`),
