@@ -1472,7 +1472,7 @@ function RatePeriodDrawer({
                   <p className="text-xs text-secondary mt-0.5">{drawerSubtitle}</p>
                 </div>
               </div>
-              <button onClick={onClose} className="w-8 h-8 rounded-full bg-surface-container hover:bg-surface-container-high flex items-center justify-center text-secondary transition-colors">
+              <button type="button" aria-label="Close" onClick={onClose} className="w-8 h-8 rounded-full bg-surface-container hover:bg-surface-container-high flex items-center justify-center text-secondary transition-colors">
                 <svg aria-hidden="true" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12"/>
                 </svg>

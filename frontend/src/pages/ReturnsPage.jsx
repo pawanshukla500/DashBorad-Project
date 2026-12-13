@@ -520,7 +520,7 @@ function SkuDrawer({ sku, onClose }) {
             <div>
                 <h2 className="text-white font-bold text-base font-mono leading-tight">{sku}</h2>
             </div>
-            <button onClick={onClose} className="text-outline hover:text-white transition-colors p-1 rounded-lg hover:bg-secondary mt-0.5">
+            <button type="button" aria-label="Close" onClick={onClose} className="text-outline hover:text-white transition-colors p-1 rounded-lg hover:bg-secondary mt-0.5">
               <svg aria-hidden="true" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>

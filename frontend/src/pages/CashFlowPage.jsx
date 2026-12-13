@@ -629,7 +629,7 @@ export default function CashFlowPage() {
           color="violet"
           icon={Shield}
         />
-        <KpiCard label="Settlement Cycle"     value={`${MP_CYCLE[mp] ?? 10}d`} sub={`avg for ${mp === 'all' ? 'all platforms' : mp}`} color="indigo" icon={RefreshCw} />
+        <KpiCard label="Settlement Cycle"     value={`${MP_CYCLE[mp] ?? 10}d`} sub={`expected for ${mp === 'all' ? 'all platforms' : mp}`} color="indigo" icon={RefreshCw} />
       </div>
 
       {loading && (

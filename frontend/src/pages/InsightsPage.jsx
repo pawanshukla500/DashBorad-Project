@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
-import { CircleAlert, ClipboardList, LayoutGrid, MapPin, OctagonAlert, TriangleAlert, Undo2 } from 'lucide-react';
+import { CircleAlert, ClipboardList, IndianRupee, LayoutGrid, MapPin, OctagonAlert, Percent, TriangleAlert, Undo2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -195,7 +195,7 @@ function ReturnIntelligence({ mp, filters }) {
       {/* KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard label="Total Returns"     value={fmt(totalReturns)} sub={`of ${fmt(totalOrders)} orders`} color="rose"    icon={Undo2} />
-        <KpiCard label="Avg Return Rate"   value={pct(avgRate)}      sub="across all categories"          color="amber"   icon="%" />
+        <KpiCard label="Avg Return Rate"   value={pct(avgRate)}      sub="across all categories"          color="amber"   icon={Percent} />
         <KpiCard label="Worst Category"    value={worstCat?.category || '—'} sub={worstCat ? `${pct(worstCat.return_rate)} return rate` : '—'} color="orange" icon={TriangleAlert} />
         <KpiCard label="Worst State"       value={worstState?.state || '—'} sub={worstState ? `${pct(worstState.return_rate)} return rate` : '—'} color="violet" icon={MapPin} />
       </div>
@@ -352,7 +352,7 @@ function RtoRisk({ mp, filters }) {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard label="Critical SKUs"   value={fmt(critical)}  sub="≥ 25% return rate"  color="rose"    icon={OctagonAlert} />
         <KpiCard label="High-Risk SKUs"  value={fmt(highRisk)}  sub="≥ 15% return rate"  color="orange"  icon={CircleAlert} />
-        <KpiCard label="Revenue at Risk" value={fmtK(totalLost)} sub="value returned"    color="amber"   icon="₹" />
+        <KpiCard label="Revenue at Risk" value={fmtK(totalLost)} sub="value returned"    color="amber"   icon={IndianRupee} />
         <KpiCard label="SKUs Tracked"    value={fmt(skus.length)} sub="with ≥ 3 orders"  color="slate"   icon={ClipboardList} />
       </div>
 
