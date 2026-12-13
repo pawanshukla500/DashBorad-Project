@@ -22,13 +22,13 @@ export default function AuditLogPage() {
           value={action}
           onChange={event => { setPage(1); setAction(event.target.value); }}
           placeholder="Filter by action"
-          className="rounded-lg border border-border px-3 py-2 text-sm outline-none focus:border-[#902A4A] placeholder-outline-variant"
+          className="rounded-lg border border-border px-3 py-2 text-sm outline-none focus:border-primary placeholder-outline-variant"
         />
         <input
           value={actor}
           onChange={event => { setPage(1); setActor(event.target.value); }}
           placeholder="Filter by user or role"
-          className="rounded-lg border border-border px-3 py-2 text-sm outline-none focus:border-[#902A4A] placeholder-outline-variant"
+          className="rounded-lg border border-border px-3 py-2 text-sm outline-none focus:border-primary placeholder-outline-variant"
         />
         <span className="ml-auto self-center text-xs font-semibold text-outline">{total} events</span>
       </div>

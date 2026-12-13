@@ -132,7 +132,7 @@ export default function ReturnsPage() {
                     onClick={() => setPage(p => p+1)}
                     disabled={!returns || returns.data.length < 50 || returns.total <= page * 50}
                     className="px-3 py-1 text-sm rounded-md font-medium text-secondary disabled:opacity-30 hover:bg-white hover:shadow-sm transition"
-                  >Next →</button>
+                  >Next</button>
                 </div>
               </div>
             </div>
@@ -239,7 +239,7 @@ export default function ReturnsPage() {
                   <button onClick={() => setPage(p=>Math.max(1,p-1))} disabled={page===1} className="px-3 py-1 text-sm rounded border border-border text-secondary disabled:opacity-30 hover:bg-white">Prev</button>
                   <span className="px-3 py-1 text-sm bg-primary text-white rounded font-semibold">{page}</span>
                   <button onClick={() => setPage(p=>p+1)} disabled={returns.data.length<50} className="px-3 py-1 text-sm rounded border border-border text-secondary disabled:opacity-30 hover:bg-white">Next</button>
-                  <button onClick={() => setPage(Math.ceil(returns.total/50))} disabled={returns.data.length<50} className="px-2 py-1 text-sm rounded border border-border text-secondary disabled:opacity-30 hover:bg-white">»</button>
+                  <button onClick={() => setPage(Math.ceil(returns.total/50))} disabled={returns.data.length<50} className="px-2 py-1 text-sm rounded border border-border text-secondary disabled:opacity-30 hover:bg-white">Last</button>
                 </div>
               </div>
             )}
@@ -325,7 +325,7 @@ function SkuSummaryView({ filters, dep }) {
       {/* Controls */}
       <div className="flex items-center gap-3 flex-wrap">
         <div className="relative">
-          <svg className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-outline" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <svg aria-hidden="true" className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-outline" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
           <input
@@ -427,7 +427,7 @@ function SkuSummaryView({ filters, dep }) {
                           {row.sku}
                         </span>
                       </div>
-                      <svg className="w-3 h-3 text-primary/70 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <svg aria-hidden="true" className="w-3 h-3 text-primary/70 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
                       </svg>
                     </button>
@@ -518,11 +518,10 @@ function SkuDrawer({ sku, onClose }) {
         <div className="shrink-0 bg-gradient-to-r from-slate-800 to-slate-700 px-6 py-4">
           <div className="flex items-start justify-between">
             <div>
-            <p className="text-xs text-outline uppercase tracking-widest font-semibold mb-1">SKU Detail</p>
-              <h2 className="text-white font-bold text-base font-mono leading-tight">{sku}</h2>
+                <h2 className="text-white font-bold text-base font-mono leading-tight">{sku}</h2>
             </div>
             <button onClick={onClose} className="text-outline hover:text-white transition-colors p-1 rounded-lg hover:bg-secondary mt-0.5">
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg aria-hidden="true" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>
             </button>
@@ -557,7 +556,7 @@ function SkuDrawer({ sku, onClose }) {
             <button onClick={() => setPage(p=>p-1)} disabled={page===1} className="px-3 py-1 text-sm border border-border rounded disabled:opacity-30 hover:bg-white">Prev</button>
             <span className="px-3 py-1 text-sm bg-primary text-white rounded font-semibold">{page}</span>
             <button onClick={() => setPage(p=>p+1)} disabled={!drawerData || drawerData.data.length < 50 || page >= totalPages} className="px-3 py-1 text-sm border border-border rounded disabled:opacity-30 hover:bg-white">Next</button>
-            <button onClick={() => setPage(totalPages)} disabled={!drawerData || drawerData.data.length < 50 || page >= totalPages} className="px-2 py-1 text-sm border border-border rounded disabled:opacity-30 hover:bg-white">»</button>
+            <button onClick={() => setPage(totalPages)} disabled={!drawerData || drawerData.data.length < 50 || page >= totalPages} className="px-2 py-1 text-sm border border-border rounded disabled:opacity-30 hover:bg-white">Last</button>
           </div>
         </div>
 
@@ -684,13 +683,13 @@ function Skeleton() {
   return <div className="p-6 space-y-3">{Array.from({length:8}).map((_,i) => <div key={i} className="h-8 bg-surface-container rounded animate-pulse" />)}</div>;
 }
 
-function SPFDIcon() { return <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>; }
-function SPFRIcon() { return <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>; }
-function GoodIcon() { return <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7"/></svg>; }
-function BadIcon()  { return <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12"/></svg>; }
+function SPFDIcon() { return <svg aria-hidden="true" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>; }
+function SPFRIcon() { return <svg aria-hidden="true" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>; }
+function GoodIcon() { return <svg aria-hidden="true" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7"/></svg>; }
+function BadIcon()  { return <svg aria-hidden="true" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12"/></svg>; }
 
 // ── Icons ─────────────────────────────────────────────────────────────────────
-function ReturnIcon()   { return <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" /></svg>; }
-function RateIcon()     { return <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>; }
-function CustomerIcon() { return <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>; }
-function CourierIcon()  { return <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>; }
+function ReturnIcon()   { return <svg aria-hidden="true" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" /></svg>; }
+function RateIcon()     { return <svg aria-hidden="true" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>; }
+function CustomerIcon() { return <svg aria-hidden="true" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>; }
+function CourierIcon()  { return <svg aria-hidden="true" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>; }

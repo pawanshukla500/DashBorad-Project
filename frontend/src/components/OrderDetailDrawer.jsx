@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CircleCheck, Info, TriangleAlert } from 'lucide-react';
 import { fetchOrderDetail } from '../api/client';
 import { currencyFull, pct } from '../utils/format';
 
@@ -317,7 +318,7 @@ function RcFeeComparison({ rcFees, settlementRows, order }) {
         if (abs < 0.5) {
           return (
             <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3">
-              <span className="text-lg">✅</span>
+              <CircleCheck className="w-5 h-5 shrink-0 text-emerald-600" aria-hidden="true" />
               <div>
                 <p className="text-emerald-700 font-semibold text-sm">Fees match our Rate Card</p>
                 <p className="text-emerald-600 text-xs">Total variance &lt; ₹0.50 — within acceptable rounding tolerance.</p>
@@ -328,7 +329,7 @@ function RcFeeComparison({ rcFees, settlementRows, order }) {
         if (totalVariance > 0) {
           return (
             <div className="flex items-center gap-2 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3">
-              <span className="text-lg">⚠️</span>
+              <TriangleAlert className="w-5 h-5 shrink-0 text-rose-600" aria-hidden="true" />
               <div>
                 <p className="text-rose-700 font-semibold text-sm">FK overcharged by ₹{abs.toFixed(2)}</p>
                 <p className="text-rose-600 text-xs">FK deducted more than our Rate Card expects. Consider raising a dispute.</p>
@@ -338,7 +339,7 @@ function RcFeeComparison({ rcFees, settlementRows, order }) {
         }
         return (
           <div className="flex items-center gap-2 bg-sky-50 border border-sky-200 rounded-xl px-4 py-3">
-            <span className="text-lg">ℹ️</span>
+            <Info className="w-5 h-5 shrink-0 text-sky-600" aria-hidden="true" />
             <div>
               <p className="text-sky-700 font-semibold text-sm">FK charged ₹{abs.toFixed(2)} less than RC</p>
               <p className="text-sky-600 text-xs">FK deducted less than expected — could be a discount, promo, or rate card mismatch.</p>

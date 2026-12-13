@@ -449,7 +449,7 @@ export default function SopDataUploadPage() {
                   ))}
                 </select>
 
-                <div key={`${flow.key}-${stepIdx}-${lang}`} lang={lang} className="animate-[pageEnter_0.2s_ease-out]">
+                <div key={`${flow.key}-${stepIdx}-${lang}`} lang={lang} className="animate-[pageEnter_0.2s_ease-out] motion-reduce:animate-none">
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="font-display text-headline-md font-semibold text-ink [text-wrap:balance]">
                       <span data-numeric>{stepIdx + 1} / {flow.steps.length}</span> — {stepText(active)}
@@ -494,7 +494,7 @@ export default function SopDataUploadPage() {
                         onClick={() => goTo(flow.key, stepIdx + 1)}
                         className="min-h-10 px-4 py-1.5 bg-primary text-on-primary rounded-lg text-xs font-semibold hover:bg-primary/90 transition-[transform,background-color] duration-150 active:scale-[0.97]"
                       >
-                        {t('Next')} →
+                        {t('Next')}
                       </button>
                     ) : canOpenUploads ? (
                       <Link

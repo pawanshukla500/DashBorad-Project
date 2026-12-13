@@ -27,13 +27,13 @@ export const FLIPKART_UPLOAD_SOP = {
           "step": "Go to Flipkart Seller Hub",
           "tool": "Flipkart Website",
           "note": "Take the amount from the \"Before Discount Amount\" column.",
-          "detail": "Open Flipkart Seller Hub at seller.flipkart.com and sign in. The workbook note on this step says the amount to take from the report is the Before Discount Amount column.",
+          "detail": "Open Flipkart Seller Hub at seller.flipkart.com and sign in. The workbook note on this step says the amount to take from the report is the Before Discount Amount column. The handwritten notes call it Before Discount Price, usually column Q; confirm the live header name in the file and check it on a row where quantity is greater than one before you copy values.",
           "watchOut": "Use the Before Discount Amount column for the amount, not the amount after discount.",
           "hi": {
             "step": "Flipkart Seller Hub पर जाएँ",
             "note": "\"Before Discount Amount\" कॉलम से राशि लें।",
             "extra": "",
-            "detail": "seller.flipkart.com पर Flipkart Seller Hub खोलें और sign in करें। इस step के workbook note में कहा गया है कि report से जो राशि लेनी है, वह Before Discount Amount कॉलम वाली है।",
+            "detail": "seller.flipkart.com पर Flipkart Seller Hub खोलें और sign in करें। इस step के workbook note में कहा गया है कि report से जो राशि लेनी है, वह Before Discount Amount कॉलम वाली है। handwritten notes में इसे Before Discount Price (आमतौर पर कॉलम Q) कहा गया है; file में असली header नाम confirm करें और quantity एक से अधिक वाली row पर जाँच लें।",
             "watchOut": "राशि के लिए Before Discount Amount कॉलम का उपयोग करें, discount के बाद वाली राशि का नहीं।"
           }
         },
@@ -124,14 +124,14 @@ export const FLIPKART_UPLOAD_SOP = {
         {
           "step": "Remove double quotes from SKU and FSN columns",
           "tool": "Excel",
-          "detail": "In Excel, remove the double quote marks from the SKU and FSN columns. After this cleanup the values should be plain SKU and FSN text with no quote characters.",
-          "watchOut": "Leftover quotes stop SKU and FSN values matching the clean values used later.",
+          "detail": "Select only the SKU and FSN cells first, then use Excel Find & Replace inside that selection to remove the double quote marks. After this cleanup the values should be plain SKU and FSN text with no quote characters.",
+          "watchOut": "Run Find & Replace only on the selected SKU/FSN cells, never the whole sheet. Keep meaningful punctuation and leading zeros, and keep identifiers as text so no digits are lost. Leftover quotes stop SKU and FSN values matching the clean values used later.",
           "hi": {
             "step": "SKU और FSN कॉलम से डबल कोट्स हटाएँ",
             "note": "",
             "extra": "",
-            "detail": "Excel में SKU और FSN कॉलम से double quote हटाएँ। इस सफ़ाई के बाद values में केवल साफ़ SKU और FSN text रहना चाहिए, कोई quote वाला अक्षर नहीं।",
-            "watchOut": "बचे हुए quotes के कारण SKU और FSN values बाद में उपयोग होने वाली साफ़ values से match नहीं होंगी।"
+            "detail": "पहले केवल SKU और FSN cells चुनें, फिर उन्हीं cells में Excel Find & Replace से double quote हटाएँ। इस सफ़ाई के बाद values में केवल साफ़ SKU और FSN text रहना चाहिए, कोई quote वाला अक्षर नहीं।",
+            "watchOut": "Find & Replace केवल चुने हुए SKU/FSN cells पर चलाएँ, पूरी sheet पर नहीं। meaningful punctuation और leading zeros बनाए रखें, और identifiers को text रखें ताकि कोई digit न खोए। बचे हुए quotes के कारण SKU और FSN values बाद में उपयोग होने वाली साफ़ values से match नहीं होंगी।"
           }
         },
         {
@@ -163,14 +163,14 @@ export const FLIPKART_UPLOAD_SOP = {
         {
           "step": "Correct the date format of the Order Date column",
           "tool": "Excel",
-          "detail": "Correct the date format of the Order Date column in Excel. Every order date should be in one consistent date format before upload.",
-          "watchOut": "Mixed or text dates can be misread, so check the whole column uses one date format.",
+          "detail": "Format the Order Date column in Excel as YYYY-MM-DD (for example 2026-11-05), then filter the column so only the period you are uploading stays in the file.",
+          "watchOut": "Mixed or text dates can be misread, so check the whole column uses YYYY-MM-DD. Remove rows outside your upload period before saving.",
           "hi": {
             "step": "Order Date कॉलम का दिनांक फ़ॉर्मेट ठीक करें",
             "note": "",
             "extra": "",
-            "detail": "Excel में Order Date कॉलम का date format ठीक करें। upload से पहले हर order date एक ही सही date format में होनी चाहिए।",
-            "watchOut": "मिले-जुले या text वाले dates ग़लत पढ़े जा सकते हैं, इसलिए जाँचें कि पूरा कॉलम एक ही date format में है।"
+            "detail": "Excel में Order Date कॉलम का format YYYY-MM-DD करें (उदाहरण 2026-11-05), फिर कॉलम पर filter लगाकर केवल वही period रखें जो आप upload कर रहे हैं।",
+            "watchOut": "मिले-जुले या text वाले dates ग़लत पढ़े जा सकते हैं, इसलिए जाँचें कि पूरा कॉलम YYYY-MM-DD में है। save करने से पहले upload period से बाहर की rows हटा दें।"
           }
         },
         {

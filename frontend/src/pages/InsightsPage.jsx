@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
+import { CircleAlert, ClipboardList, LayoutGrid, MapPin, OctagonAlert, TriangleAlert, Undo2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -69,11 +70,12 @@ function KpiCard({ label, value, sub, color = 'slate', icon }) {
   };
   const valColor = { slate: 'text-ink', indigo: 'text-primary', rose: 'text-rose-600', amber: 'text-amber-700', emerald: 'text-emerald-700', violet: 'text-violet-700', orange: 'text-orange-700' };
   const animatedValue = useAnimatedDisplayValue(value);
+  const Icon = icon;
   return (
     <div className={`rounded-2xl border px-5 py-4 shadow-sm ${colorMap[color]}`}>
       <div className="flex items-start justify-between mb-1.5">
         <p className="text-2xs font-semibold uppercase tracking-widest text-outline">{label}</p>
-        {icon && <span className="text-lg opacity-50">{icon}</span>}
+        {Icon && <Icon className="w-5 h-5 opacity-50" aria-hidden="true" />}
       </div>
       <p className={`text-2xl font-bold leading-tight tabular-nums ${valColor[color]}`}>{animatedValue}</p>
       {sub && <p className="text-xs text-outline mt-0.5">{sub}</p>}
@@ -192,10 +194,10 @@ function ReturnIntelligence({ mp, filters }) {
     <div className="space-y-5">
       {/* KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiCard label="Total Returns"     value={fmt(totalReturns)} sub={`of ${fmt(totalOrders)} orders`} color="rose"    icon="↩️" />
+        <KpiCard label="Total Returns"     value={fmt(totalReturns)} sub={`of ${fmt(totalOrders)} orders`} color="rose"    icon={Undo2} />
         <KpiCard label="Avg Return Rate"   value={pct(avgRate)}      sub="across all categories"          color="amber"   icon="%" />
-        <KpiCard label="Worst Category"    value={worstCat?.category || '—'} sub={worstCat ? `${pct(worstCat.return_rate)} return rate` : '—'} color="orange" icon="⚠️" />
-        <KpiCard label="Worst State"       value={worstState?.state || '—'} sub={worstState ? `${pct(worstState.return_rate)} return rate` : '—'} color="violet" icon="📍" />
+        <KpiCard label="Worst Category"    value={worstCat?.category || '—'} sub={worstCat ? `${pct(worstCat.return_rate)} return rate` : '—'} color="orange" icon={TriangleAlert} />
+        <KpiCard label="Worst State"       value={worstState?.state || '—'} sub={worstState ? `${pct(worstState.return_rate)} return rate` : '—'} color="violet" icon={MapPin} />
       </div>
 
       {/* India Map + Category chart side by side */}
@@ -262,7 +264,7 @@ function ReturnIntelligence({ mp, filters }) {
                           className="h-full rounded-full"
                           style={{
                             width: `${Math.min(+r.return_rate * 2.5, 100)}%`,
-                            background: +r.return_rate >= 20 ? '#ef4444' : +r.return_rate >= 10 ? '#f97316' : '#22c55e',
+                            background: +r.return_rate >= 20 ? 'var(--risk-high)' : +r.return_rate >= 10 ? 'var(--risk-mid)' : 'var(--risk-low)',
                           }}
                         />
                       </div>
@@ -348,10 +350,10 @@ function RtoRisk({ mp, filters }) {
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiCard label="Critical SKUs"   value={fmt(critical)}  sub="≥ 25% return rate"  color="rose"    icon="🔴" />
-        <KpiCard label="High-Risk SKUs"  value={fmt(highRisk)}  sub="≥ 15% return rate"  color="orange"  icon="🟠" />
+        <KpiCard label="Critical SKUs"   value={fmt(critical)}  sub="≥ 25% return rate"  color="rose"    icon={OctagonAlert} />
+        <KpiCard label="High-Risk SKUs"  value={fmt(highRisk)}  sub="≥ 15% return rate"  color="orange"  icon={CircleAlert} />
         <KpiCard label="Revenue at Risk" value={fmtK(totalLost)} sub="value returned"    color="amber"   icon="₹" />
-        <KpiCard label="SKUs Tracked"    value={fmt(skus.length)} sub="with ≥ 3 orders"  color="slate"   icon="📋" />
+        <KpiCard label="SKUs Tracked"    value={fmt(skus.length)} sub="with ≥ 3 orders"  color="slate"   icon={ClipboardList} />
       </div>
 
       <div className="grid lg:grid-cols-3 gap-5">
@@ -486,7 +488,7 @@ function FulfilmentPL({ mp, filters }) {
         {ftData.slice(0, 4).map(r => (
           <div key={r.ft} className="bg-surface rounded-2xl border border-border shadow-sm p-4">
             <div className="flex items-center gap-2 mb-3">
-              <span className="h-3 w-3 rounded-full shrink-0" style={{ background: FT_COLORS[r.ft] || '#94a3b8' }} />
+              <span className="h-3 w-3 rounded-full shrink-0" style={{ background: FT_COLORS[r.ft] || 'var(--chart-muted)' }} />
               <span className="text-xs font-bold text-ink">{r.ft}</span>
               {mp === 'all' && <span className="ml-auto text-2xs text-outline">{r.marketplace}</span>}
             </div>
@@ -545,7 +547,7 @@ function FulfilmentPL({ mp, filters }) {
                     <td className="py-2 font-medium text-ink">{r.category}</td>
                     <td className="py-2">
                       <span className="inline-flex items-center gap-1.5">
-                        <span className="h-2 w-2 rounded-full shrink-0" style={{ background: FT_COLORS[r.ft] || '#94a3b8' }} />
+                        <span className="h-2 w-2 rounded-full shrink-0" style={{ background: FT_COLORS[r.ft] || 'var(--chart-muted)' }} />
                         <span className="text-secondary">{r.ft}</span>
                       </span>
                     </td>
@@ -603,9 +605,9 @@ function MarketplaceOverview({ filters }) {
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 const TABS = [
-  { id: 'return',     label: 'Return Intelligence', icon: '↩' },
-  { id: 'rto',        label: 'RTO Risk',            icon: '⚠' },
-  { id: 'fulfilment', label: 'Fulfilment P&L',      icon: '◫' },
+  { id: 'return',     label: 'Return Intelligence', icon: <Undo2 className="w-3.5 h-3.5" aria-hidden="true" /> },
+  { id: 'rto',        label: 'RTO Risk',            icon: <TriangleAlert className="w-3.5 h-3.5" aria-hidden="true" /> },
+  { id: 'fulfilment', label: 'Fulfilment P&L',      icon: <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" /> },
 ];
 
 export default function InsightsPage() {
@@ -622,9 +624,9 @@ export default function InsightsPage() {
       >
         <Link
           to="/calculator"
-          className="text-xs font-semibold text-[#902A4A] border border-[#902A4A]/25 px-3 py-1.5 rounded-lg hover:bg-[#902A4A]/[0.06]"
+          className="text-xs font-semibold text-primary border border-primary/25 px-3 py-1.5 rounded-lg hover:bg-primary/5"
         >
-          Fee Calculator →
+          Fee Calculator
         </Link>
       </PageHeader>
 

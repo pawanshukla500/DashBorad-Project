@@ -1,4 +1,5 @@
 import { Fragment, useState, useMemo } from 'react';
+import { TriangleAlert } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
   fetchMonthlyStatement, fetchRecoStatement, fetchSaleStatement,
@@ -70,7 +71,7 @@ export default function StatementPage() {
         <div>
           <h1 className="font-display text-headline-lg font-semibold text-ink">Statement &amp; Reconciliation</h1>
           <p className="text-sm text-outline mt-0.5">
-            Sale-based P&amp;L · Marketplace fee deductions · carry forward of pending orders
+            Sale-based P&amp;L, marketplace fee deductions, carry forward of pending orders
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -93,7 +94,7 @@ export default function StatementPage() {
                 onClick={() => setTab(v)}
                 className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
                   tab === v
-                    ? 'bg-surface text-[#902A4A] shadow-sm ring-1 ring-[#902A4A]/15'
+                    ? 'bg-surface text-primary shadow-sm ring-1 ring-primary/15'
                     : 'text-secondary hover:text-ink'
                 }`}
               >
@@ -110,13 +111,13 @@ export default function StatementPage() {
         <Link to="/profit-analysis" className="rounded-lg border border-border bg-surface-container-low px-2.5 py-1.5 font-semibold text-secondary transition-colors hover:text-primary">
           Profit &amp; Loss
         </Link>
-        <Link to="/rate-audit" className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 font-semibold hover:border-[#902A4A]/30 hover:text-[#902A4A]">
+        <Link to="/rate-audit" className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 font-semibold hover:border-primary/30 hover:text-primary">
           Rate Audit (fee leaks)
         </Link>
-        <Link to="/cash-flow" className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 font-semibold hover:border-[#902A4A]/30 hover:text-[#902A4A]">
+        <Link to="/cash-flow" className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 font-semibold hover:border-primary/30 hover:text-primary">
           Cash Flow &amp; SPF
         </Link>
-        <Link to="/return-tracking" className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 font-semibold hover:border-[#902A4A]/30 hover:text-[#902A4A]">
+        <Link to="/return-tracking" className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 font-semibold hover:border-primary/30 hover:text-primary">
           Return Tracking
         </Link>
       </div>
@@ -187,7 +188,7 @@ function SaleStatementView({ data }) {
 
       {/* Info note */}
       <div className="flex items-start gap-2 bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 text-xs text-blue-800">
-        <svg className="w-4 h-4 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <svg aria-hidden="true" className="w-4 h-4 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
         <span>
@@ -224,7 +225,7 @@ function SaleStatementView({ data }) {
                     >
                       <td className="px-4 py-3 font-semibold text-primary">
                         <span className="flex items-center gap-1.5">
-                          <svg className={`w-3 h-3 text-outline transition-transform ${isOpen?'rotate-90':''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <svg aria-hidden="true" className={`w-3 h-3 text-outline transition-transform ${isOpen?'rotate-90':''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                           </svg>
                           {r.saleMonth}
@@ -287,7 +288,7 @@ function SaleStatementView({ data }) {
             <p className="text-sm font-semibold text-ink text-left">Bank Receipts by Payment Month</p>
             <p className="text-xs text-outline mt-0.5 text-left">Actual cash received from Marketplace — grouped by payment date (not sale date)</p>
           </div>
-          <svg className={`w-4 h-4 text-outline transition-transform ${showCash?'rotate-180':''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <svg aria-hidden="true" className={`w-4 h-4 text-outline transition-transform ${showCash?'rotate-180':''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
           </svg>
         </button>
@@ -361,7 +362,7 @@ function SaleFeeDetail({ row }) {
       <div className="max-w-3xl">
         <p className="text-2xs font-bold text-primary uppercase tracking-widest mb-2">
           Fee Breakdown — {row.saleMonth} &nbsp;·&nbsp;
-          <span className="font-normal text-secondary normal-case">MP Deducted = actual from settlement sheet · RC Calculated = from your Rate Card config</span>
+          <span className="font-normal text-secondary normal-case">MP Deducted = actual from settlement sheet, RC Calculated = from your Rate Card config</span>
         </p>
         <table className="w-full text-xs border border-border rounded-lg overflow-hidden">
           <thead>
@@ -503,7 +504,7 @@ function RecoView({ data }) {
         <div className="px-5 py-4 border-b border-border flex items-start justify-between flex-wrap gap-2">
           <div>
             <h3 className="text-sm font-semibold text-ink">Reconciliation — {selMonth} (by Payment Date)</h3>
-            <p className="text-xs text-outline mt-0.5">MP Deducted = actual from settlement sheet · RC Calculated = from Rate Card config · Variance = MP minus RC</p>
+            <p className="text-xs text-outline mt-0.5">MP Deducted = actual from settlement sheet, RC Calculated = from Rate Card config, Variance = MP minus RC</p>
           </div>
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-3 text-2xs text-secondary">
@@ -535,7 +536,7 @@ function RecoView({ data }) {
               }}
               className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg hover:bg-emerald-100 font-semibold transition-colors"
             >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg aria-hidden="true" className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
               </svg>
               Download CSV
@@ -815,7 +816,7 @@ function SummaryView({ data }) {
                       <tr key={i} className={`hover:bg-surface-container-low/60 ${isHot?(isUp?'bg-emerald-50/50':'bg-rose-50/50'):item.description==='Sale Amount'?'bg-primary-container/30':''}`}>
                         <td className="px-4 py-2.5 font-medium text-ink">{item.description}</td>
                         <td className="px-4 py-2.5">
-                          <span className="px-2 py-0.5 rounded-full text-2xs font-semibold" style={{backgroundColor:(CAT_COLOR[item.category]||'#94a3b8')+'20',color:CAT_COLOR[item.category]||'#94a3b8'}}>
+                          <span className="px-2 py-0.5 rounded-full text-2xs font-semibold" style={{backgroundColor:CAT_COLOR[item.category]?CAT_COLOR[item.category]+'20':'var(--chart-chip-bg)',color:CAT_COLOR[item.category]||'var(--chart-muted)'}}>
                             {item.category}
                           </span>
                         </td>
@@ -874,7 +875,7 @@ function VarPill({ v, invert = true, light = false }) {
   return (
     <span className={`text-2xs font-semibold ${col}`}>
       {sign}₹{abs.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
-      {bad && !light && <span className="ml-0.5 text-2xs">⚠</span>}
+      {bad && !light && <span className="ml-0.5 inline-flex align-middle"><TriangleAlert className="w-3 h-3" aria-hidden="true" /></span>}
     </span>
   );
 }
@@ -898,7 +899,7 @@ function PctBar({ value, net }) {
   return (
     <div className="flex items-center gap-2 min-w-[90px]">
       <div className="flex-1 bg-surface-container rounded-full h-1.5 overflow-hidden">
-        <div className="h-full rounded-full" style={{width:`${Math.max(w,1)}%`,backgroundColor:pos?'#10b981':'#f43f5e'}} />
+        <div className="h-full rounded-full" style={{width:`${Math.max(w,1)}%`,backgroundColor:pos?'var(--positive-soft)':'var(--negative-soft)'}} />
       </div>
       <span className={`text-2xs font-semibold w-10 text-right ${pos?'text-emerald-700':'text-rose-600'}`}>{pos?'+':''}{(value||0).toFixed(1)}%</span>
     </div>

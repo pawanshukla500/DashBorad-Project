@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Check, LoaderCircle, Settings, Siren, TriangleAlert } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/PageHeader';
@@ -155,7 +156,7 @@ function InvoicePaymentPanel({ market }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl font-bold text-lg ${!rateCardStatus ? 'bg-surface-container-highest text-secondary' : rateCardConfigured ? 'bg-primary text-on-primary shadow-sm' : 'bg-amber-500 text-white'}`}>
-            {!rateCardStatus ? '…' : rateCardConfigured ? '✓' : '⚠️'}
+            {!rateCardStatus ? <LoaderCircle className="w-5 h-5 animate-spin" aria-hidden="true" /> : rateCardConfigured ? <Check className="w-5 h-5" aria-hidden="true" /> : <TriangleAlert className="w-5 h-5" aria-hidden="true" />}
           </div>
           <div>
             <div className="flex items-center gap-2">
@@ -177,13 +178,13 @@ function InvoicePaymentPanel({ market }) {
           to={rateCardConfigHref(market.marketplace)}
           className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-primary transition"
         >
-          <span>⚙️</span>
+          <Settings className="w-4 h-4" aria-hidden="true" />
           <span>Configure {market.display_name} Rate Card</span>
         </RateCardLink>
       </div>
       {rateCardConfigured && rateOvercharges.length > 0 && (
         <div className="mt-3 flex items-center gap-2 rounded-lg bg-rose-100/80 px-3 py-2 text-xs font-semibold text-rose-800">
-          <span>🚨</span>
+          <Siren className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span><b>{rateOvercharges.length} invoice{rateOvercharges.length > 1 ? 's have' : ' has'} commission overcharges</b> totaling <b>{money(totalOvercharge)}</b> above contracted rates.</span>
         </div>
       )}
@@ -381,7 +382,7 @@ function SetupPanel({ market }) {
         to={rateCardConfigHref(market.marketplace)}
         className="inline-flex items-center gap-1.5 rounded-lg border border-primary bg-primary-container px-3 py-2 text-xs font-bold text-primary hover:bg-primary-container"
       >
-        <span>⚙️</span>
+        <Settings className="w-4 h-4" aria-hidden="true" />
         <span>Configure Rate Card</span>
       </RateCardLink>
     </div>
@@ -502,7 +503,7 @@ export default function PaymentReconciliationPage() {
         to={rateCardHref}
         className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-bold text-on-primary shadow-sm hover:bg-indigo-dark transition"
       >
-        <span>⚙️</span>
+        <Settings className="w-4 h-4" aria-hidden="true" />
         <span>Configure Rate Cards</span>
       </RateCardLink>
     </div>
