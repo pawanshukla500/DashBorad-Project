@@ -8,6 +8,7 @@ import { ORDER_RATE_CATEGORY_SQL } from '../services/orderRateChannel.js';
 // A new copy of the join that keys on the raw marketplace or category fails here.
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dataRoute = fs.readFileSync(path.join(here, '..', 'routes', 'data.js'), 'utf8');
+const exceptionsRoute = fs.readFileSync(path.join(here, '..', 'routes', 'exceptions.js'), 'utf8');
 
 describe('order-to-rate joins use the shared channel rule', () => {
   it('a Shopsy order names its rate row with the rate-card synonym map (saree is sari)', () => {
@@ -16,9 +17,12 @@ describe('order-to-rate joins use the shared channel rule', () => {
   });
 
   it('no route keys a rate join on the raw marketplace or category', () => {
-    expect(dataRoute).not.toMatch(/rc\.marketplace\s*=\s*COALESCE\(o\.marketplace/);
-    expect(dataRoute).not.toMatch(/LOWER\(rc\.category\)\s*=\s*LOWER\(o\.category\)/);
-    expect(dataRoute).not.toMatch(/REGEXP_REPLACE\(LOWER\(o\.category\),\s*'\^shopsy_'/);
+    for (const route of [dataRoute, exceptionsRoute]) {
+      expect(route).not.toMatch(/rc\.marketplace\s*=\s*COALESCE\(o\.marketplace/);
+      expect(route).not.toMatch(/rc\.marketplace\s*=\s*o\.marketplace\b/);
+      expect(route).not.toMatch(/LOWER\(rc\.category\)\s*=\s*LOWER\(o\.category\)/);
+      expect(route).not.toMatch(/REGEXP_REPLACE\(LOWER\(o\.category\),\s*'\^shopsy_'/);
+    }
   });
 
   it('every rate-table join goes through the helpers', () => {
@@ -29,7 +33,7 @@ describe('order-to-rate joins use the shared channel rule', () => {
   });
 
   it('the orders marketplace filters select the Shopsy channel through the same rule', () => {
-    expect(dataRoute.split('${orderMarketplaceFilterSql(').length - 1).toBe(3);
-    expect(dataRoute).not.toMatch(/AND COALESCE\(o\.marketplace, 'flipkart'\) = \$/);
+    expect(dataRoute.split('${orderMarketplaceFilterSql(').length - 1).toBe(5);
+    expect(dataRoute).not.toMatch(/(WHERE|AND) COALESCE\(o\.marketplace, 'flipkart'\) = \$/);
   });
 });

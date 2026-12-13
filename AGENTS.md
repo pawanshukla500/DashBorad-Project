@@ -287,7 +287,7 @@ SOR-specific invariants:
   (line items) + `sor_upload_log` (audit), migrated by
   `ensureSorSchema()` in `backend/db/initDb.js` (versions
   `2026.10.sor-invoice-2`, `sor-ledger-2`, `sor-fk-dedupe-1`; the AJIO
-  data backfill `sor-ajio-mirror-2` runs after the API is ready). Never
+  data backfill `sor-ajio-mirror-3` runs after the API is ready). Never
   reuse a version name whose contents changed. UNIQUE constraint is
   `(portal, portal_account, invoice_no, invoice_type)` so re-uploads are
   idempotent.
@@ -667,7 +667,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
    - **Release Directory Integrity**: All built installer binaries, portable executables, and Linux installation packages strictly reside in `released/` (`released/ReconCentral-RateCard-Worker-Setup.exe`, `released/ReconCentral-RateCard-Worker-Portable.exe`, `released/linux/install-linux.sh`). The typo directory `relased/` is permanently prohibited.
    - **Database Query & Mutation Extension Engine (`desktop/db.js`)**:
      - Exposes parameterized, SQL-injection-safe data access via `downloadTableDetails` and `uploadTableUpdates`.
-     - Strictly restricted to allowlisted tables: `orders`, `returns`, `settlements`, `rc_commission`, `rc_fixed_fee`, `rc_collection_fee`, `rc_reverse_shipping`, `rate_card_versions`, `sku_master`, `vb_sku_master`.
+     - Strictly restricted to allowlisted tables: `orders`, `returns`, `settlements`, `rc_commission`, `rc_fixed_fee`, `rc_collection_fee`, `rc_reverse_shipping`, `rc_pick_pack`, `rc_franchise_fee`, `rate_card_versions`, `rate_card_extractions`, `sku_master`, `vb_sku_master` (the `rc_*`/`rate_card_*` tables are download-only; `uploadTableUpdates` rejects them).
      - Identifier validation enforces `/^[a-zA-Z_][a-zA-Z0-9_]*$/` for all tables, columns, and sort keys.
      - Role-gated: Read/Query operations require `isAuthorizedDesktopRole` (`admin`, `operator`, `analyst`); mutations require `isAuthorizedMutationRole` (`admin`, `operator`).
      - PostgreSQL parameter limit: All batch upserts are chunked to prevent exceeding the 65,535 parameter limit.

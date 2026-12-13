@@ -3044,7 +3044,7 @@ router.get('/settlement/fee-leaks', async (req, res) => {
         ${RC_PACK}  AS rc_pack
       FROM orders o
       ${joinCond}
-      WHERE COALESCE(o.marketplace, 'flipkart') = $1 ${monthCond}
+      WHERE ${orderMarketplaceFilterSql('$1')} ${monthCond}
     )
     SELECT *
     FROM (
@@ -3072,7 +3072,7 @@ router.get('/settlement/fee-leaks', async (req, res) => {
         ${RC_PACK}  AS rc_pack
       FROM orders o
       ${joinCond}
-      WHERE COALESCE(o.marketplace, 'flipkart') = $1 ${monthCond}
+      WHERE ${orderMarketplaceFilterSql('$1')} ${monthCond}
     )
     SELECT COUNT(*)::int AS total
     FROM base
