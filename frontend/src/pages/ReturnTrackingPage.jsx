@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { Hourglass } from 'lucide-react';
 import {
   fetchReturnsTracker,
   downloadReturnsTemplate,
@@ -225,7 +226,7 @@ export default function ReturnTrackingPage() {
                         ? <span className="text-outline">—</span>
                         : r.is_received
                           ? <span className="text-emerald-600 font-semibold">✓ Yes</span>
-                          : <span className="text-amber-600 font-semibold">⏳ No</span>}
+                          : <span className="inline-flex items-center gap-1 text-amber-600 font-semibold"><Hourglass className="w-3.5 h-3.5" aria-hidden="true" />No</span>}
                     </td>
                     <td className="px-3 py-2 text-right">
                       {r.is_bad_return == null
@@ -261,7 +262,7 @@ export default function ReturnTrackingPage() {
               className="text-xs px-3 py-1.5 border border-border rounded-lg text-secondary hover:bg-surface-container-low disabled:opacity-40">← Prev</button>
             <span className="text-xs text-outline">Page {page} of {totalPages}</span>
             <button onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page >= totalPages}
-              className="text-xs px-3 py-1.5 border border-border rounded-lg text-secondary hover:bg-surface-container-low disabled:opacity-40">Next →</button>
+              className="text-xs px-3 py-1.5 border border-border rounded-lg text-secondary hover:bg-surface-container-low disabled:opacity-40">Next</button>
           </div>
         )}
       </div>

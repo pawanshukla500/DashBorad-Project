@@ -280,7 +280,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-rose-200 bg-rose-50/70 p-4 shadow-xs">
         <div>
           <h2 className="text-base font-bold text-rose-950 flex items-center gap-2">
-            <span className="text-lg">👠</span>
+            
             <span>Myntra Marketplace Settlement &amp; Reconciliation</span>
             <span className="rounded-full bg-rose-200/80 px-2.5 py-0.5 text-xs font-semibold text-rose-900">
               VB &amp; EJ
@@ -327,7 +327,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
             disabled={!monthlyData.length && !items.length}
             className="rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-rose-800 transition disabled:opacity-50"
           >
-            📥 Export Report
+            Export Report
           </button>
         </div>
       </div>
@@ -389,7 +389,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
               : 'text-secondary hover:bg-surface-container-low'
           }`}
         >
-          📅 Month-Wise Settlement Summary ({monthlyData.length})
+          Month-Wise Settlement Summary ({monthlyData.length})
         </button>
         <button
           type="button"
@@ -400,7 +400,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
               : 'text-secondary hover:bg-surface-container-low'
           }`}
         >
-          📦 Reconciled Orders ({total})
+          Reconciled Orders ({total})
         </button>
         <button
           type="button"
@@ -411,7 +411,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
               : 'text-secondary hover:bg-surface-container-low'
           }`}
         >
-          📋 Non-Order Deductions &amp; Credits ({nonOrderData.myntraNod?.length || 0})
+          Non-Order Deductions &amp; Credits ({nonOrderData.myntraNod?.length || 0})
         </button>
       </div>
 
@@ -570,7 +570,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
         <div className="space-y-3">
           <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-3 text-xs text-blue-900 flex items-center justify-between">
             <div>
-              <span className="font-bold">🔗 Order Mapping Linkage:</span> Settlements are strictly mapped via Order Release ID &amp; Order Line ID (<code>orders.order_item_id = mp_invoices.order_line_id</code>).
+              <span className="font-bold">Order Mapping Linkage:</span> Settlements are strictly mapped via Order Release ID &amp; Order Line ID (<code>orders.order_item_id = mp_invoices.order_line_id</code>).
             </div>
             <span className="rounded-full bg-blue-200/80 px-2.5 py-0.5 text-2xs font-bold text-blue-950">
               {total} Total Settlements

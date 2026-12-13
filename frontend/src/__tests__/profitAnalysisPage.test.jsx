@@ -333,7 +333,7 @@ describe('KPI cards', () => {
   it('hides decorative icons from screen readers', async () => {
     renderPage();
     const settlement = await settlementKpis();
-    const icons = settlement.querySelectorAll('span.text-lg');
+    const icons = settlement.querySelectorAll('svg[aria-hidden="true"]');
     expect(icons.length).toBeGreaterThan(0);
     for (const icon of icons) expect(icon.getAttribute('aria-hidden')).toBe('true');
   });

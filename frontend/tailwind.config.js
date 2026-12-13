@@ -4,6 +4,9 @@ export default {
   darkMode: 'class',
   theme: {
     extend: {
+      boxShadow: {
+        card: '0 2px 16px -4px rgba(15, 23, 42, 0.06)',
+      },
       colors: {
         "outline": "#777587",
         "danger": "#E11D48",

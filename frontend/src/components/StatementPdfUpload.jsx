@@ -111,7 +111,7 @@ export default function StatementPdfUpload() {
             className="text-xs text-secondary file:mr-3 file:rounded-lg file:border file:border-stone-200 file:bg-stone-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold"
           />
           <button type="button" onClick={handleRead} disabled={!file || step === 'parsing'}
-            className="rounded-lg bg-[#902A4A] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50">
+            className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50">
             {step === 'parsing' ? 'Reading PDF…' : 'Read statement'}
           </button>
         </div>
@@ -192,7 +192,7 @@ export default function StatementPdfUpload() {
               <span className="text-2xs text-outline">Tick the confirmation{needsReplace && flagged ? 's' : ''} above to save.</span>
             )}
             <button type="button" onClick={handleSave} disabled={!canSave}
-              className="rounded-lg bg-[#902A4A] px-4 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50">
+              className="rounded-lg bg-primary px-4 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50">
               {step === 'saving' ? 'Saving…' : needsReplace ? `Replace ${preview.month}` : `Save ${preview.month}`}
             </button>
           </div>

@@ -80,7 +80,7 @@ export function MeeshoReconciliationPanel({ market, embedded = false }) {
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
         <div>
           <h2 className="text-base font-bold text-emerald-950 flex items-center gap-2">
-            <span>🛍️</span>
+            
             <span>Meesho Payment Reconciliation</span>
             <span className="rounded-full bg-emerald-200/80 px-2.5 py-0.5 text-xs font-semibold text-emerald-900">
               Order Payments
@@ -96,7 +96,7 @@ export function MeeshoReconciliationPanel({ market, embedded = false }) {
             dataset="meesho-settlement"
             className="rounded-lg border border-emerald-400 bg-surface px-3 py-1.5 text-xs font-bold text-emerald-800 shadow-sm hover:bg-emerald-100/50 transition"
           >
-            📤 Upload Payment File
+            Upload Payment File
           </UploadLink>
           <button
             type="button"
@@ -104,7 +104,7 @@ export function MeeshoReconciliationPanel({ market, embedded = false }) {
             disabled={!items.length}
             className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-800 transition disabled:opacity-50"
           >
-            📥 Export Report
+            Export Report
           </button>
         </div>
       </div>
@@ -154,7 +154,7 @@ export function MeeshoReconciliationPanel({ market, embedded = false }) {
               : 'text-secondary hover:bg-surface-container-low'
           }`}
         >
-          📦 Sub-Orders ({total})
+          Sub-Orders ({total})
         </button>
         <button
           type="button"
@@ -165,7 +165,7 @@ export function MeeshoReconciliationPanel({ market, embedded = false }) {
               : 'text-secondary hover:bg-surface-container-low'
           }`}
         >
-          🛡️ Claims & Compensations ({nonOrderData.meeshoClaims?.length || 0})
+          Claims & Compensations ({nonOrderData.meeshoClaims?.length || 0})
         </button>
       </div>
 

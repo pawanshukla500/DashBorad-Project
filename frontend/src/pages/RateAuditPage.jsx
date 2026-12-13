@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ArrowRight, CircleCheck, ClipboardList, Landmark, Lightbulb, Megaphone, Package, Receipt, Search, Shield, Store, Tag, TrendingDown, TrendingUp, Zap } from 'lucide-react';
 import { useFilters } from '../context/FilterContext';
 import useFetch from '../hooks/useFetch';
 import useResettingPage from '../hooks/useResettingPage';
@@ -163,14 +164,14 @@ export function FlipkartFeeAudit({ embedded = false }) {
                   className="px-3 py-1.5 text-xs rounded-lg border border-border text-secondary disabled:opacity-40 hover:bg-surface-container-low">← Prev</button>
                 <span className="text-xs text-secondary">Page {page} / {Math.ceil(filtered.length / PAGE_SIZE) || 1}</span>
                 <button onClick={() => setPage(p => p + 1)} disabled={page * PAGE_SIZE >= filtered.length}
-                  className="px-3 py-1.5 text-xs rounded-lg border border-border text-secondary disabled:opacity-40 hover:bg-surface-container-low">Next →</button>
+                  className="px-3 py-1.5 text-xs rounded-lg border border-border text-secondary disabled:opacity-40 hover:bg-surface-container-low">Next</button>
               </div>
             </div>
             {al && !auditData ? (
               <div className="p-8 text-center text-outline text-sm">Analysing orders against rate card…</div>
             ) : allIssues.length === 0 ? (
               <div className="p-12 text-center">
-                <div className="text-4xl mb-3">✅</div>
+                <CircleCheck className="w-12 h-12 mx-auto text-emerald-500 mb-3" aria-hidden="true" />
                 <p className="text-secondary font-semibold">No discrepancies found</p>
                 <p className="text-outline text-sm mt-1">All settled orders match the rate card within tolerance</p>
               </div>
@@ -328,10 +329,10 @@ function FeeSummaryView({ data }) {
       )}
 
       {/* Marketplace Fees table */}
-      <FeeTable title="Marketplace Fees" icon="🏪" fees={mpFees} totalSales={grossSales} />
+      <FeeTable title="Marketplace Fees" icon={Store} fees={mpFees} totalSales={grossSales} />
 
       {/* Tax / Statutory table */}
-      <FeeTable title="Tax & Statutory Deductions" icon="🏛️" fees={taxFees} totalSales={grossSales} showExpected />
+      <FeeTable title="Tax & Statutory Deductions" icon={Landmark} fees={taxFees} totalSales={grossSales} showExpected />
 
       {/* Non-order deductions */}
       {nonOrderFees && nonOrderFees.length > 0 && (
@@ -354,17 +355,17 @@ function NonOrderFeesTable({ fees, spfFees, spfClaimRows, totalNonOrder, totalSp
   const grandTotal = totalNonOrder + totalSpf;
 
   const NON_ORDER_META = {
-    storage:    { label: 'Storage / Recall',  icon: '📦', color: 'text-ink',  note: 'Monthly storage & recall charges' },
-    ads:        { label: 'FK Ads Spend',       icon: '📢', color: 'text-purple-700', note: 'Flipkart marketplace ad charges' },
-    googleAds:  { label: 'Google Ads Spend',   icon: '🔍', color: 'text-blue-700',   note: 'Google PPC charges via FK' },
-    spf:        { label: 'SPF Claims (orders)',icon: '🛡️', color: 'text-rose-700',   note: 'Per-order protection fund in settlement' },
+    storage:    { label: 'Storage / Recall',  icon: Package, color: 'text-ink',  note: 'Monthly storage & recall charges' },
+    ads:        { label: 'FK Ads Spend',       icon: Megaphone, color: 'text-purple-700', note: 'Flipkart marketplace ad charges' },
+    googleAds:  { label: 'Google Ads Spend',   icon: Search, color: 'text-blue-700',   note: 'Google PPC charges via FK' },
+    spf:        { label: 'SPF Claims (orders)',icon: Shield, color: 'text-rose-700',   note: 'Per-order protection fund in settlement' },
   };
 
   return (
     <div className="bg-surface rounded-xl border border-border overflow-hidden">
       <div className="px-5 py-4 border-b border-border flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-2">
-          <span className="text-base">⚡</span>
+          <Zap className="w-5 h-5 text-amber-600 shrink-0" aria-hidden="true" />
           <div>
             <h3 className="text-sm font-semibold text-ink">Non-Order Deductions</h3>
             <p className="text-xs text-outline">
@@ -399,11 +400,12 @@ function NonOrderFeesTable({ fees, spfFees, spfClaimRows, totalNonOrder, totalSp
           <tbody className="divide-y divide-border">
             {(fees || []).map(f => {
               const meta = NON_ORDER_META[f.key] || {};
+              const MetaIcon = meta.icon;
               const barW = grandTotal > 0 ? (f.amount / grandTotal) * 100 : 0;
               return (
                 <tr key={f.key} className="hover:bg-surface-container-low/50 transition-colors">
                   <td className="px-5 py-3">
-                    <span className="mr-2">{meta.icon || '•'}</span>
+                    {MetaIcon ? <MetaIcon className="mr-2 inline w-4 h-4 align-[-2px]" aria-hidden="true" /> : <span className="mr-2">•</span>}
                     <span className={`font-semibold ${meta.color || 'text-ink'}`}>
                       {meta.label || f.label}
                     </span>
@@ -429,10 +431,11 @@ function NonOrderFeesTable({ fees, spfFees, spfClaimRows, totalNonOrder, totalSp
             {totalSpf > 0 && (() => {
               const barW = grandTotal > 0 ? (totalSpf / grandTotal) * 100 : 0;
               const meta = NON_ORDER_META['spf'];
+              const MetaIcon = meta.icon;
               return (
                 <tr className="hover:bg-surface-container-low/50 bg-rose-50/30 transition-colors">
                   <td className="px-5 py-3">
-                    <span className="mr-2">{meta.icon}</span>
+                    <MetaIcon className="mr-2 inline w-4 h-4 align-[-2px]" aria-hidden="true" />
                     <span className={`font-semibold ${meta.color}`}>{meta.label}</span>
                   </td>
                   <td className="px-4 py-3 text-right font-bold text-rose-700">{currencyFull(totalSpf)}</td>
@@ -468,7 +471,7 @@ function NonOrderFeesTable({ fees, spfFees, spfClaimRows, totalNonOrder, totalSp
       {showSpf && spfClaimRows && spfClaimRows.length > 0 && (
         <div className="border-t border-border px-5 py-4">
           <h4 className="text-xs font-semibold text-secondary mb-3 flex items-center gap-2">
-            <span>🛡️</span> SPF Claim Detail ({spfClaimRows.length} entries shown)
+             SPF Claim Detail ({spfClaimRows.length} entries shown)
           </h4>
           <div className="overflow-x-auto rounded-lg border border-border">
             <table className="w-full text-xs">
@@ -508,13 +511,14 @@ function NonOrderFeesTable({ fees, spfFees, spfClaimRows, totalNonOrder, totalSp
 }
 
 function FeeTable({ title, icon, fees, totalSales, showExpected }) {
+  const Icon = icon;
   if (!fees || fees.length === 0) return null;
   const total = fees.reduce((s, f) => s + f.amount, 0);
 
   return (
     <div className="bg-surface rounded-xl border border-border overflow-hidden">
       <div className="px-5 py-4 border-b border-border flex items-center gap-2">
-        <span className="text-base">{icon}</span>
+        <Icon className="w-5 h-5 text-secondary" aria-hidden="true" />
         <div>
           <h3 className="text-sm font-semibold text-ink">{title}</h3>
           <p className="text-xs text-outline">
@@ -671,7 +675,7 @@ function FeeIntelligenceView({ data }) {
     <div className="space-y-6">
       {/* Period banner */}
       <div className="flex items-center gap-3 bg-surface-container-low border border-border rounded-xl px-5 py-3">
-        <svg className="w-4 h-4 text-secondary shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <svg aria-hidden="true" className="w-4 h-4 text-secondary shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
         </svg>
         <p className="text-sm text-secondary">
@@ -682,7 +686,7 @@ function FeeIntelligenceView({ data }) {
       {/* Alert cards */}
       {alerts.length === 0 ? (
         <div className="flex items-center gap-3 bg-emerald-50 border border-emerald-200 rounded-xl px-5 py-4">
-          <span className="text-2xl">✅</span>
+          <CircleCheck className="w-7 h-7 shrink-0 text-emerald-600" aria-hidden="true" />
           <div>
             <p className="font-semibold text-emerald-800 text-sm">All clear — no unusual fee changes detected</p>
             <p className="text-xs text-emerald-700 mt-0.5">No new fee types appeared and no significant increases vs the previous 30-day period</p>
@@ -691,14 +695,14 @@ function FeeIntelligenceView({ data }) {
       ) : (
         <div className="space-y-3">
           <h3 className="text-sm font-bold text-ink flex items-center gap-2">
-            <span className="text-base">🚨</span>
+            
             {alerts.length} Alert{alerts.length !== 1 ? 's' : ''} Requiring Attention
           </h3>
 
           {/* NEW FEE alerts */}
           {newAlerts.map(a => (
             <div key={a.key} className="bg-rose-50 border border-rose-300 rounded-xl p-4 flex items-start gap-4">
-              <div className="flex-shrink-0 w-9 h-9 rounded-xl bg-rose-500 flex items-center justify-center text-white text-base">⚡</div>
+              <div className="flex-shrink-0 w-9 h-9 rounded-xl bg-rose-500 flex items-center justify-center text-white"><Zap className="w-5 h-5" aria-hidden="true" /></div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-xs px-2 py-0.5 bg-rose-500 text-white rounded-full font-bold">NEW FEE DETECTED</span>
@@ -713,7 +717,7 @@ function FeeIntelligenceView({ data }) {
                   {a.nCurr > 0 && ` across ${a.nCurr} order${a.nCurr !== 1 ? 's' : ''}`}
                 </p>
                 <p className="text-xs text-rose-700 mt-1 bg-rose-100 rounded px-2 py-1 inline-block">
-                  💡 Action: Check Flipkart's latest rate card announcement. If this is a new fee type, add it to Rate Card Config.
+                  Action: Check Flipkart's latest rate card announcement. If this is a new fee type, add it to Rate Card Config.
                 </p>
               </div>
             </div>
@@ -722,7 +726,7 @@ function FeeIntelligenceView({ data }) {
           {/* SIGNIFICANT INCREASE alerts */}
           {upAlerts.map(a => (
             <div key={a.key} className="bg-amber-50 border border-amber-300 rounded-xl p-4 flex items-start gap-4">
-              <div className="flex-shrink-0 w-9 h-9 rounded-xl bg-amber-500 flex items-center justify-center text-white text-base">📈</div>
+              <div className="flex-shrink-0 w-9 h-9 rounded-xl bg-amber-500 flex items-center justify-center text-white"><TrendingUp className="w-5 h-5" aria-hidden="true" /></div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-xs px-2 py-0.5 bg-amber-500 text-white rounded-full font-bold">SIGNIFICANT INCREASE</span>
@@ -735,7 +739,7 @@ function FeeIntelligenceView({ data }) {
                   <span className="font-bold text-amber-700 bg-amber-200 px-2 py-0.5 rounded">+{a.changePct}%</span>
                 </div>
                 <p className="text-xs text-amber-700 mt-1 bg-amber-100 rounded px-2 py-1 inline-block">
-                  💡 Action: Check if FK announced a rate change. Verify your rate card config matches the latest FK rate card.
+                  Action: Check if FK announced a rate change. Verify your rate card config matches the latest FK rate card.
                 </p>
               </div>
             </div>
@@ -744,7 +748,7 @@ function FeeIntelligenceView({ data }) {
           {/* Significant DECREASE alerts */}
           {downAlerts.map(a => (
             <div key={a.key} className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex items-start gap-4">
-              <div className="flex-shrink-0 w-9 h-9 rounded-xl bg-blue-500 flex items-center justify-center text-white text-base">📉</div>
+              <div className="flex-shrink-0 w-9 h-9 rounded-xl bg-blue-500 flex items-center justify-center text-white"><TrendingDown className="w-5 h-5" aria-hidden="true" /></div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-xs px-2 py-0.5 bg-blue-500 text-white rounded-full font-bold">SIGNIFICANT DECREASE</span>
@@ -765,7 +769,7 @@ function FeeIntelligenceView({ data }) {
       {/* Order-level fee tracker */}
       <div className="bg-surface rounded-xl border border-border overflow-hidden">
         <div className="px-5 py-4 border-b border-border">
-          <h3 className="text-sm font-bold text-ink">📋 Order-Level Fee Tracker</h3>
+          <h3 className="text-sm font-bold text-ink">Order-Level Fee Tracker</h3>
           <p className="text-xs text-outline mt-0.5">Per-order deductions from FK settlement · fees with zero in both periods are hidden</p>
         </div>
         <div className="overflow-x-auto">
@@ -796,7 +800,7 @@ function FeeIntelligenceView({ data }) {
       {/* Non-order deductions tracker */}
       <div className="bg-surface rounded-xl border border-border overflow-hidden">
         <div className="px-5 py-4 border-b border-border">
-          <h3 className="text-sm font-bold text-ink">⚡ Non-Order Deduction Tracker</h3>
+          <h3 className="text-sm font-bold text-ink">Non-Order Deduction Tracker</h3>
           <p className="text-xs text-outline mt-0.5">NEFT-level charges not linked to individual orders</p>
         </div>
         <div className="overflow-x-auto">
@@ -821,9 +825,9 @@ function FeeIntelligenceView({ data }) {
 
       {/* Legend */}
       <div className="flex flex-wrap gap-4 text-2xs text-secondary">
-        <span className="flex items-center gap-1.5"><span className="font-bold text-rose-600">⚡ NEW</span> — first time this fee appeared</span>
-        <span className="flex items-center gap-1.5"><span className="font-bold text-amber-600">📈 UP</span> — increased ≥25% and ≥₹100 vs previous period</span>
-        <span className="flex items-center gap-1.5"><span className="font-bold text-emerald-600">📉 DOWN</span> — decreased ≥25% and ≥₹100 vs previous period</span>
+        <span className="flex items-center gap-1.5"><span className="font-bold text-rose-600">NEW</span> — first time this fee appeared</span>
+        <span className="flex items-center gap-1.5"><span className="font-bold text-amber-600">UP</span> — increased ≥25% and ≥₹100 vs previous period</span>
+        <span className="flex items-center gap-1.5"><span className="font-bold text-emerald-600 inline-flex items-center gap-1"><TrendingDown className="w-3.5 h-3.5" aria-hidden="true" />DOWN</span> — decreased ≥25% and ≥₹100 vs previous period</span>
         <span className="flex items-center gap-1.5"><span className="text-outline">→</span> — stable (within 25%)</span>
       </div>
     </div>
@@ -835,7 +839,7 @@ function IntelRow({ row, nonOrder }) {
   const isUp   = row.isUp;
   const isDown = row.isDown;
 
-  const trendIcon = isNew ? '⚡' : isUp ? '📈' : isDown ? '📉' : '→';
+  const TrendIcon = isNew ? Zap : isUp ? TrendingUp : isDown ? TrendingDown : ArrowRight;
   const rowBg = isNew ? 'bg-rose-50/40' : isUp ? 'bg-amber-50/30' : '';
 
   const changeCls = isNew
@@ -845,7 +849,7 @@ function IntelRow({ row, nonOrder }) {
     : 'text-outline';
 
   const changeLabel = isNew
-    ? <span className="text-rose-600 font-bold flex items-center gap-1">⚡ NEW</span>
+    ? <span className="text-rose-600 font-bold flex items-center gap-1"><Zap className="w-3.5 h-3.5" aria-hidden="true" />NEW</span>
     : row.change === 0
     ? <span className="text-outline">No change</span>
     : <span className={changeCls}>
@@ -858,8 +862,6 @@ function IntelRow({ row, nonOrder }) {
     <tr className={`hover:bg-surface-container-low/60 transition-colors ${rowBg}`}>
       <td className="px-5 py-2.5">
         <div className="flex items-center gap-2">
-          {!nonOrder && row.icon && <span>{row.icon}</span>}
-          {nonOrder && row.icon && <span>{row.icon}</span>}
           <span className="font-medium text-ink">{row.label}</span>
           {isNew && <span className="text-2xs bg-rose-500 text-white px-1.5 py-0.5 rounded-full font-bold">NEW</span>}
         </div>
@@ -877,17 +879,17 @@ function IntelRow({ row, nonOrder }) {
       {!nonOrder && (
         <td className="px-4 py-2.5 text-center text-secondary">{row.nCurr > 0 ? row.nCurr : <span className="text-outline">—</span>}</td>
       )}
-      <td className="px-4 py-2.5 text-center text-base">{trendIcon}</td>
+      <td className="px-4 py-2.5 text-center"><TrendIcon className="inline w-4 h-4 text-secondary" aria-hidden="true" /></td>
     </tr>
   );
 }
 
 // ─── RC Entry Reconciliation View (Tab 4 — summary) ──────────────────────────
 const FEE_TYPE_META = {
-  commission:    { label: 'Commission',    icon: '💸', color: 'indigo',  desc: '% of invoice amount' },
-  fixed_fee:     { label: 'Fixed Fee',     icon: '📦', color: 'violet',  desc: '₹ flat per order' },
-  pick_pack:     { label: 'Pick & Pack',   icon: '📋', color: 'sky',     desc: '₹ flat per order' },
-  franchise_fee: { label: 'Franchise Fee', icon: '🏷️', color: 'amber',   desc: '₹ flat per order' },
+  commission:    { label: 'Commission',    icon: Receipt, color: 'indigo',  desc: '% of invoice amount' },
+  fixed_fee:     { label: 'Fixed Fee',     icon: Package, color: 'violet',  desc: '₹ flat per order' },
+  pick_pack:     { label: 'Pick & Pack',   icon: ClipboardList, color: 'sky',     desc: '₹ flat per order' },
+  franchise_fee: { label: 'Franchise Fee', icon: Tag, color: 'amber',   desc: '₹ flat per order' },
 };
 
 const MP_OPTIONS = [
@@ -951,6 +953,7 @@ function RcEntryRecoView({ data, loading, error, marketplace, sellerAccount, onM
       {feeTypes.map(ft => {
         const rows = data[ft] || [];
         const meta = FEE_TYPE_META[ft];
+        const MetaIcon = meta.icon;
         if (!rows.length) return null;
         const isOpen = expandedType === ft;
         const typeExpected = rows.reduce((s,r) => s + (+r.expected_fee||0), 0);
@@ -964,7 +967,7 @@ function RcEntryRecoView({ data, loading, error, marketplace, sellerAccount, onM
               className="w-full px-5 py-4 flex items-center gap-3 hover:bg-surface-container-low/60 transition-colors"
               onClick={() => setExpandedType(isOpen ? null : ft)}
             >
-              <span className="text-lg">{meta.icon}</span>
+              <MetaIcon className="w-5 h-5 shrink-0 text-secondary" aria-hidden="true" />
               <div className="flex-1 text-left">
                 <h3 className="text-sm font-bold text-ink">{meta.label}</h3>
                 <p className="text-xs text-outline mt-0.5">{meta.desc} · {rows.length} entries</p>
@@ -1058,7 +1061,7 @@ function RcEntryRecoView({ data, loading, error, marketplace, sellerAccount, onM
       })}
 
       <p className="text-xs text-outline text-center">
-        💡 Click any row to drill down · variance = actual FK deduction − expected from rate card
+        <Lightbulb className="inline w-3.5 h-3.5 -mt-0.5" aria-hidden="true" /> Click any row to drill down · variance = actual FK deduction − expected from rate card
       </p>
     </div>
   );
@@ -1116,6 +1119,7 @@ function RcEntryOrdersView({ feeType, rcId, marketplace, sellerAccount, onBack }
   };
 
   const meta = FEE_TYPE_META[feeType] || {};
+  const MetaIcon = meta.icon;
 
   return (
     <>
@@ -1128,7 +1132,7 @@ function RcEntryOrdersView({ feeType, rcId, marketplace, sellerAccount, onBack }
         </button>
         {rc && (
           <div className="flex items-center gap-2 ml-1 flex-wrap">
-            <span className="text-base">{meta.icon}</span>
+            {MetaIcon && <MetaIcon className="w-5 h-5 text-secondary" aria-hidden="true" />}
             <span className="text-sm font-bold text-ink">{meta.label}</span>
             <span className="text-xs text-secondary">
               {rc.category || 'All categories'}
@@ -1187,7 +1191,7 @@ function RcEntryOrdersView({ feeType, rcId, marketplace, sellerAccount, onBack }
                   className="px-3 py-1 text-xs rounded-lg border border-border disabled:opacity-40 hover:bg-surface-container-low">← Prev</button>
                 <span className="text-xs text-outline">Page {page}/{Math.ceil(filtered.length/PAGE_SIZE)||1}</span>
                 <button onClick={() => setPage(p => p+1)} disabled={page*PAGE_SIZE >= filtered.length}
-                  className="px-3 py-1 text-xs rounded-lg border border-border disabled:opacity-40 hover:bg-surface-container-low">Next →</button>
+                  className="px-3 py-1 text-xs rounded-lg border border-border disabled:opacity-40 hover:bg-surface-container-low">Next</button>
               </div>
             </div>
             <div className="overflow-x-auto">

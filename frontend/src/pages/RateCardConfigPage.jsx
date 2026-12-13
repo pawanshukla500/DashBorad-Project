@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Percent, Tag, CreditCard, Package, RotateCcw, Building2, Lightbulb, Pencil, Copy, Search, Zap, ShoppingCart, Sparkles, Save, Truck, X, Download } from 'lucide-react';
+import { Percent, Tag, CreditCard, Package, RotateCcw, Building2, Lightbulb, Pencil, Copy, Search, Zap, ShoppingCart, Sparkles, Save, Truck, X, Download, TriangleAlert } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { RATE_CARD_MARKETPLACES, rateCardSelectionFromParams, withRateCardSelection } from '../utils/rateCardLinks';
 import { useAuth } from '../context/AuthContext';
@@ -400,7 +400,7 @@ function CategoryCard({ category, allRows, config, onEdit, onEditPeriod, onCopyP
   const closeEarlierOn = activePeriodStart ? dateMinus1(activePeriodStart) : null;
 
   return (
-    <div className="bg-surface rounded-xl border border-border/80 shadow-[0_2px_16px_-4px_rgba(15,23,42,0.06)] overflow-hidden hover:shadow-md transition-shadow">
+    <div className="bg-surface rounded-xl border border-border/80 shadow-card overflow-hidden hover:shadow-md transition-shadow">
       {/* Card header — clean white surface with a thin burgundy accent bar
           on the left so the category name reads as a strong, dark heading
           instead of being washed out against a pastel gradient. */}
@@ -434,7 +434,7 @@ function CategoryCard({ category, allRows, config, onEdit, onEditPeriod, onCopyP
               onClick={() => setShowHistory(v => !v)}
               className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 border border-border text-secondary rounded-lg hover:bg-surface-container focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 transition-colors whitespace-nowrap shrink-0"
             >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg aria-hidden="true" className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
               {showHistory ? 'Hide' : 'History'} ({sortedPeriods.length})
@@ -444,7 +444,7 @@ function CategoryCard({ category, allRows, config, onEdit, onEditPeriod, onCopyP
             onClick={() => onEdit(category, activeRows)}
             className="text-xs px-4 py-1.5 bg-primary text-on-primary rounded-lg hover:bg-primary/90 active:bg-primary focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 flex items-center gap-1.5 font-semibold shadow-sm transition-colors"
           >
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg aria-hidden="true" className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
             </svg>
             New Rate Period
@@ -526,7 +526,7 @@ function CategoryCard({ category, allRows, config, onEdit, onEditPeriod, onCopyP
                       className="flex items-center gap-1 text-2xs text-outline hover:text-ink font-semibold transition-colors"
                       title="Copy these slabs to a new period or different category"
                     >
-                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <svg aria-hidden="true" className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
                       </svg>
                       Copy
@@ -538,7 +538,7 @@ function CategoryCard({ category, allRows, config, onEdit, onEditPeriod, onCopyP
                       className="flex items-center gap-1 text-2xs text-primary hover:text-primary font-semibold transition-colors"
                       title="Edit this period's dates and rates"
                     >
-                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <svg aria-hidden="true" className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
                       </svg>
                       Edit
@@ -585,7 +585,7 @@ function CategorySelector({ marketplace, sellerAccount = 'default', value, onCha
   if (disabled) {
     return (
       <div className="bg-surface-container-low border border-border rounded-xl px-4 py-3 text-sm text-ink font-semibold flex items-center gap-2">
-        <svg className="w-4 h-4 text-outline" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <svg aria-hidden="true" className="w-4 h-4 text-outline" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
         </svg>
         {value}
@@ -611,7 +611,7 @@ function CategorySelector({ marketplace, sellerAccount = 'default', value, onCha
           </button>
         </div>
         <p className="text-2xs text-primary flex items-center gap-1.5">
-          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <svg aria-hidden="true" className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
           </svg>
           New category will be created for {MARKETPLACES.find(m => m.id === marketplace)?.label || marketplace}
@@ -636,7 +636,7 @@ function CategorySelector({ marketplace, sellerAccount = 'default', value, onCha
         <option disabled>──────────────</option>
         <option value="__new__">✚ Add new category…</option>
       </select>
-      <svg className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-outline pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <svg aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-outline pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
       </svg>
     </div>
@@ -672,7 +672,7 @@ function AdditionalCategoriesSelector({ marketplace, sellerAccount = 'default', 
         onClick={() => setOpen(true)}
         className="w-full text-left text-xs px-4 py-2.5 border-2 border-dashed border-border rounded-xl text-outline hover:border-primary hover:text-primary flex items-center gap-2 transition-colors group mt-2"
       >
-        <svg className="w-4 h-4 group-hover:scale-110 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <svg aria-hidden="true" className="w-4 h-4 group-hover:scale-110 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
         </svg>
         Apply same slabs to multiple categories at once — click to select
@@ -684,7 +684,7 @@ function AdditionalCategoriesSelector({ marketplace, sellerAccount = 'default', 
     <div className="mt-2 rounded-xl border-2 border-primary bg-primary-container/40 p-3">
       <div className="flex items-center justify-between mb-2.5">
         <span className="text-xs font-bold text-primary flex items-center gap-1.5">
-          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <svg aria-hidden="true" className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
           </svg>
           Also apply to {value.length > 0 ? <span className="bg-primary text-on-primary px-1.5 py-0.5 rounded-full text-2xs ml-1">{value.length} selected</span> : 'other categories'}
@@ -758,7 +758,7 @@ function FormHintTip({ hint }) {
           onBlur={() => setShow(false)}
           className="flex items-center gap-1 text-2xs text-outline hover:text-primary transition-colors"
         >
-          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <svg aria-hidden="true" className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
           </svg>
           <span>Tip</span>
@@ -824,7 +824,7 @@ function BrandCombobox({ value, onChange, brandList, onRefreshBrands, placeholde
       setSyncMsg(`✓ ${r.ordersUpdated} updated · ${r.brandCount} brands`);
       if (onRefreshBrands) onRefreshBrands();
     } catch (err) {
-      setSyncMsg('⚠ ' + (err?.response?.data?.error || err.message));
+      setSyncMsg('Warning: ' + (err?.response?.data?.error || err.message));
     }
     setSyncing(false);
   }
@@ -870,7 +870,7 @@ function BrandCombobox({ value, onChange, brandList, onRefreshBrands, placeholde
           onClick={() => { setOpen(o => !o); setTimeout(() => inputRef.current?.focus(), 0); }}
           className="px-2 py-2 border-l border-primary text-primary/40 hover:text-primary transition-colors shrink-0"
         >
-          <svg className={`w-3 h-3 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
+          <svg aria-hidden="true" className={`w-3 h-3 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
             fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7"/>
           </svg>
@@ -893,7 +893,7 @@ function BrandCombobox({ value, onChange, brandList, onRefreshBrands, placeholde
           >
             <span className="w-5 h-5 rounded-full bg-surface-container-high flex items-center justify-center text-2xs shrink-0 font-bold text-secondary">∀</span>
             <span>All brands (generic rate)</span>
-            {!value && <svg className="w-3.5 h-3.5 text-primary ml-auto shrink-0" fill="currentColor" viewBox="0 0 20 20">
+            {!value && <svg aria-hidden="true" className="w-3.5 h-3.5 text-primary ml-auto shrink-0" fill="currentColor" viewBox="0 0 20 20">
               <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd"/>
             </svg>}
           </button>
@@ -922,7 +922,7 @@ function BrandCombobox({ value, onChange, brandList, onRefreshBrands, placeholde
                 }`}>{b[0]?.toUpperCase()}</span>
                 <span className="flex-1 truncate">{b}</span>
                 {value === b && (
-                  <svg className="w-3.5 h-3.5 text-primary shrink-0" fill="currentColor" viewBox="0 0 20 20">
+                  <svg aria-hidden="true" className="w-3.5 h-3.5 text-primary shrink-0" fill="currentColor" viewBox="0 0 20 20">
                     <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd"/>
                   </svg>
                 )}
@@ -944,7 +944,7 @@ function BrandCombobox({ value, onChange, brandList, onRefreshBrands, placeholde
               className="shrink-0 text-2xs px-2.5 py-1 rounded-lg bg-primary text-on-primary hover:bg-primary disabled:opacity-60 transition-colors font-semibold flex items-center gap-1 whitespace-nowrap"
               title="Sync brand names from SKU Master → orders table"
             >
-              <svg className={`w-2.5 h-2.5 ${syncing ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg aria-hidden="true" className={`w-2.5 h-2.5 ${syncing ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
               </svg>
               {syncing ? 'Syncing…' : 'Sync'}
@@ -1010,7 +1010,7 @@ function MultiBrandSelect({ value = [], onChange, brandList, onRefreshBrands, pl
       setSyncMsg(`✓ ${r.ordersUpdated} updated · ${r.brandCount} brands`);
       if (onRefreshBrands) onRefreshBrands();
     } catch (err) {
-      setSyncMsg('⚠ ' + (err?.response?.data?.error || err.message));
+      setSyncMsg('Warning: ' + (err?.response?.data?.error || err.message));
     }
     setSyncing(false);
   }
@@ -1084,7 +1084,7 @@ function MultiBrandSelect({ value = [], onChange, brandList, onRefreshBrands, pl
           onClick={e => { e.stopPropagation(); setOpen(o => !o); setTimeout(() => inputRef.current?.focus(), 0); }}
           className="text-primary/40 hover:text-primary transition-colors shrink-0 pl-1"
         >
-          <svg className={`w-3 h-3 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
+          <svg aria-hidden="true" className={`w-3 h-3 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
             fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7"/>
           </svg>
@@ -1107,7 +1107,7 @@ function MultiBrandSelect({ value = [], onChange, brandList, onRefreshBrands, pl
           >
             <span className="w-5 h-5 rounded-full bg-surface-container-high flex items-center justify-center text-2xs shrink-0 font-bold text-secondary">∀</span>
             <span className="flex-1">All brands (generic rate)</span>
-            {value.length === 0 && <svg className="w-3.5 h-3.5 text-primary ml-auto shrink-0" fill="currentColor" viewBox="0 0 20 20">
+            {value.length === 0 && <svg aria-hidden="true" className="w-3.5 h-3.5 text-primary ml-auto shrink-0" fill="currentColor" viewBox="0 0 20 20">
               <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd"/>
             </svg>}
           </button>
@@ -1139,7 +1139,7 @@ function MultiBrandSelect({ value = [], onChange, brandList, onRefreshBrands, pl
                   <span className={`w-4 h-4 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${
                     sel ? 'bg-primary border-primary' : 'border-border'
                   }`}>
-                    {sel && <svg className="w-2.5 h-2.5 text-white" fill="currentColor" viewBox="0 0 20 20">
+                    {sel && <svg aria-hidden="true" className="w-2.5 h-2.5 text-white" fill="currentColor" viewBox="0 0 20 20">
                       <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd"/>
                     </svg>}
                   </span>
@@ -1164,7 +1164,7 @@ function MultiBrandSelect({ value = [], onChange, brandList, onRefreshBrands, pl
               className="shrink-0 text-2xs px-2.5 py-1 rounded-lg bg-primary text-on-primary hover:bg-primary disabled:opacity-60 transition-colors font-semibold flex items-center gap-1 whitespace-nowrap"
               title="Sync brand names from SKU Master → orders table"
             >
-              <svg className={`w-2.5 h-2.5 ${syncing ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg aria-hidden="true" className={`w-2.5 h-2.5 ${syncing ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
               </svg>
               {syncing ? 'Syncing…' : 'Sync'}
@@ -1472,15 +1472,15 @@ function RatePeriodDrawer({
                   <p className="text-xs text-secondary mt-0.5">{drawerSubtitle}</p>
                 </div>
               </div>
-              <button onClick={onClose} className="w-8 h-8 rounded-full bg-surface-container hover:bg-surface-container-high flex items-center justify-center text-secondary transition-colors">
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <button type="button" aria-label="Close" onClick={onClose} className="w-8 h-8 rounded-full bg-surface-container hover:bg-surface-container-high flex items-center justify-center text-secondary transition-colors">
+                <svg aria-hidden="true" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12"/>
                 </svg>
               </button>
             </div>
             {isEditPeriod && (
               <div className="mt-3 inline-flex items-center gap-1.5 text-2xs bg-amber-100 text-amber-800 px-2.5 py-1 rounded-lg font-semibold border border-amber-200">
-                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg aria-hidden="true" className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.07 16.5c-.77.833.192 2.5 1.732 2.5z" />
                 </svg>
                 Edit mode — old period will be deleted and replaced in DB
@@ -1488,7 +1488,7 @@ function RatePeriodDrawer({
             )}
             {isCopy && (
               <div className="mt-2 inline-flex items-center gap-1.5 text-2xs bg-teal-100 text-teal-800 px-2.5 py-1 rounded-full font-semibold">
-                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg aria-hidden="true" className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
                 </svg>
                 Copy mode — slabs pre-filled, pick new category &amp; dates
@@ -1580,7 +1580,7 @@ function RatePeriodDrawer({
 
             {isEditPeriod ? (
               <div className="mt-3 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-xs text-amber-800 flex items-start gap-2">
-                <svg className="w-4 h-4 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg aria-hidden="true" className="w-4 h-4 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
                 </svg>
                 <span>
@@ -1597,7 +1597,7 @@ function RatePeriodDrawer({
                   type="checkbox"
                   checked={autoClose}
                   onChange={e => setAutoClose(e.target.checked)}
-                  className="mt-1 w-4 h-4 text-primary rounded border-border focus:ring-primary accent-[#902A4A]"
+                  className="mt-1 w-4 h-4 text-primary rounded border-border focus:ring-primary accent-primary"
                 />
                 <span className="flex-1">
                   <span className="text-sm font-bold text-ink flex items-center gap-2">
@@ -1624,10 +1624,10 @@ function RatePeriodDrawer({
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-purple-600" aria-hidden="true" />
                 <span className="text-sm font-bold text-ink">Auto-fill from Screenshot</span>
-                <span className="text-2xs bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded-full font-bold uppercase">AI · Gemini Vision</span>
-                {aiImage && <span className="text-2xs text-emerald-600 font-semibold">· Image loaded</span>}
+                <span className="text-2xs bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded-full font-bold uppercase">AI, Gemini Vision</span>
+                {aiImage && <span className="text-2xs text-emerald-600 font-semibold">Image loaded</span>}
               </div>
-              <svg className={`w-4 h-4 text-outline transition-transform ${aiOpen ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg aria-hidden="true" className={`w-4 h-4 text-outline transition-transform ${aiOpen ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
               </svg>
             </button>
@@ -1680,7 +1680,7 @@ function RatePeriodDrawer({
                     className="border-2 border-dashed border-purple-200 rounded-xl px-5 py-4 flex flex-col items-center text-center cursor-pointer hover:border-purple-400 hover:bg-white/60 transition-colors"
                   >
                     <div className="w-10 h-10 rounded-full bg-purple-100 flex items-center justify-center mb-2">
-                      <svg className="w-5 h-5 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <svg aria-hidden="true" className="w-5 h-5 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                       </svg>
                     </div>
@@ -1730,7 +1730,7 @@ function RatePeriodDrawer({
                       onClick={() => removeSlab(i)}
                       className="flex items-center gap-1 text-2xs text-rose-400 hover:text-rose-600 transition-colors font-medium"
                     >
-                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <svg aria-hidden="true" className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                       </svg>
                       Remove
@@ -1823,7 +1823,7 @@ function RatePeriodDrawer({
                   {(slabErrors.length > 0 || slabWarnings.length > 0) && (
                     <ul className="px-4 pb-3 space-y-1 text-2xs leading-snug" aria-label={`Checks for slab ${i + 1}`}>
                       {slabErrors.map(message => <li key={message} className="text-rose-700">✕ {message}</li>)}
-                      {slabWarnings.map(message => <li key={message} className="text-amber-700">⚠ {message}</li>)}
+                      {slabWarnings.map(message => <li key={message} className="text-amber-700"><TriangleAlert className="inline w-3 h-3 mr-1" aria-hidden="true" />{message}</li>)}
                     </ul>
                   )}
                 </div>
@@ -1836,7 +1836,7 @@ function RatePeriodDrawer({
               onClick={addSlab}
               className="w-full mt-2 py-3 border-2 border-dashed border-primary text-primary hover:border-primary hover:bg-primary-container/60 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-colors group"
             >
-              <svg className="w-4 h-4 group-hover:scale-110 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg aria-hidden="true" className="w-4 h-4 group-hover:scale-110 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
               </svg>
               + Add Another Slab
@@ -1849,7 +1849,7 @@ function RatePeriodDrawer({
           {/* Error */}
           {err && (
             <div className="bg-rose-50 border-2 border-rose-200 rounded-xl px-4 py-3 text-sm text-rose-700 flex items-start gap-2">
-              <svg className="w-4 h-4 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg aria-hidden="true" className="w-4 h-4 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
               {err}
@@ -1904,7 +1904,7 @@ function RatePeriodDrawer({
             >
               {saving ? (
                 <span className="flex items-center justify-center gap-2">
-                  <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <svg aria-hidden="true" className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                   </svg>
                   {saveProgress || 'Saving to PostgreSQL…'}
@@ -2142,7 +2142,7 @@ function RatePeriodDrawer({
             aria-live="polite"
             className={`flex items-start gap-3 rounded-xl border ${bannerPalette.ring} ${bannerPalette.bg} px-4 py-3 ${bannerPalette.text} shadow-sm animate-[modal-fade-in_200ms_ease-out]`}
           >
-            <svg className={`w-4 h-4 mt-0.5 shrink-0 ${bannerPalette.icon}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <svg aria-hidden="true" className={`w-4 h-4 mt-0.5 shrink-0 ${bannerPalette.icon}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               {banner.tone === 'success'
                 ? <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                 : <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75M12 17.25h.008v.008H12v-.008zM10.29 3.86l-8.18 14.18A2 2 0 003.84 21h16.32a2 2 0 001.73-2.96L13.71 3.86a2 2 0 00-3.42 0z" />}
@@ -2184,7 +2184,7 @@ function RatePeriodDrawer({
             >
               {autoClosingAll ? (
                 <>
-                  <svg className="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <svg aria-hidden="true" className="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                   </svg>
                   Closing Overlaps…
@@ -2264,7 +2264,7 @@ function RatePeriodDrawer({
               onClick={() => setDrawer({ category: '', rows: [], editIds: null, isCopy: false, copyFromCat: null })}
               className={`flex items-center gap-1.5 text-xs px-4 py-2 rounded-xl text-white font-semibold ${addButtonBg} hover:opacity-90 shadow-sm transition-colors`}
             >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg aria-hidden="true" className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
               </svg>
               Add Rate Period
@@ -2464,7 +2464,7 @@ function FeeTypeCoveragePanel({ feeType, coverage, marketplace, sellerAccount, o
   if (missing.length === 0) {
     return (
       <div className="flex items-center gap-2.5 px-4 py-3 mb-4 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-700">
-        <svg className="w-4 h-4 shrink-0 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <svg aria-hidden="true" className="w-4 h-4 shrink-0 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
         <span>
@@ -2496,7 +2496,7 @@ function FeeTypeCoveragePanel({ feeType, coverage, marketplace, sellerAccount, o
         </div>
         <span className="shrink-0 text-2xs text-orange-600 font-semibold flex items-center gap-1">
           {open ? 'Hide' : 'Show'}
-          <svg className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <svg aria-hidden="true" className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
           </svg>
         </span>
@@ -2953,7 +2953,7 @@ function FlipkartAutomationPanel({ onSyncComplete }) {
           >
             {syncing ? (
               <>
-                <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                <svg aria-hidden="true" className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
                 </svg>
@@ -2961,7 +2961,7 @@ function FlipkartAutomationPanel({ onSyncComplete }) {
               </>
             ) : (
               <>
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg aria-hidden="true" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                 </svg>
                 <span>Sync All Rates Now</span>
@@ -3503,7 +3503,7 @@ export default function RateCardConfigPage() {
               onClick={() => setShowHelp(v => !v)}
               className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-border text-secondary hover:text-ink hover:bg-surface-container transition-colors flex items-center gap-1.5"
             >
-              <svg className="w-3.5 h-3.5 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg aria-hidden="true" className="w-3.5 h-3.5 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
               {showHelp ? 'Hide Guide' : 'How Rate Cards Work'}

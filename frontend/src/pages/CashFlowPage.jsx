@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
+import { Check, Clock, RefreshCw, Shield } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, Cell, LineChart, Line, Legend,
@@ -44,12 +45,13 @@ function KpiCard({ label, value, sub, color = 'slate', icon, alert }) {
   };
   const valColor = { slate: 'text-ink', indigo: 'text-primary', emerald: 'text-emerald-700', rose: 'text-rose-600', amber: 'text-amber-700', violet: 'text-violet-700', orange: 'text-orange-700' };
   const animatedValue = useAnimatedDisplayValue(value);
+  const Icon = icon;
   return (
     <div className={`rounded-xl border px-5 py-4 shadow-sm ${colorMap[color]} relative`}>
       {alert && <span className="absolute top-3 right-3 h-2 w-2 rounded-full bg-red-400 animate-ping" />}
       <div className="flex items-start justify-between mb-1.5">
         <p className="text-2xs font-semibold uppercase tracking-widest text-outline">{label}</p>
-        {icon && <span className="text-lg opacity-50">{icon}</span>}
+        {Icon && <Icon className="w-5 h-5 opacity-50" aria-hidden="true" />}
       </div>
       <p className={`text-financial-lg font-semibold leading-tight tabular-nums ${valColor[color]}`}>{animatedValue}</p>
       {sub && <p className="text-xs text-outline mt-0.5">{sub}</p>}
@@ -553,7 +555,7 @@ function RecentNefts({ nefts, mp }) {
                   {mp === 'all' && <td className="py-2 text-outline capitalize">{r.marketplace}</td>}
                   <td className="py-2 text-right text-secondary">{fmt(r.items)}</td>
                   <td className="py-2 text-right text-emerald-600 font-medium">{fmtK(r.inflow)}</td>
-                  <td className="py-2 text-right font-bold" style={{ color: +r.net >= 0 ? '#059669' : '#dc2626' }}>{fmtK(r.net)}</td>
+                  <td className="py-2 text-right font-bold" style={{ color: +r.net >= 0 ? 'var(--positive)' : 'var(--negative)' }}>{fmtK(r.net)}</td>
                 </tr>
               ))}
             </tbody>
@@ -613,8 +615,8 @@ export default function CashFlowPage() {
 
       {/* KPI row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiCard label="Settled (30 Days)"   value={fmtK(settled30)}    sub="cash received"          color="emerald" icon="✓" />
-        <KpiCard label="Unsettled Value"      value={fmtK(unsettledVal)} sub={`${fmt(unsettledCount)} orders pending`} color={unsettledCount > 0 ? 'amber' : 'slate'} icon="⏳" alert={unsettledCount > 100} />
+        <KpiCard label="Settled (30 Days)"   value={fmtK(settled30)}    sub="cash received"          color="emerald" icon={Check} />
+        <KpiCard label="Unsettled Value"      value={fmtK(unsettledVal)} sub={`${fmt(unsettledCount)} orders pending`} color={unsettledCount > 0 ? 'amber' : 'slate'} icon={Clock} alert={unsettledCount > 100} />
         <KpiCard
           label={mp === 'amazon' ? 'Reimbursements' : 'SPF Recovered'}
           value={fmtK(spfTotal)}
@@ -625,9 +627,9 @@ export default function CashFlowPage() {
             'cross-portal claims & reimbursements'
           }
           color="violet"
-          icon="🛡"
+          icon={Shield}
         />
-        <KpiCard label="Settlement Cycle"     value={`${MP_CYCLE[mp] ?? 10}d`} sub={`avg for ${mp === 'all' ? 'all platforms' : mp}`} color="indigo" icon="🔁" />
+        <KpiCard label="Settlement Cycle"     value={`${MP_CYCLE[mp] ?? 10}d`} sub={`expected for ${mp === 'all' ? 'all platforms' : mp}`} color="indigo" icon={RefreshCw} />
       </div>
 
       {loading && (
