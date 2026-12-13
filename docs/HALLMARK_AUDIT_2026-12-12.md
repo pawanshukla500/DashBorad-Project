@@ -130,6 +130,8 @@ Branch state: commits `4b23a87` + three CodeAnt fixes on top of #156. No PR
 is open for this branch (`gh pr list --head feat/sop-guided` is empty), and
 the branch also carries unrelated Rate Card changes (37 files vs master) —
 split or call that out when opening the PR.
+Update 2026-12-13: the chain landed on master via #157; PR #158 now
+carries only `9c48fed` (these Hallmark fixes) on merged master.
 
 | DOCX § | Area | State |
 |---|---|---|
