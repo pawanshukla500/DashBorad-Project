@@ -196,6 +196,9 @@ api.interceptors.response.use(
       // 0.75s, 1.5s, then 3s. This covers nodemon's process hand-off without
       // repeatedly reissuing a failing request forever.
       await new Promise(resolve => setTimeout(resolve, 750 * (2 ** retryCount)));
+      // Re-check after the wait: the session may have changed while sleeping,
+      // and the replay would otherwise run under the new user's token.
+      if ((auth.currentUser?.uid ?? null) !== transientUid) return Promise.reject(error);
       return api.request({ ...error.config, __transientRetries: retryCount + 1, __transientRetryUid: transientUid });
     }
 
@@ -232,6 +235,9 @@ api.interceptors.response.use(
       && startupUid === currentUid
     ) {
       await new Promise(resolve => setTimeout(resolve, Math.min(750 * (2 ** startupRetryCount), 5_000)));
+      // Re-check after the wait (see transient retry above): never replay a
+      // write under a session that changed while this request was sleeping.
+      if ((auth.currentUser?.uid ?? null) !== startupUid) return Promise.reject(error);
       return api.request({ ...error.config, __databaseStartupRetries: startupRetryCount + 1, __startupRetryUid: startupUid });
     }
     return Promise.reject(error);
