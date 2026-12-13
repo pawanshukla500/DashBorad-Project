@@ -2,6 +2,7 @@ import express from 'express';
 import { getPool, isDbConfigured } from '../db/index.js';
 import { requireRole } from '../utils/authMiddleware.js';
 import { COVERAGE_SOURCES } from './upload.js';
+import { ORDER_RATE_CATEGORY_SQL, ORDER_RATE_MARKETPLACE_SQL } from '../services/orderRateChannel.js';
 
 const router = express.Router();
 
@@ -101,18 +102,18 @@ router.get('/', async (req, res) => {
         ORDER BY count DESC
       `),
       pool.query(`
-        SELECT o.marketplace, o.seller_account, o.category, COUNT(*) AS count
+        SELECT ${ORDER_RATE_MARKETPLACE_SQL} AS marketplace, o.seller_account, o.category, COUNT(*) AS count
         FROM orders o
         LEFT JOIN rc_commission rc
-          ON rc.marketplace = o.marketplace
+          ON rc.marketplace = ${ORDER_RATE_MARKETPLACE_SQL}
          AND rc.seller_account = COALESCE(o.seller_account, 'default')
-         AND LOWER(rc.category) = LOWER(o.category)
+         AND LOWER(rc.category) = ${ORDER_RATE_CATEGORY_SQL}
          AND (rc.start_date IS NULL OR rc.start_date <= CURRENT_DATE)
          AND (rc.end_date IS NULL OR rc.end_date >= CURRENT_DATE)
         WHERE o.category IS NOT NULL AND o.category <> ''
           AND o.order_date >= CURRENT_DATE - INTERVAL '90 days'
           AND rc.id IS NULL
-        GROUP BY o.marketplace, o.seller_account, o.category
+        GROUP BY ${ORDER_RATE_MARKETPLACE_SQL}, o.seller_account, o.category
         ORDER BY count DESC LIMIT 25
       `),
       pool.query(`SELECT exception_key, status, note, resolved_at FROM exception_resolutions`),
