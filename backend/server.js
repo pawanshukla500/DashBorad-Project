@@ -290,21 +290,32 @@ let shuttingDown = false;
 // their read models: 5 s cut them mid-way on every deploy, leaving totals stale
 // and no upload_log row. docker-compose.production.yml's stop_grace_period must
 // stay above this value or Docker SIGKILLs the container first.
+// Compose durations are Go-style ("90s", "2m", "1m30s"); parse h/m/s parts so
+// a "1m" grace still caps the drain instead of being silently ignored.
+export function parseGracePeriodMs(value) {
+  const m = /^\s*(?:(\d+(?:\.\d+)?)h)?(?:(\d+(?:\.\d+)?)m)?(?:(\d+(?:\.\d+)?)s)?\s*$/.exec(String(value ?? ''));
+  if (!m || (m[1] == null && m[2] == null && m[3] == null)) return null;
+  return Math.round(((Number(m[1]) || 0) * 3600 + (Number(m[2]) || 0) * 60 + (Number(m[3]) || 0)) * 1000);
+}
+
 export function resolveShutdownTimeoutMs(env = process.env) {
-  const fallback = env.NODE_ENV === 'production' ? 60_000 : 5_000;
+  // 105 s stays above the 90 s read statement timeout, so a legitimate
+  // in-flight aggregate finishes (or times out in PostgreSQL) before the
+  // drain ends instead of being SIGKILLed mid-query during a deploy.
+  const fallback = env.NODE_ENV === 'production' ? 105_000 : 5_000;
   const raw = env.SHUTDOWN_TIMEOUT_MS;
   // Whole milliseconds only: parseInt('1000ms') is 1000 and silently cut the
-  // 60 s production drain to 1 s.
+  // 105 s production drain to 1 s.
   let timeout = raw != null && /^\s*\d+\s*$/.test(String(raw)) ? Number(raw) : fallback;
   if (timeout < 1_000 || timeout > 10 * 60_000) timeout = fallback;
-  // Compose passes its stop_grace_period in as STOP_GRACE_PERIOD ("75s"). The
+  // Compose passes its stop_grace_period in as STOP_GRACE_PERIOD ("120s"). The
   // drain must end before Docker SIGKILLs the container, so it stays 5 s
   // under that grace period.
-  const grace = /^\s*(\d+)s\s*$/.exec(String(env.STOP_GRACE_PERIOD ?? ''));
-  if (grace) {
-    const cap = Number(grace[1]) * 1_000 - 5_000;
+  const graceMs = parseGracePeriodMs(env.STOP_GRACE_PERIOD);
+  if (graceMs != null) {
+    const cap = graceMs - 5_000;
     if (cap >= 1_000 && timeout > cap) {
-      console.warn(`[server] SHUTDOWN_TIMEOUT_MS ${timeout} exceeds STOP_GRACE_PERIOD ${grace[1]}s - 5s; using ${cap} ms.`);
+      console.warn(`[server] SHUTDOWN_TIMEOUT_MS ${timeout} exceeds STOP_GRACE_PERIOD ${graceMs / 1_000}s - 5s; using ${cap} ms.`);
       timeout = cap;
     }
   }
