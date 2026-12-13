@@ -220,14 +220,15 @@ api.interceptors.response.use(
     // schema checks finish, preventing lock queues and pool exhaustion. This
     // response is emitted before any mutation handler runs, so retrying it is
     // safe even for upload/save requests. The production startup pass on the
-    // small VPS outlasts a few fixed retries, so back off up to ~70s total
-    // instead of erroring pages that opened during a deploy/restart.
+    // small VPS outlasts a few fixed retries (a single startup statement may
+    // run 120s), so back off up to ~150s total instead of erroring pages that
+    // opened during a deploy/restart.
     const startupRetryCount = Number(error.config?.__databaseStartupRetries || 0);
     const startupUid = error.config?.__startupRetryUid ?? currentUid;
     if (
       error.response?.status === 503
       && error.response?.data?.code === 'DATABASE_STARTING'
-      && startupRetryCount < 16
+      && startupRetryCount < 32
       && startupUid === currentUid
     ) {
       await new Promise(resolve => setTimeout(resolve, Math.min(750 * (2 ** startupRetryCount), 5_000)));
