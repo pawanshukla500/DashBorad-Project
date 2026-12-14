@@ -130,7 +130,7 @@ function RuleForm({ catalog, tab, tabLabel, initialRule, onSave, onCancel, savin
   );
 }
 
-function RuleTable({ rules, onEdit, onDelete, deleting }) {
+function RuleTable({ rules, onEdit, onDelete, deleting, loading }) {
   if (!rules.length) return <p className="p-8 text-center text-sm text-secondary">No configured rules for this fee type.</p>;
   return (
     <div className="overflow-x-auto">
@@ -173,8 +173,8 @@ function RuleTable({ rules, onEdit, onDelete, deleting }) {
               </td>
               <td className="px-4 py-3 text-right tabular-nums text-secondary">{Number(rule.priority || 0)}</td>
               <td className="px-4 py-3 text-right">
-                <button type="button" onClick={() => onEdit(rule)} className="mr-2 rounded px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-surface-container focus-visible:ring-2 focus-visible:ring-primary/40">Edit</button>
-                <button type="button" onClick={() => onDelete(rule)} disabled={deleting === rule.id} className="rounded px-3 py-1.5 text-xs font-semibold text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-rose-400">Del</button>
+                <button type="button" onClick={() => onEdit(rule)} disabled={loading} className="mr-2 rounded px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-surface-container disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40">Edit</button>
+                <button type="button" onClick={() => onDelete(rule)} disabled={loading || deleting === rule.id} className="rounded px-3 py-1.5 text-xs font-semibold text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-rose-400">Del</button>
               </td>
             </tr>
           ))}
@@ -193,6 +193,7 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
   const [editing, setEditing] = useState(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(null);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showMissing, setShowMissing] = useState(true);
 
@@ -207,18 +208,25 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
     const seq = ++loadSeq.current;
     const account = sellerAccount;
     const current = () => seq === loadSeq.current && account === accountRef.current;
-    fetchAmazonRateRules(account)
+    setLoading(true);
+    const rulesRequest = fetchAmazonRateRules(account)
       .then(res => { if (current()) setData({ rules: res?.rules || [], feeCatalog: res?.feeCatalog || [] }); })
       .catch(err => { if (current()) setError(err.message); });
-    fetchRateCardCategoryList('amazon', account, false)
+    const categoriesRequest = fetchRateCardCategoryList('amazon', account, false)
       .then(res => { if (current()) setCategories(res.categories || []); })
       .catch(console.error);
+    Promise.allSettled([rulesRequest, categoriesRequest])
+      .then(() => { if (current()) setLoading(false); });
   };
 
   useEffect(() => {
+    // Clear the previous account's rules/categories immediately: while the
+    // new load is in flight nothing account-specific is shown or editable.
     // An edit in progress belongs to the account its rule was loaded under.
     setEditing(null);
     setError('');
+    setData(currentData => ({ ...currentData, rules: [] }));
+    setCategories([]);
     loadData();
   }, [sellerAccount]);
 
@@ -314,8 +322,9 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
                       <div key={cat} className="rounded-lg border border-orange-200/80 bg-surface p-2.5">
                         <button
                           type="button"
+                          disabled={loading}
                           onClick={() => { setEditing({ ...EMPTY_RULE, fee_code: tab, category: cat }); setShowMissing(false); }}
-                          className="group flex w-full items-center justify-between gap-2 text-left focus-visible:ring-2 focus-visible:ring-primary/40"
+                          className="group flex w-full items-center justify-between gap-2 text-left disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40"
                         >
                           <span className="text-xs font-semibold text-ink truncate uppercase">{cat}</span>
                           <span className="shrink-0 text-2xs font-bold text-primary bg-primary-container px-2 py-0.5 rounded-md group-hover:bg-primary-container">
@@ -347,7 +356,7 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
           )}
           
           <div className="rounded-xl border border-border bg-surface overflow-hidden">
-            <RuleTable rules={currentRules} onEdit={setEditing} onDelete={removeRule} deleting={deleting} />
+            <RuleTable rules={currentRules} onEdit={setEditing} onDelete={removeRule} deleting={deleting} loading={loading} />
           </div>
           
           {!isAdmin && <p className="mt-4 text-xs text-secondary text-center">Only an admin can change the verified rate parameters.</p>}
