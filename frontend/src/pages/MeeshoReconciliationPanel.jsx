@@ -153,7 +153,7 @@ export function MeeshoReconciliationPanel({ market, embedded = false, sub, onSub
       </div>
 
       {/* Sub-Tabs */}
-      <div className="flex gap-2 border-b border-border pb-2" role="group" aria-label="Meesho payment views">
+      <div className="flex flex-wrap gap-2 border-b border-border pb-2" role="group" aria-label="Meesho payment views">
         <button
           type="button"
           aria-pressed={tab === 'orders'}

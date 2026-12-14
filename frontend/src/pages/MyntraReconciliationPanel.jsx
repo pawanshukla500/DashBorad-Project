@@ -388,7 +388,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
       </div>
 
       {/* Navigation Sub-Tabs */}
-      <div className="flex gap-2 border-b border-border pb-2" role="group" aria-label="Myntra payment views">
+      <div className="flex flex-wrap gap-2 border-b border-border pb-2" role="group" aria-label="Myntra payment views">
         <button
           type="button"
           aria-pressed={tab === 'monthly'}
