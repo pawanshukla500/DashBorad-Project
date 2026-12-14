@@ -36,9 +36,15 @@ export const ROUTE_FILTERS = {
   '/sop/data-upload': { marketplace: false, dates: false, groupBy: false, advanced: false },
 };
 
-export function filtersForPath(pathname) {
+export function filtersForPath(pathname, searchParams) {
   const exact = ROUTE_FILTERS[pathname];
-  if (exact) return exact;
+  if (exact) {
+    // Payment Check's Amazon tab has its own settlement-month picker and
+    // ignores the global date range; showing the global dates there would
+    // imply they filter a report they never reach.
+    if (pathname === '/payments' && searchParams?.get('mp') === 'amazon') return { ...exact, dates: false };
+    return exact;
+  }
   const key = Object.keys(ROUTE_FILTERS).find(p => p !== '/' && pathname.startsWith(p));
   return ROUTE_FILTERS[key] || { marketplace: true, dates: true, groupBy: true, advanced: true };
 }

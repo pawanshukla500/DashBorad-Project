@@ -136,6 +136,7 @@ describe('fee audit inputs', () => {
     // rejects them ::date; they must be ignored like other malformed dates.
     expect(parseFeeAuditQuery({ marketplace: 'flipkart', startDate: '2026-02-31', endDate: '2026-13-01' }))
       .toMatchObject({ startDate: null, endDate: null });
+    expect(parseFeeAuditQuery({ marketplace: 'flipkart', startDate: '0000-01-01' }).startDate).toBeNull();
     expect(() => parseFeeAuditQuery({ marketplace: "flipkart' OR 1=1" })).toThrow('marketplace is invalid');
   });
 });

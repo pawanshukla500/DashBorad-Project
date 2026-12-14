@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ADMIN_WORKSPACE, ROUTE_FILTERS, WORKSPACES, workspaceForPath } from '../navigation';
+import { ADMIN_WORKSPACE, ROUTE_FILTERS, WORKSPACES, filtersForPath, workspaceForPath } from '../navigation';
 
 // Sidebar contract for the "one home per report" merges. Later merges extend
 // this file with their own workspace and redirect expectations.
@@ -60,5 +60,11 @@ describe('Payment Check is the only fee-audit home', () => {
 
   it('lets Payment Check pick its marketplace from its own tabs', () => {
     expect(ROUTE_FILTERS['/payments']).toEqual({ marketplace: false, dates: true, groupBy: false, advanced: false });
+  });
+
+  it('hides the global dates on the Amazon tab, which has its own month picker', () => {
+    expect(filtersForPath('/payments', new URLSearchParams('mp=amazon')).dates).toBe(false);
+    expect(filtersForPath('/payments', new URLSearchParams('mp=flipkart')).dates).toBe(true);
+    expect(filtersForPath('/payments').dates).toBe(true);
   });
 });

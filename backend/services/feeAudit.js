@@ -419,6 +419,7 @@ const isIsoDate = (value) => {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   // Date.parse rolls impossible dates over (2026-02-31 -> Mar 3); PostgreSQL
   // rejects those ::date casts, so require an exact round trip.
+  if (value.startsWith('0000-')) return false;
   const parsed = new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 };

@@ -31,8 +31,8 @@ function fmtTime(d) {
 }
 
 export default function FilterBar() {
-  const { pathname } = useLocation();
-  const contract = useMemo(() => filtersForPath(pathname), [pathname]);
+  const { pathname, search } = useLocation();
+  const contract = useMemo(() => filtersForPath(pathname, new URLSearchParams(search)), [pathname, search]);
   const filtersShown = contract.marketplace || contract.dates || contract.groupBy || contract.advanced;
 
   const {
