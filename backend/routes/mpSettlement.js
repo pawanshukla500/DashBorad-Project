@@ -16,6 +16,7 @@ import { clearSkuSettlementBenchmarkCache } from '../services/skuSettlementBench
 import { notifySkuSettlementBenchmarkAfterImport } from '../services/skuSettlementNotifications.js';
 import { logUpload, saveSkippedRows } from '../services/uploadLog.js';
 import { cardKey, loadRateCards } from '../services/feeAudit.js';
+import { getRateCard } from '../services/rateCard.js';
 import { currentDataVersion, reportCacheGeneration } from '../services/reportCache.js';
 import { forEachDbBatch } from '../utils/dbBatch.js';
 import { refreshOrderSettlementTotals } from '../services/orderSettlementTotals.js';
@@ -844,9 +845,11 @@ const invoiceAuditMemo = new Map();
 // computeFeeAudit is) so each rate_status page and the export reuse one pass.
 const invoiceAccountOf = row => String(row.seller_account || '').trim() || 'default';
 
-// DB-only cards per (marketplace, account) present in the rows. Loading
-// throws on query failure (unlike the workbook-backed getRateCard), so a
-// load failure surfaces instead of being labelled "not configured".
+// DB cards per (marketplace, account) present in the rows. A DB load failure
+// throws, so it surfaces instead of being labelled "not configured". A pair
+// with no DB rules keeps the workbook fallback the invoice audit always had
+// (getRateCard: DB rules, else workbook) for Flipkart/Shopsy; an unreadable
+// workbook leaves that pair not_configured.
 async function loadInvoiceCards(rows) {
   const pairs = new Map();
   for (const row of rows) {
@@ -854,7 +857,17 @@ async function loadInvoiceCards(rows) {
     const account = invoiceAccountOf(row);
     pairs.set(cardKey(row.marketplace, account), [row.marketplace, account]);
   }
-  return pairs.size ? loadRateCards(pairs.values()) : new Map();
+  if (!pairs.size) return new Map();
+  const cards = await loadRateCards(pairs.values());
+  await Promise.all([...pairs.values()].map(async ([marketplace, account]) => {
+    const key = cardKey(marketplace, account);
+    if (cards.get(key) || !['flipkart', 'shopsy'].includes(marketplace)) return;
+    try {
+      const workbook = await getRateCard(marketplace, account);
+      if (workbook?.commission?.length) cards.set(key, workbook);
+    } catch { /* no readable workbook: the pair stays not_configured */ }
+  }));
+  return cards;
 }
 
 async function auditMatchingInvoices(pool, { wh, whereVals, order }) {
@@ -957,14 +970,15 @@ router.get('/invoices', async (req, res) => {
         const { id, ...fields } = byId.get(row.id) || {};
         return { ...row, ...fields };
       });
-    } else if (mp) {
+    } else {
+      // Also without ?marketplace=: audit each row with its own
+      // (marketplace, account) card instead of marking every row
+      // not_configured.
       const cards = await loadInvoiceCards(rows.rows);
       enrichedRows = rows.rows.map(row => ({
         ...row,
         ...auditInvoiceRow(row, cards.get(cardKey(row.marketplace || mp, invoiceAccountOf(row))) || null),
       }));
-    } else {
-      enrichedRows = rows.rows.map(row => ({ ...row, ...auditInvoiceRow(row, null) }));
     }
 
     res.json({

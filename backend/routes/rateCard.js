@@ -1632,7 +1632,7 @@ router.get('/brand-fsn-catalog', async (req, res) => {
     const sellerAccount = req.query.seller_account == null
       ? null
       : (String(req.query.seller_account).trim() || 'default');
-    if (sellerAccount && (!/^[a-z0-9][a-z0-9_-]{0,49}$/i.test(sellerAccount) || sellerAccount === 'all')) {
+    if (sellerAccount && (sellerAccount.length > 128 || /\p{Cc}/u.test(sellerAccount) || sellerAccount === 'all')) {
       return res.status(400).json({ success: false, error: 'Choose one valid seller account for the FSN catalog.' });
     }
     const catalog = await getRealTimeBrandFsnSamples(pool, { marketplace, sellerAccount });

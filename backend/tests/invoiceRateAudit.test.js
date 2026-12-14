@@ -18,10 +18,14 @@ vi.mock('../db/index.js', async (importOriginal) => ({
 vi.mock('../services/rateCard.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getRateCard: async () => ({ commission: [{ rate: 0.1, startDate: null, endDate: null, priceMin: 0, priceMax: 999999 }] }),
-  loadFromDb: async () => ({
-    commission: [{ category: 'all', brandName: null, rate: 0.1, startDate: null, endDate: null, priceMin: 0, priceMax: 999999 }],
-    fixedFee: [], collectionFee: [], pickAndPack: [], reverseShipping: [], franchiseFee: [],
-  }),
+  // The workbook_store account has no DB rules: only the workbook fallback
+  // (getRateCard above) can price its invoices.
+  loadFromDb: async (marketplace, sellerAccount) => (marketplace === 'flipkart' && sellerAccount === 'workbook_store'
+    ? { commission: [], fixedFee: [], collectionFee: [], pickAndPack: [], reverseShipping: [], franchiseFee: [] }
+    : {
+        commission: [{ category: 'all', brandName: null, rate: 0.1, startDate: null, endDate: null, priceMin: 0, priceMax: 999999 }],
+        fixedFee: [], collectionFee: [], pickAndPack: [], reverseShipping: [], franchiseFee: [],
+      }),
 }));
 
 // Realistic Myntra payment-export row (VB layout, seller id 10708).
@@ -406,6 +410,27 @@ describe('GET /invoices rate check over every matching invoice', () => {
     invalidateReportCache();
     await get('/invoices?marketplace=cocoblu&rate_status=overcharged&page=1&pageSize=20');
     expect(auditPasses()).toBe(2);
+  });
+
+  it('audits a page listed without a marketplace, with each row\'s own card', async () => {
+    const { status, body } = await get('/invoices?page=1&pageSize=5');
+    expect(status).toBe(200);
+    expect(body.data).toHaveLength(5);
+    // Not the old null-card behaviour: rows carry the computed rate fields.
+    expect(body.data.every(row => row.rate_card_status === 'matched')).toBe(true);
+  });
+
+  it('falls back to the workbook card when the account has no DB rules', async () => {
+    mocks.invoices = [{
+      id: 1, marketplace: 'flipkart', seller_account: 'workbook_store', invoice_amount: 1000,
+      quantity: 1, selling_price: null, invoice_date: '2026-10-01', commission_pct: 0,
+      commission_amount: 100, status: 'Pending',
+    }];
+    const { status, body } = await get('/invoices?marketplace=flipkart&page=1&pageSize=5');
+    expect(status).toBe(200);
+    // Workbook card prices it at 10% instead of not_configured.
+    expect(body.data[0].rate_card_status).toBe('matched');
+    expect(body.data[0].expected_commission_pct).toBe(10);
   });
 
   it('rejects an unknown rate status and binds the status list as one array', async () => {

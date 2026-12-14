@@ -97,7 +97,7 @@ export function AmazonReconciliationPanel({ account = 'all', onAccountChange }) 
   const request = useMemo(() => ({
     ...(month && month !== 'latest' ? { month } : {}),
     ...(month === 'latest' ? { latest: true } : {}),
-    ...(account && account !== 'all' ? { seller_account: account } : {}),
+    ...(account ? { seller_account: account } : {}),
     page,
     pageSize: 100,
   }), [month, page, account]);

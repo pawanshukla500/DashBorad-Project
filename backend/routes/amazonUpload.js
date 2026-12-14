@@ -2733,8 +2733,10 @@ export function parseAmazonRulePayload(body = {}) {
   if (priceMax < priceMin) throw amazonRuleError('Order-value range is invalid');
   if (startDate && endDate && endDate < startDate) throw amazonRuleError('End date cannot be before start date');
 
-  const sellerAccount = amazonRuleText(amazonRuleValue(body, 'seller_account', 'sellerAccount'), 'Seller account', { fallback: 'default', max: 50 });
-  if (!/^[a-z0-9][a-z0-9_-]{0,49}$/i.test(sellerAccount)) throw amazonRuleError('Seller account may contain only letters, numbers, hyphens, and underscores');
+  // Same format the marketplace-accounts registry accepts: any text up to
+  // 128 chars without control characters (spaces and non-Latin included).
+  const sellerAccount = amazonRuleText(amazonRuleValue(body, 'seller_account', 'sellerAccount'), 'Seller account', { fallback: 'default', max: 128 });
+  if (/\p{Cc}/u.test(sellerAccount)) throw amazonRuleError('Seller account must not contain control characters');
   const category = amazonRuleText(amazonRuleValue(body, 'category'), 'Category', { fallback: 'ALL', max: 120 }) || 'ALL';
   const weightSlab = amazonRuleText(amazonRuleValue(body, 'weight_slab', 'weightSlab'), 'Weight slab', { fallback: null, max: 50 });
   const notes = amazonRuleText(amazonRuleValue(body, 'notes'), 'Notes', { fallback: null, max: 1000 });
@@ -2861,9 +2863,9 @@ async function fetchAmazonReconciliationRowsUncached(pool, query = {}) {
       ON o.marketplace = 'amazon'
       AND o.order_id = ledger.order_id
       AND o.sku IS NOT DISTINCT FROM ledger.sku
-    WHERE COALESCE(o.seller_account, 'default') = $${params.length + 1}
+    ${sellerAccount === 'all' ? '' : `WHERE COALESCE(o.seller_account, 'default') = $${params.length + 1}`}
     ORDER BY ledger.last_posted DESC NULLS LAST, ledger.order_id, ledger.sku
-  `, [...params, sellerAccount]);
+  `, sellerAccount === 'all' ? params : [...params, sellerAccount]);
   return rowResult.rows;
 }
 
@@ -2875,11 +2877,21 @@ router.get('/amazon-settlement/reconciliation', async (req, res) => {
   if (!(await isDbConfigured())) return res.status(503).json({ error: 'Database not configured' });
   try {
     const sellerAccount = String(req.query.seller_account || 'default').trim() || 'default';
-    const [rawRows, rules] = await Promise.all([
-      fetchAmazonReconciliationRows(getPool(), req.query),
-      getAmazonRateRules(getPool(), sellerAccount),
+    const pool = getPool();
+    const [rawRows, rulesByAccount] = await Promise.all([
+      fetchAmazonReconciliationRows(pool, req.query),
+      (async () => {
+        if (sellerAccount !== 'all') return new Map([[sellerAccount, await getAmazonRateRules(pool, sellerAccount)]]);
+        const { rows: accountRows } = await pool.query('SELECT DISTINCT seller_account FROM amazon_rate_rules WHERE is_active = TRUE');
+        const perAccount = await Promise.all(accountRows.map(row => getAmazonRateRules(pool, row.seller_account)));
+        return new Map(accountRows.map((row, index) => [row.seller_account, perAccount[index]]));
+      })(),
     ]);
-    const comparedRows = rawRows.map(row => ({ ...row, fees: buildAmazonFeeComparison(row, rules) }));
+    const rules = sellerAccount === 'all' ? [...rulesByAccount.values()].flat() : rulesByAccount.get(sellerAccount) || [];
+    const comparedRows = rawRows.map(row => ({
+      ...row,
+      fees: buildAmazonFeeComparison(row, rulesByAccount.get(row.seller_account || 'default') || []),
+    }));
     const { page, pageSize, offset } = pagination(req.query, { defaultPageSize: 100, maxPageSize: 500 });
     const summary = {
       orderLines: comparedRows.length,

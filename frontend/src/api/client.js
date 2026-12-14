@@ -619,8 +619,17 @@ async function fetchAllPages(url, params, pageSize = EXPORT_PAGE_SIZE) {
   const rows = [...firstPayload.data];
   const fingerprintOf = (row) => {
     if (!row || typeof row !== 'object') return JSON.stringify(row);
-    const id = row.order_item_id ?? row.orderItemId ?? row.id;
-    return id != null ? `id:${id}` : JSON.stringify(row);
+    const ids = [row.id, row.order_id ?? row.orderId, row.order_item_id ?? row.orderItemId]
+      .filter(value => value != null);
+    if (!ids.length) return JSON.stringify(row);
+    // Distinct return rows can share one orderItemId (and order rows share
+    // the order id), so the date/amount of the row itself discriminates
+    // them; an exact repeat of the same row still fingerprints identically.
+    const moment = [row.return_requested_date, row.order_date, row.return_date, row.created_at]
+      .find(value => value != null) ?? '';
+    const money = [row.return_amount, row.settlement_amount, row.amount]
+      .find(value => value != null) ?? '';
+    return `id:${ids.join(':')}|${moment}|${money}`;
   };
   const seen = new Set(rows.map(fingerprintOf));
   if (rows.length < expectedRows && rows.length !== pageSize) throw changed();

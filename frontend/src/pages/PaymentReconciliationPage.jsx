@@ -38,6 +38,7 @@ const MONEY = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR
 const money = value => MONEY.format(Number(value || 0));
 const PRESET_MARKETS = [
   { marketplace: 'flipkart', display_name: 'Flipkart', reco_type: 'order', color: 'indigo' },
+  { marketplace: 'shopsy', display_name: 'Shopsy', reco_type: 'order', color: 'indigo' },
   { marketplace: 'amazon', display_name: 'Amazon', reco_type: 'order', color: 'amber' },
   { marketplace: 'myntra', display_name: 'Myntra', reco_type: 'order', color: 'rose' },
   { marketplace: 'meesho', display_name: 'Meesho', reco_type: 'order', color: 'emerald' },
@@ -481,8 +482,8 @@ function SettlementBenchmarkPanel() {
 }
 
 // Flipkart's fee audit covers every seller account unless one is picked.
-function FlipkartFeeAuditTab({ account, onAccountChange, feeAudit }) {
-  const { data } = useFetch(() => fetchMarketplaceAccounts('flipkart'), []);
+function FeeAuditTab({ marketplace, account, onAccountChange, feeAudit }) {
+  const { data } = useFetch(() => fetchMarketplaceAccounts(marketplace), []);
   const accounts = data?.accounts || [];
   return <section className="space-y-4">
     <label className="flex w-fit items-center gap-2 text-xs font-semibold text-secondary">
@@ -493,7 +494,7 @@ function FlipkartFeeAuditTab({ account, onAccountChange, feeAudit }) {
         {account !== 'all' && !accounts.some(item => item.account_id === account) && <option value={account}>{account}</option>}
       </select>
     </label>
-    <FeeAuditPanel marketplace="flipkart" account={account} {...feeAudit} />
+    <FeeAuditPanel marketplace={marketplace} account={account} {...feeAudit} />
   </section>;
 }
 
@@ -585,6 +586,6 @@ export default function PaymentReconciliationPage() {
       <button type="button" onClick={() => selectMarket('sku-benchmark')} aria-pressed={activeKey === 'sku-benchmark'} className={`shrink-0 rounded-lg px-4 py-2 text-sm font-bold transition ${activeKey === 'sku-benchmark' ? 'bg-primary text-on-primary shadow-sm' : 'text-secondary hover:bg-surface-container-low'}`}>SKU Benchmark</button>
       {markets.map(market => <button key={market.marketplace} type="button" onClick={() => selectMarket(market.marketplace)} aria-pressed={activeKey === market.marketplace} className={`shrink-0 rounded-lg px-4 py-2 text-sm font-bold transition ${activeKey === market.marketplace ? 'bg-primary text-on-primary shadow-sm' : 'text-secondary hover:bg-surface-container-low'}`}>{market.display_name}{market.reco_type === 'setup' && <span className="ml-1.5 text-2xs font-medium opacity-70">Setup</span>}</button>)}
     </div>
-    {configLoading && !config ? <LoadingPanel label="marketplace configuration" /> : activeKey === 'sku-benchmark' ? <SettlementBenchmarkPanel /> : active?.marketplace === 'flipkart' ? <FlipkartFeeAuditTab account={account} onAccountChange={selectAccount} feeAudit={feeAudit} /> : active?.marketplace === 'amazon' ? <AmazonReconciliationPanel account={account} onAccountChange={selectAccount} /> : active?.marketplace === 'myntra' ? <MyntraReconciliationPanel market={active} embedded account={account} onAccountChange={selectAccount} sub={sub} onSubChange={selectSub} feeAudit={feeAudit} /> : active?.marketplace === 'meesho' ? <MeeshoReconciliationPanel market={active} embedded sub={sub} onSubChange={selectSub} feeAudit={feeAudit} /> : active?.reco_type === 'invoice' ? <InvoicePaymentPanel market={active} /> : active?.reco_type === 'ledger' ? <LedgerPaymentPanel market={active} /> : <SetupPanel market={active || PRESET_MARKETS[0]} />}
+    {configLoading && !config ? <LoadingPanel label="marketplace configuration" /> : activeKey === 'sku-benchmark' ? <SettlementBenchmarkPanel /> : active?.marketplace === 'flipkart' || active?.marketplace === 'shopsy' ? <FeeAuditTab marketplace={active.marketplace} account={account} onAccountChange={selectAccount} feeAudit={feeAudit} /> : active?.marketplace === 'amazon' ? <AmazonReconciliationPanel account={account} onAccountChange={selectAccount} /> : active?.marketplace === 'myntra' ? <MyntraReconciliationPanel market={active} embedded account={account} onAccountChange={selectAccount} sub={sub} onSubChange={selectSub} feeAudit={feeAudit} /> : active?.marketplace === 'meesho' ? <MeeshoReconciliationPanel market={active} embedded sub={sub} onSubChange={selectSub} feeAudit={feeAudit} /> : active?.reco_type === 'invoice' ? <InvoicePaymentPanel market={active} /> : active?.reco_type === 'ledger' ? <LedgerPaymentPanel market={active} /> : <SetupPanel market={active || PRESET_MARKETS[0]} />}
   </div>;
 }
