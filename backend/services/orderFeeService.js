@@ -1,4 +1,5 @@
-import { getRateCard, calculateFees } from './rateCard.js';
+import { getRateCard } from './rateCard.js';
+import { expectedFeesForOrder } from './feeAudit.js';
 
 /**
  * Computes fees for a batch of order rows based on rate cards.
@@ -24,19 +25,8 @@ export async function attachRcFees(orders) {
     const rc   = rcMap[`${mp}:${acct}`];
     if (!rc) return { ...o, rcFees: null };
 
-    const fees = calculateFees(rc, {
-      category:      o.category,
-      brandName:     o.brandName || o.brand_name || o.brand,
-      weight:        o.weightSlab || o.weight_slab || o.weight,
-      price:         mp === 'myntra'
-        ? (parseFloat(o.sellerPrice || o.seller_price || o.totalShareAmount || o.total_share_amount || o.finalInvoiceAmount || o.invoiceAmount || o.final_invoice_amount) || 0)
-        : (parseFloat(o.finalInvoiceAmount || o.invoiceAmount || o.final_invoice_amount) || 0),
-      fulfilmentType:o.fulfilmentType || o.fulfilment_type,
-      zone:          o.shippingZone   || o.shipping_zone || 'national',
-      paymentType:   o.orderType      || o.order_type || 'prepaid',
-      orderDate:     o.orderDate      || o.order_date,
-      isReturn:      false,
-    });
+    // Same engine, price base and quantity as Payment Check (services/feeAudit.js).
+    const fees = expectedFeesForOrder(rc, o);
 
     const cogs         = parseFloat(o.cogs) || 0;
     const rcTotalFees  = fees.totalFees || 0;

@@ -267,7 +267,7 @@ describe('database layer', () => {
   });
 });
 
-describe('third pass: search index, month-pl totals, fee-leaks netting, Myntra repair', () => {
+describe('third pass: search index, month-pl totals, Myntra repair', () => {
   const data = source('routes/data.js');
   const initDb = source('db/initDb.js');
 
@@ -287,12 +287,6 @@ describe('third pass: search index, month-pl totals, fee-leaks netting, Myntra r
     const totals = source('services/orderSettlementTotals.js');
     expect(totals).toContain('ELSE 0 END) AS settled_reverse_shipping');
     expect(totals).toContain("['settled_protection_fund', 'NUMERIC(14,2) NOT NULL DEFAULT 0']");
-  });
-
-  it('fee-leaks nets Amazon fees per order without merging identical lines', () => {
-    const feeLeaks = data.slice(data.indexOf("router.get('/settlement/fee-leaks'"));
-    expect(feeLeaks).not.toContain('GROUP BY order_id, sku, amount, amount_description, amount_type');
-    expect(feeLeaks).toContain("ABS(SUM(CASE WHEN category = 'order_commission' THEN amount ELSE 0 END)) AS mp_comm");
   });
 
   it('repairs stored synthesized Myntra returns of lines that shipped later, once', () => {

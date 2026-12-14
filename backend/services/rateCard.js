@@ -167,7 +167,8 @@ function workbookWeightSlab(value, label) {
 // ── Load from DB ──────────────────────────────────────────────────────────────
 // Loads rates for a specific account. If sellerAccount != 'default', also loads 'default'
 // rows as fallback and merges (account-specific rows come first so find() prefers them).
-async function loadFromDb(marketplace = 'flipkart', sellerAccount = 'default') {
+// Exported for the fee audit, which must never fall back to the Flipkart workbook.
+export async function loadFromDb(marketplace = 'flipkart', sellerAccount = 'default') {
   try {
     const pool = getPool();
     // Include 'default' as fallback for non-default accounts
@@ -200,7 +201,9 @@ async function loadFromDb(marketplace = 'flipkart', sellerAccount = 'default') {
       pool.query(`SELECT category, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, COALESCE(fulfilment_type,'ALL') AS fulfilment_type, COALESCE(NULLIF(TRIM(seller_account), ''), 'default') AS seller_account, price_min, price_max, prepaid, postpaid, COALESCE(prepaid_type,'pct') AS prepaid_type, COALESCE(postpaid_type,'pct') AS postpaid_type FROM rc_collection_fee WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy}, category, price_min`, [marketplace, accounts]),
       pool.query(`SELECT *, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, COALESCE(fulfilment_type,'ALL') AS fulfilment_type FROM rc_pick_pack WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy}, category, price_min`, [marketplace, accounts]),
       reverseShippingQuery,
-      pool.query(`SELECT category, COALESCE(brand_name,'') AS brand_name, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, price_min, price_max, rate FROM rc_franchise_fee WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy}, category, NULLIF(brand_name,'') NULLS LAST, price_min`, [marketplace, accounts]).catch(() => ({ rows: [] })),
+      // Missing franchise table (pre-migration DB) reads as empty; any other
+      // failure propagates so audits fail instead of omitting franchise fees.
+      pool.query(`SELECT category, COALESCE(brand_name,'') AS brand_name, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, price_min, price_max, rate FROM rc_franchise_fee WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy}, category, NULLIF(brand_name,'') NULLS LAST, price_min`, [marketplace, accounts]).catch(error => { if (error.code === '42P01') return { rows: [] }; throw error; }),
     ]);
     // normalizeCategory so DB categories match lookup keys regardless of stored case
     const commission      = commRes.rows.map(r => ({ category: normalizeCategory(r.category), brandName: r.brand_name || null, startDate: r.start_date, endDate: r.end_date, priceMin: +r.price_min, priceMax: +r.price_max, rate: +r.rate }));
@@ -540,37 +543,42 @@ export function calculateFees(rc, params) {
     orderDate = new Date().toISOString(),
     isReturn = false,
     brandName = null,
+    quantity = 1,
     sellerAccount = null,
   } = params;
 
   const cat = normalizeCategory(category);
   const p   = parseFloat(price) || 0;
+  // Price bands are per unit; percentage fees apply to the whole line, flat fees once per unit.
+  const qty  = Math.max(1, Math.trunc(Number(quantity)) || 1);
+  const unit = p / qty;
+  const perUnit = value => (value == null || qty === 1 ? value : +(value * qty).toFixed(2));
 
-  const commRow        = matchCommission(rc, cat, p, orderDate, brandName);
+  const commRow        = matchCommission(rc, cat, unit, orderDate, brandName);
   const commissionRate = commRow?.rate ?? null;
   const commission     = commissionRate !== null ? +(p * commissionRate).toFixed(2) : null;
 
-  const fixedFeeRow = matchFixedFee(rc, cat, fulfilmentType, p, orderDate);
-  const fixedFee    = fixedFeeRow?.rate ?? null;
+  const fixedFeeRow = matchFixedFee(rc, cat, fulfilmentType, unit, orderDate);
+  const fixedFee    = perUnit(fixedFeeRow?.rate ?? null);
 
-  const collFeeRow    = matchCollectionFee(rc, cat, fulfilmentType, p, orderDate, sellerAccount);
+  const collFeeRow    = matchCollectionFee(rc, cat, fulfilmentType, unit, orderDate, sellerAccount);
   const colPt         = (paymentType || 'prepaid').toLowerCase();
   const colIsPost     = colPt === 'postpaid';
   const colRate       = collFeeRow ? (colIsPost ? collFeeRow.postpaid : collFeeRow.prepaid) : null;
   const colType       = collFeeRow ? (colIsPost ? (collFeeRow.postpaidType || 'pct') : (collFeeRow.prepaidType || 'pct')) : 'pct';
   const collectionFee = colRate !== null
-    ? (colType === 'flat' ? +colRate.toFixed(2) : +(p * colRate).toFixed(2))
+    ? (colType === 'flat' ? perUnit(+colRate.toFixed(2)) : +(p * colRate).toFixed(2))
     : null;
 
-  const reverseShippingRow = isReturn ? findReverseShippingRow(rc, cat, p, weight, orderDate) : null;
-  const reverseShipping = isReturn ? lookupReverseShippingAmount(rc, cat, p, weight, zone, orderDate) : null;
+  const reverseShippingRow = isReturn ? findReverseShippingRow(rc, cat, unit, weight, orderDate) : null;
+  const reverseShipping = isReturn ? perUnit(lookupReverseShippingAmount(rc, cat, unit, weight, zone, orderDate)) : null;
 
-  const ppRow     = matchPickAndPack(rc, cat, fulfilmentType, p, orderDate, weight);
-  const pickPack  = ppRow ? dimensionalFee(ppRow, weight, (zone || 'national').toLowerCase()) : null;
+  const ppRow     = matchPickAndPack(rc, cat, fulfilmentType, unit, orderDate, weight);
+  const pickPack  = ppRow ? perUnit(dimensionalFee(ppRow, weight, (zone || 'national').toLowerCase())) : null;
 
-  // Franchise fee (flat ₹ per order, brand-specific or generic)
-  const franRow     = matchFranchiseFee(rc, cat, p, orderDate, brandName);
-  const franchiseFee = franRow?.rate ?? null;
+  // Franchise fee (flat ₹ per unit, brand-specific or generic)
+  const franRow     = matchFranchiseFee(rc, cat, unit, orderDate, brandName);
+  const franchiseFee = perUnit(franRow?.rate ?? null);
 
   // GST basis = Commission + Fixed Fee + Franchise Fee (all three are FK-taxable fees)
   const feesForGst = (commission || 0) + (fixedFee || 0) + (franchiseFee || 0);
@@ -584,7 +592,7 @@ export function calculateFees(rc, params) {
   const net   = +(p - total).toFixed(2);
 
   return {
-    category: cat, price: p,
+    category: cat, price: p, quantity: qty, unitPrice: +unit.toFixed(2),
     commissionRate, commission, fixedFee,
     collectionFeeRate: colRate, collectionFee,
     pickPack, franchiseFee,
@@ -600,68 +608,8 @@ export function calculateFees(rc, params) {
       priceMin: reverseShippingRow.priceMin ?? 0, priceMax: reverseShippingRow.priceMax ?? 999999,
       weightSlab: reverseShippingRow.weightSlab,
     } : null,
-    franchiseFeeMeta:  franRow    ? { startDate: franRow.startDate,     endDate: franRow.endDate     } : null,
+    franchiseFeeMeta:  franRow    ? { startDate: franRow.startDate,     endDate: franRow.endDate, category: franRow.category } : null,
   };
 }
 
-// ── Reconciliation ────────────────────────────────────────────────────────────
-const THRESH = 2;
-
-export function reconcileOrder(rc, order) {
-  const { 
-    orderItemId, orderDate, category, finalInvoiceAmount: price, fulfilmentType,
-    brandName, paymentType, shippingZone: zone, weightSlab, returnType
-  } = order;
-  if (!price || !category) return null;
-
-  // Approximate weight from weight_slab (e.g. "0.0-0.5" -> 0.5)
-  let weight = 0.5;
-  if (weightSlab) {
-    const parts = weightSlab.split('-');
-    if (parts.length > 1) weight = parseFloat(parts[1]) || 0.5;
-  }
-  const isReturn = returnType && returnType.toLowerCase().includes('return');
-
-  const expected = calculateFees(rc, { 
-    category, price, fulfilmentType, orderDate, 
-    brandName, paymentType, zone, weight, isReturn
-  });
-  const sRows    = order.settlementRows || [];
-  const saleRows = sRows.filter(r => r.bankSettlement > 0);
-
-  const actual = {
-    commission:    saleRows.reduce((s, r) => s + Math.abs(r.commission    || 0), 0),
-    fixedFee:      saleRows.reduce((s, r) => s + Math.abs(r.fixedFee      || 0), 0),
-    collectionFee: saleRows.reduce((s, r) => s + Math.abs(r.collectionFee || 0), 0),
-  };
-
-  const issues = [];
-  const checkFee = (name, exp, act) => {
-    if (exp === null || act === 0) return;
-    const diff = +(act - exp).toFixed(2);
-    if (Math.abs(diff) > THRESH) {
-      issues.push({ fee: name, expected: +exp.toFixed(2), actual: +act.toFixed(2), diff, overcharged: diff > 0 });
-    }
-  };
-
-  if (saleRows.length > 0) {
-    checkFee('Commission',    expected.commission,    actual.commission);
-    checkFee('Fixed Fee',     expected.fixedFee,      actual.fixedFee);
-    checkFee('Collection Fee',expected.collectionFee, actual.collectionFee);
-  }
-
-  const totalOvercharge  = issues.filter(i =>  i.overcharged).reduce((s, i) => s + i.diff, 0);
-  const totalUndercharge = issues.filter(i => !i.overcharged).reduce((s, i) => s + Math.abs(i.diff), 0);
-
-  return {
-    orderItemId, orderDate, category, price,
-    expectedCommissionRate: expected.commissionRate,
-    expectedFees: expected.totalFees,
-    issues,
-    status: issues.length === 0
-      ? (saleRows.length === 0 ? 'no_settlement' : 'ok')
-      : (totalOvercharge > 0 ? 'overcharged' : 'undercharged'),
-    totalOvercharge:  +totalOvercharge.toFixed(2),
-    totalUndercharge: +totalUndercharge.toFixed(2),
-  };
-}
+// Order-level fee reconciliation lives in services/feeAudit.js (auditOrder).

@@ -17,10 +17,9 @@ export const ROUTE_FILTERS = {
   '/insights':         { marketplace: true, dates: true, groupBy: false, advanced: false },
   '/exceptions':       { marketplace: true, dates: true, groupBy: false, advanced: false },
   '/statement':        { marketplace: true, dates: false, groupBy: false, advanced: false },
-  '/payments':         { marketplace: true, dates: true, groupBy: false, advanced: false },
+  // Payment Check picks its marketplace from its own tabs (?mp=).
+  '/payments':         { marketplace: false, dates: true, groupBy: false, advanced: false },
   '/outstanding-payments': { marketplace: true, dates: true, groupBy: false, advanced: false },
-  '/rate-audit':       { marketplace: true, dates: true, groupBy: false, advanced: false },
-  '/amazon-reconciliation': { marketplace: false, dates: false, groupBy: false, advanced: false },
   '/unified-linkup':   { marketplace: true, dates: false, groupBy: false, advanced: false },
   '/profit-analysis':  { marketplace: true, dates: true, groupBy: false, advanced: true },
   '/cash-flow':        { marketplace: true, dates: false, groupBy: false, advanced: false },
@@ -37,9 +36,15 @@ export const ROUTE_FILTERS = {
   '/sop/data-upload': { marketplace: false, dates: false, groupBy: false, advanced: false },
 };
 
-export function filtersForPath(pathname) {
+export function filtersForPath(pathname, searchParams) {
   const exact = ROUTE_FILTERS[pathname];
-  if (exact) return exact;
+  if (exact) {
+    // Payment Check's Amazon tab has its own settlement-month picker and
+    // ignores the global date range; showing the global dates there would
+    // imply they filter a report they never reach.
+    if (pathname === '/payments' && searchParams?.get('mp') === 'amazon') return { ...exact, dates: false };
+    return exact;
+  }
   const key = Object.keys(ROUTE_FILTERS).find(p => p !== '/' && pathname.startsWith(p));
   return ROUTE_FILTERS[key] || { marketplace: true, dates: true, groupBy: true, advanced: true };
 }
@@ -85,9 +90,9 @@ export const WORKSPACES = [
     description: 'What did I get paid and what was charged?',
     job: 'Sale → bank → fee reconciliation',
     path: '/payments',
-    paths: ['/payments', '/outstanding-payments', '/statement', '/rate-audit', '/amazon-reconciliation', '/unified-linkup'],
+    paths: ['/payments', '/outstanding-payments', '/statement', '/unified-linkup'],
     tabs: [
-      { path: '/payments', label: 'Payment Check', aliases: ['/rate-audit', '/amazon-reconciliation'] },
+      { path: '/payments', label: 'Payment Check' },
       { path: '/outstanding-payments', label: 'Outstanding Payments' },
       { path: '/statement', label: 'Statements' },
       { path: '/unified-linkup', label: 'Order Linkup' },

@@ -94,6 +94,7 @@ describe('rateCardConfigHref', () => {
 const api = vi.hoisted(() => ({
   backfillMyntraOrders: vi.fn(),
   downloadMpInvoiceTemplate: vi.fn(),
+  fetchAllMpInvoices: vi.fn(),
   fetchMarketplaceAccounts: vi.fn(),
   fetchMpConfig: vi.fn(),
   fetchMpInvoices: vi.fn(),
@@ -113,8 +114,8 @@ const api = vi.hoisted(() => ({
 vi.mock('../api/client', () => api);
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: 'admin', email: 'admin@example.test' } }) }));
 // Only the Myntra panel matters here; the other channel panels are stubbed.
-vi.mock('../pages/AmazonReconciliationPage', () => ({ AmazonReconciliationPanel: () => null }));
-vi.mock('../pages/RateAuditPage', () => ({ FlipkartFeeAudit: () => null }));
+vi.mock('../pages/AmazonReconciliationPanel', () => ({ AmazonReconciliationPanel: () => null }));
+vi.mock('../pages/FeeAuditPanel', () => ({ FeeAuditPanel: () => null }));
 vi.mock('../pages/MeeshoReconciliationPanel', () => ({ MeeshoReconciliationPanel: () => null }));
 
 const { default: PaymentReconciliationPage } = await import('../pages/PaymentReconciliationPage');
@@ -124,6 +125,7 @@ const headerLinkHref = () => screen.getByRole('link', { name: /Configure Rate Ca
 describe('Payment Check rate-card link', () => {
   beforeEach(() => {
     api.fetchMpConfig.mockResolvedValue([]);
+    api.fetchMarketplaceAccounts.mockResolvedValue({ accounts: [] });
     api.fetchReconciliationSummary.mockResolvedValue({});
     api.fetchMyntraMonthlySummary.mockResolvedValue({ data: [] });
     api.fetchReconciliationItems.mockResolvedValue({ data: [], total: 0 });
@@ -138,19 +140,19 @@ describe('Payment Check rate-card link', () => {
   // Regression: the panel kept its own account and came back as 'All
   // Accounts' after a tab switch, while the header still linked the EJ card.
   it('keeps the Myntra panel and the header link on the same account across a tab switch', async () => {
-    render(createElement(MemoryRouter, null, createElement(PaymentReconciliationPage)));
+    render(createElement(MemoryRouter, { useTransitions: false }, createElement(PaymentReconciliationPage)));
 
-    fireEvent.click(await screen.findByRole('tab', { name: 'Myntra' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Myntra' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Myntra (EJ)' }));
     expect(screen.getByRole('button', { name: 'Myntra (EJ)', pressed: true })).toBeTruthy();
     expect(headerLinkHref()).toBe('/rate-card-config?marketplace=myntra&account=myntra_ej');
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Amazon' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Amazon' }));
     expect(screen.queryByRole('button', { name: 'Myntra (EJ)' })).toBeNull();
     expect(headerLinkHref()).toBe('/rate-card-config?marketplace=amazon');
 
     api.fetchReconciliationSummary.mockClear();
-    fireEvent.click(screen.getByRole('tab', { name: 'Myntra' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Myntra' }));
     // The remounted panel shows, and loads, the account the link opens.
     expect(await screen.findByRole('button', { name: 'Myntra (EJ)', pressed: true })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'All Accounts', pressed: false })).toBeTruthy();

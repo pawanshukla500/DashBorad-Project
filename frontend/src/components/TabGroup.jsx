@@ -1,7 +1,9 @@
 export default function TabGroup({ tabs, value, onChange, className = '', label = 'Section tabs' }) {
+  // View switcher, not ARIA tabs: the content below swaps without tabpanels,
+  // so these are toggle buttons (aria-pressed), each independently focusable.
   return (
     <div
-      role="tablist"
+      role="group"
       aria-label={label}
       className={`inline-flex flex-wrap gap-1 rounded-xl border border-border bg-surface-container-low p-1 ${className}`}
     >
@@ -11,8 +13,7 @@ export default function TabGroup({ tabs, value, onChange, className = '', label 
           <button
             key={tab.id}
             type="button"
-            role="tab"
-            aria-selected={active}
+            aria-pressed={active}
             onClick={() => onChange(tab.id)}
             className={`relative flex min-h-8 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition focus-visible:ring-2 focus-visible:ring-primary/40 ${
               active

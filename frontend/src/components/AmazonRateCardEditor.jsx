@@ -1,16 +1,19 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { fetchAmazonRateRules, createAmazonRateRule, updateAmazonRateRule, deleteAmazonRateRule, fetchRateCardCategoryList } from '../api/client';
 import { currency as amount } from '../utils/format';
 import { useAuth } from '../context/AuthContext';
 
-const TABS = [
-  { id: 'commission', label: 'Commission', icon: 'currency_rupee', color: 'bg-primary', text: 'text-primary' },
-  { id: 'fixed_closing_fee', label: 'Fixed Closing Fee', icon: 'sell', color: 'bg-violet-600', text: 'text-violet-600' },
-  { id: 'fba_pick_pack', label: 'Pick & Pack (FBA)', icon: 'inventory_2', color: 'bg-cyan-600', text: 'text-cyan-600' },
-  { id: 'fba_weight_handling', label: 'Weight Handling', icon: 'scale', color: 'bg-rose-600', text: 'text-rose-600' },
-  { id: 'technology_fee', label: 'Flex Tech Fee', icon: 'computer', color: 'bg-blue-600', text: 'text-blue-600' },
-  { id: 'return_processing_fee', label: 'Return Processing', icon: 'assignment_return', color: 'bg-amber-600', text: 'text-amber-600' }
-];
+// Tabs come from the API's feeCatalog (AMAZON_FEE_CATALOG), so a fee the
+// engine reconciles always has a tab; these are only the icons.
+const TAB_ICONS = {
+  commission: 'currency_rupee',
+  fixed_closing_fee: 'sell',
+  fba_pick_pack: 'inventory_2',
+  fba_weight_handling: 'scale',
+  technology_fee: 'computer',
+  return_processing_fee: 'assignment_return',
+  shipping_chargeback: 'local_shipping',
+};
 
 const EMPTY_RULE = {
   fee_code: 'commission', program: 'ALL', category: 'ALL', brand_name: '', weight_slab: '',
@@ -27,7 +30,7 @@ function Field({ label, children, flex }) {
   );
 }
 
-function RuleForm({ catalog, tab, initialRule, onSave, onCancel, saving }) {
+function RuleForm({ catalog, tab, tabLabel, initialRule, onSave, onCancel, saving }) {
   const [form, setForm] = useState(() => ({
     ...(initialRule || EMPTY_RULE),
     fee_code: tab // auto-select the current tab fee code
@@ -54,7 +57,7 @@ function RuleForm({ catalog, tab, initialRule, onSave, onCancel, saving }) {
       <div className="mb-3 flex items-start justify-between gap-4">
         <div>
           <h3 className="text-sm font-bold text-ink">{initialRule?.id ? 'Edit rate parameter' : 'Add rate parameter'}</h3>
-          <p className="mt-0.5 text-xs text-secondary">Settings for {TABS.find(t => t.id === tab)?.label}</p>
+          <p className="mt-0.5 text-xs text-secondary">Settings for {tabLabel}</p>
         </div>
       </div>
       <div className="flex flex-wrap gap-4">
@@ -107,6 +110,12 @@ function RuleForm({ catalog, tab, initialRule, onSave, onCancel, saving }) {
         <Field label="Valid from" flex="1 1 120px">
           <input type="date" value={form.start_date || ''} onChange={e => patch('start_date', e.target.value)} className="input bg-white" />
         </Field>
+        <Field label="Valid to (optional)" flex="1 1 120px">
+          <input type="date" value={form.end_date || ''} min={form.start_date || undefined} onChange={e => patch('end_date', e.target.value)} className="input bg-white" />
+        </Field>
+        <Field label="Priority (higher wins)" flex="1 1 90px">
+          <input type="number" step="1" value={form.priority ?? 0} onChange={e => patch('priority', e.target.value)} className="input bg-white" />
+        </Field>
         <Field label="Notes" flex="1 1 200px">
           <input value={form.notes || ''} onChange={e => patch('notes', e.target.value)} placeholder="Rate card reference" className="input bg-white" />
         </Field>
@@ -121,7 +130,7 @@ function RuleForm({ catalog, tab, initialRule, onSave, onCancel, saving }) {
   );
 }
 
-function RuleTable({ rules, onEdit, onDelete, deleting }) {
+function RuleTable({ rules, onEdit, onDelete, deleting, loading }) {
   if (!rules.length) return <p className="p-8 text-center text-sm text-secondary">No configured rules for this fee type.</p>;
   return (
     <div className="overflow-x-auto">
@@ -133,7 +142,9 @@ function RuleTable({ rules, onEdit, onDelete, deleting }) {
             <th className="px-4 py-2.5">Sale Value / Weight</th>
             <th className="px-4 py-2.5">Basis</th>
             <th className="px-4 py-2.5 text-right font-bold text-ink">Rate</th>
-            <th className="px-4 py-2.5">Effective</th>
+            <th className="px-4 py-2.5">Valid from</th>
+            <th className="px-4 py-2.5">Valid to</th>
+            <th className="px-4 py-2.5 text-right">Priority</th>
             <th className="px-4 py-2.5" />
           </tr>
         </thead>
@@ -157,9 +168,13 @@ function RuleTable({ rules, onEdit, onDelete, deleting }) {
               <td className="px-4 py-3 text-secondary">
                 {rule.start_date ? rule.start_date.slice(0,10) : 'Always'}
               </td>
+              <td className="px-4 py-3 text-secondary">
+                {rule.end_date ? rule.end_date.slice(0,10) : 'Ongoing'}
+              </td>
+              <td className="px-4 py-3 text-right tabular-nums text-secondary">{Number(rule.priority || 0)}</td>
               <td className="px-4 py-3 text-right">
-                <button type="button" onClick={() => onEdit(rule)} className="mr-2 rounded px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-surface-container focus-visible:ring-2 focus-visible:ring-primary/40">Edit</button>
-                <button type="button" onClick={() => onDelete(rule)} disabled={deleting === rule.id} className="rounded px-3 py-1.5 text-xs font-semibold text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-rose-400">Del</button>
+                <button type="button" onClick={() => onEdit(rule)} disabled={loading} className="mr-2 rounded px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-surface-container disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40">Edit</button>
+                <button type="button" onClick={() => onDelete(rule)} disabled={loading || deleting === rule.id} className="rounded px-3 py-1.5 text-xs font-semibold text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-rose-400">Del</button>
               </td>
             </tr>
           ))}
@@ -178,30 +193,60 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
   const [editing, setEditing] = useState(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(null);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showMissing, setShowMissing] = useState(true);
 
+  // Scope guard: a late response for the previous account must not render
+  // under the newly selected one (its rules would then save under the
+  // wrong account and move between accounts).
+  const loadSeq = useRef(0);
+  const accountRef = useRef(sellerAccount);
+  accountRef.current = sellerAccount;
+
   const loadData = () => {
-    fetchAmazonRateRules(sellerAccount)
-      .then(setData)
-      .catch(err => setError(err.message));
-    fetchRateCardCategoryList('amazon', sellerAccount, false)
-      .then(res => setCategories(res.categories || []))
+    const seq = ++loadSeq.current;
+    const account = sellerAccount;
+    const current = () => seq === loadSeq.current && account === accountRef.current;
+    setLoading(true);
+    const rulesRequest = fetchAmazonRateRules(account)
+      .then(res => { if (current()) setData({ rules: res?.rules || [], feeCatalog: res?.feeCatalog || [] }); })
+      .catch(err => { if (current()) setError(err.message); });
+    const categoriesRequest = fetchRateCardCategoryList('amazon', account, false)
+      .then(res => { if (current()) setCategories(res.categories || []); })
       .catch(console.error);
+    Promise.allSettled([rulesRequest, categoriesRequest])
+      .then(() => { if (current()) setLoading(false); });
   };
 
-  useEffect(() => { loadData(); }, [sellerAccount]);
+  useEffect(() => {
+    // Clear the previous account's rules/categories immediately: while the
+    // new load is in flight nothing account-specific is shown or editable.
+    // An edit in progress belongs to the account its rule was loaded under.
+    setEditing(null);
+    setError('');
+    setData(currentData => ({ ...currentData, rules: [] }));
+    setCategories([]);
+    loadData();
+  }, [sellerAccount]);
 
   const saveRule = async (values) => {
+    const account = sellerAccount;
+    const savedForm = editing;
     setSaving(true);
     setError('');
     try {
-      if (editing?.id) await updateAmazonRateRule(editing.id, { ...values, seller_account: sellerAccount });
-      else await createAmazonRateRule({ ...values, seller_account: sellerAccount });
-      setEditing(null);
-      loadData();
+      if (savedForm?.id) await updateAmazonRateRule(savedForm.id, { ...values, seller_account: account });
+      else await createAmazonRateRule({ ...values, seller_account: account });
+      // Close the form only if it is still the one this save started from
+      // and its account is still selected: after a switch, the mounted
+      // editor may already hold the new account's unsaved form.
+      setEditing(current => (current === savedForm && account === accountRef.current ? null : current));
+      // Reload only if this account is still selected: a stale reload would
+      // bump the sequence and discard the new account's in-flight load.
+      if (account === accountRef.current) loadData();
     } catch (err) {
-      setError(err?.response?.data?.error || err.message || 'Could not save the rate parameter');
+      if (account === accountRef.current) setError(err?.response?.data?.error || err.message || 'Could not save the rate parameter');
     } finally {
       setSaving(false);
     }
@@ -209,11 +254,12 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
 
   const removeRule = async (rule) => {
     if (!window.confirm('Delete this rule?')) return;
+    const account = sellerAccount;
     setDeleting(rule.id);
     setError('');
     try {
       await deleteAmazonRateRule(rule.id);
-      loadData();
+      if (account === accountRef.current) loadData();
     } catch (err) {
       setError(err?.response?.data?.error || err.message || 'Could not remove the rate parameter');
     } finally {
@@ -221,7 +267,8 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
     }
   };
 
-  const activeTabConfig = TABS.find(t => t.id === tab);
+  const tabs = (data.feeCatalog || []).map(item => ({ id: item.code, label: item.label, icon: TAB_ICONS[item.code] || 'payments' }));
+  const activeTabConfig = tabs.find(t => t.id === tab) || { id: tab, label: tab.replace(/_/g, ' '), icon: TAB_ICONS[tab] || 'payments' };
   const currentRules = data.rules.filter(r => r.fee_code === tab);
   
   // Calculate missing categories
@@ -236,13 +283,13 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
       {/* Fee type tabs */}
       <div className="bg-surface rounded-2xl border border-border/80 shadow-sm overflow-hidden">
         <div className="border-b border-border px-3 pt-3 flex gap-1 flex-wrap bg-surface-container-low/40">
-          {TABS.map(t => {
+          {tabs.map(t => {
             const isAct = tab === t.id;
             return (
-              <button key={t.id} type="button" onClick={() => { setTab(t.id); setEditing(null); }}
+              <button key={t.id} type="button" aria-pressed={isAct} onClick={() => { setTab(t.id); setEditing(null); }}
                 className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold rounded-t-xl transition focus-visible:ring-2 focus-visible:ring-primary/40 ${
                   isAct
-                    ? `${t.color} text-white -mb-px border border-b-white border-border`
+                    ? 'bg-primary text-on-primary -mb-px border border-b-white border-border'
                     : 'text-secondary hover:text-ink hover:bg-surface-container-low'
                 }`}>
                 <span className="material-symbols-outlined text-[18px]" aria-hidden="true">{t.icon}</span>
@@ -283,8 +330,9 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
                       <div key={cat} className="rounded-lg border border-orange-200/80 bg-surface p-2.5">
                         <button
                           type="button"
+                          disabled={loading}
                           onClick={() => { setEditing({ ...EMPTY_RULE, fee_code: tab, category: cat }); setShowMissing(false); }}
-                          className="group flex w-full items-center justify-between gap-2 text-left focus-visible:ring-2 focus-visible:ring-primary/40"
+                          className="group flex w-full items-center justify-between gap-2 text-left disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40"
                         >
                           <span className="text-xs font-semibold text-ink truncate uppercase">{cat}</span>
                           <span className="shrink-0 text-2xs font-bold text-primary bg-primary-container px-2 py-0.5 rounded-md group-hover:bg-primary-container">
@@ -312,11 +360,11 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
           {error && <div className="mb-4 rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700" role="alert">{error}</div>}
 
           {isAdmin && editing && (
-            <RuleForm catalog={data.feeCatalog} tab={tab} initialRule={editing} onSave={saveRule} onCancel={() => setEditing(null)} saving={saving} />
+            <RuleForm catalog={data.feeCatalog} tab={tab} tabLabel={activeTabConfig.label} initialRule={editing} onSave={saveRule} onCancel={() => setEditing(null)} saving={saving} />
           )}
           
           <div className="rounded-xl border border-border bg-surface overflow-hidden">
-            <RuleTable rules={currentRules} onEdit={setEditing} onDelete={removeRule} deleting={deleting} />
+            <RuleTable rules={currentRules} onEdit={setEditing} onDelete={removeRule} deleting={deleting} loading={loading} />
           </div>
           
           {!isAdmin && <p className="mt-4 text-xs text-secondary text-center">Only an admin can change the verified rate parameters.</p>}

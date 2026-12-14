@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseRateCardRow, parseRcEntryOrdersQuery } from '../routes/rateCard.js';
+import { parseRateCardRow } from '../routes/rateCard.js';
 
 describe('rate-card input validation', () => {
   it('normalizes valid rules before they can affect reconciliation', () => {
@@ -27,16 +27,5 @@ describe('rate-card input validation', () => {
     expect(() => parseRateCardRow('pick_pack', {
       category: 'Kurta', rate: 10, start_date: '31/02/2026',
     })).toThrow('Start date must be a valid date');
-  });
-
-  it('strictly scopes rate-card entry drill-down requests', () => {
-    expect(parseRcEntryOrdersQuery({
-      fee_type: 'commission', rc_id: '8', marketplace: 'Amazon', seller_account: 'primary', page: '2', pageSize: '999',
-    })).toEqual({
-      feeType: 'commission', rcId: 8, marketplace: 'amazon', sellerAccount: 'primary', page: 2, pageSize: 200,
-    });
-    expect(() => parseRcEntryOrdersQuery({ rc_id: '8.5' })).toThrow('rc_id must be a positive whole number');
-    expect(() => parseRcEntryOrdersQuery({ rc_id: '8', marketplace: "amazon' OR 1=1" }))
-      .toThrow('Marketplace may contain only');
   });
 });

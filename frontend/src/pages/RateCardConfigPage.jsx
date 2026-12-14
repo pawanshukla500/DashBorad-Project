@@ -7,6 +7,7 @@ import PageHeader from '../components/PageHeader';
 import FeeMonitoringApprovalPanel from '../components/FeeMonitoringApprovalPanel';
 import SellerHubSessionPanel from '../components/SellerHubSessionPanel';
 import Modal, { ConfirmDialog } from '../components/Modal';
+import AmazonRateCardEditor from '../components/AmazonRateCardEditor';
 import {
   fetchRateCardConfig, fetchRateCardCategoryList, saveRateCardPeriod, closeRateCardPeriod,
   autoCloseSupersededPeriods,
@@ -1945,13 +1946,23 @@ function RatePeriodDrawer({
     const [confirmBusy, setConfirmBusy] = useState(false);
     const [autoClosingAll, setAutoClosingAll] = useState(false);
 
+    const loadSeq = useRef(0);
+    const loadScopeRef = useRef(`${marketplace}:${sellerAccount}`);
+    loadScopeRef.current = `${marketplace}:${sellerAccount}`;
     const load = useCallback(async () => {
+      // Only the newest response for the still-selected account may replace
+      // the table. The scope check matters because an action's captured load
+      // bumps the sequence itself: without it, a slow earlier account's
+      // refresh would win the sequence and overwrite the current account.
+      const seq = ++loadSeq.current;
+      const scope = `${marketplace}:${sellerAccount}`;
       setLoading(true); setErr(null);
       try {
         const d = await fetchRateCardConfig(type, marketplace, sellerAccount);
+        if (seq !== loadSeq.current || scope !== loadScopeRef.current) return;
         setRows(d.rows || []);
-      } catch (e) { setErr(e.message); }
-      setLoading(false);
+      } catch (e) { if (seq === loadSeq.current && scope === loadScopeRef.current) setErr(e.message); }
+      if (seq === loadSeq.current && scope === loadScopeRef.current) setLoading(false);
     }, [type, marketplace, sellerAccount]);
 
   useEffect(() => { load(); }, [load]);
@@ -2620,12 +2631,21 @@ function RateCardVersionPanel({ marketplace, sellerAccount, onRestored }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
 
+  const loadSeq = useRef(0);
+  const loadScopeRef = useRef(`${marketplace}:${sellerAccount}`);
+  loadScopeRef.current = `${marketplace}:${sellerAccount}`;
   const load = useCallback(async () => {
+    // Scope check alongside the sequence: an action started for account A
+    // calls this captured load after a switch to B; the bump would make A's
+    // fetch "newest" and discard B's, leaving A's versions actionable.
+    const seq = ++loadSeq.current;
+    const scope = `${marketplace}:${sellerAccount}`;
     try {
       const data = await fetchRateCardVersions(marketplace, sellerAccount);
+      if (seq !== loadSeq.current || scope !== loadScopeRef.current) return;
       setVersions(data.versions || []);
     } catch (err) {
-      setError(err.response?.data?.error || err.message);
+      if (seq === loadSeq.current && scope === loadScopeRef.current) setError(err.response?.data?.error || err.message);
     }
   }, [marketplace, sellerAccount]);
 
@@ -3581,6 +3601,10 @@ export default function RateCardConfigPage() {
       {/* ── 3. Operations panels (below the fee tables they support) ── */}
       {marketplace === 'flipkart' && (
         <FlipkartAutomationPanel onSyncComplete={handleCoverageDirty} />
+      )}
+
+      {marketplace === 'amazon' && (
+        <AmazonRateCardEditor sellerAccount={sellerAccount} />
       )}
 
       {isAdmin && (

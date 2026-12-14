@@ -29,7 +29,11 @@ export const ORDER_SETTLEMENT_TOTALS_SELECT = `
     -- reverse_shipping above); these let it read this model instead of
     -- re-aggregating unified_settlements on every request.
     SUM(CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(reverse_shipping,0)) ELSE 0 END) AS settled_reverse_shipping,
-    SUM(CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(protection_fund,0))  ELSE 0 END) AS settled_protection_fund
+    SUM(CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(protection_fund,0))  ELSE 0 END) AS settled_protection_fund,
+    -- Fee-audit price base and units: MAX over paid rows, so a re-settlement
+    -- that repeats the sale line never doubles the base the way SUM would.
+    COALESCE(MAX(CASE WHEN bank_settlement > 0 THEN sale_amount END), 0) AS settled_sale_amount,
+    MAX(CASE WHEN bank_settlement > 0 THEN quantity END)                 AS settled_quantity
   FROM unified_settlements
   -- A null settlement key cannot join an order, so excluding it preserves all
   -- dashboard/report results while allowing a strong primary key on the read model.
@@ -42,6 +46,7 @@ const COLUMNS = [
   'commission', 'fixed_fee', 'collection_fee', 'pick_pack_fee', 'shipping_fee',
   'reverse_shipping', 'franchise_fee', 'tcs', 'tds', 'gst_on_mp_fees',
   'settled_reverse_shipping', 'settled_protection_fund',
+  'settled_sale_amount', 'settled_quantity',
 ];
 
 // Metric columns added after the table first shipped; a database missing any
@@ -51,6 +56,8 @@ const LATER_COLUMNS = [
   ['negative_bank_amount', 'NUMERIC(14,2) NOT NULL DEFAULT 0'],
   ['settled_reverse_shipping', 'NUMERIC(14,2) NOT NULL DEFAULT 0'],
   ['settled_protection_fund', 'NUMERIC(14,2) NOT NULL DEFAULT 0'],
+  ['settled_sale_amount', 'NUMERIC(14,2) NOT NULL DEFAULT 0'],
+  ['settled_quantity', 'INTEGER'],
 ];
 
 /**
@@ -80,7 +87,9 @@ export async function ensureOrderSettlementTotals(pool, ddl = pool) {
       tds NUMERIC(14,2) NOT NULL DEFAULT 0,
       gst_on_mp_fees NUMERIC(14,2) NOT NULL DEFAULT 0,
       settled_reverse_shipping NUMERIC(14,2) NOT NULL DEFAULT 0,
-      settled_protection_fund NUMERIC(14,2) NOT NULL DEFAULT 0
+      settled_protection_fund NUMERIC(14,2) NOT NULL DEFAULT 0,
+      settled_sale_amount NUMERIC(14,2) NOT NULL DEFAULT 0,
+      settled_quantity INTEGER
     )
   `);
   // This model evolves independently of the broader schema version. Detect
@@ -173,7 +182,9 @@ const METRIC_COLUMNS = COLUMNS.filter(column => column !== 'order_item_id');
 // Stored types of the metric columns (see the CREATE TABLE above).
 const METRIC_COLUMN_TYPES = Object.fromEntries(METRIC_COLUMNS.map(column => [
   column,
-  column === 'payment_date' ? 'DATE' : column.endsWith('_count') ? 'BIGINT' : 'NUMERIC(14,2)',
+  column === 'payment_date' ? 'DATE'
+    : column === 'settled_quantity' ? 'INTEGER'
+      : column.endsWith('_count') ? 'BIGINT' : 'NUMERIC(14,2)',
 ]));
 const NEXT_TABLE = 'order_settlement_totals_next';
 

@@ -302,34 +302,15 @@ export const commitStatement      = (body)      => api.post('/statement/commit',
 export const fetchStatementData   = ()          => api.get('/statement/data').then(r => r.data);
 // Monthly Statement computed from FK Settlement SQL tables
 export const fetchMonthlyStatement = (filters = {})    => api.get('/settlement/monthly-statement', { params: p(filters) }).then(r => r.data);
-// Reconciliation Statement: FK Deducted vs VB Export Calculated per fee line
-export const fetchRecoStatement     = (filters = {})    => api.get('/settlement/reco-statement', { params: p(filters) }).then(r => r.data);
 // Sale Statement: order-date based view — sale, returns, FK fees, bank received, carry forward
 export const fetchSaleStatement     = (filters = {})    => api.get('/settlement/sale-statement', { params: p(filters) }).then(r => r.data);
 // Non-order NEFT charge drilldown (storage, ads, google_ads, spf) for a given payment month
 export const fetchNonOrderDetail = (source, month, marketplace) =>
   api.get('/settlement/non-order-detail', { params: { source, month, ...(marketplace ? { marketplace } : {}) } }).then(r => r.data);
-// Per-order FK actual fees vs RC expected fees comparison for a given order month
-export const fetchOrderFeeCompare = (month, opts = {}) =>
-  api.get('/settlement/order-fee-compare', { params: { month, ...opts } }).then(r => r.data);
-// Per-order fee drill-down: returns each order with FK charged, RC expected, sale amount
-// fee = 'collection_fee' | 'commission' | 'fixed_fee' | 'pick_pack_fee' | 'shipping_fee' | etc.
-export const fetchOrderFeeDetail = (fee, month, marketplace = null) =>
-  api.get('/settlement/order-fee-detail', {
-    params: { fee, month, ...(marketplace && marketplace !== 'all' ? { marketplace } : {}) }
-  }).then(r => r.data);
-// Fee anomaly detection: compare current month fees vs previous month, returns severity-ranked list
-// month = 'YYYY-MM' | 'latest' (auto-detects most recent settlement month)
-export const fetchFeeLeaks = (marketplace = 'flipkart', month = 'all', feeType = 'all', page = 1, pageSize = 100) =>
-  api.get('/settlement/fee-leaks', {
-    params: { marketplace, month, feeType, page, pageSize }
-  }).then(r => r.data);
 
 // Settlement
 export const fetchSettlementSummary  = (f) => api.get('/settlement/summary', { params: p(f) }).then(r => r.data);
 export const fetchSettlementTrend    = (f) => api.get('/settlement/trend',   { params: pWithGroupBy(f) }).then(r => r.data);
-export const fetchSettlementOrders   = (f, page=1, status='', pageSize=50) =>
-  api.get('/settlement/orders', { params: { ...p(f), page, pageSize, ...(status ? { settlementStatus: status } : {}) } }).then(r => r.data);
 export const fetchUnsettledSummary   = (f) => api.get('/settlement/unsettled-summary', { params: p(f) }).then(r => r.data);
 
 // Order Tracker — returns template, tracker list, unsettled orders
@@ -344,24 +325,40 @@ export const fetchUnsettledOrders = (marketplace = null) =>
 export const fetchRateCardCategories = ()      => api.get('/rate-card/categories').then(r => r.data);
 export const calculateRateCardFees   = (body)  => api.post('/rate-card/calculate', body).then(r => r.data);
 export const compareMarketplaceFees  = (body)  => api.post('/rate-card/compare', body).then(r => r.data);
-export const fetchRateCardReconcile  = (f)     => api.get('/rate-card/reconcile', { params: p(f) }).then(r => r.data);
-export const fetchRateCardFeeSummary = (f)     => api.get('/rate-card/fee-summary', { params: p(f) }).then(r => r.data);
+// The one order-grain fee audit (Payment Check). Explicit params only: the
+// global category / brand filters never reach it.
+export const fetchRateCardReconcile = ({
+  marketplace, sellerAccount, startDate, endDate, status, issuesPage, issuesPageSize, exportAll, refreshToken,
+} = {}) => api.get('/rate-card/reconcile', {
+  params: {
+    marketplace,
+    ...(sellerAccount && sellerAccount !== 'all' ? { seller_account: sellerAccount } : {}),
+    ...(startDate ? { startDate } : {}),
+    ...(endDate ? { endDate } : {}),
+    ...(status ? { status } : {}),
+    ...(issuesPage ? { issuesPage } : {}),
+    ...(issuesPageSize ? { issuesPageSize } : {}),
+    ...(exportAll ? { export: '1' } : {}),
+    ...(refreshToken ? { _refresh: refreshToken } : {}),
+  },
+}).then(r => r.data);
 export const refreshRateCard         = ()      => api.post('/rate-card/refresh').then(r => r.data);
-
-// RC Entry Reconciliation (RC entry → matching orders with expected vs actual fee)
-export const fetchRcEntryReco   = (marketplace = 'flipkart', sellerAccount = 'default', refreshToken) =>
-  api.get('/rate-card/rc-entry-reco', { params: { marketplace, seller_account: sellerAccount, ...(refreshToken ? { _refresh: refreshToken } : {}) } }).then(r => r.data);
-export const fetchRcEntryOrders = (feeType, rcId, marketplace = 'flipkart', sellerAccount = 'default', page = 1, pageSize = 50) =>
-  api.get('/rate-card/rc-entry-orders', { params: { fee_type: feeType, rc_id: rcId, marketplace, seller_account: sellerAccount, page, pageSize } }).then(r => r.data);
 
 // Disputes
 export const updateDisputeStatus = (payload) => api.post('/disputes', payload).then(r => r.data);
 
 // Exports
-export const fetchMonthlyDetailedReport = (month, marketplace = 'flipkart') => 
-  api.get('/export/monthly-detailed', { params: { month, marketplace } }).then(r => r.data);
-export const fetchSkuSettlementBenchmark = (marketplace = 'flipkart', month = '') =>
-  api.get('/export/sku-settlement/benchmark', { params: { marketplace, ...(month ? { month } : {}) } }).then(r => r.data);
+export const fetchMonthlyDetailedReport = (month, marketplace = 'flipkart', sellerAccount = '', { startDate = '', endDate = '' } = {}) =>
+  api.get('/export/monthly-detailed', {
+    params: {
+      month, marketplace,
+      ...(sellerAccount && sellerAccount !== 'all' ? { seller_account: sellerAccount } : {}),
+      ...(startDate ? { startDate } : {}),
+      ...(endDate ? { endDate } : {}),
+    },
+  }).then(r => r.data);
+export const fetchSkuSettlementBenchmark = (marketplace = 'flipkart', month = '', refreshToken) =>
+  api.get('/export/sku-settlement/benchmark', { params: { marketplace, ...(month ? { month } : {}), ...(refreshToken ? { _refresh: refreshToken } : {}) } }).then(r => r.data);
 export const sendSkuSettlementBenchmarkNotification = (marketplace, month) =>
   api.post('/export/sku-settlement/notify', { marketplace, ...(month ? { month } : {}) }).then(r => r.data);
 
@@ -384,7 +381,6 @@ export const saveRateCardPeriod   = (type, body) => api.post(`/rate-card/config/
 export const closeRateCardPeriod  = (type, body) => api.post(`/rate-card/config/${type}/close-period`, body).then(r => r.data);
 export const autoCloseSupersededPeriods = (type, marketplace = 'flipkart', sellerAccount = 'default') =>
   api.post(`/rate-card/config/${type}/auto-close-superseded`, { marketplace, seller_account: sellerAccount }).then(r => r.data);
-export const fetchFeeIntelligence = (refreshToken) => api.get('/rate-card/intelligence', { params: refreshToken ? { _refresh: refreshToken } : {} }).then(r => r.data);
 // AI-powered rate card screenshot parser (uses Gemini Vision on backend)
 export const parseRateCardImage   = (body)       => api.post('/rate-card/parse-image', body).then(r => r.data);
 export const fetchRateCardVersions = (marketplace = 'flipkart', sellerAccount = 'default') =>
@@ -408,8 +404,6 @@ export const rejectFeeMonitoringRun = (id, reason) =>
   api.post(`/rate-card/daily-validation/${id}/reject`, { reason }).then(r => r.data);
 export const fetchRateCardConfigStatus = (marketplace = 'flipkart', sellerAccount = 'default', refreshToken) =>
   api.get('/rate-card/config-status', { params: { marketplace, seller_account: sellerAccount, ...(refreshToken ? { _refresh: refreshToken } : {}) } }).then(r => r.data);
-export const fetchMpInvoiceRateAudit = (marketplace = 'myntra', sellerAccount = '') =>
-  api.get('/mp-settlement/invoices/rate-audit', { params: { marketplace, ...(sellerAccount ? { seller_account: sellerAccount } : {}) } }).then(r => r.data);
 
 // Flipkart Rate Card Automation & Scraper Engine
 export const fetchFlipkartSyncStatus      = () => api.get('/rate-card/sync-status').then(r => r.data);
@@ -481,7 +475,6 @@ export const fetchUnsettledItems    = (f, page=1, pageSize=50) => {
   return api.get('/reconcile/unsettled', { params }).then(r => r.data);
 };
 export const fetchNonOrderDeductions = (f) => api.get('/reconcile/non-order', { params: p(f) }).then(r => r.data);
-export const fetchRateAudit          = (f) => api.get('/reconcile/rate-audit', { params: p(f) }).then(r => r.data);
 export const fetchMyntraMonthlySummary = (f) => api.get('/mp-settlement/monthly-summary', { params: p(f) }).then(r => r.data);
 // p() only keeps filter fields; paging must be passed through explicitly or
 // "Next" keeps returning page 1.
@@ -558,8 +551,17 @@ export const fetchMpConfig          = ()              => api.get('/mp-settlement
 export const updateMpConfig         = (mp, body)      => api.patch(`/mp-settlement/config/${mp}`, body).then(r => r.data);
 export const addMpConfig            = (body)          => api.post('/mp-settlement/config', body).then(r => r.data);
 
-export const fetchMpInvoices        = (mp, status = '', page = 1, pageSize = 50, sellerAccount = '', refreshToken) =>
-  api.get('/mp-settlement/invoices', { params: { marketplace: mp, status, page, pageSize, ...(sellerAccount ? { seller_account: sellerAccount } : {}), ...(refreshToken ? { _refresh: refreshToken } : {}) } }).then(r => r.data);
+// rate_audit in the response covers every matching invoice; it is sent only with includeRateAudit or rateStatus.
+export const fetchMpInvoices        = (mp, status = '', page = 1, pageSize = 50, sellerAccount = '', refreshToken, { rateStatus = '', includeRateAudit = false } = {}) =>
+  api.get('/mp-settlement/invoices', { params: { marketplace: mp, status, page, pageSize, ...(sellerAccount ? { seller_account: sellerAccount } : {}), ...(rateStatus ? { rate_status: rateStatus } : {}), ...(includeRateAudit ? { includeRateAudit: '1' } : {}), ...(refreshToken ? { _refresh: refreshToken } : {}) } }).then(r => r.data);
+// Every matching invoice for an export, 500 per request (the route's page cap).
+export const fetchAllMpInvoices = (mp, { sellerAccount = '', status = '', rateStatus = '' } = {}) =>
+  fetchAllPages('/mp-settlement/invoices', {
+    marketplace: mp,
+    ...(sellerAccount ? { seller_account: sellerAccount } : {}),
+    ...(status ? { status } : {}),
+    ...(rateStatus ? { rate_status: rateStatus } : {}),
+  }, 500);
 export const fetchMpInvoiceSummary  = (mp, sellerAccount = '') => api.get('/mp-settlement/invoices/summary', { params: { ...(mp ? { marketplace: mp } : {}), ...(sellerAccount ? { seller_account: sellerAccount } : {}) } }).then(r => r.data);
 export const addMpInvoice           = (body)          => api.post('/mp-settlement/invoices', body).then(r => r.data);
 export const updateMpInvoice        = (id, body)      => api.put(`/mp-settlement/invoices/${id}`, body).then(r => r.data);
@@ -577,9 +579,9 @@ export const downloadMyntraTemplate = (type) =>
 export const backfillMyntraOrders   = (sellerAccount) =>
   api.post('/mp-settlement/invoices/backfill-myntra', sellerAccount ? { seller_account: sellerAccount } : {}).then(r => r.data);
 
-export const fetchMpLedger          = (mp, type, page = 1, pageSize = 50) =>
-  api.get('/mp-settlement/ledger', { params: { marketplace: mp, entry_type: type, page, pageSize } }).then(r => r.data);
-export const fetchMpLedgerSummary   = (mp)            => api.get('/mp-settlement/ledger/summary', { params: mp ? { marketplace: mp } : {} }).then(r => r.data);
+export const fetchMpLedger          = (mp, type, page = 1, pageSize = 50, refreshToken) =>
+  api.get('/mp-settlement/ledger', { params: { marketplace: mp, entry_type: type, page, pageSize, ...(refreshToken ? { _refresh: refreshToken } : {}) } }).then(r => r.data);
+export const fetchMpLedgerSummary   = (mp, refreshToken) => api.get('/mp-settlement/ledger/summary', { params: { ...(mp ? { marketplace: mp } : {}), ...(refreshToken ? { _refresh: refreshToken } : {}) } }).then(r => r.data);
 export const clearMpLedger          = (mp)            => api.delete('/mp-settlement/ledger', { params: { marketplace: mp } }).then(r => r.data);
 export const patchMpLedgerEntry     = (id, body)      => api.patch(`/mp-settlement/ledger/${id}`, body).then(r => r.data);
 
@@ -592,9 +594,10 @@ export const patchMpLedgerEntry     = (id, body)      => api.patch(`/mp-settleme
 const EXPORT_PAGE_SIZE = 10_000;
 const EXCEL_MAX_DATA_ROWS = 1_048_575;
 
-async function fetchAllPages(url, params) {
+// pageSize must not exceed the route's own cap, or the short-page check fails.
+async function fetchAllPages(url, params, pageSize = EXPORT_PAGE_SIZE) {
   const first = await api.get(url, {
-    params: { ...params, page: 1, pageSize: EXPORT_PAGE_SIZE },
+    params: { ...params, page: 1, pageSize },
     cache: false,
   });
   const firstPayload = first.data || {};
@@ -612,20 +615,44 @@ async function fetchAllPages(url, params) {
   // shift later pages, repeating or skipping rows silently. Every page reports
   // the filtered total, so a changed total (or a short page before the end)
   // means the set moved: fail without creating a file rather than export a
-  // shifted list.
+  // shifted list. A same-total swap (one row leaves the filter, another
+  // enters) keeps the total unchanged, so every row's identity is also
+  // tracked: a row seen twice means OFFSET drift repeated it. Identity is
+  // the stable row id when present, so two legitimate adjacent rows with
+  // identical content do not false-trigger.
   const changed = () => new Error('The report changed while the export was being collected. No partial file was created; please retry.');
   const rows = [...firstPayload.data];
-  if (rows.length < expectedRows && rows.length !== EXPORT_PAGE_SIZE) throw changed();
+  const fingerprintOf = (row) => {
+    if (!row || typeof row !== 'object') return JSON.stringify(row);
+    const ids = [row.id, row.order_id ?? row.orderId, row.order_item_id ?? row.orderItemId]
+      .filter(value => value != null);
+    if (!ids.length) return JSON.stringify(row);
+    // Distinct return rows can share one orderItemId (and order rows share
+    // the order id), so the date/amount of the row itself discriminates
+    // them; an exact repeat of the same row still fingerprints identically.
+    const moment = [row.return_requested_date, row.order_date, row.return_date, row.created_at]
+      .find(value => value != null) ?? '';
+    const money = [row.return_amount, row.settlement_amount, row.amount]
+      .find(value => value != null) ?? '';
+    return `id:${ids.join(':')}|${moment}|${money}`;
+  };
+  const seen = new Set(rows.map(fingerprintOf));
+  if (rows.length < expectedRows && rows.length !== pageSize) throw changed();
   for (let page = 2; rows.length < expectedRows; page += 1) {
     const next = await api.get(url, {
-      params: { ...params, page, pageSize: EXPORT_PAGE_SIZE },
+      params: { ...params, page, pageSize },
       cache: false,
     });
     const batch = next.data?.data;
     if (!Array.isArray(batch) || batch.length === 0) throw changed();
     const pageTotal = Number(next.data?.total);
     if (Number.isSafeInteger(total) && Number.isSafeInteger(pageTotal) && pageTotal !== total) throw changed();
-    if (rows.length + batch.length < expectedRows && batch.length !== EXPORT_PAGE_SIZE) throw changed();
+    if (rows.length + batch.length < expectedRows && batch.length !== pageSize) throw changed();
+    for (const row of batch) {
+      const fp = fingerprintOf(row);
+      if (seen.has(fp)) throw changed();
+      seen.add(fp);
+    }
     rows.push(...batch);
   }
   return rows.slice(0, expectedRows);
@@ -635,8 +662,6 @@ export const fetchAllOrders = (filters) =>
   fetchAllPages('/orders', { ...p(filters), includeRc: 'false' });
 export const fetchAllReturns = (filters) =>
   fetchAllPages('/returns', p(filters));
-export const fetchAllSettlement = (filters, status = '') =>
-  fetchAllPages('/settlement/orders', { ...p(filters), ...(status ? { settlementStatus: status } : {}) });
 
 // ── Return Tracking ────────────────────────────────────────────────────────────
 export const fetchReturnTracking  = (f = {})     => api.get('/returns/tracking', {

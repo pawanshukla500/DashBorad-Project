@@ -110,14 +110,20 @@ dashboard presentation.
   cannot repopulate the cache after a mutation.
 - The Refresh control sends a cache-bypass token every time, not just on its
   first click. The token is carried through Dashboard, Sales, Returns,
-  Profitability, Statements, Rate Audit, Cash Flow, and Insights requests, so
-  each of those tabs bypasses the browser cache after an out-of-band change.
+  Profitability, Statements, Payment Check's fee audit, Cash Flow, and Insights
+  requests, so each of those tabs bypasses the browser cache after an
+  out-of-band change.
 - Explicit refresh and return-to-tab revalidation bypass the short browser
   cache. If a transient request fails, the last verified table/chart remains
   visible with an error rather than being replaced by an empty state.
-- Statement and Rate Audit sub-reports are requested only when their own tab is
-  opened. Payment Check uses the invoice result it already loaded for its fee
-  evidence, while the separate rate-card status call remains lightweight.
+- Statement sub-reports are requested only when their own tab is opened. In
+  Payment Check, the fee audit (`GET /api/rate-card/reconcile`) is one
+  report-cached request that serves all three views, and the server reuses one
+  computation per data version for issue pages, status filters and the export;
+  the Myntra and Meesho "Rate card check" sub-tabs fetch only when opened. An
+  invoice marketplace reads its payment summary and rate-check counts over
+  every invoice from one overview request, then pages its list 50 rows at a
+  time. See [FEE_AUDIT.md](FEE_AUDIT.md).
 - Amazon reconciliation retains the previous report during a refresh, clearly
   labels it as stale, and disables export until the requested period arrives.
 - Settlement KPIs read a compact, transactionally refreshed per-order model

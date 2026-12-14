@@ -15,7 +15,9 @@ import { getPool, isDbConfigured } from '../db/index.js';
 import { clearSkuSettlementBenchmarkCache } from '../services/skuSettlementBenchmark.js';
 import { notifySkuSettlementBenchmarkAfterImport } from '../services/skuSettlementNotifications.js';
 import { logUpload, saveSkippedRows } from '../services/uploadLog.js';
+import { cardKey, loadRateCards } from '../services/feeAudit.js';
 import { getRateCard } from '../services/rateCard.js';
+import { currentDataVersion, reportCacheGeneration } from '../services/reportCache.js';
 import { forEachDbBatch } from '../utils/dbBatch.js';
 import { refreshOrderSettlementTotals } from '../services/orderSettlementTotals.js';
 import {
@@ -807,27 +809,152 @@ export function auditInvoiceRow(row, rc) {
   };
 }
 
-// GET /invoices?marketplace=myntra&status=Pending&page=1&pageSize=50
+export const INVOICE_RATE_STATUSES = ['matched', 'overcharged', 'undercharged', 'not_configured', 'discrepancy'];
+
+function matchesRateStatus(status, filter) {
+  return filter === 'discrepancy' ? status === 'overcharged' || status === 'undercharged' : status === filter;
+}
+
+/** Invoice-grain commission check totals over every audited row (not one page). */
+export function summarizeInvoiceRateAudit(audited) {
+  const counts = { matched: 0, overcharged: 0, undercharged: 0, not_configured: 0 };
+  let totalOvercharge = 0;
+  let totalUndercharge = 0;
+  for (const row of audited) {
+    counts[row.rate_card_status] = (counts[row.rate_card_status] || 0) + 1;
+    if (row.rate_card_status === 'overcharged') totalOvercharge += row.commission_variance || 0;
+    if (row.rate_card_status === 'undercharged') totalUndercharge += Math.abs(row.commission_variance || 0);
+  }
+  return {
+    total: audited.length,
+    matched: counts.matched,
+    overcharged: counts.overcharged,
+    undercharged: counts.undercharged,
+    notConfigured: counts.not_configured,
+    discrepancy: counts.overcharged + counts.undercharged,
+    totalOvercharge: +totalOvercharge.toFixed(2),
+    totalUndercharge: +totalUndercharge.toFixed(2),
+    counts,
+  };
+}
+
+const INVOICE_AUDIT_MEMO_MAX = 4;
+const invoiceAuditMemo = new Map();
+
+// The rate check of every invoice matching `wh`, memoised per data version (as
+// computeFeeAudit is) so each rate_status page and the export reuse one pass.
+export const invoiceAccountOf = row => String(row.seller_account || '').trim()
+  || (row.marketplace === 'myntra' ? 'myntra_vb' : 'default');
+
+// DB cards per (marketplace, account) present in the rows. A DB load failure
+// throws, so it surfaces instead of being labelled "not configured". A pair
+// with no DB rules keeps the workbook fallback the invoice audit always had
+// (getRateCard: DB rules, else workbook) for Flipkart/Shopsy; an unreadable
+// workbook leaves that pair not_configured.
+async function loadInvoiceCards(rows) {
+  const pairs = new Map();
+  for (const row of rows) {
+    if (!row.marketplace) continue;
+    const account = invoiceAccountOf(row);
+    pairs.set(cardKey(row.marketplace, account), [row.marketplace, account]);
+  }
+  if (!pairs.size) return new Map();
+  const cards = await loadRateCards(pairs.values());
+  await Promise.all([...pairs.values()].map(async ([marketplace, account]) => {
+    const key = cardKey(marketplace, account);
+    if (cards.get(key) || !['flipkart', 'shopsy'].includes(marketplace)) return;
+    try {
+      const workbook = await getRateCard(marketplace, account);
+      if (workbook?.commission?.length) cards.set(key, workbook);
+    } catch { /* no readable workbook: the pair stays not_configured */ }
+  }));
+  return cards;
+}
+
+async function auditMatchingInvoices(pool, { wh, whereVals, order }) {
+  const version = await currentDataVersion();
+  const prefix = version == null ? null : `${reportCacheGeneration()}|${version}|`;
+  // A failed load rejects and is never memoised (see the catch below).
+  const key = prefix && `${prefix}${wh}|${JSON.stringify(whereVals)}`;
+  if (prefix) for (const old of invoiceAuditMemo.keys()) if (!old.startsWith(prefix)) invoiceAuditMemo.delete(old);
+  if (key && invoiceAuditMemo.has(key)) return invoiceAuditMemo.get(key);
+  const work = (async () => {
+    const { rows } = await pool.query(
+      `SELECT id, marketplace, seller_account, invoice_amount, quantity, selling_price, invoice_date, commission_pct, commission_amount FROM mp_invoices ${wh} ${order}`,
+      whereVals,
+    );
+    const cards = await loadInvoiceCards(rows);
+    return {
+      cards,
+      rows: rows.map(row => ({
+        id: row.id,
+        ...auditInvoiceRow(row, cards.get(cardKey(row.marketplace, invoiceAccountOf(row))) || null),
+      })),
+    };
+  })();
+  if (key) {
+    invoiceAuditMemo.set(key, work);
+    while (invoiceAuditMemo.size > INVOICE_AUDIT_MEMO_MAX) invoiceAuditMemo.delete(invoiceAuditMemo.keys().next().value);
+    work.catch(() => invoiceAuditMemo.delete(key));
+  }
+  return work;
+}
+
+// GET /invoices?marketplace=myntra&status=Pending,Partial&rate_status=overcharged&page=1&pageSize=50
+// rate_audit covers ALL matching invoices; it is computed only with
+// includeRateAudit=1 (Payment Check's overview request) or when rate_status
+// filters the list.
 router.get('/invoices', async (req, res) => {
   if (!(await isDbConfigured())) return res.status(503).json({ error: 'DB not configured' });
   try {
     const pool = getPool();
     const mp = req.query.marketplace;
-    const status = req.query.status || '';
+    const statuses = str(req.query.status).split(',').map(s => s.trim()).filter(Boolean);
     const account = str(req.query.seller_account);
+    const rateStatus = str(req.query.rate_status);
+    if (rateStatus && !INVOICE_RATE_STATUSES.includes(rateStatus)) {
+      return res.status(400).json({ error: `rate_status must be one of ${INVOICE_RATE_STATUSES.join(', ')}` });
+    }
     const { page, pageSize, offset } = pagination(req.query, { defaultPageSize: 50, maxPageSize: 500 });
+    const wantAudit = req.query.includeRateAudit === '1' || Boolean(rateStatus);
 
     const where = []; const vals = [];
     if (mp)      { where.push(`marketplace = $${vals.push(mp)}`); }
     if (account) { where.push(`seller_account = $${vals.push(account)}`); }
-    if (status)  { where.push(`status = $${vals.push(status)}`);  }
+    if (statuses.length) { where.push(`status = ANY($${vals.push(statuses)}::text[])`); }
     const wh = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const whereVals = [...vals];
+    const ORDER = 'ORDER BY invoice_date DESC NULLS LAST, id DESC';
 
-    const [rows, cnt, agg, rc] = await Promise.all([
-      pool.query(`SELECT * FROM mp_invoices ${wh} ORDER BY invoice_date DESC NULLS LAST, id DESC LIMIT $${whereVals.length + 1} OFFSET $${whereVals.length + 2}`, [...whereVals, pageSize, offset]),
-      pool.query(`SELECT COUNT(*) AS cnt FROM mp_invoices ${wh}`, whereVals),
-      pool.query(`
+    // Audit, page, count and aggregates read one REPEATABLE READ snapshot
+    // when auditing: an invoice changed/deleted between the audit query
+    // and the page query must not pair stale audit fields with current
+    // rows, or vanish from a counted page.
+    const client = wantAudit ? await pool.connect() : null;
+    const readPool = client || pool;
+    try {
+      if (client) await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+      const auditedResult = wantAudit ? await auditMatchingInvoices(readPool, { wh, whereVals, order: ORDER }) : null;
+      const audited = auditedResult?.rows || null;
+
+    let pageQuery;
+    let countQuery;
+    if (rateStatus) {
+      const ids = audited.filter(row => matchesRateStatus(row.rate_card_status, rateStatus)).map(row => row.id);
+      const pageIds = ids.slice(offset, offset + pageSize);
+      pageQuery = pageIds.length
+        ? readPool.query(`SELECT * FROM mp_invoices WHERE id = ANY($1) ${ORDER}`, [pageIds])
+        : Promise.resolve({ rows: [] });
+      countQuery = Promise.resolve({ rows: [{ cnt: ids.length }] });
+    } else {
+      pageQuery = readPool.query(`SELECT * FROM mp_invoices ${wh} ${ORDER} LIMIT $${whereVals.length + 1} OFFSET $${whereVals.length + 2}`, [...whereVals, pageSize, offset]);
+      countQuery = readPool.query(`SELECT COUNT(*) AS cnt FROM mp_invoices ${wh}`, whereVals);
+    }
+
+    const [rows, cnt, agg] = await Promise.all([
+      pageQuery,
+      countQuery,
+      readPool.query(`
         SELECT
           marketplace,
           COUNT(*)                                  AS invoice_count,
@@ -843,79 +970,47 @@ router.get('/invoices', async (req, res) => {
         FROM mp_invoices ${wh}
         GROUP BY marketplace
       `, whereVals),
-      mp ? getRateCard(mp, account || 'default').catch(() => null) : Promise.resolve(null),
     ]);
 
-    const enrichedRows = rows.rows.map(row => ({
-      ...row,
-      ...auditInvoiceRow(row, rc),
-    }));
+    let enrichedRows;
+    if (audited) {
+      const byId = new Map(audited.map(row => [row.id, row]));
+      enrichedRows = rows.rows.map(row => {
+        const { id, ...fields } = byId.get(row.id) || {};
+        return { ...row, ...fields };
+      });
+    } else {
+      // Also without ?marketplace=: audit each row with its own
+      // (marketplace, account) card instead of marking every row
+      // not_configured.
+      const cards = await loadInvoiceCards(rows.rows);
+      enrichedRows = rows.rows.map(row => ({
+        ...row,
+        ...auditInvoiceRow(row, cards.get(cardKey(row.marketplace || mp, invoiceAccountOf(row))) || null),
+      }));
+    }
 
+    if (client) await client.query('COMMIT');
     res.json({
       data: enrichedRows,
       total: +(cnt.rows[0].cnt || 0),
       summary: agg.rows,
+      ...(audited ? {
+        rate_audit: {
+          ...summarizeInvoiceRateAudit(audited),
+          configured: [...auditedResult.cards.values()].some(card => card?.commission?.length),
+          rulesCount: [...auditedResult.cards.values()].reduce((sum, card) => sum + (card?.commission?.length || 0), 0),
+        },
+      } : {}),
       page, pageSize,
     });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// GET /invoices/rate-audit?marketplace=myntra&seller_account=myntra_vb
-router.get('/invoices/rate-audit', async (req, res) => {
-  if (!(await isDbConfigured())) return res.status(503).json({ error: 'DB not configured' });
-  try {
-    const pool    = getPool();
-    const mp      = req.query.marketplace || 'myntra';
-    const account = str(req.query.seller_account);
-
-    const where = [`marketplace = $1`];
-    const vals = [mp];
-    if (account) {
-      where.push(`seller_account = $${vals.push(account)}`);
+    } catch (err) {
+      if (client) await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client?.release();
     }
-    const wh = `WHERE ${where.join(' AND ')}`;
-
-    const [rc, invRes] = await Promise.all([
-      getRateCard(mp, account || 'default').catch(() => null),
-      pool.query(`SELECT * FROM mp_invoices ${wh} ORDER BY invoice_date DESC NULLS LAST, id DESC LIMIT 500`, vals),
-    ]);
-
-    const rows = invRes.rows.map(row => ({
-      ...row,
-      ...auditInvoiceRow(row, rc),
-    }));
-
-    const configured = Boolean(rc && rc.commission && rc.commission.length > 0);
-    const matchedCount = rows.filter(r => r.rate_card_status === 'matched').length;
-    const overchargedCount = rows.filter(r => r.rate_card_status === 'overcharged').length;
-    const underchargedCount = rows.filter(r => r.rate_card_status === 'undercharged').length;
-    const notConfiguredCount = rows.filter(r => r.rate_card_status === 'not_configured').length;
-
-    const totalOvercharge = rows
-      .filter(r => r.rate_card_status === 'overcharged')
-      .reduce((s, r) => s + (r.commission_variance || 0), 0);
-
-    const totalUndercharge = rows
-      .filter(r => r.rate_card_status === 'undercharged')
-      .reduce((s, r) => s + Math.abs(r.commission_variance || 0), 0);
-
-    res.json({
-      marketplace: mp,
-      seller_account: account || 'all',
-      rate_card_configured: configured,
-      rules_count: rc?.commission?.length || 0,
-      total_invoices: rows.length,
-      matched_count: matchedCount,
-      overcharged_count: overchargedCount,
-      undercharged_count: underchargedCount,
-      not_configured_count: notConfiguredCount,
-      total_overcharge_amount: +totalOvercharge.toFixed(2),
-      total_undercharge_amount: +totalUndercharge.toFixed(2),
-      discrepancy_rows: rows.filter(r => r.rate_card_status === 'overcharged' || r.rate_card_status === 'undercharged'),
-    });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 // GET /invoices/summary — aggregate across all/one marketplace(s)

@@ -26,14 +26,19 @@ describe('order-to-rate joins use the shared channel rule', () => {
   });
 
   it('every rate-table join goes through the helpers', () => {
+    // Single-fee-audit-home (PR #121): data.js no longer joins rate tables in
+    // SQL at all — the deleted order-fee-compare / reco-statement routes took
+    // their joins with them and expected fees now come from the feeAudit
+    // engine. Zero here pins that: a new SQL rate join in this route must
+    // consciously re-pin these counts (and use the helpers above).
     const count = needle => dataRoute.split(needle).length - 1;
-    expect(count('${ORDER_RATE_MARKETPLACE_SQL}')).toBe(14);
-    expect(count('${ORDER_RATE_CATEGORY_SQL}')).toBe(10);
-    expect(count('${APPLICABLE_FIXED_FEE_ORDER_SQL}')).toBe(5);
+    expect(count('${ORDER_RATE_MARKETPLACE_SQL}')).toBe(0);
+    expect(count('${ORDER_RATE_CATEGORY_SQL}')).toBe(0);
+    expect(count('${APPLICABLE_FIXED_FEE_ORDER_SQL}')).toBe(0);
   });
 
   it('the orders marketplace filters select the Shopsy channel through the same rule', () => {
-    expect(dataRoute.split('${orderMarketplaceFilterSql(').length - 1).toBe(5);
+    expect(dataRoute.split('${orderMarketplaceFilterSql(').length - 1).toBe(1);
     expect(dataRoute).not.toMatch(/(WHERE|AND) COALESCE\(o\.marketplace, 'flipkart'\) = \$/);
   });
 });

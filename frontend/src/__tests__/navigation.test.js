@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ADMIN_WORKSPACE, ROUTE_FILTERS, WORKSPACES, workspaceForPath } from '../navigation';
+import { ADMIN_WORKSPACE, ROUTE_FILTERS, WORKSPACES, filtersForPath, workspaceForPath } from '../navigation';
 
 // Sidebar contract for the "one home per report" merges. Later merges extend
 // this file with their own workspace and redirect expectations.
@@ -44,5 +44,27 @@ describe('Dashboard keeps health, Sales owns the sales reports', () => {
     expect(ROUTE_FILTERS['/'].groupBy).toBe(false);
     expect(ROUTE_FILTERS['/'].advanced).toBe(true);
     expect(ROUTE_FILTERS['/sales'].groupBy).toBe(true);
+  });
+});
+
+describe('Payment Check is the only fee-audit home', () => {
+  const payouts = WORKSPACES.find(workspace => workspace.key === 'payouts');
+
+  it('drops the old /rate-audit and /amazon-reconciliation routes and aliases', () => {
+    for (const path of ['/rate-audit', '/amazon-reconciliation']) {
+      expect(ROUTE_FILTERS).not.toHaveProperty(path);
+      expect(payouts.paths).not.toContain(path);
+    }
+    expect(payouts.tabs[0]).toEqual({ path: '/payments', label: 'Payment Check' });
+  });
+
+  it('lets Payment Check pick its marketplace from its own tabs', () => {
+    expect(ROUTE_FILTERS['/payments']).toEqual({ marketplace: false, dates: true, groupBy: false, advanced: false });
+  });
+
+  it('hides the global dates on the Amazon tab, which has its own month picker', () => {
+    expect(filtersForPath('/payments', new URLSearchParams('mp=amazon')).dates).toBe(false);
+    expect(filtersForPath('/payments', new URLSearchParams('mp=flipkart')).dates).toBe(true);
+    expect(filtersForPath('/payments').dates).toBe(true);
   });
 });

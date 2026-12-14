@@ -187,3 +187,20 @@ existing suites. The changed SQL was run on PostgreSQL 17 (PGlite):
 | Refresh SKU mappings when both stored fields are populated (`amazonUpload.js`) | Intentional: the settlement upload only fills missing mappings. A changed mapping comes from the SKU-master upload, whose backfill updates every row that differs (`IS DISTINCT FROM`) |
 | Do not delete another part's identical line (`amazonSettlementIngest.js`) | The export has no per-line or per-part id, and the file name is not reliable. Documented above as the one remaining edge case |
 | Changed values in an envelope-less re-upload add lines instead of replacing them (`amazonSettlementIngest.js`) | Without its envelope row a file cannot be told apart from a continuation part. A full correction must be uploaded with its envelope row, which replaces the settlement |
+
+## Follow-up — 2026-12 fee-audit merge
+
+- `GET /api/settlement/fee-leaks` (third-pass fix above) is deleted, with the
+  other duplicate fee reports (`/settlement/reco-statement`,
+  `/order-fee-compare`, `/order-fee-detail`, `/settlement/orders`). Payment
+  Check's fee audit replaces them: [FEE_AUDIT.md](FEE_AUDIT.md). `month-pl` was
+  already removed by the Profit & Loss merge.
+- `order_settlement_totals` gains two more paid-row columns for the fee audit's
+  price base and units: `settled_sale_amount` (`MAX`, not `SUM`, so a
+  re-settlement never doubles it) and `settled_quantity`. They take the same
+  `LATER_COLUMNS` path as `settled_reverse_shipping`: added once, then one
+  rebuild.
+- The Sale Statement still summed `ABS()` of every ledger row's fees, so a fee
+  and its reversal counted twice. It now reads `order_settlement_totals`'
+  paid-row columns and returns `totalMpFees`, so the second-pass paid-row rule
+  above holds for its fees too.
