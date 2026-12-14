@@ -132,6 +132,10 @@ describe('fee audit inputs', () => {
       marketplace: 'myntra', sellerAccount: 'myntra_vb', startDate: '2026-10-01', endDate: null, category: null,
     });
     expect(parseFeeAuditQuery({ marketplace: 'flipkart', seller_account: 'all' }).sellerAccount).toBeNull();
+    // Impossible calendar dates roll over in Date.parse but PostgreSQL
+    // rejects them ::date; they must be ignored like other malformed dates.
+    expect(parseFeeAuditQuery({ marketplace: 'flipkart', startDate: '2026-02-31', endDate: '2026-13-01' }))
+      .toMatchObject({ startDate: null, endDate: null });
     expect(() => parseFeeAuditQuery({ marketplace: "flipkart' OR 1=1" })).toThrow('marketplace is invalid');
   });
 });

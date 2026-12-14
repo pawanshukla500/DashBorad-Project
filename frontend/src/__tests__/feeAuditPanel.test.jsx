@@ -154,6 +154,25 @@ describe('FeeAuditPanel', () => {
     expect(select.value).toBe('');
   });
 
+  it('keeps the newer dispute status when an earlier save fails late', async () => {
+    let rejectFirst;
+    let resolveSecond;
+    api.updateDisputeStatus
+      .mockImplementationOnce(() => new Promise((_, reject) => { rejectFirst = reject; }))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; }));
+    renderPanel('issues');
+    const select = await screen.findByRole('combobox', { name: 'Dispute status for Commission on OI-TEST-1' });
+    fireEvent.change(select, { target: { value: 'raised' } });
+    fireEvent.change(select, { target: { value: 'open' } });
+    await waitFor(() => expect(api.updateDisputeStatus).toHaveBeenCalledTimes(2));
+    resolveSecond({});
+    rejectFirst(new Error('Network down'));
+    // Give the stale rejection its chance to (wrongly) roll back.
+    await new Promise(resolve => setTimeout(resolve, 60));
+    expect(select.value).toBe('open');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it.each(['viewer', 'analyst'])('shows a %s a read-only dispute chip', async role => {
     session.role = role;
     renderPanel('issues');

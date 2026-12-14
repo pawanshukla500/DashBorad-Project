@@ -610,9 +610,12 @@ async function fetchAllPages(url, params, pageSize = EXPORT_PAGE_SIZE) {
   // shift later pages, repeating or skipping rows silently. Every page reports
   // the filtered total, so a changed total (or a short page before the end)
   // means the set moved: fail without creating a file rather than export a
-  // shifted list.
+  // shifted list. A same-total swap (one row leaves the filter, another
+  // enters) keeps the total unchanged, so the seam is checked too: the next
+  // page must not restart with the previous page's last row.
   const changed = () => new Error('The report changed while the export was being collected. No partial file was created; please retry.');
   const rows = [...firstPayload.data];
+  let lastBoundary = rows.length ? JSON.stringify(rows[rows.length - 1]) : null;
   if (rows.length < expectedRows && rows.length !== pageSize) throw changed();
   for (let page = 2; rows.length < expectedRows; page += 1) {
     const next = await api.get(url, {
@@ -624,6 +627,8 @@ async function fetchAllPages(url, params, pageSize = EXPORT_PAGE_SIZE) {
     const pageTotal = Number(next.data?.total);
     if (Number.isSafeInteger(total) && Number.isSafeInteger(pageTotal) && pageTotal !== total) throw changed();
     if (rows.length + batch.length < expectedRows && batch.length !== pageSize) throw changed();
+    if (lastBoundary !== null && JSON.stringify(batch[0]) === lastBoundary) throw changed();
+    lastBoundary = JSON.stringify(batch[batch.length - 1]);
     rows.push(...batch);
   }
   return rows.slice(0, expectedRows);

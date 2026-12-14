@@ -78,6 +78,7 @@ export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown'
   const [disputes, setDisputes] = useState({});
   const [disputeError, setDisputeError] = useState('');
   const headingRef = useRef(null);
+  const disputeSeq = useRef(new Map());
 
   const { data, loading, error, refetch } = useFetch(
     () => fetchRateCardReconcile({ ...scope, status, issuesPage: page, issuesPageSize: PAGE_SIZE }),
@@ -94,6 +95,8 @@ export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown'
   const setDispute = async (row, issue, value) => {
     if (!value) return;
     const key = `${row.orderItemId}|${issue.key}`;
+    const seq = (disputeSeq.current.get(key) || 0) + 1;
+    disputeSeq.current.set(key, seq);
     const previous = Object.hasOwn(disputes, key) ? disputes[key] : issue.disputeStatus;
     setDisputes(current => ({ ...current, [key]: value }));
     setDisputeError('');
@@ -106,6 +109,9 @@ export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown'
         dispute_status: value,
       });
     } catch (err) {
+      // A newer save for the same row already landed; its failure is stale
+      // and must not roll the newer status back to the old one.
+      if (disputeSeq.current.get(key) !== seq) return;
       setDisputes(current => ({ ...current, [key]: previous }));
       setDisputeError(err?.response?.data?.error || err?.message || 'The dispute status could not be saved.');
     }

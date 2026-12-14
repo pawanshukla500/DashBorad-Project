@@ -1348,7 +1348,10 @@ router.get('/order/:orderItemId', async (req, res) => {
     let rcAudit = null;
     const auditRow = auditRes.rows[0];
     if (auditRow && auditRow.marketplace !== 'amazon') {
-      try {
+      // No swallow: loadRateCard throws only when its query failed (an
+      // unconfigured card loads as empty rows), so a failure must surface as
+      // the outer 500, not as "does not cover this marketplace".
+      {
         const rc = await loadRateCard(auditRow.marketplace, auditRow.seller_account);
         const audit = auditOrder(rc, auditRow);
         rcAudit = {
@@ -1370,8 +1373,6 @@ router.get('/order/:orderItemId', async (req, res) => {
             totalFees: audit.expected.totalFees,
           } : null,
         };
-      } catch (e) {
-        console.warn('/order detail rate-card check:', e.message);
       }
     }
 

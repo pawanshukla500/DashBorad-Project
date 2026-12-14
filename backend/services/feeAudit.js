@@ -415,7 +415,13 @@ export function aggregateFeeAudit(rows, cards = new Map()) {
   };
 }
 
-const isIsoDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
+const isIsoDate = (value) => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  // Date.parse rolls impossible dates over (2026-02-31 -> Mar 3); PostgreSQL
+  // rejects those ::date casts, so require an exact round trip.
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+};
 
 /** Explicit query params only; malformed dates are ignored. */
 export function parseFeeAuditQuery(query = {}) {
