@@ -43,7 +43,7 @@ const { default: ReportError } = await import('../components/ReportError');
 const SUMMARY = {
   totalOrders: 1234, totalRevenue: 456789, bankReceived: 321000, myShare: 321000, avgOrderValue: 370,
   returnCount: 100, returnRate: 8.1, customerReturns: 60, courierReturns: 40, totalRefunds: 12000,
-  goodReturns: 3, badReturns: 1, totalFees: 5000, unsettledCount: 7, unsettledAmount: 21000, pendingCondition: 9,
+  goodReturns: 3, badReturns: 1, totalFees: 5000, totalCommission: 2000, unsettledCount: 7, unsettledAmount: 21000, pendingCondition: 9,
 };
 const SNAPSHOT_TITLES = ['Total Orders', 'Gross Revenue', 'Bank Received'];
 
@@ -115,7 +115,8 @@ describe('Test 1: the Dashboard keeps a values-only sales snapshot and returns h
     await within(snapshot).findByRole('group', { name: 'Total Orders' });
     expect(within(within(snapshot).getByRole('group', { name: 'Total Orders' })).getByText('100 returns')).toBeTruthy();
     expect(within(within(snapshot).getByRole('group', { name: 'Gross Revenue' })).getByText('Avg ₹370 per order')).toBeTruthy();
-    expect(within(within(snapshot).getByRole('group', { name: 'Bank Received' })).getByText('₹5.0K in marketplace fees')).toBeTruthy();
+    // Marketplace fees include commission: /summary totalFees (₹5.0K) + totalCommission (₹2.0K).
+    expect(within(within(snapshot).getByRole('group', { name: 'Bank Received' })).getByText('₹7.0K in marketplace fees')).toBeTruthy();
 
     const flow = screen.getByRole('region', { name: 'Money flow' });
     expect(within(flow).getByText('Gross revenue')).toBeTruthy();
@@ -125,6 +126,7 @@ describe('Test 1: the Dashboard keeps a values-only sales snapshot and returns h
     expect(within(flow).getByText('Refunds')).toBeTruthy();
     expect(within(flow).getByText('₹12.0K')).toBeTruthy();
     expect(within(flow).getByText('Marketplace fees')).toBeTruthy();
+    expect(within(flow).getByText('₹7.0K')).toBeTruthy();
     // Bar widths are aria-hidden; each row also carries its share as text.
     expect(within(flow).getByText('(100.0% of gross revenue)')).toBeTruthy();
     expect(within(flow).getByText('(70.3% of gross revenue)')).toBeTruthy();

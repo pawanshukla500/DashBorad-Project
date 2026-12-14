@@ -227,11 +227,13 @@ function OrderSearch() {
 function MoneyFlow({ summary, loading, error }) {
   const gross = +summary?.totalRevenue || 0;
   const pctOf = (v) => (gross > 0 ? Math.min(100, Math.max(0, ((+v || 0) / gross) * 100)) : 0);
+  // /summary totalFees excludes commission; marketplace fees include it.
+  const fees = (+summary?.totalFees || 0) + (+summary?.totalCommission || 0);
   const rows = [
     { label: 'Gross revenue', value: gross, bar: 'bg-primary' },
     { label: 'Bank received', value: +(summary?.bankReceived ?? summary?.myShare ?? 0), bar: 'bg-emerald-500' },
     { label: 'Refunds', value: +summary?.totalRefunds || 0, bar: 'bg-rose-400' },
-    { label: 'Marketplace fees', value: +summary?.totalFees || 0, bar: 'bg-amber-400' },
+    { label: 'Marketplace fees', value: fees, bar: 'bg-amber-400' },
   ];
   return (
     <section aria-labelledby="money-flow-title" className="xl:col-span-2 bg-surface rounded-xl border border-border shadow-sm p-4">
@@ -334,7 +336,7 @@ export default function Dashboard() {
                   <KPICard compact title="Gross Revenue" value={currency(summary?.totalRevenue)} icon={<RevenueIcon />}
                     sub={`Avg ${currency(summary?.avgOrderValue)} per order`} />
                   <KPICard compact title="Bank Received" value={currency(summary?.bankReceived ?? summary?.myShare)} icon={<BankIcon />}
-                    sub={`${currency(summary?.totalFees)} in marketplace fees`} />
+                    sub={`${currency((+summary?.totalFees || 0) + (+summary?.totalCommission || 0))} in marketplace fees`} />
                 </>
               )}
             </div>
