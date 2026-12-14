@@ -139,6 +139,15 @@ describe('Test 1: the Dashboard keeps a values-only sales snapshot and returns h
     expect(screen.getAllByRole('link', { name: 'Outstanding Payments' })).toHaveLength(1);
   });
 
+  it('money flow: net-negative bank received keeps its signed share as text', async () => {
+    api.fetchSummary.mockResolvedValueOnce({ ...SUMMARY, bankReceived: -120000 });
+    renderAt('/', <Dashboard />);
+    const flow = await screen.findByRole('region', { name: 'Money flow' });
+    // -120000 / 456789 gross = -26.3%; the bar clamps to 0 but the text must not.
+    expect(await within(flow).findByText('(-26.3% of gross revenue)')).toBeTruthy();
+    expect(within(flow).getByText('₹-1.20L')).toBeTruthy();
+  });
+
   it('order search: typing a query opens the results dropdown', async () => {
     api.searchOrder.mockResolvedValue({
       orders: [{

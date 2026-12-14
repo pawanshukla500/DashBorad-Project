@@ -226,7 +226,11 @@ function OrderSearch() {
 // so the reference overview chart becomes an honest money breakdown.
 function MoneyFlow({ summary, loading, error }) {
   const gross = +summary?.totalRevenue || 0;
-  const pctOf = (v) => (gross > 0 ? Math.min(100, Math.max(0, ((+v || 0) / gross) * 100)) : 0);
+  // Signed, unclamped share for the accessible text (net-negative bank keeps
+  // its negative %); only the bar width clamps to 0–100.
+  const rawShare = (v) => (gross > 0 ? ((+v || 0) / gross) * 100 : 0);
+  const pctOf = (v) => Math.min(100, Math.max(0, rawShare(v)));
+  const shareText = (v) => (+rawShare(v).toFixed(1)).toFixed(1);
   // /summary totalFees excludes commission; marketplace fees include it.
   const fees = (+summary?.totalFees || 0) + (+summary?.totalCommission || 0);
   const rows = [
@@ -249,7 +253,7 @@ function MoneyFlow({ summary, loading, error }) {
             <div key={row.label}>
               <div className="flex items-baseline justify-between gap-2 mb-1.5">
                 <span className="text-sm text-secondary">{row.label}</span>
-                <span className="text-sm font-semibold text-ink tabular-nums">{currency(row.value)}<span className="sr-only"> ({pctOf(row.value).toFixed(1)}% of gross revenue)</span></span>
+                <span className="text-sm font-semibold text-ink tabular-nums">{currency(row.value)}<span className="sr-only"> ({shareText(row.value)}% of gross revenue)</span></span>
               </div>
               <div aria-hidden="true" className="h-2.5 rounded-full bg-surface-container overflow-hidden">
                 <div className={`h-full rounded-full ${row.bar} transition-[width]`} style={{ width: `${pctOf(row.value)}%` }} />
