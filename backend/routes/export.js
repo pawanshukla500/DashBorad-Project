@@ -29,8 +29,16 @@ export function parseMonthlyDetailedQuery(query = {}) {
     throw inputError('Marketplace filter is invalid');
   }
   const [year, numericMonth] = month.split('-').map(Number);
-  const monthStart = new Date(Date.UTC(year, numericMonth - 1, 1));
-  const monthEnd = new Date(Date.UTC(year, numericMonth, 1));
+  // Date.UTC maps years 0-99 onto 1900-1999; setUTCFullYear keeps the
+  // parsed year (and rolls month 12 into next January) so '0099-05'
+  // queries the year it names.
+  const monthBoundary = (monthIndex) => {
+    const date = new Date(Date.UTC(2000, monthIndex % 12, 1));
+    date.setUTCFullYear(year + Math.floor(monthIndex / 12));
+    return date;
+  };
+  const monthStart = monthBoundary(numericMonth - 1);
+  const monthEnd = monthBoundary(numericMonth);
   // Optional audit bounds (inclusive endDate, as in the fee-audit scope)
   // intersect the month window so the workbook matches the filtered report.
   const bound = (value, label) => {

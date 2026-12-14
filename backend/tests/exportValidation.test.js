@@ -15,6 +15,15 @@ describe('monthly detailed export query validation', () => {
     });
   });
 
+  it('keeps century-less years in their own century (0099 stays 0099)', () => {
+    expect(parseMonthlyDetailedQuery({ month: '0099-05' })).toMatchObject({
+      startDate: '0099-05-01', endDate: '0099-06-01',
+    });
+    expect(parseMonthlyDetailedQuery({ month: '0099-12' })).toMatchObject({
+      startDate: '0099-12-01', endDate: '0100-01-01',
+    });
+  });
+
   it('scopes a Myntra account without mixing VB and EJ', () => {
     const vb = parseMonthlyDetailedQuery({ month: '2026-06', marketplace: 'myntra_vb' });
     expect(vb).toMatchObject({ marketplace: 'myntra', sellerAccount: 'myntra_vb' });
