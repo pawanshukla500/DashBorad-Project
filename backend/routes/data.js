@@ -11,6 +11,7 @@ import { forEachDbBatch } from '../utils/dbBatch.js';
 import { optionalQueryText, pagination } from '../utils/requestParams.js';
 import { invalidateReportCache, reportCacheMiddleware } from '../services/reportCache.js';
 import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL, masterCategoryScalarSql } from '../services/categorySql.js';
+import { APPLICABLE_FIXED_FEE_ORDER_SQL, ORDER_FULFILMENT_SQL, ORDER_RATE_CATEGORY_SQL, ORDER_RATE_MARKETPLACE_SQL, BASE_FULFILMENT_SQL, collectionFulfilmentOrderSql, collectionFulfilmentWhereSql, orderMarketplaceFilterSql } from '../services/orderRateChannel.js';
 
 const router = express.Router();
 
@@ -1684,7 +1685,7 @@ router.get('/settlement/sale-statement', async (req, res) => {
       settlementMpCond = "AND marketplace = 'myntra'";
     } else if (marketplace) {
       mpParams.push(marketplace);
-      mpCond = `AND COALESCE(o.marketplace, 'flipkart') = $${mpParams.length}`;
+      mpCond = `AND ${orderMarketplaceFilterSql(`$${mpParams.length}`)}`;
       settlementMpCond = `AND COALESCE(marketplace, 'flipkart') = $${mpParams.length}`;
     }
 

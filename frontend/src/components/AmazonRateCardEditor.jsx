@@ -62,12 +62,13 @@ function RuleForm({ catalog, tab, tabLabel, initialRule, onSave, onCancel, savin
       </div>
       <div className="flex flex-wrap gap-4">
         <Field label="Fee type" flex="1 1 120px">
-          <select value={form.fee_code} onChange={e => {
+          <select value={form.fee_code} disabled={!!initialRule?.id} title={initialRule?.id ? 'Fee type cannot change while editing — delete and re-add the rule to move it' : undefined} onChange={e => {
             const next = catalog.find(c => c.code === e.target.value);
+            if (!next) return;
             patch('fee_code', next.code);
             patch('program', next.programs.includes('ALL') ? 'ALL' : next.programs[0]);
             patch('calculation_basis', next.defaultBasis);
-          }} className="input bg-white">
+          }} className="input bg-white disabled:opacity-60">
             {catalog.map(c => <option key={c.code} value={c.code}>{c.label}</option>)}
           </select>
         </Field>

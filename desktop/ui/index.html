@@ -173,9 +173,12 @@
                   <span class="badge badge-portal" style="font-size: 10px;">Primary</span>
                 </div>
                 <div style="font-size: 11px; color: var(--text-muted);">Seller Hub & Rate Card Center</div>
-                <div style="margin-top: 10px; display: flex; justify-content: space-between; align-items: center;">
+                <div style="margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center;">
                   <span id="status-ch-flipkart" style="font-size: 11px; color: var(--text-muted);">Not Checked</span>
-                  <button class="btn btn-sm btn-secondary btn-ch-login" data-channel="flipkart_shopsy" style="padding: 2px 8px; font-size: 11px;">Seller Hub Sign-in</button>
+                  <span style="display: flex; flex-wrap: wrap; gap: 6px;">
+                    <button class="btn btn-sm btn-secondary btn-ch-login" data-channel="flipkart_shopsy" style="padding: 2px 8px; font-size: 11px; white-space: nowrap;">Seller Hub Sign-in</button>
+                    <button type="button" class="btn btn-sm btn-secondary" id="btn-show-saved-login" title="Show the Flipkart login ID and password saved in ReconCentral" style="padding: 2px 8px; font-size: 11px; white-space: nowrap;">Show saved login</button>
+                  </span>
                 </div>
               </div>
               <div class="marketplace-channel-card" style="background: var(--bg-card-hover); border: 1px solid var(--border); border-radius: 8px; padding: 12px;">
@@ -221,7 +224,7 @@
               <div style="margin-top: 8px; display: flex; align-items: center; gap: 8px;">
                 <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; font-weight: 600; color: var(--text-main);">
                   <input type="checkbox" id="dash-auto-sync-toggle" style="accent-color: var(--primary);">
-                  Autonomous Auto-Sync to Database (on verified rate changes)
+                  Autonomous rate check (flags changes for approval)
                 </label>
               </div>
             </div>
@@ -432,7 +435,13 @@
           </div>
 
           <div class="card table-card" style="overflow-x: auto;">
-            <table class="data-table" id="table-diff">
+            <div class="hl-legend" id="diff-highlight-legend" aria-label="Row highlight legend">
+                <span class="hl-key-added">New rate</span>
+                <span class="hl-key-changed">Changed rate</span>
+                <span class="hl-key-removed">Removed rate</span>
+                <span class="hl-key-anomaly">Anomaly</span>
+              </div>
+              <table class="data-table" id="table-diff">
               <thead>
                 <tr>
                   <th>Fee Type</th>
@@ -553,8 +562,9 @@
             <h3 style="margin-top: 24px;">PostgreSQL Database Connection</h3>
             <div class="form-grid">
               <div class="form-group full-width">
-                <label>DATABASE_URL (ReconCentral dedicated PostgreSQL)</label>
-                <input type="text" id="cfg-db-url" class="form-input" placeholder="postgresql://user:pass@host:5433/paymentapp">
+                <label for="cfg-db-url">DATABASE_URL (ReconCentral dedicated PostgreSQL)</label>
+                <input type="password" id="cfg-db-url" class="form-input" placeholder="postgresql://user:pass@host:5433/paymentapp" autocomplete="off">
+                <label style="font-size: 12px; margin-top: 4px; display: inline-flex; gap: 4px; align-items: center;"><input type="checkbox" id="cfg-db-url-show"> Show database URL</label>
               </div>
             </div>
             <div style="margin-top: 8px;">
@@ -565,24 +575,41 @@
             <h3 style="margin-top: 24px;">Automation & Alerts</h3>
             <div class="form-grid">
               <div class="form-group">
-                <label>Daily Scheduled Run Time (24h)</label>
+                <label for="cfg-hour">Daily Scheduled Run Time (24h, this computer's time)</label>
                 <div style="display: flex; gap: 8px;">
-                  <input type="number" id="cfg-hour" class="form-input" min="0" max="23" value="6" style="width: 80px;">
-                  <span style="align-self: center;">:</span>
-                  <input type="number" id="cfg-minute" class="form-input" min="0" max="59" value="0" style="width: 80px;">
+                  <input type="number" id="cfg-hour" class="form-input" min="0" max="23" step="1" value="12" style="width: 80px;" aria-label="Scheduled hour (0 to 23)">
+                  <span style="align-self: center;" aria-hidden="true">:</span>
+                  <input type="number" id="cfg-minute" class="form-input" min="0" max="59" step="1" value="0" style="width: 80px;" aria-label="Scheduled minute (0 to 59)">
                 </div>
+                <p id="schedule-status" role="status" aria-live="polite" style="font-size: 12px; color: var(--text-muted); margin: 6px 0 0;"></p>
               </div>
               <div class="form-group">
-                <label>Alert Email Address</label>
-                <input type="email" id="cfg-alert-email" class="form-input" value="payments@youthnic.shop">
+                <span style="font-weight: 600;">Alerts</span>
+                <p style="font-size: 12px; color: var(--text-muted); margin: 4px 0 0;">
+                  Alerts are sent by the ReconCentral server to the configured administrator email and WhatsApp, including when a scheduled run fails.
+                </p>
+              </div>
+              <div class="form-group full-width">
+                <label for="cfg-schedule-enabled" style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                  <input type="checkbox" id="cfg-schedule-enabled" style="width: 18px; height: 18px; accent-color: var(--primary);">
+                  <span>Run the daily extraction automatically</span>
+                </label>
+                <label for="cfg-start-at-login" style="display: flex; align-items: center; gap: 8px; cursor: pointer; margin-top: 6px;">
+                  <input type="checkbox" id="cfg-start-at-login" style="width: 18px; height: 18px; accent-color: var(--primary);">
+                  <span>Start the app when I sign in to this computer</span>
+                </label>
+                <label for="cfg-run-in-background" style="display: flex; align-items: center; gap: 8px; cursor: pointer; margin-top: 6px;">
+                  <input type="checkbox" id="cfg-run-in-background" style="width: 18px; height: 18px; accent-color: var(--primary);">
+                  <span>Keep running in the background when the window is closed</span>
+                </label>
               </div>
               <div class="form-group full-width" style="margin-top: 10px;">
                 <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
                   <input type="checkbox" id="cfg-auto-sync-db" style="width: 18px; height: 18px; accent-color: var(--primary);">
-                  <span style="font-weight: 600;">Autonomous Auto-Sync to Database</span>
+                  <span style="font-weight: 600;">Autonomous rate check</span>
                 </label>
                 <p style="font-size: 12px; color: var(--text-muted); margin: 4px 0 0 26px;">
-                  When enabled, verified fee adjustments without critical errors will automatically update PostgreSQL (auto-closing prior rates the day before), log an audit version, and send notification & email alerts.
+                  When enabled, every extraction is compared with PostgreSQL and detected fee changes are flagged. Publishing always needs your approval with the effective date the marketplace documented, because Seller Hub does not say when new fees start. The server alerts the administrator by email and WhatsApp.
                 </p>
               </div>
             </div>
@@ -775,7 +802,7 @@
             <span class="badge" id="modal-approval-channel-badge" style="background: var(--primary-container); color: var(--on-primary-container); border: 1px solid rgba(144, 42, 74, 0.2); font-weight: 600;">FLIPKART</span>
           </div>
           <p style="font-size: 12px; color: var(--text-muted); margin: 4px 0 0 0;">
-            Review detected fee shifts against PostgreSQL. Prior applicable rates will auto-close the day before effective date.
+            Review detected fee shifts against PostgreSQL, then enter the marketplace-documented effective date. Prior applicable rates auto-close the day before it.
           </p>
         </div>
         <button class="btn btn-sm btn-secondary" id="btn-modal-close-x" style="font-size: 14px; padding: 4px 10px; cursor: pointer;">✕</button>
@@ -818,6 +845,17 @@
             <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;" id="modal-impact-effective">
               Effective Date: Tomorrow • Superseded rates will auto-close cleanly with audit snapshot.
             </div>
+          </div>
+        </div>
+
+        <!-- Marketplace-documented effective date: required, never assumed -->
+        <div style="margin-bottom: 16px; padding: 12px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card-hover);">
+          <label for="modal-effective-date" style="display: block; font-size: 13px; font-weight: 600; color: var(--text-main); margin-bottom: 6px;">
+            Effective date documented by the marketplace <span style="color: var(--danger-strong);" aria-hidden="true">*</span>
+          </label>
+          <input type="date" id="modal-effective-date" class="form-input" required aria-required="true" aria-describedby="modal-effective-date-help" style="width: 200px;">
+          <div id="modal-effective-date-help" style="font-size: 11px; color: var(--text-muted); margin-top: 6px;">
+            Seller Hub only shows the rates in force today, not when they started. Enter the date the marketplace states the new fees apply. Current rates close the day before it; orders before that date keep the old rates.
           </div>
         </div>
 

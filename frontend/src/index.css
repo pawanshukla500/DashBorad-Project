@@ -1,8 +1,32 @@
+/* Hallmark · v2.0.0 · audit 2026-12-12 · genre modern-minimal · brand burgundy #902A4A locked in tailwind tokens, no theme deal */
+/* Hallmark · pre-emit critique: P4 H3 E4 S3 R4 V4 · weakest: E, emoji-as-icon and bare svg on dense finance pages; project table system kept, see docs/HALLMARK_AUDIT_2026-12-12.md */
+/* Hallmark exponent: Floor 10a/67 conflict with locked project recipes (progress-bar width, finance-table heads); project invariants win per AGENTS.md §0.3, recorded in docs/HALLMARK_AUDIT_2026-12-12.md */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --brand: #902A4A;
+    --color-surface: #ffffff;
+    --ink-strong: #1c1917;
+    --autofill-bg: #fcfbf9;
+    --scrollbar-thumb: rgba(148, 163, 184, 0.3);
+    --scrollbar-thumb-hover: rgba(148, 163, 184, 0.5);
+    --glass-bg: rgba(255, 255, 255, 0.8);
+    --glass-border: #E2E8F0;
+    --backdrop: rgba(15, 23, 42, 0.18);
+    --shot-outline: rgba(0, 0, 0, 0.1);
+    --chart-muted: #94a3b8;
+    --chart-chip-bg: #94a3b820;
+    --positive: #059669;
+    --negative: #dc2626;
+    --positive-soft: #10b981;
+    --negative-soft: #f43f5e;
+    --risk-high: #ef4444;
+    --risk-mid: #f97316;
+    --risk-low: #22c55e;
+  }
   * {
     @apply border-border;
   }
@@ -99,7 +123,7 @@
 }
 
 :focus-visible {
-  outline: 2px solid #902A4A;
+  outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
 
@@ -125,8 +149,8 @@ textarea:focus:not(:focus-visible) {
 .login-input:-webkit-autofill,
 .login-input:-webkit-autofill:hover,
 .login-input:-webkit-autofill:focus {
-  -webkit-text-fill-color: #1c1917;
-  -webkit-box-shadow: 0 0 0 1000px #fcfbf9 inset;
+  -webkit-text-fill-color: var(--ink-strong);
+  -webkit-box-shadow: 0 0 0 1000px var(--autofill-bg) inset;
   transition: background-color 9999s ease-out 0s;
 }
 
@@ -140,12 +164,12 @@ textarea:focus:not(:focus-visible) {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.3);
+  background: var(--scrollbar-thumb);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.5);
+  background: var(--scrollbar-thumb-hover);
 }
 
 .premium-card {
@@ -157,10 +181,10 @@ textarea:focus:not(:focus-visible) {
 }
 
 .glass-card {
-  background: rgba(255, 255, 255, 0.8);
+  background: var(--glass-bg);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid #E2E8F0;
+  border: 1px solid var(--glass-border);
 }
 
 /* ── ReconCentral — shared modal backdrop ────────────────────────────────────
@@ -168,10 +192,26 @@ textarea:focus:not(:focus-visible) {
    Soft ink wash + light blur keeps the page visible without competing
    with the panel or producing a heavy blue cast against the brand theme. */
 .modal-backdrop {
-  background-color: rgba(15, 23, 42, 0.18); /* ink at 18% */
+  background-color: var(--backdrop); /* ink at 18% */
   backdrop-filter: blur(4px) saturate(120%);
   -webkit-backdrop-filter: blur(4px) saturate(120%);
 }
 @media (prefers-reduced-motion: reduce) {
   .modal-backdrop { backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+
+/* SOP screenshots: neutral inset outline so the image edge stays crisp. */
+.sop-shot {
+  outline: 1px solid var(--shot-outline);
+  outline-offset: -1px;
+}
+
+/* SOP print/PDF: print only the SOP card, full width, tables intact. */
+@media print {
+  aside, header, nav { display: none !important; }
+  .page-header { display: none !important; }
+  .sop-step-figure { break-inside: avoid; }
+  .sop-print-area { border: none !important; box-shadow: none !important; }
+  .sop-print-area table { break-inside: auto; }
+  .sop-print-area tr { break-inside: avoid; }
 }

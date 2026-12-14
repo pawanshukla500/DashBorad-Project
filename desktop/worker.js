@@ -66,7 +66,8 @@ Options:
   --marketplace=<flipkart|shopsy|both|myntra_vb|myntra_ej|meesho>   Target marketplace channel (default: both)
   --brand=<name|all>                     Filter by brand (e.g. "Sangria", default: all)
   --auto-sync, -y                        Autonomous auto-sync: commit verified rate shifts to PostgreSQL
-  --allow-anomalies                      Allow committing autonomous changes even when anomalies are flagged
+  --effective-date=<YYYY-MM-DD>          Effective date the marketplace documented for these rates. Without it, changes need admin approval
+  --allow-anomalies                      Allow committing autonomous changes even when approval is required (anomalies or undocumented effective date)
   --export-excel                         Generate multi-sheet Excel workbook on completion
   --excel-path=<path>                    Custom output path for Excel file
   --interactive, --visible               Launch visible Chrome browser for visual tour
@@ -96,6 +97,13 @@ if (!SUPPORTED_WORKER_CHANNELS.includes(marketplaceArg)) {
 }
 
 const brandArg = args.find(a => a.startsWith('--brand='))?.split('=')[1] || 'all';
+// Only a date the marketplace documented may start a rate card version; the run date is never assumed.
+const documentedEffectiveDate = args.find(a => a.startsWith('--effective-date='))?.split('=')[1];
+if (documentedEffectiveDate !== undefined &&
+    !(/^\d{4}-\d{2}-\d{2}$/.test(documentedEffectiveDate) && new Date(`${documentedEffectiveDate}T00:00:00Z`).toISOString().slice(0, 10) === documentedEffectiveDate)) {
+  console.error('❌ Error: --effective-date must be a real date in YYYY-MM-DD format.');
+  process.exit(1);
+}
 const customExcelPath = args.find(a => a.startsWith('--excel-path='))?.split('=')[1];
 
 /**
@@ -136,8 +144,9 @@ async function runWorker() {
     console.log(`[${timestamp}] ${msg}`);
   };
 
+  let pool;
   try {
-    const pool = getPool();
+    pool = getPool();
 
     // 1. Fetch Real-time Catalog & Sample FSNs
     onProgress('Querying live brand & FSN catalog from database...');
@@ -196,6 +205,8 @@ async function runWorker() {
         marketplace: targetMp,
         sellerAccount: 'default',
         currentDate: new Date().toISOString().slice(0, 10),
+        effectiveDate: documentedEffectiveDate,
+        scopedRun: brandArg !== 'all',
       }
     });
 
@@ -235,14 +246,15 @@ async function runWorker() {
         if (!rateCards || rateCards.length === 0 || !rateCards.some(r => (r.commissions && r.commissions.length > 0) || (r.fixedFees && r.fixedFees.length > 0))) {
           console.warn('⚠️ Auto-sync blocked: Current rate cards cannot be verified. Review Seller Hub extraction first.');
         } else {
-          const anomalyChanges = changes.filter(c => c.anomaly);
-          if (anomalyChanges.length > 0 && !allowAnomalies) {
-            console.warn(`\n⚠️ Auto-sync skipped: ${anomalyChanges.length} rate anomaly/anomalies detected that require human verification.`);
-            console.warn('   Run with --allow-anomalies to commit anomalous rates autonomously, or review in the desktop UI.');
+          // Auto-apply only verified changes: complete run, documented effective date, no anomaly.
+          if (dailyReport.requiresAdminApproval && !allowAnomalies) {
+            console.warn(`\n⚠️ Auto-sync skipped: administrator approval required (${dailyReport.anomalies.map(a => a.type).join(', ') || dailyReport.validationStatus}).`);
+            console.warn('   Pass --effective-date=YYYY-MM-DD when the marketplace documented it, review in the desktop UI, or use --allow-anomalies to override.');
           } else {
             onProgress(`⚡ Autonomous Auto-Sync active: Committing ${changes.length} rate adjustments to PostgreSQL...`);
             syncResult = await syncBrandRateCardsToDatabase(rateCards, {
               sellerAccount: 'default',
+              ...(documentedEffectiveDate ? { effectiveDate: documentedEffectiveDate } : {}),
               actor: 'worker-cli-autosync',
               runMetadata: { source: 'worker-cli', marketplace: marketplaceArg }
             }, pool);
@@ -272,12 +284,14 @@ async function runWorker() {
         extractionDate: new Date().toISOString().slice(0, 10),
         status: dailyReport.validationStatus === 'incomplete_extraction'
           ? 'incomplete'
-          : (dailyReport.anomalyCount > 0
-            ? 'anomalies_detected'
-            : (syncResult?.updated ? 'published' : 'validated')),
+          : (syncResult?.updated ? 'published' : (dailyReport.requiresAdminApproval ? 'anomalies_detected' : 'validated')),
+        approvalStatus: syncResult?.updated ? 'auto_applied' : (dailyReport.requiresAdminApproval ? 'pending' : undefined),
+        effectiveDate: documentedEffectiveDate,
+        effectiveDateSource: documentedEffectiveDate ? 'documented' : 'unknown',
+        errorMessage: dailyReport.partialExtraction?.suspected ? dailyReport.partialExtraction.reason : undefined,
         source: 'desktop_worker_cli',
         rateCards,
-        parametersSummary: dailyReport.summary,
+        parametersSummary: { ...dailyReport.summary, scopedRun: brandArg !== 'all' },
         dualComparison: {
           vsPrevious: dailyReport.vsPreviousExtraction,
           vsActiveDb: dailyReport.vsActiveDatabase,
@@ -301,6 +315,13 @@ async function runWorker() {
 
   } catch (err) {
     console.error('\n❌ Unhandled Worker Exception:', err);
+    // A failed run is evidence, not a fee change: record it so the server alerts the admin.
+    if (pool) {
+      await saveRateCardExtraction(pool, {
+        marketplace: ['shopsy', 'flipkart'].includes(marketplaceArg) ? marketplaceArg : 'flipkart',
+        status: 'failed', source: 'desktop_worker_cli', errorMessage: String(err?.message || err).slice(0, 500),
+      }).catch(() => null);
+    }
     process.exit(1);
   }
 }

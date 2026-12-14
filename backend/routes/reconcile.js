@@ -9,6 +9,7 @@ import {
   updateOutstandingConfig,
 } from '../services/outstandingPaymentsService.js';
 import { reportCacheMiddleware } from '../services/reportCache.js';
+import { MASTER_CATEGORY_SQL, MASTER_CATEGORY_JOINS, masterCategoryScalarSql } from '../services/categorySql.js';
 
 const router = express.Router();
 
@@ -35,7 +36,7 @@ router.get('/unified-linkup', async (req, res) => {
     const { where, values } = buildFilters(req.query, {
       alias: 'o',
       dateColumn: 'order_date',
-      categoryColumn: "COALESCE(o.vb_export_category, o.category, 'Uncategorized')",
+      categoryColumn: masterCategoryScalarSql('o'),
       neftAlias: 's',
     });
     const dataValues = [...values, pageSize, offset];
@@ -46,18 +47,19 @@ router.get('/unified-linkup', async (req, res) => {
       pool.query(`
         SELECT
           o.order_id, o.order_item_id, o.order_date, o.marketplace, o.seller_account,
-          o.sku, COALESCE(o.vb_export_category, o.category, 'Uncategorized') AS category, o.fulfilment_type, o.orders_status, o.final_invoice_amount,
+          o.sku, ${MASTER_CATEGORY_SQL} AS category, o.fulfilment_type, o.orders_status, o.final_invoice_amount,
           rt.return_status, rt.return_type, rt.return_reason,
           COALESCE(SUM(s.sale_amount), 0) AS total_sale_amount,
           COALESCE(SUM(s.bank_settlement), 0) AS total_bank_settlement,
           COALESCE(SUM(s.refund), 0) AS total_refund,
           COUNT(s.neft_id) AS settlement_count
         FROM orders o
+        ${MASTER_CATEGORY_JOINS}
         LEFT JOIN order_returns rt ON rt.order_item_id = o.order_item_id
         LEFT JOIN unified_settlements s ON s.order_item_id = o.order_item_id
         WHERE 1=1 ${where}
         GROUP BY o.order_id, o.order_item_id, o.order_date, o.marketplace, o.seller_account,
-                 o.sku, COALESCE(o.vb_export_category, o.category, 'Uncategorized'), o.fulfilment_type, o.orders_status, o.final_invoice_amount,
+                 o.sku, ${MASTER_CATEGORY_SQL}, o.fulfilment_type, o.orders_status, o.final_invoice_amount,
                  rt.return_status, rt.return_type, rt.return_reason
         ORDER BY o.order_date DESC
         LIMIT ${pageSizeParam} OFFSET ${offsetParam}

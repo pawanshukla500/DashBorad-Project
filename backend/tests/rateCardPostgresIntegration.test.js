@@ -3,12 +3,19 @@ import { Pool } from 'pg';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { publishRateCardObservations } from '../services/rateCardPublisher.js';
+import { runRateCardIdentityKeyMigration } from '../db/rateCardIdentityKeyMigration.js';
 import { compareScrapedRatesWithActive } from '../services/rateCardCanonicalEngine.js';
 import { RATE_TABLES, normalizeObservationRow } from '../services/rateCardObservationPlan.js';
 import { getRealTimeBrandFsnSamples } from '../services/brandRateCardService.js';
 import { parsePortalRateSnapshot } from '../../desktop/portalRates.js';
 import { normalizeScrapedCards } from '../../desktop/scrapeResults.js';
 import { rateFixture } from '../../desktop/tests/fixtures/portalRateFixture.js';
+// The CI PostgreSQL job runs only the files named in ratecard-desktop-release.yml; importing the
+// fee-monitoring end-to-end chain here keeps it in that job (it skips itself without the database URL).
+import './rateCardMonitoringPipeline.test.js';
+import './feeSignalsPostgres.test.js';
+import './rateCardImpactPostgres.test.js';
+import './shopsyChannelPostgres.test.js';
 
 const url = process.env.RATECARD_TEST_DATABASE_URL;
 describe.skipIf(!url)('Real PostgreSQL isolated rate-card migration and publication', () => {
@@ -35,6 +42,7 @@ describe.skipIf(!url)('Real PostgreSQL isolated rate-card migration and publicat
       await client.query(`CREATE TABLE IF NOT EXISTS rate_card_extractions (id SERIAL PRIMARY KEY, marketplace TEXT, seller_account TEXT, extraction_date DATE, extracted_at TIMESTAMPTZ, status TEXT, source TEXT, rate_cards JSONB, parameters_summary JSONB, dual_comparison JSONB, anomalies JSONB, version_id BIGINT, error_message TEXT, created_at TIMESTAMPTZ)`);
       await client.query(`CREATE TABLE IF NOT EXISTS rate_card_notification_log (id SERIAL PRIMARY KEY, event_type TEXT, recipient TEXT, subject TEXT, payload JSONB, status TEXT, provider_message_id TEXT, error_message TEXT, created_at TIMESTAMPTZ DEFAULT now(), sent_at TIMESTAMPTZ)`);
       await client.query(fs.readFileSync(new URL('../db/migrations/2026-10-30-ratecard-portal-dimensions.sql',import.meta.url),'utf8'));
+      await runRateCardIdentityKeyMigration(pool, async (_pool, _version, migrate) => { await migrate(client); return true; });
     } finally {client.release();}
   });
   afterAll(async()=>{if(pool){if(schema)await pool.query(`DROP SCHEMA ${schema} CASCADE`);await pool.end();}});
@@ -253,7 +261,8 @@ describe.skipIf(!url)('Real PostgreSQL isolated rate-card migration and publicat
           const row = normalizeObservationRow(descriptor, source, observation);
           if (descriptor.table === 'rc_commission') row.rate = 0.2;
           const columns = ['marketplace', 'seller_account', 'category', 'start_date', 'end_date', ...descriptor.keys, ...descriptor.values];
-          const values = ['flipkart', 'default', row.category, '2026-10-30', null,
+          // A commission row closes before the scheduled period below: production allows one open row per identity.
+          const values = ['flipkart', 'default', row.category, '2026-10-30', descriptor.table === 'rc_commission' ? '2026-11-30' : null,
             ...descriptor.keys.map(key => row[key]), ...descriptor.values.map(key => row[key])];
           await client.query(`INSERT INTO ${descriptor.table} (${columns.join(',')}) VALUES (${values.map((_, i) => `$${i + 1}`).join(',')})`, values);
         }
@@ -338,6 +347,24 @@ describe.skipIf(!url)('Real PostgreSQL isolated rate-card migration and publicat
       expect(result.published).toBe(false);
       expect((await client.query("SELECT COUNT(*)::int AS count FROM rc_commission WHERE category IN ('legacy_null','legacy_blank')")).rows[0].count).toBe(2);
     } finally { client.release(); }
+  });
+
+  it('the production identity indexes refuse a brand that differs only by case and keep every weight band', async () => {
+    const client = await scoped.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`INSERT INTO rc_pick_pack (marketplace,seller_account,category,fulfilment_type,weight_min,weight_max,start_date,price_min,price_max,rate)
+        VALUES ('flipkart','probe','Probe','FBF',0,0.5,DATE '2026-12-01',0,499,10),('flipkart','probe','Probe','FBF',0.5,1,DATE '2026-12-01',0,499,12)`);
+      expect((await client.query("SELECT COUNT(*)::int AS count FROM rc_pick_pack WHERE category = 'Probe'")).rows[0].count).toBe(2);
+      await client.query(`INSERT INTO rc_commission (marketplace,seller_account,category,brand_name,rate,start_date,price_min,price_max)
+        VALUES ('flipkart','probe','Probe','Here&Now',10,DATE '2026-12-01',0,499)`);
+      const duplicate = await client.query(`INSERT INTO rc_commission (marketplace,seller_account,category,brand_name,rate,start_date,price_min,price_max)
+        VALUES ('flipkart','probe','Probe','HERE&NOW',10,DATE '2026-12-05',0,499)`).catch(error => error);
+      expect(duplicate.code).toBe('23505');
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
   });
 
 });

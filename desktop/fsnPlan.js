@@ -204,7 +204,23 @@ export function buildFsnPlan(catalog, { marketplace = 'both', brand = 'all', ver
     if (normalizedVerticals?.length && !normalizedVerticals.includes(category)) continue;
     if (!category || !item.brand) throw new Error('Catalog has a missing brand or category for a valid real FSN. Nothing was staged.');
     const key = JSON.stringify([channel,category,item.brand.toLowerCase()]);
-    if (!targets.has(key)) targets.set(key, {...item,category,marketplace:channel});
+    if (!targets.has(key)) targets.set(key, {...item,category,marketplace:channel,alternates:[]});
+    // Fallback FSNs for this target: the catalog API embeds up to two
+    // alternates per sample; repeated catalog rows for one target also count.
+    // The scraper tries them when Seller Hub rejects the sample search.
+    const target = targets.get(key);
+    const offered = [
+      ...(Array.isArray(item.alternate_fsns) ? item.alternate_fsns.map(alt => ({ sample_fsn: alt?.fsn || alt?.sample_fsn, sample_sku: alt?.sku ?? alt?.sample_sku })) : []),
+      ...(target !== item ? [{ sample_fsn: item.sample_fsn, sample_sku: item.sample_sku }] : []),
+    ];
+    for (const alt of offered) {
+      if (!hasValidDatabaseFsn(alt.sample_fsn)) continue;
+      const altFsn = String(alt.sample_fsn).trim();
+      if (altFsn === String(target.sample_fsn).trim()) continue;
+      if (target.alternates.length < 2 && !target.alternates.some(a => a.sample_fsn === altFsn)) {
+        target.alternates.push({ sample_fsn: altFsn, sample_sku: alt.sample_sku });
+      }
+    }
   }
   const missing = (required || []).filter(category => ![...targets.values()].some(t=>t.category === category));
   if (missing.length) throw new Error(`No database FSN for configured categories: ${missing.join(', ')}. Nothing was staged.`);

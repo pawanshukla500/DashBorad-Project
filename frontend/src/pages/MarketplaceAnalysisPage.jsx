@@ -417,7 +417,7 @@ function ActionPlan({ plan, storageId }) {
                       type="checkbox"
                       checked={!!done[key]}
                       onChange={() => toggle(key)}
-                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-border accent-[#902A4A]"
+                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-border accent-primary"
                       aria-label={`Mark done: ${a.step}`}
                     />
                   ) : (

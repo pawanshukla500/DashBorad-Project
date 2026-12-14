@@ -11,6 +11,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { getDesktopPool } from './db.js';
 import { normalizeScrapeVertical } from './fsnPlan.js';
+import { canonicalPriceCeiling, flagEffectiveChanges, weightBandKey } from './rateCardEffectiveChanges.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -227,6 +228,73 @@ export function annotateRateAnomaly(change) {
 /**
  * 6. Detect Changes Against Database (Brand-Aware)
  */
+// A band is the same band when its floor and open-ended ceiling match; a split band is judged by the fees it charges, not by its count.
+const fulfilmentOf = row => String(row.fulfilment_type || 'ALL').toUpperCase().replace(/[ -]/g, '_');
+const sameRateBand = (a, b) => Math.abs(parseFloat(a.price_min) - Number(b.price_min)) < 0.01
+  && canonicalPriceCeiling(parseFloat(a.price_max)) === canonicalPriceCeiling(Number(b.price_max))
+  && weightBandKey(a) === weightBandKey(b)
+  && fulfilmentOf(a) === fulfilmentOf(b);
+const REVERSE_FEE_KEYS = ['local_fee', 'zonal_fee', 'national_fee', 'local_additional_fee', 'zonal_additional_fee', 'national_additional_fee'];
+const reverseFeesDiffer = (a, b) => REVERSE_FEE_KEYS.some(key => Math.abs(Number(a[key] ?? 0) - Number(b[key] ?? 0)) > 0.01);
+const rateValues = (table, row) => {
+  if (table === 'rc_commission' || table === 'rc_fixed_fee') return [Number(row.rate)];
+  if (table === 'rc_collection_fee') return [Number(row.prepaid ?? 0), Number(row.postpaid ?? 0), row.prepaid_type || 'flat', row.postpaid_type || 'flat'];
+  if (table === 'rc_pick_pack') return ['local_fee', 'zonal_fee', 'national_fee', 'local_additional_fee', 'zonal_additional_fee', 'national_additional_fee', 'base_weight', 'increment_weight'].map(key => Number(row[key] ?? 0)).concat(row.price_scope || 'range');
+  return REVERSE_FEE_KEYS.map(key => Number(row[key] ?? 0));
+};
+const GROUPED_TYPES = { rc_commission: 'commission', rc_fixed_fee: 'fixed_fee', rc_collection_fee: 'collection_fee', rc_pick_pack: 'pick_pack', rc_reverse_shipping: 'reverse_shipping' };
+
+/** One review entry per changed group (commission brand, fulfilment, weight band), judged across all its bands. */
+export function groupedRateReviewChanges({ table, marketplace, category, brand = null, activeRows = [], cardRows = [] }) {
+  const owner = { category, brand_name: brand || null };
+  const withOwner = row => {
+    const owned = { ...row, ...owner };
+    if (table !== 'rc_pick_pack') return owned;
+    const rate = Number(row.rate ?? row.local_fee ?? 0);
+    return { ...owned, rate, local_fee: row.local_fee ?? rate, zonal_fee: row.zonal_fee ?? rate, national_fee: row.national_fee ?? rate };
+  };
+  const active = activeRows.map(withOwner);
+  const incoming = cardRows.map(withOwner);
+  const diffs = [];
+  for (const row of active) {
+    const match = incoming.find(card => sameRateBand(row, card));
+    if (!match) diffs.push({ table, changeType: 'REMOVED', oldRow: row, newRow: null });
+    else if (rateValues(table, row).join('|') !== rateValues(table, match).join('|')) diffs.push({ table, changeType: 'MODIFIED', oldRow: row, newRow: match });
+  }
+  for (const card of incoming) if (!active.some(row => sameRateBand(row, card))) diffs.push({ table, changeType: 'ADDED', oldRow: null, newRow: card });
+  return flagEffectiveChanges(diffs).map(summary => {
+    const member = diffs.find(diff => diff.anomalyGroup === summary.group);
+    const row = member ? member.newRow || member.oldRow : null;
+    const groupParts = summary.group.split('|');
+    return {
+      type: GROUPED_TYPES[table], marketplace, category, brand: brand || null, groupKey: summary.group, slabsCount: summary.rows,
+      fulfilmentType: ['rc_fixed_fee', 'rc_collection_fee', 'rc_pick_pack'].includes(table) ? fulfilmentOf(row || {}) : undefined,
+      weightBand: table === 'rc_reverse_shipping' ? summary.group.slice(summary.group.indexOf('|') + 1)
+        : table === 'rc_pick_pack' ? groupParts[groupParts.length - 1] : undefined,
+      weightSlab: table === 'rc_reverse_shipping' ? row?.weight_slab : undefined,
+      reason: summary.reason, anomaly: true, anomalyType: 'effective_rate_shift', anomalySeverity: 'high', anomalyNote: summary.reason
+    };
+  });
+}
+
+/**
+ * The group's summary states the fee change for every band it covers, so the band-level anomalies it covers are replaced by it.
+ * Slab-count warnings are not band-level: they stay, and a warning never hides the summary.
+ */
+export function pushGroupedRateChanges(changes, seen, groupChanges) {
+  for (const change of groupChanges) {
+    if (seen.has(change.groupKey)) continue;
+    seen.add(change.groupKey);
+    for (let i = changes.length - 1; i >= 0; i--) {
+      const c = changes[i];
+      if (c.anomaly && !c.slabCount && c.type === change.type && c.category === change.category && (c.brand || null) === (change.brand || null)
+        && (change.weightBand === undefined || c.weightBand === change.weightBand)
+        && (change.fulfilmentType === undefined || String(c.fulfilmentType || 'ALL').toUpperCase().replace(/[ -]/g, '_') === change.fulfilmentType)) changes.splice(i, 1);
+    }
+    changes.push(change);
+  }
+}
+
 export async function detectBrandRateChanges(brandRateCards, pool = null, options = {}) {
   const p = pool || getDesktopPool();
   const sellerAccount = (typeof options === 'string' ? options : options?.sellerAccount) || 'default';
@@ -234,6 +302,7 @@ export async function detectBrandRateChanges(brandRateCards, pool = null, option
   // Collection fees are category-level: check them once per marketplace/category,
   // not once per brand card in that category.
   const checkedCollectionFeeCategories = new Set();
+  const groupedKeys = new Set();
 
   for (const card of brandRateCards) {
     const marketplace = card.marketplace;
@@ -289,6 +358,7 @@ export async function detectBrandRateChanges(brandRateCards, pool = null, option
       if (activeCommissions.rows.length !== commissions.length) {
         const countDiff = Math.abs(activeCommissions.rows.length - commissions.length);
         const countChange = {
+          slabCount: true,
           type: 'commission',
           marketplace,
           category,
@@ -309,7 +379,7 @@ export async function detectBrandRateChanges(brandRateCards, pool = null, option
       for (const sc of commissions) {
         const match = activeCommissions.rows.find(ac =>
           Math.abs(parseFloat(ac.price_min) - sc.price_min) < 0.01 &&
-          Math.abs(parseFloat(ac.price_max) - sc.price_max) < 1.0
+          canonicalPriceCeiling(parseFloat(ac.price_max)) === canonicalPriceCeiling(sc.price_max)
         );
 
         if (!match) {
@@ -344,6 +414,8 @@ export async function detectBrandRateChanges(brandRateCards, pool = null, option
       }
     }
 
+    pushGroupedRateChanges(changes, groupedKeys, groupedRateReviewChanges({ table: 'rc_commission', marketplace, category, brand, activeRows: activeCommissions.rows, cardRows: commissions }));
+
     // Fixed fee differences (compare row count and individual slab values)
     if (card.fixedFees && card.fixedFees.length > 0) {
       const activeFixed = await p.query(`
@@ -355,9 +427,11 @@ export async function detectBrandRateChanges(brandRateCards, pool = null, option
           AND end_date IS NULL
       `, [marketplace, category, sellerAccount]);
 
+      const fixedGroups = groupedRateReviewChanges({ table: 'rc_fixed_fee', marketplace, category, brand, activeRows: activeFixed.rows, cardRows: card.fixedFees });
       if (activeFixed.rows.length !== card.fixedFees.length) {
         const countDiff = Math.abs(activeFixed.rows.length - card.fixedFees.length);
         const countChange = {
+          slabCount: true,
           type: 'fixed_fee',
           marketplace,
           category,
@@ -409,12 +483,15 @@ export async function detectBrandRateChanges(brandRateCards, pool = null, option
           }
         }
       }
+      pushGroupedRateChanges(changes, groupedKeys, fixedGroups);
     }
 
     // Reverse shipping differences (compare row count and individual slab values)
+    let reverseGroups = [];
     if (card.reverseShipping && card.reverseShipping.length > 0) {
       const activeRev = await p.query(`
-        SELECT weight_slab, price_min, price_max, local_fee, zonal_fee, national_fee
+        SELECT weight_slab, weight_min, weight_max, price_min, price_max, local_fee, zonal_fee, national_fee,
+          local_additional_fee, zonal_additional_fee, national_additional_fee
         FROM rc_reverse_shipping
         WHERE marketplace = $1 
           AND (seller_account = $3 OR ($3 = 'default' AND (seller_account IS NULL OR seller_account = 'default')))
@@ -422,9 +499,11 @@ export async function detectBrandRateChanges(brandRateCards, pool = null, option
           AND end_date IS NULL
       `, [marketplace, category, sellerAccount]);
 
+      reverseGroups = groupedRateReviewChanges({ table: 'rc_reverse_shipping', marketplace, category, brand, activeRows: activeRev.rows, cardRows: card.reverseShipping });
       if (activeRev.rows.length !== card.reverseShipping.length) {
         const countDiff = Math.abs(activeRev.rows.length - card.reverseShipping.length);
         const countChange = {
+          slabCount: true,
           type: 'reverse_shipping',
           marketplace,
           category,
@@ -441,9 +520,9 @@ export async function detectBrandRateChanges(brandRateCards, pool = null, option
       } else {
         for (const rs of card.reverseShipping) {
           const match = activeRev.rows.find(ar =>
-            ar.weight_slab === rs.weight_slab &&
+            weightBandKey(ar) === weightBandKey(rs) &&
             Math.abs(parseFloat(ar.price_min) - rs.price_min) < 0.01 &&
-            Math.abs(parseFloat(ar.price_max) - rs.price_max) < 1.0
+            canonicalPriceCeiling(parseFloat(ar.price_max)) === canonicalPriceCeiling(rs.price_max)
           );
           if (!match) {
             changes.push(annotateRateAnomaly({
@@ -455,13 +534,10 @@ export async function detectBrandRateChanges(brandRateCards, pool = null, option
               priceMin: rs.price_min,
               priceMax: rs.price_max,
               weightSlab: rs.weight_slab,
+              weightBand: weightBandKey(rs),
               reason: 'New reverse shipping weight/price slab'
             }));
-          } else if (
-            Math.abs(parseFloat(match.local_fee) - rs.local_fee) > 0.01 ||
-            Math.abs(parseFloat(match.zonal_fee) - rs.zonal_fee) > 0.01 ||
-            Math.abs(parseFloat(match.national_fee) - rs.national_fee) > 0.01
-          ) {
+          } else if (reverseFeesDiffer(match, rs)) {
             changes.push(annotateRateAnomaly({
               type: 'reverse_shipping',
               marketplace,
@@ -471,6 +547,7 @@ export async function detectBrandRateChanges(brandRateCards, pool = null, option
               priceMin: rs.price_min,
               priceMax: rs.price_max,
               weightSlab: rs.weight_slab,
+              weightBand: weightBandKey(rs),
               oldRate: `L: ₹${match.local_fee}, Z: ₹${match.zonal_fee}, N: ₹${match.national_fee}`,
               newRate: `L: ₹${rs.local_fee}, Z: ₹${rs.zonal_fee}, N: ₹${rs.national_fee}`,
               oldFees: { local: parseFloat(match.local_fee), zonal: parseFloat(match.zonal_fee), national: parseFloat(match.national_fee) },
@@ -481,6 +558,9 @@ export async function detectBrandRateChanges(brandRateCards, pool = null, option
         }
       }
     }
+
+    // Pushed after the per-slab checks, so a slab they already report as an anomaly is not reported twice.
+    pushGroupedRateChanges(changes, groupedKeys, reverseGroups);
 
     // Collection fee differences (compare row count and individual slab values).
     // Staged cards carry these fees and commits write them, so the review must
@@ -498,12 +578,14 @@ export async function detectBrandRateChanges(brandRateCards, pool = null, option
             AND end_date IS NULL
         `, [marketplace, category, sellerAccount]);
 
+        const collGroups = groupedRateReviewChanges({ table: 'rc_collection_fee', marketplace, category, brand, activeRows: activeColl.rows, cardRows: card.collectionFees });
         const fmtCollFee = (value, type) => (type === 'pct' ? (parseFloat(value) * 100).toFixed(2) + '%' : '₹' + parseFloat(value));
         const collRateLabel = (cf) => 'Prepaid ' + fmtCollFee(cf.prepaid, cf.prepaid_type || 'flat') + ' / Postpaid ' + fmtCollFee(cf.postpaid, cf.postpaid_type || 'flat');
 
         if (activeColl.rows.length !== card.collectionFees.length) {
           const countDiff = Math.abs(activeColl.rows.length - card.collectionFees.length);
           const countChange = {
+            slabCount: true,
             type: 'collection_fee',
             marketplace,
             category,
@@ -566,6 +648,7 @@ export async function detectBrandRateChanges(brandRateCards, pool = null, option
             }
           }
         }
+        pushGroupedRateChanges(changes, groupedKeys, collGroups);
       }
     }
 
@@ -583,6 +666,7 @@ export async function detectBrandRateChanges(brandRateCards, pool = null, option
             AND end_date IS NULL
         `, [marketplace, category, sellerAccount]);
 
+        const pickPackGroups = groupedRateReviewChanges({ table: 'rc_pick_pack', marketplace, category, brand, activeRows: activePickPack.rows, cardRows: card.pickPackFees });
         for (const pp of card.pickPackFees) {
           const match = activePickPack.rows.find(ap =>
             (ap.fulfilment_type || 'FBF') === (pp.fulfilment_type || 'FBF') &&
@@ -645,6 +729,7 @@ export async function detectBrandRateChanges(brandRateCards, pool = null, option
             }
           }
         }
+        pushGroupedRateChanges(changes, groupedKeys, pickPackGroups);
       }
     }
 

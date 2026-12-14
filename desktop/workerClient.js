@@ -6,6 +6,8 @@
  * Hardened to prevent token leakage to untrusted local HTTP servers or non-allowlisted origins.
  */
 
+import { workerRequest, isTransientTransportError, isRetryableStatus, retryDelayMs, describeTransportFailure, reportTransportEvent } from './workerTransport.js';
+
 let cachedActiveServer = null;
 
 export const OFFICIAL_PRODUCTION_SERVERS = [
@@ -96,10 +98,11 @@ export function getHeaders(token, targetUrl) {
   return headers;
 }
 
-async function safeFetch(url, { timeoutMs = 3000, ...options } = {}) {
+async function safeFetch(url, { timeoutMs = 3000, idempotent, ...options } = {}) {
   if (!isAllowedBackendUrl(url)) throw new Error('Untrusted backend URL.');
+  const method = String(options.method || 'GET').toUpperCase();
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), ...options, redirect: 'error' });
+    const res = await workerRequest(url, { timeoutMs, idempotent: idempotent ?? ['GET', 'HEAD'].includes(method), ...options });
     if (res.status >= 502 && res.status <= 504) {
       clearCachedActiveServer();
     }
@@ -138,7 +141,12 @@ export async function fetchConfiguredVerticals(session, marketplace = 'both', se
       .filter(category => channel !== 'flipkart' || !category.toLowerCase().startsWith('shopsy_'))
       .map(category => channel === 'shopsy' && !category.toLowerCase().startsWith('shopsy_') ? `shopsy_${category}` : category);
   }));
-  const result = [...new Set([...selected, ...lists.flat()])];
+  // Seeded verticals: FSN-backed categories with real orders but no published
+  // rows yet (shopsy_dress has a sold order with a valid FSN). Seeding puts
+  // them in the configured scope so extraction can publish their first rows;
+  // the server accepts FSN-backed new categories on publish.
+  const seeded = channels.includes('shopsy') ? ['shopsy_dress'] : [];
+  const result = [...new Set([...selected, ...lists.flat(), ...seeded])];
   if (!result.every(v => typeof v === 'string' && v.trim())) throw new Error('Invalid configured vertical.');
   return result;
 }
@@ -158,12 +166,12 @@ export async function registerWorkerWithBackend(session, workerInfo) {
   return await res.json();
 }
 
-export async function sendWorkerHeartbeat(session, workerId, status = 'online') {
+export async function sendWorkerHeartbeat(session, workerId, status = 'online', metadata = null) {
   const baseUrl = await getActiveBackendUrl();
-  const res = await safeFetch(`${baseUrl}/api/workers/heartbeat`, {
+  const res = await safeFetch(`${baseUrl}/api/workers/heartbeat`, { idempotent: true,
     method: 'POST',
     headers: getHeaders(session?.idToken, baseUrl),
-    body: JSON.stringify({ id: workerId, status })
+    body: JSON.stringify(metadata ? { id: workerId, status, metadata } : { id: workerId, status })
   });
 
   if (!res.ok) throw new Error(`Heartbeat failed: HTTP ${res.status}`);
@@ -196,7 +204,7 @@ export async function releaseClaimedWorkerJob(session, job, workerId) {
 
 export async function reportJobProgress(session, jobId, progressPct, progressMessage) {
   const baseUrl = await getActiveBackendUrl();
-  const res = await safeFetch(`${baseUrl}/api/worker-jobs/${jobId}/progress`, {
+  const res = await safeFetch(`${baseUrl}/api/worker-jobs/${jobId}/progress`, { idempotent: true,
     method: 'POST',
     headers: getHeaders(session?.idToken, baseUrl),
     body: JSON.stringify({ progress_pct: progressPct, progress_message: progressMessage })
@@ -208,7 +216,7 @@ export async function reportJobProgress(session, jobId, progressPct, progressMes
 
 export async function reportJobFailure(session, jobId, errorMessage, errorCode = 'SCRAPE_ERROR', workerId = null) {
   const baseUrl = await getActiveBackendUrl();
-  const res = await safeFetch(`${baseUrl}/api/worker-jobs/${jobId}/fail`, {
+  const res = await safeFetch(`${baseUrl}/api/worker-jobs/${jobId}/fail`, { idempotent: true,
     method: 'POST',
     headers: getHeaders(session?.idToken, baseUrl),
     body: JSON.stringify({ error_message: errorMessage, error_code: errorCode, worker_id: workerId })
@@ -221,38 +229,101 @@ export async function reportJobFailure(session, jobId, errorMessage, errorCode =
   return await res.json();
 }
 
-export async function submitJobResults(session, jobId, results, workerId = null, isCurrent = () => true) {
-  const baseUrl = await getActiveBackendUrl();
+export async function getWorkerJobStatus(session, jobId, baseUrl = null) {
+  const base = baseUrl || await getActiveBackendUrl();
+  const res = await safeFetch(`${base}/api/worker-jobs/${jobId}`, { timeoutMs: 15000, headers: getHeaders(session?.idToken, base) });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(body.error || `Job status unavailable: HTTP ${res.status}`), { status: res.status });
+  return body.job?.status ?? null;
+}
+
+const RESULTS_OPEN_STATES = new Set(['queued', 'claimed', 'running']);
+
+// A single-attempt rejection keeps the server's own message; a failure after retries says what was tried.
+function resultsFailure(error, attempts, bytes) {
+  const failure = error instanceof Error ? error : new Error(String(error));
+  Object.assign(failure, { attempts, bytes });
+  if (attempts > 1) {
+    const parts = [`after ${attempts} attempts`];
+    if (failure.status) parts.push(`HTTP ${failure.status}`);
+    if (failure.code) parts.push(failure.code);
+    if (!failure.status && failure.transport) parts.push(failure.transport);
+    parts.push(`payload ${Math.round(bytes / 1024)} KB`);
+    failure.message = `${failure.message} (${parts.join(', ')})`;
+  }
+  return failure;
+}
+
+/**
+ * Submit one job's results without ever sending them blindly twice. After a lost
+ * connection, a 5xx or a 409, the server's job state decides: a job it already
+ * completed is a success (the answer was lost, not the work), an open job is
+ * submitted again, and any other failure is final. Every retry is reported.
+ */
+export async function submitJobResultsTo(baseUrl, session, jobId, results, workerId = null, isCurrent = () => true, {
+  maxAttempts = 4, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), random = Math.random, observer = null
+} = {}) {
   if (!isCurrent()) throw new Error('The account changed during extraction. Results were not submitted.');
-  let res;
-  try {
-    res = await safeFetch(`${baseUrl}/api/worker-jobs/${jobId}/results`, {
-      timeoutMs: 30000,
-      method: 'POST',
-      headers: getHeaders(session?.idToken, baseUrl),
-      body: JSON.stringify({ results, worker_id: workerId })
+  const url = `${baseUrl}/api/worker-jobs/${jobId}/results`;
+  const body = JSON.stringify({ results, worker_id: workerId });
+  const bytes = Buffer.byteLength(body);
+  const headers = getHeaders(session?.idToken, baseUrl);
+  const report = event => {
+    try { (observer || reportTransportEvent)(event); } catch { /* diagnostics only */ }
+  };
+  let failure = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const started = Date.now();
+    let res = null;
+    failure = null;
+    try {
+      res = await safeFetch(url, { timeoutMs: 120000, method: 'POST', headers, body });
+    } catch (error) {
+      failure = error;
+    }
+    if (!isCurrent()) {
+      await discardWorkerJobResults(session, jobId, workerId, 'Signed-in account changed while extraction results were being submitted');
+      throw new Error('The account changed during extraction. Results were discarded and cannot be published.');
+    }
+    let errBody = {};
+    if (res && res.ok) return await res.json();
+    if (res) {
+      errBody = await res.json().catch(() => ({}));
+      failure = Object.assign(new Error(errBody.error || `Submit results failed: HTTP ${res.status}`), {
+        status: res.status, code: errBody.code, details: errBody.details
+      });
+    }
+    const transport = !res;
+    const retryable = transport
+      ? isTransientTransportError(failure)
+      : isRetryableStatus(res.status) || (res.status === 409 && errBody.code === 'JOB_NOT_ACTIVE');
+    if (!retryable) throw resultsFailure(failure, attempt, bytes);
+    const state = await getWorkerJobStatus(session, jobId, baseUrl).catch(() => null);
+    if (state === 'completed') {
+      report({ event: 'worker.results.recovered', jobId, attempt, bytes, elapsedMs: Date.now() - started });
+      return { success: true, recovered: true, jobId, attempts: attempt };
+    }
+    if (state && !RESULTS_OPEN_STATES.has(state)) throw resultsFailure(failure, attempt, bytes);
+    report({
+      event: 'worker.results.retry', jobId, attempt, maxAttempts, bytes, jobStatus: state,
+      reason: failure.status ? `HTTP ${failure.status}${failure.code ? ` ${failure.code}` : ''}` : describeTransportFailure(failure),
+      elapsedMs: Date.now() - started
     });
-  } catch (error) {
-    if (isCurrent()) throw error;
-    await discardWorkerJobResults(session, jobId, workerId, 'Signed-in account changed while extraction results were being submitted');
-    throw new Error('The account changed during extraction. Results were discarded and cannot be published.');
+    if (attempt === maxAttempts) break;
+    await sleep(retryDelayMs(attempt, { random }));
   }
+  failure.transport = failure.status ? undefined : describeTransportFailure(failure);
+  throw resultsFailure(failure, maxAttempts, bytes);
+}
 
-  if (!isCurrent()) {
-    await discardWorkerJobResults(session, jobId, workerId, 'Signed-in account changed while extraction results were being submitted');
-    throw new Error('The account changed during extraction. Results were discarded and cannot be published.');
-  }
-
-  if (!res.ok) {
-    const errBody = await res.json().catch(() => ({}));
-    throw new Error(errBody.error || `Submit results failed: HTTP ${res.status}`);
-  }
-  return await res.json();
+export async function submitJobResults(session, jobId, results, workerId = null, isCurrent = () => true, options = {}) {
+  const baseUrl = await getActiveBackendUrl();
+  return submitJobResultsTo(baseUrl, session, jobId, results, workerId, isCurrent, options);
 }
 
 export async function discardWorkerJobResults(session, jobId, workerId = null, reason = 'Desktop extraction was not accepted') {
   const baseUrl = await getActiveBackendUrl();
-  const res = await safeFetch(`${baseUrl}/api/worker-jobs/${jobId}/discard-results`, {
+  const res = await safeFetch(`${baseUrl}/api/worker-jobs/${jobId}/discard-results`, { idempotent: true,
     method: 'POST', headers: getHeaders(session?.idToken, baseUrl),
     body: JSON.stringify({ worker_id: workerId, reason })
   });
@@ -289,7 +360,7 @@ export async function fetchBrandCatalogFromApi(session, { marketplace, sellerAcc
 
 export async function detectRateChangesViaApi(session, scrapedObservations, marketplace = 'flipkart', sellerAccount = 'default') {
   const baseUrl = await getActiveBackendUrl();
-  const res = await safeFetch(`${baseUrl}/api/rate-card/detect-changes`, {
+  const res = await safeFetch(`${baseUrl}/api/rate-card/detect-changes`, { idempotent: true,
     timeoutMs: 30000,
     method: 'POST',
     headers: getHeaders(session?.idToken, baseUrl),
@@ -349,13 +420,24 @@ export async function reviewRatesViaApi(session, cards, sellerAccount = 'default
   };
 }
 
-export async function publishReviewedRatesViaApi(session, cards, fingerprints, sellerAccount = 'default', isCurrent = () => true) {
+/** Only a date the marketplace documented may start a rate card version; the scrape date is never assumed. */
+export function assertDocumentedEffectiveDate(value) {
+  const text = String(value || '').trim();
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(text) ? new Date(`${text}T00:00:00Z`) : null;
+  if (!parsed || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== text) {
+    throw new Error('Enter the effective date the marketplace documented (YYYY-MM-DD) before publishing.');
+  }
+  return text;
+}
+
+export async function publishReviewedRatesViaApi(session, cards, fingerprints, sellerAccount = 'default', isCurrent = () => true, effectiveDate) {
   if (!isCurrent()) throw new Error('The signed-in account changed. Rate publication was cancelled.');
   if (session?.user?.role !== 'admin') throw new Error('An admin must approve publication.');
   const channels = [...new Set(cards.map(c => c.marketplace))];
   if (channels.length !== 1) throw new Error('Review and publish one marketplace at a time.');
   const marketplace = channels[0];
   if (!fingerprints?.[marketplace]) throw new Error('Review the current PostgreSQL comparison before publication.');
+  const documentedDate = assertDocumentedEffectiveDate(effectiveDate);
   const base = await getActiveBackendUrl();
   const created = await safeFetch(`${base}/api/worker-jobs`, { method: 'POST', headers: getHeaders(session.idToken, base),
     body: JSON.stringify({ marketplace, seller_account: sellerAccount, job_type: 'RATE_CARD_SYNC',
@@ -373,17 +455,20 @@ export async function publishReviewedRatesViaApi(session, cards, fingerprints, s
     }
     throw error;
   }
-  const result = await publishJobViaApi(session, body.job.id);
+  const result = await publishJobViaApi(session, body.job.id, documentedDate, isCurrent);
   return { updated: result.publishResult.published, changesCount: result.publishResult.diffCount,
     versionName: result.publishResult.versionName, message: result.publishResult.message };
 }
 
-export async function publishJobViaApi(session, jobId) {
+export async function publishJobViaApi(session, jobId, effectiveDate, isCurrent = () => true) {
   const baseUrl = await getActiveBackendUrl();
+  // Backend discovery is asynchronous: the account may have changed since the caller's last check.
+  if (!isCurrent()) throw new Error('The signed-in account changed before rate publication.');
   const res = await safeFetch(`${baseUrl}/api/worker-jobs/${jobId}/publish`, {
     timeoutMs: 65000,
     method: 'POST',
-    headers: getHeaders(session?.idToken, baseUrl)
+    headers: getHeaders(session?.idToken, baseUrl),
+    body: JSON.stringify({ effectiveDate })
   });
 
   if (!res.ok) {
@@ -411,7 +496,7 @@ export async function fetchLastValidatedExtractionViaApi(session, { marketplace 
 
 export async function evaluateDailyValidationViaApi(session, payload = {}) {
   const baseUrl = await getActiveBackendUrl();
-  const res = await safeFetch(`${baseUrl}/api/rate-card/daily-validation/evaluate`, {
+  const res = await safeFetch(`${baseUrl}/api/rate-card/daily-validation/evaluate`, { idempotent: true,
     timeoutMs: 30000,
     method: 'POST',
     headers: getHeaders(session?.idToken, baseUrl),
@@ -439,4 +524,123 @@ export async function saveDailyValidationExtractionViaApi(session, record = {}) 
   }
   const body = await res.json();
   return body.saved;
+}
+
+const FLIPKART_LOGIN_CHANNELS = new Set(['flipkart', 'shopsy', 'flipkart_shopsy', 'both']);
+
+/**
+ * The saved Seller Hub login for a Flipkart-family channel (Shopsy shares the Flipkart login): the desktop's
+ * configured seller account, then 'default' if it holds a login, then the first row that holds one. initDb seeds
+ * an empty 'default' row on every install, so an empty 'default' is only the last fallback ("nothing saved").
+ */
+export function pickFlipkartLoginAccount(accounts, marketplace = 'flipkart', sellerAccount = 'default') {
+  if (!FLIPKART_LOGIN_CHANNELS.has(String(marketplace || '').trim().toLowerCase())) return null;
+  const flipkart = (Array.isArray(accounts) ? accounts : [])
+    .filter(account => account?.is_active === true && String(account.marketplace || '').toLowerCase() === 'flipkart');
+  const configured = String(sellerAccount || 'default').trim() || 'default';
+  const saved = account => Boolean(String(account.login_id || '').trim()) || account.has_password === true;
+  const configuredRow = configured !== 'default' && flipkart.find(account => account.account_id === configured);
+  const defaultRow = flipkart.find(account => account.account_id === 'default');
+  return configuredRow || (defaultRow && saved(defaultRow) ? defaultRow : null) || flipkart.find(saved) || defaultRow || null;
+}
+
+/** Login ID only; the password is fetched separately, and only when the user asks for it. */
+export async function fetchSavedFlipkartLoginViaApi(session, marketplace = 'flipkart', sellerAccount = 'default') {
+  const baseUrl = await getActiveBackendUrl();
+  const res = await safeFetch(`${baseUrl}/api/marketplace-accounts`, { timeoutMs: 10000, headers: getHeaders(session?.idToken, baseUrl) });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `Saved marketplace accounts could not be loaded (HTTP ${res.status}).`);
+  const account = pickFlipkartLoginAccount(body.accounts, marketplace, sellerAccount);
+  if (!account) return null;
+  return { id: account.id, label: account.display_name || `Flipkart (${account.account_id})`, loginId: String(account.login_id || ''), hasPassword: account.has_password === true };
+}
+
+/**
+ * Marketplace account ids are BIGINT (19 digits in production), above JavaScript's safe integer
+ * range, so they stay strings. Same rule as the server: a positive whole number up to the BIGINT maximum.
+ */
+const BIGINT_MAX = 9223372036854775807n;
+export function isMarketplaceAccountId(value) {
+  const text = String(value ?? '');
+  return /^[1-9]\d{0,18}$/.test(text) && BigInt(text) <= BIGINT_MAX;
+}
+
+/** The server allows operators and admins only and audits every reveal (REVEAL_CREDENTIAL). */
+export async function revealMarketplacePasswordViaApi(session, accountId) {
+  if (!isMarketplaceAccountId(accountId)) throw new Error('Invalid marketplace account.');
+  const baseUrl = await getActiveBackendUrl();
+  const res = await safeFetch(`${baseUrl}/api/marketplace-accounts/${String(accountId)}/reveal`, { timeoutMs: 10000, headers: getHeaders(session?.idToken, baseUrl) });
+  const body = await res.json().catch(() => ({}));
+  if (res.status === 403) throw Object.assign(new Error('Only an operator or admin can see the saved password.'), { code: 'FORBIDDEN' });
+  if (!res.ok) throw new Error(body.error || `The saved password could not be loaded (HTTP ${res.status}).`);
+  return String(body.password || '');
+}
+
+/** A manual run covers the whole account only with all brands, no chosen verticals and coverage not marked incomplete. */
+export function isFullManualRunScope({ brand = 'all', verticals = [], coverage = null } = {}) {
+  return String(brand || 'all').trim().toLowerCase() === 'all' && !(Array.isArray(verticals) && verticals.length > 0) && coverage?.complete !== false;
+}
+
+/**
+ * Report one desktop run (scheduled, or manual with source 'desktop_manual') to the server: one RATE_CARD_SYNC
+ * job per marketplace, then its results, or /fail so the server's monitoring alerts on a failed run.
+ * Never throws: the caller only logs the returned per-marketplace summary.
+ */
+export async function reportScheduledExtractionViaApi(session, { marketplaceCards = [], error = null, localDate, attempt = 1, sellerAccount = 'default', marketplaces, runStartedAt = new Date().toISOString(), source = 'desktop_schedule', scope } = {}, isCurrent = () => true) {
+  const manual = source === 'desktop_manual';
+  const cards = Array.isArray(marketplaceCards) ? marketplaceCards : [];
+  const account = String(sellerAccount || 'default').trim() || 'default';
+  const targets = [...new Set(marketplaces?.length ? marketplaces : cards.length ? cards.map(card => card.marketplace) : ['flipkart', 'shopsy'])];
+  // The server checks every reported run for full coverage, so a scoped manual run would raise a false failed-run alert.
+  if (manual && !isFullManualRunScope(scope)) return targets.map(marketplace => ({ marketplace, jobId: null, status: 'kept_local', error: null }));
+  const summary = [];
+  for (const marketplace of targets) {
+    const entry = { marketplace, jobId: null, status: 'skipped', error: null };
+    summary.push(entry);
+    if (!isCurrent()) { entry.error = 'The signed-in account changed; nothing was reported.'; continue; }
+    const mpCards = error ? [] : cards.filter(card => card.marketplace === marketplace);
+    try {
+      const base = await getActiveBackendUrl();
+      if (!isCurrent()) { entry.error = 'The signed-in account changed; nothing was reported.'; continue; }
+      const created = await safeFetch(`${base}/api/worker-jobs`, { method: 'POST', headers: getHeaders(session?.idToken, base),
+        body: JSON.stringify({ marketplace, seller_account: account, job_type: 'RATE_CARD_SYNC',
+          // Unique per run: a schedule state that could not be saved must not reuse a key (the server refuses repeats).
+          idempotency_key: `${manual ? 'manual' : 'schedule'}:${marketplace}:${account}:${localDate}:${attempt}:${runStartedAt}`,
+          parameters: { source: manual ? 'desktop_manual' : 'desktop_schedule' } }) });
+      const body = await created.json().catch(() => ({}));
+      if (!created.ok || !body.job?.id) throw new Error(body.error || `Run report job could not be created (HTTP ${created.status}).`);
+      entry.jobId = body.job.id;
+      let failure = error || (mpCards.length ? null : `No rate cards were extracted for ${marketplace}.`);
+      if (!failure) {
+        try {
+          await submitJobResults(session, entry.jobId, mpCards, null, isCurrent);
+          entry.status = 'submitted';
+          continue;
+        } catch (submitError) {
+          if (!isCurrent()) throw submitError;
+          // 400: the server validated the results, rejected them and already recorded and alerted the failed run.
+          if (submitError.status === 400) {
+            entry.status = 'rejected_by_server';
+            entry.error = submitError.message;
+            continue;
+          }
+          failure = `${manual ? 'Manual' : 'Scheduled'} results could not be submitted: ${submitError.message}`;
+        }
+      }
+      if (!isCurrent()) throw new Error('The signed-in account changed; the failure was not reported.');
+      await reportJobFailure(session, entry.jobId, String(failure).slice(0, 1000), manual ? 'MANUAL_RUN_FAILED' : 'SCHEDULED_RUN_FAILED');
+      entry.status = 'failure_reported';
+      entry.error = failure;
+    } catch (reportError) {
+      entry.status = 'error';
+      entry.error = reportError.message;
+      // Never leave a job this run created queued forever: no worker claims RATE_CARD_SYNC jobs.
+      if (entry.jobId != null) {
+        await discardWorkerJobResults(session, entry.jobId, null, `${manual ? 'Manual' : 'Scheduled'} run report incomplete: ${reportError.message}`.slice(0, 500))
+          .then(() => { entry.discarded = true; })
+          .catch(discardError => { entry.error = `${entry.error}; the job could not be cancelled: ${discardError.message}`; });
+      }
+    }
+  }
+  return summary;
 }

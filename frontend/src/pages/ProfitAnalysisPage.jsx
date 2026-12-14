@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef, useId } from 'react';
+import { Banknote, Factory, IndianRupee, Landmark, Package, Receipt, TriangleAlert, Undo2, Zap } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
   ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, Legend,
@@ -80,12 +81,13 @@ function KpiCard({ label, value, sub, adjusted, color = 'slate', icon, trend }) 
   };
   const trendColor = trend > 0 ? 'text-emerald-600' : trend < 0 ? 'text-rose-500' : 'text-outline';
   const animatedValue = useAnimatedDisplayValue(value);
+  const Icon = icon;
 
   return (
     <div className={`rounded-xl border px-5 py-4 shadow-sm ${colors[color]}`}>
       <div className="flex items-start justify-between mb-2">
         <p className="text-2xs font-semibold uppercase tracking-widest text-secondary">{label}</p>
-        {icon && <span aria-hidden="true" className="text-lg opacity-60">{icon}</span>}
+        {Icon && <Icon className="w-5 h-5 opacity-60" aria-hidden="true" />}
       </div>
       <p className={`text-financial-lg font-semibold leading-tight tabular-nums ${color !== 'slate' ? '' : 'text-ink'}`}>{animatedValue}</p>
       {sub && <p className="text-xs text-outline mt-0.5">{sub}</p>}
@@ -930,7 +932,7 @@ function UnmergedListingsSection({ onMerged }) {
       {/* Header Explainer */}
       <div className="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 rounded-2xl p-5 space-y-2">
         <div className="flex items-center gap-2">
-          <span className="text-lg">⚡</span>
+          <Zap className="w-5 h-5 text-amber-600" aria-hidden="true" />
           <h3 className="text-sm font-bold text-amber-950">Marketplace Listing SKU Merge System</h3>
         </div>
         <p className="text-xs text-amber-800 leading-relaxed">
@@ -1022,7 +1024,7 @@ function UnmergedListingsSection({ onMerged }) {
                         onClick={() => setMergeTarget(r)}
                         className="px-3 py-1 text-xs font-bold text-white bg-primary hover:bg-primary-hover rounded-lg shadow-xs transition-colors"
                       >
-                        Merge Now →
+                        Merge Now
                       </button>
                     </Td>
                   </tr>
@@ -1180,7 +1182,7 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
         <div className="flex items-center gap-2">
           <button onClick={downloadTemplate}
             className="flex items-center gap-1.5 text-xs text-secondary hover:text-ink border border-border rounded-lg px-3 py-1.5 bg-surface hover:border-border transition-colors">
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
+            <svg aria-hidden="true" className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
             Excel Template
           </button>
         </div>
@@ -1201,10 +1203,10 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
             <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" className="hidden"
               onChange={e => handleFile(e.target.files[0])} />
             {uploading ? (
-              <><svg className="w-6 h-6 text-primary animate-spin" viewBox="0 0 24 24" fill="none"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4l3-3-3-3v4a8 8 0 00-8 8h4z"/></svg>
+              <><svg aria-hidden="true" className="w-6 h-6 text-primary animate-spin" viewBox="0 0 24 24" fill="none"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4l3-3-3-3v4a8 8 0 00-8 8h4z"/></svg>
               <p className="text-sm font-semibold text-primary">Syncing VB Export Catalog into Database…</p></>
             ) : (
-              <><svg className="w-6 h-6 text-outline" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" /></svg>
+              <><svg aria-hidden="true" className="w-6 h-6 text-outline" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" /></svg>
               <div className="text-center">
                 <p className="text-xs text-secondary font-medium">Drop <strong>VB EXPORT Product Category.xlsx</strong> or SKU Master file here, or click to browse</p>
                 <p className="text-2xs text-outline mt-0.5">Auto-detects VB Export catalog columns, updates master catalog, and backfills order history.</p>
@@ -1263,7 +1265,7 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
                     <td className="px-4 py-2.5 text-secondary">{r.category || '—'}</td>
                     <td className="px-4 py-2.5 font-mono text-2xs text-secondary">{fmtWeightSlab(r.weight_slab)}</td>
                     <td className="px-4 py-2.5 font-bold text-orange-600">
-                      {+r.cogs > 0 ? `₹${(+r.cogs).toFixed(2)}` : <span className="text-amber-500 font-normal">⚠️ Not set</span>}
+                      {+r.cogs > 0 ? `₹${(+r.cogs).toFixed(2)}` : <span className="text-amber-500 font-normal">Not set</span>}
                     </td>
                     <td className="px-4 py-2.5 text-secondary truncate max-w-[200px]">{r.product_name || '—'}</td>
                     <td className="px-4 py-2.5 text-right font-semibold text-ink">{r.listings_count || 1}</td>
@@ -1292,7 +1294,7 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
               <span className="text-2xs text-outline">{(page-1)*100+1}–{Math.min(page*100, total)} of {total.toLocaleString()}</span>
               <div className="flex gap-2">
                 <button disabled={page <= 1} onClick={() => setPage(p => p-1)} className="text-xs px-2.5 py-1 border border-border rounded-lg disabled:opacity-40 hover:bg-surface-container">← Prev</button>
-                <button disabled={page >= totalPages} onClick={() => setPage(p => p+1)} className="text-xs px-2.5 py-1 border border-border rounded-lg disabled:opacity-40 hover:bg-surface-container">Next →</button>
+                <button disabled={page >= totalPages} onClick={() => setPage(p => p+1)} className="text-xs px-2.5 py-1 border border-border rounded-lg disabled:opacity-40 hover:bg-surface-container">Next</button>
               </div>
             </div>
           )}
@@ -1385,7 +1387,7 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
               <span className="text-2xs text-outline">{(page-1)*100+1}–{Math.min(page*100, total)} of {total.toLocaleString()}</span>
               <div className="flex gap-2">
                 <button disabled={page <= 1} onClick={() => setPage(p => p-1)} className="text-xs px-2.5 py-1 border border-border rounded-lg disabled:opacity-40 hover:bg-surface-container">← Prev</button>
-                <button disabled={page >= totalPages} onClick={() => setPage(p => p+1)} className="text-xs px-2.5 py-1 border border-border rounded-lg disabled:opacity-40 hover:bg-surface-container">Next →</button>
+                <button disabled={page >= totalPages} onClick={() => setPage(p => p+1)} className="text-xs px-2.5 py-1 border border-border rounded-lg disabled:opacity-40 hover:bg-surface-container">Next</button>
               </div>
             </div>
           )}
@@ -1530,8 +1532,8 @@ export default function ProfitAnalysisPage() {
       {unmergedCount > 0 && (
         <div className="bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-amber-500/10 border-2 border-amber-400/60 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 animate-in fade-in">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-700 text-white flex items-center justify-center font-bold text-lg shadow-sm shrink-0" aria-hidden="true">
-              ⚠️
+            <div className="w-10 h-10 rounded-xl bg-amber-700 text-white flex items-center justify-center shadow-sm shrink-0" aria-hidden="true">
+              <TriangleAlert className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
@@ -1551,7 +1553,7 @@ export default function ProfitAnalysisPage() {
             type="button"
             className="px-4 py-2 text-xs font-bold text-white bg-amber-700 hover:bg-amber-800 rounded-xl shadow-sm transition-colors shrink-0"
           >
-            Review & Merge Listings ({unmergedCount}) →
+            Review & Merge Listings ({unmergedCount})
           </button>
         </div>
       )}
@@ -1580,8 +1582,8 @@ export default function ProfitAnalysisPage() {
       ) : s && (
         <div className="space-y-4">
           <section aria-label="Settlement KPIs" className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <KpiCard label="Gross Revenue" value={fmtK(s.grossRevenue)} sub={`${fmt(s.totalOrders)} orders`} color="indigo" icon="📦" />
-            <KpiCard label="Bank Received" value={fmtK(s.bankReceived)} sub="Settled to bank, as each marketplace reports it" color="slate" icon="🏦" />
+            <KpiCard label="Gross Revenue" value={fmtK(s.grossRevenue)} sub={`${fmt(s.totalOrders)} orders`} color="indigo" icon={Package} />
+            <KpiCard label="Bank Received" value={fmtK(s.bankReceived)} sub="Settled to bank, as each marketplace reports it" color="slate" icon={Landmark} />
             <KpiCard
               label="Refund Debited"
               value={fmtK(s.totalRefunds)}
@@ -1594,7 +1596,7 @@ export default function ProfitAnalysisPage() {
                 </>
               )}
               color="slate"
-              icon="↩️"
+              icon={Undo2}
             />
             <KpiCard
               label="Net Bank Receipt"
@@ -1607,7 +1609,7 @@ export default function ProfitAnalysisPage() {
               )}
               adjusted={adjusted && `Adjusted: ${fmtK(adjusted.netBank)} (${pct(adjusted.netMarginPct)} net margin)`}
               color="emerald"
-              icon="🏧"
+              icon={Banknote}
             />
           </section>
           <section aria-label="Profit KPIs" className="grid grid-cols-2 lg:grid-cols-3 gap-4">
@@ -1617,16 +1619,16 @@ export default function ProfitAnalysisPage() {
               sub={`${s.grossRevenue > 0 ? `${((s.fkTotalFees / s.grossRevenue) * 100).toFixed(1)}% of revenue · ` : ''}franchise fee included`}
               adjusted={adjusted && `Adjusted: ${fmtK(adjusted.feeTotal)}`}
               color="amber"
-              icon="💸"
+              icon={Receipt}
             />
-            <KpiCard label="Total COGS" value={hasCogs ? fmtK(s.totalCogs) : '—'} sub={hasCogs ? (s.grossRevenue > 0 ? `${((s.totalCogs/s.grossRevenue)*100).toFixed(1)}% of revenue` : '') : 'Upload SKU master'} color={hasCogs ? 'slate' : 'amber'} icon="🏭" />
+            <KpiCard label="Total COGS" value={hasCogs ? fmtK(s.totalCogs) : '—'} sub={hasCogs ? (s.grossRevenue > 0 ? `${((s.totalCogs/s.grossRevenue)*100).toFixed(1)}% of revenue` : '') : 'Upload SKU master'} color={hasCogs ? 'slate' : 'amber'} icon={Factory} />
             <KpiCard
               label="Gross Profit"
               value={fmtK(s.grossProfit)}
               sub="Net Bank Receipt − COGS"
               adjusted={adjusted && `Adjusted: ${fmtK(adjusted.grossProfit)} (${pct(adjusted.profitMarginPct)} margin)`}
               color={s.grossProfit >= 0 ? 'emerald' : 'rose'}
-              icon="💰"
+              icon={IndianRupee}
               trend={s.profitMarginPct}
             />
           </section>
@@ -1727,7 +1729,7 @@ export default function ProfitAnalysisPage() {
                           skuViewMode === 'vb_master' ? 'bg-surface text-ink shadow-sm' : 'text-secondary hover:text-ink'
                         }`}
                       >
-                        <span>⭐ Master SKU (VB EXPORT)</span>
+                        <span>Master SKU (VB EXPORT)</span>
                       </button>
                       <button
                         onClick={() => setSkuViewMode('listing_sku')}
@@ -1922,7 +1924,7 @@ function SkuTable({ data }) {
                 <Td>
                   <span className="font-mono text-2xs">{r.sku}</span>
                   {!r.hasCogs && (
-                    <span title="No COGS data" className="ml-1 text-amber-500 cursor-help">⚠️</span>
+                    <span title="No COGS data" className="ml-1 inline-flex align-middle text-amber-500 cursor-help"><TriangleAlert className="w-3.5 h-3.5" aria-hidden="true" /></span>
                   )}
                 </Td>
                 <Td><span className="font-mono text-2xs text-primary font-bold">{r.masterSku === r.sku ? '—' : r.masterSku}</span></Td>

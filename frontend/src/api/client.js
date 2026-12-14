@@ -187,11 +187,19 @@ api.interceptors.response.use(
         || /database connection is temporarily unavailable/i.test(databaseErrorMessage)
       );
     const retryCount = Number(error.config?.__transientRetries || 0);
-    if (isRead && (isNetworkError || isDatabaseUnavailable) && retryCount < 3) {
+    // Retries replay through the request interceptor, which attaches the
+    // CURRENT user's token. If the session changed during the wait (sign-out
+    // or account switch), stop instead of executing under the wrong session.
+    const currentUid = auth.currentUser?.uid ?? null;
+    const transientUid = error.config?.__transientRetryUid ?? currentUid;
+    if (isRead && (isNetworkError || isDatabaseUnavailable) && retryCount < 3 && transientUid === currentUid) {
       // 0.75s, 1.5s, then 3s. This covers nodemon's process hand-off without
       // repeatedly reissuing a failing request forever.
       await new Promise(resolve => setTimeout(resolve, 750 * (2 ** retryCount)));
-      return api.request({ ...error.config, __transientRetries: retryCount + 1 });
+      // Re-check after the wait: the session may have changed while sleeping,
+      // and the replay would otherwise run under the new user's token.
+      if ((auth.currentUser?.uid ?? null) !== transientUid) return Promise.reject(error);
+      return api.request({ ...error.config, __transientRetries: retryCount + 1, __transientRetryUid: transientUid });
     }
 
     if (
@@ -214,15 +222,23 @@ api.interceptors.response.use(
     // The backend intentionally holds business routes briefly while startup
     // schema checks finish, preventing lock queues and pool exhaustion. This
     // response is emitted before any mutation handler runs, so retrying it is
-    // safe even for upload/save requests.
+    // safe even for upload/save requests. The production startup pass on the
+    // small VPS outlasts a few fixed retries (a single startup statement may
+    // run 120s), so back off up to ~150s total instead of erroring pages that
+    // opened during a deploy/restart.
     const startupRetryCount = Number(error.config?.__databaseStartupRetries || 0);
+    const startupUid = error.config?.__startupRetryUid ?? currentUid;
     if (
       error.response?.status === 503
       && error.response?.data?.code === 'DATABASE_STARTING'
-      && startupRetryCount < 8
+      && startupRetryCount < 32
+      && startupUid === currentUid
     ) {
-      await new Promise(resolve => setTimeout(resolve, 750));
-      return api.request({ ...error.config, __databaseStartupRetries: startupRetryCount + 1 });
+      await new Promise(resolve => setTimeout(resolve, Math.min(750 * (2 ** startupRetryCount), 5_000)));
+      // Re-check after the wait (see transient retry above): never replay a
+      // write under a session that changed while this request was sleeping.
+      if ((auth.currentUser?.uid ?? null) !== startupUid) return Promise.reject(error);
+      return api.request({ ...error.config, __databaseStartupRetries: startupRetryCount + 1, __startupRetryUid: startupUid });
     }
     return Promise.reject(error);
   }
@@ -350,7 +366,7 @@ export const fetchRateCardConfig       = (type, marketplace = 'flipkart', seller
   api.get(`/rate-card/config/${type}`, { params: { marketplace, seller_account: sellerAccount } }).then(r => r.data);
 export const fetchRateCardCategoryList = (marketplace = 'flipkart', sellerAccount = 'default', includeBrands = false) =>
   api.get('/rate-card/config/categories', { params: { marketplace, seller_account: sellerAccount, includeBrands } }).then(r => r.data);
-export const downloadRateCardTemplate = (mp, sellerAccount) => api.get('/rate-card/config/template', { params: { marketplace: mp, seller_account: sellerAccount }, responseType: 'blob' }).then(r => r.data);
+export const downloadRateCardTemplate = (mp, sellerAccount, type = 'commission') => api.get('/rate-card/config/template', { params: { marketplace: mp, seller_account: sellerAccount, type }, responseType: 'blob' }).then(r => r.data);
 export const addRateCardRow    = (type, body)       => api.post(`/rate-card/config/${type}`, body).then(r => r.data);
 export const updateRateCardRow = (type, id, body)   => api.put(`/rate-card/config/${type}/${id}`, body).then(r => r.data);
 export const deleteRateCardRow = (type, id, marketplace = 'flipkart', sellerAccount = 'default', notify = true) =>
@@ -374,6 +390,13 @@ export const fetchRateCardNotificationStatus = () =>
   api.get('/rate-card/notifications').then(r => r.data);
 export const sendRateCardNotificationTest = () =>
   api.post('/rate-card/notifications/test').then(r => r.data);
+// Fee monitoring: runs awaiting an administrator, and the approve / reject decisions (admin only).
+export const fetchFeeMonitoringRuns = (status, limit) =>
+  api.get('/rate-card/daily-validation/runs', { params: { ...(status ? { status } : {}), ...(limit ? { limit } : {}) } }).then(r => r.data);
+export const approveFeeMonitoringRun = (id, effectiveDate) =>
+  api.post(`/rate-card/daily-validation/${id}/approve`, effectiveDate ? { effectiveDate } : {}).then(r => r.data);
+export const rejectFeeMonitoringRun = (id, reason) =>
+  api.post(`/rate-card/daily-validation/${id}/reject`, { reason }).then(r => r.data);
 export const fetchRateCardConfigStatus = (marketplace = 'flipkart', sellerAccount = 'default', refreshToken) =>
   api.get('/rate-card/config-status', { params: { marketplace, seller_account: sellerAccount, ...(refreshToken ? { _refresh: refreshToken } : {}) } }).then(r => r.data);
 

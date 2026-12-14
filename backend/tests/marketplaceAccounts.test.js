@@ -97,20 +97,25 @@ describe('Marketplace Credentials Security & AES-256-GCM Crypto', () => {
     }
   });
 
-  it('supports seamless legacy key fallback decryption when a new environment key is configured', () => {
+  it('decrypts legacy ciphertext only via explicit CREDENTIALS_PREVIOUS_KEYS after rotation', () => {
     const origEnv = { ...process.env };
     try {
-      // Step A: Encrypt with legacy key (no environment secrets set)
+      // Step A: Encrypt with the development-default key (no environment secrets set)
       delete process.env.CREDENTIALS_ENCRYPTION_KEY;
       delete process.env.ENCRYPTION_KEY;
       delete process.env.JWT_SECRET;
+      delete process.env.CREDENTIALS_PREVIOUS_KEYS;
+      delete process.env.PREVIOUS_ENCRYPTION_KEYS;
       process.env.NODE_ENV = 'test';
       const legacyEncrypted = encryptCredential('LegacyPassword987!');
 
-      // Step B: Set new environment master key
+      // Step B: Set new environment master key. Without an explicit previous-key
+      // entry the source-known development default is NOT trusted automatically.
       process.env.CREDENTIALS_ENCRYPTION_KEY = 'brand-new-rotated-enterprise-key-2026';
-      
-      // Step C: Decrypt legacy ciphertext under new key
+      expect(decryptCredential(legacyEncrypted)).toBeNull();
+
+      // Step C: Listing the old secret in the keyring restores rotation decryption
+      process.env.CREDENTIALS_PREVIOUS_KEYS = 'reconcentral-credentials-master-aes256-encryption-key-secret';
       const decrypted = decryptCredential(legacyEncrypted);
       expect(decrypted).toBe('LegacyPassword987!');
 

@@ -204,7 +204,7 @@ function updateSettingsUpdateUI(status) {
       settingsCheckBtn.textContent = 'Checking...';
     }
   } else if (kind === 'not-available') {
-    if (settingsMsg) settingsMsg.textContent = '✓ You are running the latest version (' + (currentAppVersion ? 'v' + currentAppVersion : 'v1.8.21') + ').';
+    if (settingsMsg) settingsMsg.textContent = '✓ You are running the latest version (' + (currentAppVersion ? 'v' + currentAppVersion : 'v1.8.25') + ').';
     if (settingsCheckBtn) {
       settingsCheckBtn.disabled = false;
       settingsCheckBtn.textContent = '🔄 Check for Updates';
@@ -212,7 +212,7 @@ function updateSettingsUpdateUI(status) {
     if (settingsDlBtn) settingsDlBtn.style.display = 'none';
     if (settingsRestartBtn) settingsRestartBtn.style.display = 'none';
     if (isManual) {
-      alert('✓ You are running the latest release (' + (currentAppVersion ? 'v' + currentAppVersion : 'v1.8.21') + '). No update is required.');
+      alert('✓ You are running the latest release (' + (currentAppVersion ? 'v' + currentAppVersion : 'v1.8.25') + '). No update is required.');
     }
   } else if (kind === 'available') {
     if (settingsCheckBtn) {
@@ -739,10 +739,18 @@ async function loadInitialState() {
     // Populate Settings form
     // An analyst-provisioned read-only URL is not usable by privileged roles:
     // show the honest empty state instead of a URL their writes would fail on.
-    document.getElementById('cfg-db-url').value = config.databaseUrlRole === 'analyst' ? '' : (config.databaseUrl || '');
-    document.getElementById('cfg-hour').value = config.scheduledHour ?? 6;
+    const dbUrlInput = document.getElementById('cfg-db-url');
+    dbUrlInput.value = config.databaseUrlRole === 'analyst' ? '' : (config.databaseUrl || '');
+    // Re-mask on every (re)load: Save or a user switch must not leave a revealed URL visible.
+    dbUrlInput.type = 'password';
+    const dbUrlShow = document.getElementById('cfg-db-url-show');
+    if (dbUrlShow) dbUrlShow.checked = false;
+    document.getElementById('cfg-hour').value = config.scheduledHour ?? 12;
     document.getElementById('cfg-minute').value = config.scheduledMinute ?? 0;
-    document.getElementById('cfg-alert-email').value = config.notificationEmail || '';
+    document.getElementById('cfg-schedule-enabled').checked = config.scheduleEnabled !== false;
+    document.getElementById('cfg-start-at-login').checked = config.startAtLogin !== false;
+    document.getElementById('cfg-run-in-background').checked = config.runInBackground !== false;
+    refreshScheduleStatus();
 
     // Test API connection silently for dashboard status
     const dbStatusEl = document.getElementById('dash-db-status');
@@ -864,6 +872,29 @@ function subscribeToEvents() {
       loadRateCardPreview();
     }
   });
+  window.ratecardAPI.onScheduleRunFinished?.(() => {
+    loadRateCardPreview();
+    refreshScheduleStatus();
+  });
+}
+
+// "Last run: <date> <result> · Next run: <local datetime>" from the main process schedule state.
+async function refreshScheduleStatus() {
+  const el = document.getElementById('schedule-status');
+  if (!el || !window.ratecardAPI?.getScheduleStatus) return;
+  try {
+    const status = await window.ratecardAPI.getScheduleStatus();
+    if (!status?.success) { el.innerText = ''; return; }
+    const state = status.scheduleState;
+    const last = state?.date
+      ? `${state.date} ${state.lastResult === 'success' ? 'succeeded' : `failed${state.lastError ? ` (${state.lastError})` : ''}`}`
+      : 'never';
+    const next = !status.enabled ? 'off' : status.nextRunAt ? new Date(status.nextRunAt).toLocaleString() : 'not scheduled (check the time)';
+    el.innerText = `Last run: ${last} · Next run: ${next}`;
+  } catch (err) {
+    el.innerText = '';
+    console.warn('Could not read the schedule status:', err);
+  }
 }
 
 function appendTerminalLine(text) {
@@ -1175,7 +1206,7 @@ function anomalyGuidance(changes, anomaliesCount) {
   if (added) parts.push(`${added} new fee${added === 1 ? '' : 's'} (adds cost where none existed)`);
   if (modified) parts.push(`${modified} changed rate${modified === 1 ? '' : 's'} (review margin impact before publishing)`);
   if (removed) parts.push(`${removed} removed fee${removed === 1 ? '' : 's'} (cost eliminated)`);
-  return `${anomaliesCount} flagged rate change${anomaliesCount === 1 ? '' : 's'} (>=50% move or >=5pp commission): ` +
+  return `${anomaliesCount} flagged rate change${anomaliesCount === 1 ? '' : 's'} (a fee moved past its review threshold, or a price band was replaced): ` +
     (parts.length ? parts.join('; ') + '. Approve only after reviewing impact.' : 'review before publishing.');
 }
 
@@ -1267,7 +1298,8 @@ function renderDiffTable() {
           recommendation: change?.recommendation || '',
           anomaly: Boolean(change?.anomaly),
           anomalySeverity: change?.anomalySeverity,
-          isChanged
+          isChanged,
+          changeType: change?.changeType
         });
       }
     }
@@ -1309,7 +1341,8 @@ function renderDiffTable() {
           recommendation: change?.recommendation || '',
           anomaly: Boolean(change?.anomaly),
           anomalySeverity: change?.anomalySeverity,
-          isChanged
+          isChanged,
+          changeType: change?.changeType
         });
       }
     }
@@ -1351,7 +1384,8 @@ function renderDiffTable() {
           recommendation: change?.recommendation || '',
           anomaly: Boolean(change?.anomaly),
           anomalySeverity: change?.anomalySeverity,
-          isChanged
+          isChanged,
+          changeType: change?.changeType
         });
       }
     }
@@ -1393,7 +1427,8 @@ function renderDiffTable() {
           recommendation: change?.recommendation || '',
           anomaly: Boolean(change?.anomaly),
           anomalySeverity: change?.anomalySeverity,
-          isChanged
+          isChanged,
+          changeType: change?.changeType
         });
       }
     }
@@ -1440,7 +1475,8 @@ function renderDiffTable() {
           recommendation: change?.recommendation || '',
           anomaly: Boolean(change?.anomaly),
           anomalySeverity: change?.anomalySeverity,
-          isChanged
+          isChanged,
+          changeType: change?.changeType
         });
       }
     }
@@ -1491,7 +1527,8 @@ function renderDiffTable() {
       recommendation: change.recommendation || '',
       anomaly: Boolean(change.anomaly),
       anomalySeverity: change.anomalySeverity,
-      isChanged: true
+      isChanged: true,
+      changeType: change.changeType
     });
   }
 
@@ -1516,7 +1553,8 @@ function renderDiffTable() {
       recommendation: anom.recommendation || 'Significant rate anomaly',
       anomaly: true,
       anomalySeverity: anom.anomalySeverity || 'high',
-      isChanged: true
+      isChanged: true,
+      changeType: anom.changeType
     });
   }
 
@@ -1600,7 +1638,7 @@ function renderDiffTable() {
       statusHtml = '<span class="status-badge badge-modified" style="font-size: 11px; padding: 2px 6px; border-radius: 4px;">' + escapeHtml(r.status) + '</span>';
     }
 
-    return '<tr class="' + (r.anomaly ? 'row-anomaly' : '') + '" style="' + (r.anomaly ? 'background: rgba(245, 158, 11, 0.08);' : '') + '">' +
+    return '<tr class="' + (window.rateCardReviewHelpers?.rowClass(r) || '') + '">' +
       '<td><span class="badge ' + (r.type === 'Commission' ? 'badge-portal' : 'badge-account') + '">' + escapeHtml(r.type) + '</span></td>' +
       '<td><strong>' + escapeHtml(r.marketplace) + '</strong></td>' +
       '<td>' + escapeHtml(r.category) + '</td>' +
@@ -1616,7 +1654,40 @@ function renderDiffTable() {
 }
 
 // ── Interactive Rate Change Approval Modal Logic ──────────────────────────────
+// The date belongs to the review it was typed for: a different comparison (another marketplace, a new
+// extraction) must be confirmed with its own date, never inherit the previous one.
+let effectiveDateReviewKey = null;
+function currentReviewKey() {
+  return JSON.stringify(currentChanges.map(c => [c.marketplace, c.table, c.category, c.slab, c.newRate]));
+}
+
+/** The reviewer's marketplace-documented effective date, or '' when it is empty, not a real date, or typed for another review. */
+function documentedEffectiveDateValue() {
+  if (effectiveDateReviewKey !== currentReviewKey()) return '';
+  const value = document.getElementById('modal-effective-date')?.value || '';
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(value + 'T00:00:00Z') : null;
+  return parsed && !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? value : '';
+}
+
+/** Publishing needs a reviewed comparison with changes AND a documented effective date. */
+function refreshApprovePublishState() {
+  const btn = document.getElementById('btn-modal-approve-publish');
+  if (!btn || currentChanges.length === 0) return;
+  const hasDate = Boolean(documentedEffectiveDateValue());
+  btn.disabled = !currentCanSync || !hasDate;
+  btn.title = !currentCanSync
+    ? 'Publication is disabled: Run a full extraction covering all categories or check comparison status.'
+    : (hasDate ? 'Commit reviewed rates to PostgreSQL' : 'Enter the effective date the marketplace documented to enable publishing.');
+}
+
+function resetEffectiveDateField() {
+  const input = document.getElementById('modal-effective-date');
+  if (input) input.value = '';
+  effectiveDateReviewKey = null;
+}
+
 function showRateChangeApprovalModal() {
+  if (effectiveDateReviewKey !== currentReviewKey()) resetEffectiveDateField();
   const modal = document.getElementById('rate-change-approval-modal');
   if (!modal) return;
 
@@ -1680,7 +1751,7 @@ function showRateChangeApprovalModal() {
   }
 
   if (impactEffective) {
-    impactEffective.textContent = 'Effective Date: ' + (currentEffectiveDate || 'Immediate') + ' • Prior applicable rates auto-close cleanly the day before.';
+    impactEffective.textContent = 'Rates read from Seller Hub on ' + (currentEffectiveDate || 'the extraction day') + '. Enter the date the marketplace documented below; prior rates close the day before it.';
   }
 
   // Populate preview table (top 15 shifts)
@@ -1749,11 +1820,8 @@ function showRateChangeApprovalModal() {
       btnApprovePublish.textContent = '✓ Rates In Sync (0 Changes)';
       btnApprovePublish.title = 'All rate parameters match PostgreSQL active records 100%.';
     } else {
-      btnApprovePublish.disabled = !currentCanSync;
       btnApprovePublish.textContent = '✅ Approve & Publish to Database';
-      btnApprovePublish.title = currentCanSync
-        ? 'Commit reviewed rates to PostgreSQL'
-        : 'Publication is disabled: Run a full extraction covering all categories or check comparison status.';
+      refreshApprovePublishState();
     }
   }
   if (!currentCanSync && impactTitle) {
@@ -1763,6 +1831,7 @@ function showRateChangeApprovalModal() {
 }
 
 function hideRateChangeApprovalModal() {
+  resetEffectiveDateField();
   const modal = document.getElementById('rate-change-approval-modal');
   if (modal) modal.style.display = 'none';
 }
@@ -1822,12 +1891,10 @@ function triggerAutonomousSyncCheck(diffRes = {}) {
         appendTerminalLine(`⚠️ [Autonomous Auto-Sync] Skipped: ${currentChanges.filter(c => c.anomaly).length} anomalies flagged. Manual operator review required.`);
         return;
       }
-      isAutoSyncInFlight = true;
+      // Seller Hub never documents when a fee starts, so an unattended publish would have to guess the date.
       lastAutoSyncedFingerprint = fingerprint;
-      appendTerminalLine(`⚡ Autonomous Auto-Sync: Committing ${currentChanges.length} verified rate adjustments to PostgreSQL...`);
-      executePublishToDatabase({ autonomous: true }).finally(() => {
-        isAutoSyncInFlight = false;
-      });
+      appendTerminalLine(`⚠️ [Autonomous Auto-Sync] Skipped: ${currentChanges.length} fee change(s) need the effective date the marketplace documented. Open Review & DB Sync, enter it and approve.`);
+      return;
     } else if (currentChanges.length === 0) {
       appendTerminalLine('✓ Autonomous Rate Check: All parameters match PostgreSQL 100%. Database is up-to-date.');
     }
@@ -1853,6 +1920,15 @@ async function executePublishToDatabase(options = {}) {
   const isAutonomous = options.autonomous === true;
   const btnCommitDb = document.getElementById('btn-commit-db');
 
+  const effectiveDate = documentedEffectiveDateValue();
+  const reviewKeyAtStart = currentReviewKey();
+  if (!isAutonomous && !effectiveDate) {
+    alert('Enter the effective date the marketplace documented before publishing. Seller Hub only shows today\'s rates, so the date cannot be assumed.');
+    document.getElementById('modal-effective-date')?.focus();
+    isPublishingToDatabase = false;
+    return;
+  }
+
   if (currentRateCards.length === 0 || !currentCanSync) {
     const reason = !currentComparisonAvailable
       ? 'PostgreSQL comparison is unavailable. Please check database connectivity.'
@@ -1877,8 +1953,16 @@ async function executePublishToDatabase(options = {}) {
 
   try {
     const session = await window.ratecardAPI.authGetSession?.().catch(() => null);
+    // The review may have been replaced (modal closed, another marketplace shown) while the session loaded:
+    // the date the reviewer typed belongs to the original review only.
+    if (currentReviewKey() !== reviewKeyAtStart) {
+      appendTerminalLine('⚠️ The review changed while publishing started. Nothing was published; review and confirm the date again.');
+      if (!isAutonomous) alert('The review changed before publishing started. Nothing was published. Review the comparison and confirm the effective date again.');
+      return;
+    }
     const syncOptions = {
       forceUpdate: true,
+      effectiveDate,
       actor: session?.user?.email || session?.user?.name || (isAutonomous ? 'autonomous-auto-sync' : 'desktop-operator'),
       runMetadata: { source: isAutonomous ? 'autonomous-worker' : 'desktop-worker-ui', uiVersion: '1.8.0' }
     };
@@ -1930,8 +2014,8 @@ async function executePublishToDatabase(options = {}) {
     }
     isPublishingToDatabase = false;
     if (btnApprovePublish) {
-      btnApprovePublish.disabled = false;
       btnApprovePublish.textContent = '✅ Approve & Publish to Database';
+      refreshApprovePublishState(); // stays disabled until a documented date is entered for the current review
     }
   }
 }
@@ -2042,6 +2126,10 @@ function setupEventListeners() {
     setStatusFilter('changed');
   });
   document.getElementById('btn-modal-approve-publish')?.addEventListener('click', executePublishToDatabase);
+  document.getElementById('modal-effective-date')?.addEventListener('input', () => {
+    effectiveDateReviewKey = currentReviewKey();
+    refreshApprovePublishState();
+  });
 
   // App Update Modal Buttons
   document.getElementById('btn-app-update-later')?.addEventListener('click', () => {
@@ -2159,6 +2247,14 @@ function setupEventListeners() {
       syncMonitorDockBounds();
       triggerInteractiveLogin(channel);
     }, 60);
+  });
+
+  // Saved Flipkart login pop-up (Electron only; the browser-served app has no pop-up window).
+  const btnShowSavedLogin = document.getElementById('btn-show-saved-login');
+  if (btnShowSavedLogin && typeof window.ratecardAPI?.showSavedLogin !== 'function') btnShowSavedLogin.style.display = 'none';
+  btnShowSavedLogin?.addEventListener('click', async () => {
+    const result = await window.ratecardAPI.showSavedLogin().catch(err => ({ success: false, error: err.message }));
+    if (!result?.success) appendTerminalLine(`Could not open the saved login: ${result?.error || 'Unknown error'}`);
   });
 
   // Human interactive login; the marketplace may request an OTP or other challenge.
@@ -2377,13 +2473,32 @@ function setupEventListeners() {
     }
   });
 
+  // Show/hide the database URL. Registered once here (setupEventListeners runs
+  // once at startup); loadInitialState re-masks the field on every (re)load.
+  document.getElementById('cfg-db-url-show')?.addEventListener('change', event => {
+    document.getElementById('cfg-db-url').type = event.target.checked ? 'text' : 'password';
+  });
+
   // Save Settings
   btnSaveSettings?.addEventListener('click', async () => {
+    // Whole numbers only; 0 is a valid hour (midnight), so no `|| default` fallback.
+    const wholeNumber = id => {
+      const text = String(document.getElementById(id).value).trim();
+      return /^\d+$/.test(text) ? Number(text) : NaN;
+    };
+    const scheduledHour = wholeNumber('cfg-hour');
+    const scheduledMinute = wholeNumber('cfg-minute');
+    if (!(scheduledHour >= 0 && scheduledHour <= 23) || !(scheduledMinute >= 0 && scheduledMinute <= 59)) {
+      alert('Enter the scheduled time as a whole hour from 0 to 23 and a whole minute from 0 to 59.');
+      return;
+    }
     const newConfig = {
       databaseUrl: document.getElementById('cfg-db-url').value,
-      scheduledHour: parseInt(document.getElementById('cfg-hour').value) || 6,
-      scheduledMinute: parseInt(document.getElementById('cfg-minute').value) || 0,
-      notificationEmail: document.getElementById('cfg-alert-email').value
+      scheduledHour,
+      scheduledMinute,
+      scheduleEnabled: document.getElementById('cfg-schedule-enabled').checked,
+      startAtLogin: document.getElementById('cfg-start-at-login').checked,
+      runInBackground: document.getElementById('cfg-run-in-background').checked
     };
 
     const res = await window.ratecardAPI.saveConfig(newConfig);

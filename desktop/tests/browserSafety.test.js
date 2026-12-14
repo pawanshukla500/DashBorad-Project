@@ -331,11 +331,12 @@ test('configured category discovery normalizes marketplace before selecting chan
     assert.equal(requested.filter(url=>url.includes('/api/rate-card/config/')&&url.includes('seller_account=seller_ej')&&url.includes('include_defaults=true')).length,6,
       'named accounts include inherited default categories in extraction discovery');
     assert.equal(requested.some(url=>url.endsWith('marketplace=shopsy')),false,'Flipkart extraction must not add Shopsy categories');
-    assert.deepEqual(await client.fetchConfiguredVerticals({idToken:'fixture'},' ShOpSy '),['shopsy_kurta','shopsy_sari']);
+    assert.deepEqual(await client.fetchConfiguredVerticals({idToken:'fixture'},' ShOpSy '),['shopsy_kurta','shopsy_sari','shopsy_dress'],
+      'the seeded shopsy_dress vertical joins configured Shopsy categories so its first rates can be published');
     assert.equal(requested.filter(url=>url.includes('/api/rate-card/config/')&&url.includes('marketplace=shopsy')).length,6,
       'Shopsy categories are discovered independently from all six configured fee tables');
     assert.deepEqual(await client.fetchConfiguredVerticals({idToken:'fixture'},'flipkart_shopsy'),
-      ['kurta','dress','sari','gown','top','fabric','shopsy_kurta','shopsy_sari']);
+      ['kurta','dress','sari','gown','top','fabric','shopsy_kurta','shopsy_sari','shopsy_dress']);
     const catalog=await client.fetchBrandCatalogFromApi({idToken:'fixture'},{marketplace:'flipkart',sellerAccount:'seller_ej'});
     assert.equal(catalog.catalog[0].sample_fsn,'ABCDEFGHIJKLMNOP');
     assert(requested.some(url=>url==='/api/rate-card/brand-fsn-catalog?marketplace=flipkart&seller_account=seller_ej'),
@@ -378,6 +379,14 @@ test('database FSN plan covers every brand/category/channel without static verti
   ];
   assert.equal(buildFsnPlan(catalog).length,3);
   assert.equal(buildFsnPlan(catalog,{marketplace:'shopsy'})[0].marketplace,'shopsy');
+  const withAlternates=buildFsnPlan([{...catalog[0],sample_sku:'SKU-1',alternate_fsns:[
+    {fsn:'1111111111111111',sku:'SKU-2'},{fsn:'ABCDEFGHIJKLMNOP',sku:'SKU-DUP'},{fsn:'2222222222222222',sku:'SKU-3'},{fsn:'3333333333333333',sku:'SKU-4'}]}]);
+  assert.deepEqual(withAlternates[0].alternates,
+    [{sample_fsn:'1111111111111111',sample_sku:'SKU-2'},{sample_fsn:'2222222222222222',sample_sku:'SKU-3'}],
+    'catalog alternates ride on the plan target, deduped against the sample and capped at two');
+  const repeatedRows=buildFsnPlan([catalog[0],{...catalog[0],sample_fsn:'9999999999999999',sample_sku:'SKU-9'}]);
+  assert.deepEqual(repeatedRows[0].alternates,[{sample_fsn:'9999999999999999',sample_sku:'SKU-9'}],
+    'a repeated catalog row for the same target becomes its fallback FSN');
   const plainShopsy=buildFsnPlan([{marketplace:'shopsy',category:'kurta',brand:'Youthnic',sample_fsn:'1234567890ABCDEF'}],
     {marketplace:'shopsy',requiredVerticals:['shopsy_kurta']});
   assert.equal(plainShopsy[0].category,'shopsy_kurta','Shopsy order categories map to the configured Shopsy vertical');
@@ -672,7 +681,7 @@ test('failed sync result submission cancels the unused RATE_CARD_SYNC job', asyn
   const client=await import('../workerClient.js');client.clearCachedActiveServer();
   try {
     await assert.rejects(client.publishReviewedRatesViaApi({idToken:'fixture',user:{role:'admin'}},
-      [{marketplace:'flipkart',category:'kurta'}],{flipkart:'fingerprint'}),/fixture submission failure/);
+      [{marketplace:'flipkart',category:'kurta'}],{flipkart:'fingerprint'},'default',()=>true,'2026-11-01'),/fixture submission failure/);
     assert.ok(calls.some(url=>url==='/api/worker-jobs/sync-1/discard-results'));
     assert.equal(calls.some(url=>url.endsWith('/publish')),false,'failed review data never reaches publication');
   } finally {

@@ -4,6 +4,7 @@ import {
   compareWithPreviousExtraction,
   detectExtractionAnomalies,
   compileDailyValidationReport,
+  extractionContentHash,
   dayBefore
 } from '../rateCardDailyValidation.js';
 
@@ -20,7 +21,7 @@ function card(overrides = {}) {
     commissions: [{ price_min: 0, price_max: 500, rate: 0.12 }],
     fixedFees: [{ fulfilment_type: 'FBF', price_min: 0, price_max: 500, rate: 15.0 }],
     reverseShipping: [{ weight_slab: '0-0.5kg', price_min: 0, price_max: 500, local_fee: 20.0, zonal_fee: 30.0, national_fee: 40.0 }],
-    collectionFees: [{ fulfilment_type: 'All', price_min: 0, price_max: 500, prepaid: 0.02, postpaid: 0.02, prepaid_type: 'PERCENT', postpaid_type: 'PERCENT' }],
+    collectionFees: [{ fulfilment_type: 'All', price_min: 0, price_max: 500, prepaid: 0.02, postpaid: 0.02, prepaid_type: 'pct', postpaid_type: 'pct' }],
     pickPackFees: [{ fulfilment_type: 'FBF', weight_min: 0, weight_max: 0.5, price_min: 0, price_max: 500, rate: 15.0 }],
     ...overrides
   };
@@ -55,9 +56,10 @@ const anomalyReport = compileDailyValidationReport({
   options: { currentDate: '2026-11-06', effectiveDate: '2026-11-06', marketplace: 'flipkart' }
 });
 assert.strictEqual(anomalyReport.validationStatus, 'anomalies_detected');
-assert.strictEqual(anomalyReport.requiresAdminApproval, true);
+assert.strictEqual(anomalyReport.requiresAdminApproval, false);
+assert.strictEqual(anomalyReport.autoUpdatable, true);
 assert(anomalyReport.anomalies.some(a => a.type === 'commission_anomaly'));
-console.log('[Test] compileDailyValidationReport flags commission jump anomaly and requires admin approval ... ✓ PASS');
+console.log('[Test] compileDailyValidationReport flags a commission jump, applied and alerted without approval ... ✓ PASS');
 
 // 5. Future effective date
 const futureReport = compileDailyValidationReport({
@@ -76,5 +78,46 @@ assert.strictEqual(dayBefore('2026-03-01'), '2026-02-28');
 assert.strictEqual(dayBefore('2024-03-01'), '2024-02-29');
 console.log('[Test] dayBefore handles months and leap years accurately ... ✓ PASS');
 
-console.log('\nAll 6 Desktop Daily Validation Regression Tests Passed!\n');
+// 7. An undocumented effective date needs admin verification (the run date is never assumed)
+const reverseChange = { type: 'reverse_shipping', table: 'rc_reverse_shipping', category: 'kurta', changeType: 'MODIFIED', anomaly: false };
+const undocumented = compileDailyValidationReport({
+  currentCards: [card()], previousExtractionRecord: { extraction_date: '2026-11-05', rate_cards: [card()] },
+  activeDbChanges: [reverseChange], options: { currentDate: '2026-11-06', marketplace: 'flipkart' }
+});
+assert(undocumented.anomalies.some(a => a.type === 'effective_date_unverified'));
+assert.strictEqual(undocumented.autoUpdatable, false);
+const documented = compileDailyValidationReport({
+  currentCards: [card()], previousExtractionRecord: { extraction_date: '2026-11-05', rate_cards: [card()] },
+  activeDbChanges: [reverseChange], options: { currentDate: '2026-11-06', effectiveDate: '2026-11-01', marketplace: 'flipkart' }
+});
+assert.strictEqual(documented.autoUpdatable, true);
+console.log('[Test] undocumented effective date requires verification; documented date auto-applies ... ✓ PASS');
+
+// 8. A run missing most previously validated parameters is incomplete, not a removal
+const previousAll = ['kurta', 'saree', 'lehenga'].map(category => card({ category }));
+const partial = compileDailyValidationReport({
+  currentCards: [card()], previousExtractionRecord: { extraction_date: '2026-11-05', rate_cards: previousAll },
+  activeDbChanges: [], options: { currentDate: '2026-11-06', marketplace: 'flipkart' }
+});
+assert.strictEqual(partial.validationStatus, 'incomplete_extraction');
+console.log('[Test] partial extraction is classified incomplete instead of removed fees ... ✓ PASS');
+
+// 9. Content hash ignores volatile card metadata
+assert.strictEqual(extractionContentHash([card({ order_count: 1 })]), extractionContentHash([card({ order_count: 500 })]));
+assert.notStrictEqual(extractionContentHash([card()]), extractionContentHash([card({ commissions: [{ price_min: 0, price_max: 500, rate: 0.13 }] })]));
+console.log('[Test] extraction content hash identifies repeat runs by fees only ... ✓ PASS');
+
+// 10. Published cards split one category (buildBrandRateCardSet); only Seller Hub cards must carry every table
+const split = validateExtractionCompleteness([
+  card({ source: 'published_database', brand: 'All brands', fixedFees: [], collectionFees: [], reverseShipping: [], pickPackFees: [] }),
+  card({ source: 'published_database', brand: 'General', commissions: [] })
+]);
+assert.deepStrictEqual(split.errors, []);
+assert.strictEqual(split.valid, true);
+const portalMissing = validateExtractionCompleteness([card({ source: 'seller_portal', fixedFees: [] })]);
+assert.strictEqual(portalMissing.valid, false);
+assert(portalMissing.errors.includes('Card #1 (kurta) is missing the required fixedFees table.'));
+console.log('[Test] split published cards are valid; a Seller Hub card missing fixedFees is an error ... ✓ PASS');
+
+console.log('\nAll 10 Desktop Daily Validation Regression Tests Passed!\n');
 

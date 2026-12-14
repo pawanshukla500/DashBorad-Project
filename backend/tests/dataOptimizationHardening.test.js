@@ -249,8 +249,8 @@ describe('concurrent upload and maintenance safety', () => {
   });
 
   it('gives production shutdown time to drain uploads inside Docker\'s grace period', () => {
-    expect(source('server.js')).toContain("env.NODE_ENV === 'production' ? 60_000 : 5_000");
-    expect(source('../docker-compose.production.yml')).toContain('stop_grace_period: ${STOP_GRACE_PERIOD:-75s}');
-    expect(source('../docker-compose.production.yml')).toContain('STOP_GRACE_PERIOD: ${STOP_GRACE_PERIOD:-75s}');
+    expect(source('server.js')).toContain("env.NODE_ENV === 'production' ? 105_000 : 5_000");
+    expect(source('../docker-compose.production.yml')).toContain('stop_grace_period: ${STOP_GRACE_PERIOD:-120s}');
+    expect(source('../docker-compose.production.yml')).toContain('STOP_GRACE_PERIOD: ${STOP_GRACE_PERIOD:-120s}');
   });
 });

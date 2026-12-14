@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
+import { BarChart3, ClipboardList, FolderOpen, Settings, TriangleAlert, XCircle } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import DataHealthPanel from '../components/DataHealthPanel';
 import { fetchUploadStatus, fetchUploadHistory, downloadTemplate, uploadDataFile, uploadFkSettlement, pollFkProgress, saveUploadRemark, clearUploadData, fetchSkippedRows, pushSettlementReport, uploadAmazonSettlement, pollAmazonSettlementProgress, uploadMeeshoSettlement, fetchLinkageHealth, downloadMpInvoiceTemplate, uploadMpInvoices, downloadMyntraTemplate, uploadMyntraData, invalidateApiReadCache } from '../api/client';
@@ -7,32 +8,32 @@ import { formatUploadTime, num } from '../utils/format';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 const DATA_TYPES = [
-  { key: 'orders',        label: 'Sales / Orders',       icon: '📦', uniqueKey: 'Order Item ID' },
-  { key: 'returns',       label: 'Returns',              icon: '↩️', uniqueKey: 'return_id' },
-  { key: 'fk-settlement', label: 'FK Settlement Report', icon: '🔒', uniqueKey: 'Multi-sheet', multiSheet: true },
-  { key: 'amazon-sale-orders', label: 'Sale Orders', icon: '📦', uniqueKey: '(Amazon Order Id, Merchant SKU)',
+  { key: 'orders',        label: 'Sales / Orders',       uniqueKey: 'Order Item ID' },
+  { key: 'returns',       label: 'Returns',              uniqueKey: 'return_id' },
+  { key: 'fk-settlement', label: 'FK Settlement Report', uniqueKey: 'Multi-sheet', multiSheet: true },
+  { key: 'amazon-sale-orders', label: 'Sale Orders', uniqueKey: '(Amazon Order Id, Merchant SKU)',
     blurb: 'Amazon Sale Order export — the 14-column template with shipment, FC, product, shipping and gift amounts.',
     checklistStep: 1 },
-  { key: 'amazon-fba-returns',   label: 'FBA Returns',          icon: '🔁', uniqueKey: 'license-plate-number',
+  { key: 'amazon-fba-returns',   label: 'FBA Returns',          uniqueKey: 'license-plate-number',
     blurb: 'Amazon-fulfilled returns — keyed by LPN; links to orders via (order_id, sku)',
     checklistStep: 3 },
-  { key: 'amazon-flex-returns',  label: 'Flex Returns',         icon: '🚚', uniqueKey: 'RMA ID',
+  { key: 'amazon-flex-returns',  label: 'Flex Returns',         uniqueKey: 'RMA ID',
     blurb: 'Seller-fulfilled (Flex) returns — keyed by RMA ID; links via (order_id, mSKU)',
     checklistStep: 3 },
-  { key: 'amazon-settlement',    label: 'Settlement (Payment)', icon: '📊', uniqueKey: 'settlement-id',
+  { key: 'amazon-settlement',    label: 'Settlement (Payment)', uniqueKey: 'settlement-id',
     blurb: 'Flat-File V2 — long-format. Fulfillment-Fee-Refund rows link via order_id (no sku/item-id needed).',
     checklistStep: 4 },
-  { key: 'meesho-settlement', label: 'Settlement (Payment)', icon: '💰', uniqueKey: 'Transaction ID',
+  { key: 'meesho-settlement', label: 'Settlement (Payment)', uniqueKey: 'Transaction ID',
     blurb: 'Meesho Payments Excel file containing Order Payments, Ads Cost, Referral Payments, and Compensation.' },
-  { key: 'myntra-orders', label: 'Sales / Orders', icon: '📦', uniqueKey: 'Order Line ID',
+  { key: 'myntra-orders', label: 'Sales / Orders', uniqueKey: 'Order Line ID',
     blurb: 'Myntra Order Layout only. Order Release ID is stored as the order ID and Order Line ID as the order item ID. PPMP is treated as Non-FBM; other PO types are FBM.' },
-  { key: 'myntra-returns', label: 'Returns', icon: '↩️', uniqueKey: 'Order Line ID',
+  { key: 'myntra-returns', label: 'Returns', uniqueKey: 'Order Line ID',
     blurb: 'Myntra Return Layout only. Return Order ID and Order Line ID link to the uploaded order for the same selected Myntra account.' },
-  { key: 'myntra-invoices', label: 'Invoice / Payment', icon: '🧾', uniqueKey: 'Invoice Number',
+  { key: 'myntra-invoices', label: 'Invoice / Payment', uniqueKey: 'Invoice Number',
     blurb: 'Myntra invoice/payment file. The selected Data Center account is stored on every row and can never mix with the other Myntra account. This is the only place Myntra payment files are uploaded; Payment Check → Myntra reads them.' },
-  { key: 'mp-invoices', label: 'AJIO Invoices', icon: '🧾', uniqueKey: 'Invoice Number',
+  { key: 'mp-invoices', label: 'AJIO Invoices', uniqueKey: 'Invoice Number',
     blurb: 'This is the only place AJIO invoices are uploaded. Every upload refreshes the SOR ledger under SOR Level Payment Reco → Reliance Retail Ltd (AJIO), where its payment advices, payments, returns and deductions are uploaded.' },
-  { key: 'settlements', label: 'Settlement (Payment)', icon: '📊', uniqueKey: 'settlement_id',
+  { key: 'settlements', label: 'Settlement (Payment)', uniqueKey: 'settlement_id',
     blurb: 'Generic settlement / payment file upload.' },
 ];
 
@@ -326,6 +327,9 @@ export default function UploadPage() {
   const lastUpload = dbStatus?.logs?.find(l =>
     (l.marketplace || '').toLowerCase() === marketplace && l.data_type === logTypeKey
   ) || null;
+  // SOP deep link: Flipkart upload datasets map to SOP flow keys (fk-settlement = payment).
+  const sopFlow = marketplace === 'flipkart' ? { orders: 'orders', returns: 'returns', 'fk-settlement': 'payment' }[dataType] : undefined;
+  const sopHref = `/sop/data-upload${sopFlow ? `?flow=${sopFlow}` : ''}`;
 
   return (
     <div className="space-y-5 max-w-5xl">
@@ -334,6 +338,14 @@ export default function UploadPage() {
           <h1 className="font-display text-headline-lg font-semibold text-ink">Upload Data</h1>
           <p className="text-sm text-secondary mt-1">Guided recon checklist — upload files in order for accurate dashboards</p>
         </div>
+        {marketplace === 'flipkart' && (
+          <Link
+            to={sopHref}
+            className="inline-flex items-center gap-1.5 min-h-10 px-3 py-1.5 rounded-lg border border-border bg-surface text-xs font-semibold text-secondary hover:text-ink transition-colors"
+          >
+            How to upload — SOP
+          </Link>
+        )}
       </div>
 
       {/* Linkage health / checklist */}
@@ -456,7 +468,7 @@ export default function UploadPage() {
               }}
               className="mt-4 w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg text-xs font-semibold border border-dashed border-primary text-primary bg-primary-container/40 hover:bg-primary-container/70 hover:border-primary transition-colors"
             >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <svg aria-hidden="true" className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
               </svg>
               Download template (with 2–3 sample rows)
@@ -564,7 +576,7 @@ function ColumnMapper({ file, uploading, progress, error, onUpload, onReset }) {
           </>
         ) : (
           <>
-            <div className="text-4xl mb-3">❌</div>
+            <XCircle className="w-12 h-12 mx-auto text-rose-500 mb-3" aria-hidden="true" />
             <h3 className="text-sm font-bold text-rose-800 mb-1">Upload failed</h3>
           </>
         )}
@@ -592,7 +604,7 @@ function ColumnMapper({ file, uploading, progress, error, onUpload, onReset }) {
 
       {error && (
         <div className="flex items-center gap-2 px-4 py-3 bg-rose-50 border border-rose-200 rounded-xl mb-4 text-sm text-rose-700">
-          <span>❌</span><span>{error}</span>
+          <XCircle className="w-4 h-4 shrink-0" aria-hidden="true" /><span>{error}</span>
         </div>
       )}
 
@@ -617,7 +629,7 @@ function DropZone({ onFile, error, lastUpload }) {
         onDragOver={e => e.preventDefault()}
         onDrop={e => { e.preventDefault(); if (e.dataTransfer.files[0]) onFile(e.dataTransfer.files[0]); }}
       >
-        <div className="text-4xl mb-3">📁</div>
+        <FolderOpen className="w-12 h-12 mx-auto text-outline mb-3" aria-hidden="true" />
         <h3 className="text-sm font-bold text-ink">Drag & Drop your file here</h3>
         <p className="text-xs text-secondary mt-1">or click to browse from your computer</p>
         <input 
@@ -639,7 +651,7 @@ function AmazonOrdersGuide() {
     <div className="px-6 pb-5">
       <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mt-2">
         <h4 className="text-sm font-bold text-amber-800 flex items-center gap-2">
-          <span>💡</span> Amazon Order Upload Guide
+           Amazon Order Upload Guide
         </h4>
         <p className="text-xs text-amber-700 mt-2">
           Upload the <strong>Amazon Sale Order</strong> file with the 14 columns from the renewed template.
@@ -725,7 +737,7 @@ function AmazonSettlementReady({ file, uploading, progress, error, onUpload, onR
       </div>
       
       <div className="rounded-xl border border-border p-6 bg-surface-container-low text-center">
-        <div className="text-3xl mb-2">📊</div>
+        <BarChart3 className="w-10 h-10 mx-auto text-outline mb-2" aria-hidden="true" />
         <h3 className="text-sm font-bold text-ink">Amazon Flat File V2</h3>
         <p className="text-xs text-secondary max-w-md mx-auto mt-1">
           This file will be parsed and loaded directly. Amazon settlements do not require manual column mapping.
@@ -736,7 +748,7 @@ function AmazonSettlementReady({ file, uploading, progress, error, onUpload, onR
 
       {error && (
         <div className="mt-4 flex items-center gap-2 px-4 py-3 bg-rose-50 border border-rose-200 rounded-xl text-sm text-rose-700">
-          <span>❌</span><span>{error}</span>
+          <XCircle className="w-4 h-4 shrink-0" aria-hidden="true" /><span>{error}</span>
         </div>
       )}
 
@@ -759,7 +771,7 @@ function LastUploadBanner({ log }) {
     <div className={`flex items-start gap-3 px-4 py-3 rounded-xl border text-xs ${
       isErr ? 'bg-rose-50 border-rose-200' : 'bg-amber-50 border-amber-200'
     }`}>
-      <span className="text-base shrink-0">{isErr ? '⚠️' : '📋'}</span>
+      {isErr ? <TriangleAlert className="w-5 h-5 shrink-0 text-rose-600" aria-hidden="true" /> : <ClipboardList className="w-5 h-5 shrink-0 text-amber-600" aria-hidden="true" />}
       <div className="flex-1 min-w-0">
         <p className={`font-semibold ${isErr ? 'text-rose-700' : 'text-amber-800'}`}>
           {isErr ? 'Last upload failed' : 'Already uploaded'} — {dateStr}
@@ -838,7 +850,7 @@ function FkSettlementReady({ file, uploading, progress, error, onUpload, onReset
               <div key={s.key} className="grid grid-cols-[1fr_1fr_auto] items-center px-4 py-2.5 gap-2">
                 <div className="flex items-center gap-2">
                   {isThisUploading
-                    ? <svg className="w-3 h-3 animate-spin text-primary shrink-0" viewBox="0 0 24 24" fill="none"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4l3-3-3-3v4a8 8 0 00-8 8"/></svg>
+                    ? <svg aria-hidden="true" className="w-3 h-3 animate-spin text-primary shrink-0" viewBox="0 0 24 24" fill="none"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4l3-3-3-3v4a8 8 0 00-8 8"/></svg>
                     : <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
                   }
                   <span className="text-xs font-semibold text-ink">{s.label}</span>
@@ -900,12 +912,12 @@ function FkSettlementReady({ file, uploading, progress, error, onUpload, onReset
         <button onClick={handleAll} disabled={isUploading}
           className="flex items-center gap-2 px-5 py-2.5 bg-primary hover:bg-primary disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl transition-colors shadow-sm">
           {isUploading && activeSheet === 'all' ? (
-            <><svg className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
+            <><svg aria-hidden="true" className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
               <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
               <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4l3-3-3-3v4a8 8 0 00-8 8" />
             </svg> Processing…</>
           ) : (
-            <><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <><svg aria-hidden="true" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
             </svg> Upload All Sheets</>
           )}
@@ -941,7 +953,7 @@ function RemarkBox({ logId, onSaved }) {
 
   if (saved) return (
     <div className="flex items-center gap-2 px-4 py-3 bg-emerald-50 border border-emerald-200 rounded-xl text-sm text-emerald-700 font-medium">
-      ✅ Remark saved — visible in upload history
+      Remark saved — visible in upload history
     </div>
   );
 
@@ -985,7 +997,7 @@ function ResultPanel({ result, dataType, marketplace, sellerAccount, onReset, on
       <div className="px-6 py-8 space-y-4">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 bg-emerald-100 rounded-full flex items-center justify-center shrink-0">
-            <svg className="w-5 h-5 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <svg aria-hidden="true" className="w-5 h-5 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
             </svg>
           </div>
@@ -1011,7 +1023,7 @@ function ResultPanel({ result, dataType, marketplace, sellerAccount, onReset, on
         </div>
         {newColumnsFound?.length > 0 && (
           <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
-            <p className="text-sm font-semibold text-amber-800 mb-1">⚠️ New columns detected</p>
+            <p className="text-sm font-semibold text-amber-800 mb-1">New columns detected</p>
             <div className="flex flex-wrap gap-1 mt-1">
               {newColumnsFound.map(c => (
                 <span key={c} className="text-2xs font-mono bg-amber-100 text-amber-800 px-2 py-0.5 rounded">{c}</span>
@@ -1038,7 +1050,7 @@ function ResultPanel({ result, dataType, marketplace, sellerAccount, onReset, on
   return (
     <div className="px-6 py-10 flex flex-col items-center gap-5">
       <div className="w-14 h-14 bg-emerald-100 rounded-full flex items-center justify-center">
-        <svg className="w-7 h-7 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+        <svg aria-hidden="true" className="w-7 h-7 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
         </svg>
       </div>
@@ -1055,7 +1067,7 @@ function ResultPanel({ result, dataType, marketplace, sellerAccount, onReset, on
       {result.newFCs?.length > 0 && (
         <div className="mt-4 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-left w-full max-w-lg">
           <p className="text-sm font-semibold text-amber-800 flex items-center gap-2">
-            <span>⚠️</span> New Fulfillment Centers Detected
+            <TriangleAlert className="w-4 h-4 shrink-0" aria-hidden="true" /> New Fulfillment Centers Detected
           </p>
           <p className="text-xs text-amber-700 mt-1">
             The following Amazon FCs are missing from the master list and were automatically defaulted to <strong>FBA</strong>. If they are actually Flex warehouses, please let me know.
@@ -1257,7 +1269,7 @@ function DbUtilities() {
   return (
     <div className="bg-surface rounded-2xl border border-border divide-y divide-border">
       <div className="px-6 py-4 flex items-center gap-2">
-        <span className="w-5 h-5 rounded-full bg-primary text-white text-2xs font-bold flex items-center justify-center shrink-0">⚙️</span>
+        <span className="w-5 h-5 rounded-full bg-primary text-white flex items-center justify-center shrink-0"><Settings className="w-3 h-3" aria-hidden="true" /></span>
         <span className="text-xs font-semibold text-secondary uppercase tracking-widest">DB Utilities</span>
       </div>
       <div className="px-6 py-5 flex flex-wrap items-center gap-5">
@@ -1285,14 +1297,14 @@ function DbUtilities() {
             }`}
           >
             {pushState === 'loading' ? (
-              <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+              <svg aria-hidden="true" className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
                 <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4l3-3-3-3v4a8 8 0 00-8 8h4z"/>
               </svg>
             ) : pushState === 'success' ? (
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
+              <svg aria-hidden="true" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
             ) : (
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" /></svg>
+              <svg aria-hidden="true" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" /></svg>
             )}
             {pushState === 'loading' ? 'Saving…' : pushState === 'success' ? 'Saved!' : pushState === 'error' ? 'Failed' : 'Save Snapshot'}
           </button>
@@ -1516,7 +1528,7 @@ function UploadHistory({ logs, counts = {}, dataCoverage = {}, onRemarkSaved, ac
                       }
                       <button onClick={() => startEdit(log)}
                         className="flex items-center gap-1 text-2xs text-primary hover:text-primary font-semibold px-1.5 py-0.5 rounded hover:bg-primary-container/40 transition-colors">
-                        <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        <svg aria-hidden="true" className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                           <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
                         </svg>
                         Edit
@@ -1744,7 +1756,7 @@ function UploadLog({ refreshToken, onRefresh }) {
           <h3 className="text-sm font-semibold text-ink">All upload history</h3>
           <p className="text-2xs text-outline mt-0.5">Every file attempt, including cleared datasets, across all marketplaces — {pageInfo.total.toLocaleString()} records</p>
         </div>
-        <svg className={`w-4 h-4 text-outline transition-transform ${open ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+        <svg aria-hidden="true" className={`w-4 h-4 text-outline transition-transform ${open ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
         </svg>
         </button>

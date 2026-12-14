@@ -35,7 +35,8 @@ import { portalPartition, isFlipkartAuthenticated, FLIPKART_MANUAL_LOGIN_URL } f
 import { waitForFlipkartAuthenticatedPage } from './portalLoginWaiter.js';
 import { createEmbeddedPage, createEmbeddedRuntime, DEFAULT_EDGE_USER_AGENT } from './embeddedBrowser.js';
 import { createManualLoginWindowManager, normalizeElectronSessionCookies } from './manualLoginWindow.js';
-import { createExternalBrowserSession } from './externalBrowserSession.js';
+import { createExternalBrowserSession, releaseOnClose } from './externalBrowserSession.js';
+import { closeOtherPages } from './browserTabGuard.js';
 import { withBrowserProfileOwnership } from './browserProfileOwnership.js';
 import { blockingUncoveredCategoriesForMarketplace, describeCoverageBlockers, hasKnownMarketplaceFsnCoverage, missingFsnCategoriesForMarketplace, uncoveredCategoriesForMarketplace, resolveFsnBackedScrapeVerticals, resolveScrapeVerticals } from './fsnPlan.js';
 import { persistDesktopUserDataDirChoice, resolveFlipkartBrowserProfileDir } from './userDataPaths.js';
@@ -53,8 +54,12 @@ import {
   fetchBrandCatalogFromApi,
   detectRateChangesViaApi,
   publishJobViaApi,
-  reviewRatesViaApi, publishReviewedRatesViaApi
+  reviewRatesViaApi, publishReviewedRatesViaApi,
+  reportScheduledExtractionViaApi,
+  fetchSavedFlipkartLoginViaApi, revealMarketplacePasswordViaApi
 } from './workerClient.js';
+import { createLoginHelper, nextLoginHelperStep } from './loginHelperWindow.js';
+import { isScheduleDue, isValidScheduleTime, localDateKey, migrateScheduleTime, nextScheduledTime, recordScheduleAttempt, SCHEDULE_RETRY_MS } from './scheduleDue.js';
 import {
   getStagingDb,
   saveStagedJob,
@@ -69,7 +74,7 @@ const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const { app, BrowserWindow, ipcMain, dialog, Notification, shell, safeStorage, session: electronSession } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Notification, shell, safeStorage, session: electronSession, Tray, Menu, nativeImage, powerMonitor, clipboard, screen } = require('electron');
 const fs = require('fs');
 const fsp = require('fs').promises;
 const { Pool } = require('pg');
@@ -90,6 +95,10 @@ if (smokeOutput) {
   app.setPath('userData', persistDesktopUserDataDirChoice());
 }
 const stagedExtraction = createStagedExtractionState();
+import { backfillAsOfDate, backfillSummary, loadBackfillState, markBackfillRunning, nextBackfillItem, recoverInterruptedBackfill, recordBackfillResult, saveBackfillState, snapshotFingerprint, startBackfill, takeBackfillRequest } from './historicalBackfill.js';
+import { setWorkerTransportObserver } from './workerTransport.js';
+import { restoreCookiesOnLivePage } from './cookieRestore.js';
+import { readSellerHubSessionReport, writeSellerHubSessionReport } from './sellerHubSessionReport.js';
 const USER_DATA_DIR = app.getPath('userData');
 process.env.RECON_USER_DATA_DIR = USER_DATA_DIR;
 const FLIPKART_BROWSER_PROFILE_DIR = resolveFlipkartBrowserProfileDir({
@@ -101,9 +110,16 @@ const CONFIG_FILE = path.join(USER_DATA_DIR, 'worker-config.json');
 const SESSION_FILE = path.join(USER_DATA_DIR, 'auth-session.json');
 const COOKIES_PATH = path.join(USER_DATA_DIR, 'cookies.json');
 process.env.RECON_COOKIES_PATH = COOKIES_PATH;
+
+// The heartbeat reports the session as the web app shows it: states, cookie names and expiries, backfill counts.
+function sellerHubHeartbeatMetadata() {
+  const state = loadBackfillState(USER_DATA_DIR);
+  return { sellerHub: { ...(readSellerHubSessionReport(USER_DATA_DIR) || {}), backfill: state ? backfillSummary(state) : null } };
+}
 const STAGING_DIR = path.join(USER_DATA_DIR, 'staging');
 const DIAGNOSTICS_DIR = path.join(STAGING_DIR, 'diagnostics');
 const desktopLogger = createStructuredLogger(DIAGNOSTICS_DIR);
+setWorkerTransportObserver(event => desktopLogger.warn(event.event, 'A worker API call was retried after a transient network failure.', event));
 desktopLogger.installConsoleBridge();
 desktopLogger.info('app.started', 'Desktop worker started.', { version: app.getVersion(), platform: process.platform });
 
@@ -372,8 +388,11 @@ const DEFAULT_CONFIG = {
   // Role that provisioned databaseUrl. An analyst-provisioned URL is bound to
   // a read-only principal and must never be reused by privileged sessions.
   databaseUrlRole: '',
-  scheduledHour: 6, // 06:00 AM
+  scheduledHour: 12, // 12:00 PM (noon, local time)
   scheduledMinute: 0,
+  scheduleEnabled: true,
+  startAtLogin: true,
+  runInBackground: true,
   notificationEmail: 'payments@youthnic.shop',
   selectedBrands: ['Ethnic Junction', 'Youthnic', 'Sangria', 'Divastri', 'General'],
   // Category scope is discovered from the authenticated backend at run time.
@@ -407,14 +426,18 @@ function loadConfig() {
       const effectiveDatabaseUrl = ('databaseUrl' in parsed && parsed.databaseUrl)
         ? parsed.databaseUrl
         : sanitizeSavedDbUrl(DEFAULT_CONFIG.databaseUrl);
+      const scheduled = migrateScheduleTime(parsed);
       const config = {
         ...DEFAULT_CONFIG,
-        ...parsed,
+        ...scheduled,
         databaseUrl: effectiveDatabaseUrl,
-        accounts: { ...DEFAULT_CONFIG.accounts, ...(parsed.accounts || {}) }
+        accounts: { ...DEFAULT_CONFIG.accounts, ...(scheduled.accounts || {}) }
       };
       if (hasLegacySellerPassword && !saveConfig(config).success) {
         desktopLogger.warn('config.legacy_seller_password_scrub_failed', 'Could not remove the unused Seller Hub password from the local configuration file.');
+      }
+      if (scheduled !== parsed && !saveConfig(config).success) {
+        desktopLogger.warn('config.schedule_migration_failed', 'The daily schedule moved to 12:00 but could not be saved; it will be migrated again at the next start.');
       }
       return config;
     }
@@ -437,8 +460,60 @@ function saveConfig(config) {
   }
 }
 
-function createWindow() {
+// ── Background presence: single instance, tray, start at login ─────────────
+let isQuitting = false;
+let tray = null;
+
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) createWindow();
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function createTray() {
+  if (tray || smokeOutput) return;
+  try {
+    tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'ui/icon.png')).resize({ width: 16, height: 16 }));
+    tray.setToolTip('ReconCentral RateCard Worker');
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: 'Open', click: showMainWindow },
+      { label: 'Quit', click: () => { isQuitting = true; app.quit(); } }
+    ]));
+    tray.on('click', showMainWindow);
+  } catch (err) {
+    tray = null;
+    desktopLogger.warn('app.tray_unavailable', `System tray icon could not be created: ${err.message}`);
+  }
+}
+
+const desktopEntryQuote = value => `"${String(value).replace(/["`$\\]/g, '\\$&')}"`;
+
+function applyStartAtLogin(config) {
+  if (!app.isPackaged || smokeOutput) return;
+  const openAtLogin = config?.startAtLogin !== false;
+  try {
+    if (process.platform === 'win32' || process.platform === 'darwin') {
+      app.setLoginItemSettings({ openAtLogin, args: ['--hidden'] });
+    } else if (process.platform === 'linux' && process.env.APPIMAGE) {
+      const dir = path.join(process.env.XDG_CONFIG_HOME || path.join(app.getPath('home'), '.config'), 'autostart');
+      const file = path.join(dir, 'reconcentral-ratecard-worker.desktop');
+      if (openAtLogin) {
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(file, ['[Desktop Entry]', 'Type=Application', 'Name=ReconCentral RateCard Worker',
+          `Exec=${desktopEntryQuote(process.env.APPIMAGE)} --hidden`, 'X-GNOME-Autostart-enabled=true', ''].join('\n'));
+      } else {
+        fs.rmSync(file, { force: true });
+      }
+    }
+  } catch (err) {
+    desktopLogger.warn('app.login_item_failed', `Start-at-login setting could not be applied: ${err.message}`);
+  }
+}
+
+function createWindow({ hidden = false } = {}) {
   mainWindow = new BrowserWindow({
+    show: !hidden,
     width: 1360,
     height: 900,
     minWidth: 900,
@@ -459,8 +534,23 @@ function createWindow() {
   mainWindow.webContents.on('will-attach-webview', (event) => event.preventDefault());
   mainWindow.loadFile(path.join(__dirname, 'ui/index.html'));
 
+  // Closing the window keeps the scheduler running in the tray unless the user opted out.
+  mainWindow.on('close', event => {
+    if (isQuitting) return;
+    if (loadConfig().runInBackground === false) {
+      // The user opted out of background running: closing the window ends the app (and its
+      // scheduler) on every platform, including macOS where closing a window normally keeps it alive.
+      if (process.platform === 'darwin') setImmediate(() => app.quit());
+      return;
+    }
+    if (!tray) return;
+    event.preventDefault();
+    mainWindow.hide();
+  });
+
   mainWindow.on('closed', () => {
     mainWindow = null;
+    loginHelper.close(); // an open pop-up must not keep the app alive after its window closed
   });
 
   let lastFocusCheck = 0;
@@ -640,8 +730,30 @@ function setupAutoUpdate() {
 
 app.setAppUserModelId('com.reconcentral.ratecardworker');
 
+// One running worker per profile: a second launch focuses the existing window
+// (a second login-item launch with --hidden stays in the tray). The smoke test
+// uses its own profile and never takes the lock.
+const hasInstanceLock = Boolean(smokeOutput) || app.requestSingleInstanceLock();
+if (!hasInstanceLock) {
+  app.quit();
+} else if (!smokeOutput) {
+  app.on('second-instance', (_event, argv = []) => {
+    if (!argv.includes('--hidden')) showMainWindow();
+  });
+}
+
+const runScheduleCheck = async () => {
+  await checkDailySchedule().catch((err) => console.warn(`[Scheduler] Run skipped: ${err.message}`));
+  await runBackfillTick().catch((err) => console.warn(`[Backfill] Step skipped: ${err.message}`));
+};
+
 app.whenReady().then(async () => {
-  createWindow();
+  if (!hasInstanceLock) return;
+  const startHidden = !smokeOutput && (process.argv.includes('--hidden') ||
+    (process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin));
+  if (!smokeOutput) createTray();
+  // A hidden start needs the tray to reopen the window.
+  createWindow({ hidden: startHidden && Boolean(tray) });
   if (smokeOutput) {
     const { runPackagedSmoke } = await import('./packagedSmoke.js');
     await runPackagedSmoke({ app, window: mainWindow, output: path.resolve(smokeOutput), nativeImage: require('electron').nativeImage,
@@ -671,10 +783,19 @@ app.whenReady().then(async () => {
 
   // Start background scheduler check; a rejected run (e.g. token refresh
   // during a network outage) is logged, never surfaced as an unhandled rejection.
-  setInterval(() => { checkDailySchedule().catch((err) => console.warn(`[Scheduler] Run skipped: ${err.message}`)); }, 60 * 1000);
+  setInterval(runScheduleCheck, 60 * 1000);
+  applyStartAtLogin(loadConfig());
+  // After sleep or a locked screen, give the network a minute to return before a missed run starts.
+  let wakeTimer = null;
+  const checkAfterWake = () => {
+    clearTimeout(wakeTimer);
+    wakeTimer = setTimeout(runScheduleCheck, 60 * 1000);
+  };
+  powerMonitor.on('resume', checkAfterWake);
+  powerMonitor.on('unlock-screen', checkAfterWake);
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    showMainWindow();
   });
 });
 
@@ -685,6 +806,8 @@ app.on('window-all-closed', () => {
 let allowQuitWithExternalBrowserClosed = false;
 let externalBrowserShutdownPending = false;
 app.on('before-quit', event => {
+  isQuitting = true;
+  loginHelper.dispose();
   if (allowQuitWithExternalBrowserClosed) return;
   if (externalBrowserShutdownPending) {
     event.preventDefault();
@@ -701,6 +824,7 @@ app.on('before-quit', event => {
     desktopLogger.error('portal.browser.shutdown_failed', err, {});
   });
 });
+app.on('will-quit', () => loginHelper.dispose());
 
 // ── Distributed Worker Engine & Background Job Consumer ─────────────────────
 let isWorkerExecutingJob = false;
@@ -714,7 +838,7 @@ const workerEngine = createWorkerEngine({
   register: session => registerWorkerWithBackend(session, { id: WORKER_ID,
     name: `${session.user?.name || 'Desktop'} (${require('os').hostname()})`, version: app.getVersion(),
     platform: process.platform, capabilities: ['flipkart','shopsy'], metadata: { arch: process.arch } }),
-  heartbeat: (session, status) => sendWorkerHeartbeat(session, WORKER_ID, status),
+  heartbeat: (session, status) => sendWorkerHeartbeat(session, WORKER_ID, status, sellerHubHeartbeatMetadata()),
   claim: session => claimNextWorkerJob(session, WORKER_ID),
   releaseClaim: (session, job) => releaseClaimedWorkerJob(session, job, WORKER_ID),
   execute: executeBackgroundWorkerJob,
@@ -804,71 +928,206 @@ async function executeBackgroundWorkerJob(session, job) {
 }
 
 // ── Daily Scheduler ─────────────────────────────────────────────────────────
-let lastRunDate = '';
+let scheduledRunActive = false;
+let lastScheduleAttemptAt = 0; // in-memory guard if the attempt cannot be saved to disk
+const SELLER_HUB_SIGN_IN_ERROR = /Seller Hub (?:login|sign-in)|Manual Seller Hub (?:login|sign-in)/i;
+// Only Flipkart and Shopsy have an extractor. The schedule never inherits a manual channel choice it
+// cannot scrape (Myntra, Meesho): it then runs Flipkart + Shopsy, so cards always match their marketplace job.
+const SCHEDULABLE_CHANNELS = ['flipkart', 'shopsy', 'flipkart_shopsy', 'both'];
+const scheduledChannel = marketplace => (SCHEDULABLE_CHANNELS.includes(marketplace) ? marketplace : 'flipkart_shopsy');
+const scheduledMarketplaces = marketplace => (marketplace === 'flipkart' || marketplace === 'shopsy' ? [marketplace] : ['flipkart', 'shopsy']);
+
 async function checkDailySchedule() {
+  const config = loadConfig();
+  const startedAt = new Date();
+  // Decide locally first: no network call unless a run is actually due.
+  if (scheduledRunActive || !isScheduleDue(config, startedAt) || startedAt.getTime() < lastScheduleAttemptAt + SCHEDULE_RETRY_MS) return;
+  // A busy browser, a starting remote job or a publication defers the run without using an attempt.
+  if (withBrowserTask.busy || isWorkerExecutingJob || stagedExtraction.publicationInProgress) return;
   // Scheduled extraction follows the same login and review gates as manual
   // runs. A session verification that REJECTS (token refresh during a network
   // outage) skips the run instead of surfacing as an unhandled rejection.
-  let authorized = false;
+  let session;
   try {
-    authorized = await authorizeSession();
+    session = await authorizeSession();
   } catch (err) {
     console.warn(`[Scheduler] Session verification failed, skipping scheduled run: ${err.message}`);
     return;
   }
-  if (withBrowserTask.busy || !authorized) return;
-  const config = loadConfig();
-  const now = new Date();
-  const currentDateStr = now.toISOString().slice(0, 10);
+  if (!session || scheduledRunActive || withBrowserTask.busy || isWorkerExecutingJob || stagedExtraction.publicationInProgress) return;
 
-  if (lastRunDate !== currentDateStr &&
-      now.getHours() === config.scheduledHour &&
-      now.getMinutes() === config.scheduledMinute) {
-    lastRunDate = currentDateStr;
-    console.log(`[Scheduler] Starting scheduled daily rate card scrape for ${currentDateStr}...`);
-    
-    if (mainWindow) {
-      mainWindow.webContents.send('scrape-progress', '⏰ Daily scheduled scrape started automatically.');
-    }
-
+  scheduledRunActive = true;
+  lastScheduleAttemptAt = startedAt.getTime();
+  const send = msg => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('scrape-progress', msg); };
+  const localDate = localDateKey(startedAt);
+  const attempt = (config.scheduleState?.date === localDate ? Number(config.scheduleState.attempts) || 0 : 0) + 1;
+  const sellerAccount = String(config.seller_account || config.sellerAccount || 'default').trim() || 'default';
+  const jobAuthGeneration = stagedExtraction.authGeneration;
+  const scheduleConfig = { ...config, marketplace: scheduledChannel(config.marketplace) };
+  let cards = [], error = null;
+  try {
+    console.log(`[Scheduler] Starting scheduled daily rate card extraction for ${localDate} (attempt ${attempt})...`);
+    send(`⏰ Daily scheduled extraction started automatically (attempt ${attempt}).`);
     try {
-      if (stagedExtraction.publicationInProgress) {
-        if (mainWindow) mainWindow.webContents.send('scrape-progress', '⏰ Scheduled scrape skipped: rate publication is in progress.');
-        return;
-      }
-      if (withBrowserTask.busy) {
-        if (mainWindow) mainWindow.webContents.send('scrape-progress', '⏰ Scheduled scrape skipped: another browser task is running.');
-        return;
-      }
       // A new run supersedes the previous staging; a failed run must not leave old cards syncable.
       stagedExtraction.cards = [];
       stagedExtraction.coverage = null;
       stagedExtraction.invalidateReview();
-      supersedeReviews(getStagingDb(USER_DATA_DIR), loadAuthSession().user.firebase_uid);
-      const jobAuthGeneration = stagedExtraction.authGeneration;
-      const result = await withBrowserTask(() => executeScrapeProcess(config, (msg) => {
-        if (mainWindow) mainWindow.webContents.send('scrape-progress', msg);
-      }));
-
+      supersedeReviews(getStagingDb(USER_DATA_DIR), session.user.firebase_uid);
+      const result = await withBrowserTask(() => executeScrapeProcess(scheduleConfig, send));
+      if (!result?.success) throw new Error(result?.error || 'Extraction failed.');
+      if (!result.data?.length) throw new Error('No rate cards were extracted.');
       // Re-verify the session AFTER the long browser run, then re-check the
       // generation: an account switch during that await must discard the results.
-      const sessionStillValid = result.success && result.data?.length > 0 ? await authorizeSession() : false;
-      if (sessionStillValid && jobAuthGeneration === stagedExtraction.authGeneration) {
-        persistReview(normalizeScrapedCards(result.data), sessionStillValid, result.coverage || null);
-        if (mainWindow) mainWindow.webContents.send('scrape-progress', 'Scheduled extraction staged. Review the results before database sync.');
-      } else if (result.success && mainWindow) {
-        mainWindow.webContents.send('scrape-progress', 'Scheduled extraction discarded: the account changed or the session ended during the run. Nothing was staged.');
+      const sessionStillValid = await authorizeSession();
+      if (!sessionStillValid || jobAuthGeneration !== stagedExtraction.authGeneration) {
+        throw new Error('The account changed or the session ended during the run. Nothing was staged.');
       }
-
-      if (Notification.isSupported()) {
-        new Notification({
-          title: 'ReconCentral RateCard Scraper',
-          body: `Daily scrape completed. ${result.data?.length || 0} verticals processed.`
-        }).show();
-      }
+      cards = normalizeScrapedCards(result.data);
+      persistReview(cards, sessionStillValid, result.coverage || null);
+      send('Scheduled extraction staged. Review the results before database sync.');
     } catch (err) {
-      console.error('[Scheduler] Error:', err);
+      cards = [];
+      error = SELLER_HUB_SIGN_IN_ERROR.test(err?.message || '') ? 'Seller Hub sign-in required' : (err?.message || 'Scheduled extraction failed.');
+      console.error('[Scheduler] Scheduled extraction failed:', error);
+      send(`⏰ Scheduled extraction failed: ${error}`);
     }
+
+    // Report first: a day counts as done only once the server has the run (it compares, audits and alerts).
+    // The token may have expired during a long run, so verify it again.
+    let reportError = null;
+    const reportSession = await authorizeSession().catch(() => null);
+    if (!reportSession) {
+      reportError = 'the sign-in could not be verified';
+    } else if (!['operator', 'admin'].includes(reportSession.user?.role)) {
+      // Creating worker jobs needs operator or admin: an analyst's run stays local and must not retry all day.
+      send(`⏰ Scheduled run was staged locally only: reporting to ReconCentral needs an operator or admin sign-in (signed in as ${reportSession.user?.role || 'unknown'}).`);
+    } else {
+      const summary = await reportScheduledExtractionViaApi(reportSession, {
+        marketplaceCards: cards, error, localDate, attempt, sellerAccount, marketplaces: scheduledMarketplaces(scheduleConfig.marketplace),
+        runStartedAt: startedAt.toISOString()
+      }, () => jobAuthGeneration === stagedExtraction.authGeneration);
+      for (const entry of summary) {
+        send(entry.status === 'submitted'
+          ? `⏰ Scheduled ${entry.marketplace} results reported to ReconCentral (job #${entry.jobId}).`
+          : entry.status === 'failure_reported'
+            ? `⏰ Scheduled ${entry.marketplace} failure reported to ReconCentral (job #${entry.jobId}).`
+            : entry.status === 'rejected_by_server'
+              ? `⏰ ReconCentral rejected the scheduled ${entry.marketplace} results: ${entry.error}`
+              : `⏰ Scheduled ${entry.marketplace} run could not be reported: ${entry.error}`);
+      }
+      const unreported = summary.filter(entry => !['submitted', 'failure_reported'].includes(entry.status));
+      if (!error && unreported.length) {
+        reportError = unreported.map(entry => `${entry.marketplace}: ${entry.error || entry.status}`).join('; ');
+      }
+    }
+    if (reportError) send(`⏰ Scheduled run was not fully reported to ReconCentral (${reportError}); it will be retried.`);
+
+    // Re-read the config so settings saved during the run are kept. A failed extraction or report retries in 30 minutes.
+    const runError = error || (reportError ? `Not reported to ReconCentral: ${reportError}` : null);
+    const saved = saveConfig(recordScheduleAttempt(loadConfig(), startedAt, { success: !runError, error: runError }));
+    if (!saved.success) desktopLogger.warn('scheduler.state_save_failed', `Scheduled run state could not be saved: ${saved.error}`);
+
+    if (Notification.isSupported()) {
+      new Notification({
+        title: 'ReconCentral RateCard Scraper',
+        body: runError ? `Daily extraction failed: ${runError}` : `Daily extraction succeeded. ${cards.length} rate card${cards.length === 1 ? '' : 's'} staged for review.`
+      }).show();
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('schedule-run-finished', { success: !runError, error: runError, cardCount: cards.length });
+    }
+  } finally {
+    scheduledRunActive = false;
+  }
+}
+
+// A manual run is validated and analysed on the server like a scheduled one; local review and publish are unchanged.
+let backfillRunActive = false;
+
+// Runs one historical date of a queued backfill per tick (the scheduler ticks every minute). It waits for a
+// scheduled run, a browser task, a publication or a signed-in operator, and it never runs beside them.
+async function runBackfillTick() {
+  if (backfillRunActive || scheduledRunActive || withBrowserTask.busy || isWorkerExecutingJob || stagedExtraction.publicationInProgress) return;
+  const now = new Date();
+  let state = recoverInterruptedBackfill(loadBackfillState(USER_DATA_DIR));
+  const queued = takeBackfillRequest(USER_DATA_DIR);
+  if (queued?.error) desktopLogger.error('backfill.rejected', new Error(queued.error), { reason: queued.error });
+  if (queued?.request) {
+    try {
+      state = startBackfill(state, queued.request, { today: localDateKey(now), now: now.getTime() });
+      saveBackfillState(USER_DATA_DIR, state);
+      desktopLogger.info('backfill.accepted', 'Historical rate-card backfill accepted.', backfillSummary(state));
+    } catch (error) {
+      desktopLogger.error('backfill.rejected', error, { reason: error.message });
+    }
+  }
+  const item = state ? nextBackfillItem(state, now.getTime()) : null;
+  if (!item) return;
+  const session = await authorizeSession().catch(() => null);
+  if (!session || !['operator', 'admin'].includes(session.user?.role)) return;
+
+  backfillRunActive = true;
+  const jobAuthGeneration = stagedExtraction.authGeneration;
+  const send = msg => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('scrape-progress', msg); };
+  const config = loadConfig();
+  const backfillSellerAccount = String(config.seller_account || config.sellerAccount || 'default').trim() || 'default';
+  markBackfillRunning(state, item.date, now.getTime());
+  saveBackfillState(USER_DATA_DIR, state);
+  desktopLogger.info('backfill.started', `Historical rate card ${item.date}: scrape started.`, { date: item.date, origin: item.origin, attempts: item.attempts });
+  send(`Historical rate card ${item.date}: reading the Seller Hub rate card for that date...`);
+  try {
+    const run = await withBrowserTask(() => executeScrapeProcess({ ...config, marketplace: scheduledChannel(config.marketplace), asOfDate: item.date }, send));
+    if (!run?.success) {
+      const signIn = SELLER_HUB_SIGN_IN_ERROR.test(run?.error || '');
+      recordBackfillResult(state, item.date, { ok: false, signIn, error: signIn ? 'Seller Hub sign-in required' : (run?.error || 'Extraction failed.') }, Date.now());
+    } else if (!run.data?.length) {
+      recordBackfillResult(state, item.date, { ok: false, error: 'No rate cards were extracted.' }, Date.now());
+    } else {
+      const cards = normalizeScrapedCards(run.data);
+      // The scrape can outlive the sign-in it started with: verify (and renew) it before reporting.
+      const reportSession = await authorizeSession().catch(() => null);
+      if (!reportSession) throw new Error('the sign-in could not be verified');
+      const summary = await reportScheduledExtractionViaApi(reportSession, {
+        marketplaceCards: cards, error: null, localDate: item.date, attempt: item.attempts + 1, sellerAccount: backfillSellerAccount,
+        marketplaces: scheduledMarketplaces(config.marketplace), runStartedAt: now.toISOString(),
+        source: 'desktop_manual', scope: { brand: 'all', verticals: [] }
+      }, () => jobAuthGeneration === stagedExtraction.authGeneration);
+      const failed = summary.filter(entry => !['submitted', 'failure_reported'].includes(entry.status));
+      recordBackfillResult(state, item.date, failed.length
+        ? { ok: false, error: failed.map(entry => `${entry.marketplace}: ${entry.error || entry.status}`).join('; ') }
+        : { ok: true, fingerprint: snapshotFingerprint(cards) }, Date.now());
+    }
+  } catch (error) {
+    recordBackfillResult(state, item.date, { ok: false, error: error.message }, Date.now());
+  } finally {
+    saveBackfillState(USER_DATA_DIR, state);
+    backfillRunActive = false;
+    desktopLogger.info('backfill.finished', `Historical rate card ${item.date} finished.`, { date: item.date, summary: backfillSummary(state) });
+  }
+}
+
+async function reportManualExtraction({ cards = [], error = null, marketplace, sellerAccount, startedAt, jobAuthGeneration, send, scope }) {
+  const session = await authorizeSession().catch(() => null);
+  if (!session) return send('Manual run was not reported to ReconCentral: the sign-in could not be verified.');
+  if (!['operator', 'admin'].includes(session.user?.role)) {
+    // Creating worker jobs needs operator or admin, as for the scheduler: an analyst's run stays local.
+    return send(`Manual run was kept locally only: reporting to ReconCentral needs an operator or admin sign-in (signed in as ${session.user?.role || 'unknown'}).`);
+  }
+  const summary = await reportScheduledExtractionViaApi(session, {
+    marketplaceCards: cards, error, localDate: localDateKey(startedAt), sellerAccount,
+    marketplaces: scheduledMarketplaces(marketplace), runStartedAt: startedAt.toISOString(), source: 'desktop_manual', scope
+  }, () => jobAuthGeneration === stagedExtraction.authGeneration);
+  for (const entry of summary) {
+    send(entry.status === 'kept_local'
+      ? `Manual ${entry.marketplace} run was kept locally only: it covered one brand, chosen verticals or an incomplete catalog, and ReconCentral validates full runs only.`
+      : entry.status === 'submitted'
+      ? `Manual ${entry.marketplace} results sent to ReconCentral for validation (job #${entry.jobId}).`
+      : entry.status === 'failure_reported'
+        ? `Manual ${entry.marketplace} failure reported to ReconCentral (job #${entry.jobId}).`
+        : entry.status === 'rejected_by_server'
+          ? `ReconCentral rejected the manual ${entry.marketplace} results: ${entry.error}`
+          : `Manual ${entry.marketplace} run could not be reported to ReconCentral: ${entry.error}`);
   }
 }
 
@@ -898,8 +1157,39 @@ let monitorState = {
   updatedAt: new Date().toISOString()
 };
 
+// Saved Flipkart login pop-up for the Seller Hub sign-in wait. Credentials come from the ReconCentral API only.
+async function loginHelperSession() {
+  const session = await authorizeSession();
+  if (!session) throw new Error('Sign in to ReconCentral to see the saved Seller Hub login.');
+  return session;
+}
+const loginHelper = createLoginHelper({
+  BrowserWindow, screen, clipboard, ipcMain,
+  preloadPath: path.join(__dirname, 'loginHelperPreload.cjs'),
+  htmlPath: path.join(__dirname, 'ui/loginHelper.html'),
+  loadAccount: async () => {
+    const config = loadConfig();
+    return fetchSavedFlipkartLoginViaApi(await loginHelperSession(), 'flipkart', String(config.seller_account || config.sellerAccount || 'default').trim() || 'default');
+  },
+  revealPassword: async id => revealMarketplacePasswordViaApi(await loginHelperSession(), id),
+  theme: () => loadConfig().uiTheme
+});
+let loginHelperWaiting = false;
+function syncLoginHelper(state) {
+  if (smokeOutput) return;
+  const step = nextLoginHelperStep(loginHelperWaiting, state);
+  loginHelperWaiting = step.waiting;
+  try {
+    if (step.action === 'open') loginHelper.open();
+    else if (step.action === 'close') loginHelper.close();
+  } catch (error) {
+    desktopLogger.warn('portal.login_helper.failed', 'The saved-login pop-up could not be updated.', { action: step.action, errorName: error?.name || 'Error' });
+  }
+}
+
 function broadcastMonitorState(patch = {}) {
   monitorState = { ...monitorState, ...patch, engine: patch.engine || currentBrowserEngine, updatedAt: new Date().toISOString() };
+  syncLoginHelper(monitorState);
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('browser-monitor-update', monitorState);
   }
@@ -1067,10 +1357,10 @@ async function executeInteractiveLogin(marketplace = 'flipkart_shopsy') {
     try {
       if (fs.existsSync(cookiesPath)) {
         const existing = loadMarketplaceCookieSnapshot(cookiesPath, mpConfig.id, 'embedded_login');
-        if (existing?.length) await page.setCookie(...existing);
+        if (existing?.length) await restoreCookiesOnLivePage(page, existing);
       } else if (fs.existsSync(COOKIES_PATH) && (mpConfig.id === 'flipkart_shopsy' || mpConfig.marketplace === 'flipkart')) {
         const existing = loadMarketplaceCookieSnapshot(COOKIES_PATH, mpConfig.id, 'embedded_login');
-        if (existing?.length) await page.setCookie(...existing);
+        if (existing?.length) await restoreCookiesOnLivePage(page, existing);
       }
 
       console.log(`[InteractiveLogin:Embedded] Opening ${mpConfig.name} at ${mpConfig.loginUrl}...`);
@@ -1177,6 +1467,8 @@ async function executeInteractiveLogin(marketplace = 'flipkart_shopsy') {
     args: ['--start-maximized', '--no-sandbox', '--disable-setuid-sandbox', '--restore-last-session']
   }, { profileKey: profileDir, keepOpen: true });
   const { browser, page } = browserLease;
+  // Session restore reopens the previous tabs; sign-in uses only this one.
+  await closeOtherPages(browser, page).catch(() => {});
 
   try {
     const reportNavigation = async frame => {
@@ -1193,12 +1485,12 @@ async function executeInteractiveLogin(marketplace = 'flipkart_shopsy') {
     if (['unknown', 'snapshot_available'].includes(profileSessionState) && fs.existsSync(cookiesPath)) {
       const existing = loadMarketplaceCookieSnapshot(cookiesPath, mpConfig.id, 'manual_login');
       if (existing && Array.isArray(existing) && existing.length > 0) {
-        await page.setCookie(...existing);
+        await restoreCookiesOnLivePage(page, existing);
       }
     } else if (['unknown', 'snapshot_available'].includes(profileSessionState) && fs.existsSync(COOKIES_PATH) && (mpConfig.id === 'flipkart_shopsy' || mpConfig.marketplace === 'flipkart')) {
       const existing = loadMarketplaceCookieSnapshot(COOKIES_PATH, mpConfig.id, 'manual_login');
       if (existing && Array.isArray(existing) && existing.length > 0) {
-        await page.setCookie(...existing);
+        await restoreCookiesOnLivePage(page, existing);
       }
     }
 
@@ -1304,6 +1596,8 @@ async function executeInteractiveLogin(marketplace = 'flipkart_shopsy') {
     }, { timeout: 30 * 60 * 1000, polling: 1000 }, mpConfig.id);
 
     const cookies = await authenticatedPage.cookies();
+    // Sign-in popups are no longer needed: keep only the verified dashboard tab.
+    await closeOtherPages(browser, authenticatedPage).catch(() => {});
     if (mpConfig.id === 'flipkart_shopsy' || mpConfig.marketplace === 'flipkart') {
       writeSellerHubProfileState(profileDir, 'authenticated');
     }
@@ -1337,9 +1631,12 @@ async function executeScrapeProcess(config, onProgress) {
   let effectiveConfig = { ...loadConfig(), ...config };
   const session = loadAuthSession();
   const sellerAccount = String(effectiveConfig.seller_account || effectiveConfig.sellerAccount || 'default').trim() || 'default';
-  // Freeze one UTC rate-card date for category discovery, Seller Hub queries,
-  // backend comparison, and any retry in this extraction.
-  const effectiveDate = new Date().toISOString().slice(0, 10);
+  // Freeze one local-calendar rate-card date for category discovery, Seller Hub
+  // queries, backend comparison, and any retry in this extraction.
+  const historicalAsOfRequested = effectiveConfig.asOfDate !== undefined && effectiveConfig.asOfDate !== null && effectiveConfig.asOfDate !== '';
+  const historicalAsOf = historicalAsOfRequested ? backfillAsOfDate(effectiveConfig.asOfDate, { today: localDateKey(new Date()) }) : null;
+  if (historicalAsOfRequested && !historicalAsOf) throw new Error('The historical as-of date must be a past date within the backfill range.');
+  const effectiveDate = historicalAsOf || localDateKey(new Date());
   effectiveConfig.effectiveDate = effectiveDate;
   // Keep the user's original selection stable across retries. Discovered
   // backend categories are written to effectiveConfig for the scraper, but
@@ -1508,7 +1805,10 @@ async function executeScrapeProcess(config, onProgress) {
           if (cookies.length) {
             saveEncryptedCookies(getMarketplaceCookiesPath('flipkart_shopsy'), cookies, { expectedGeneration: cookieVaultGeneration });
             saveEncryptedCookies(COOKIES_PATH, cookies, { expectedGeneration: cookieVaultGeneration });
-            onProgress('✓ In-browser authentication complete. Session cookies encrypted and saved.');
+            writeSellerHubSessionReport(USER_DATA_DIR, { profileState: 'authenticated', cookies });
+            onProgress('✓ In-browser authentication complete. Session cookies encrypted and saved. Closing the sign-in window.');
+            await externalBrowserSession.close({ profileKey: profileDir, reason: 'sign-in-complete' });
+            return { signedIn: true };
           } else {
             deleteEncryptedCookies(getMarketplaceCookiesPath('flipkart_shopsy'), { expectedGeneration: cookieVaultGeneration });
             deleteEncryptedCookies(COOKIES_PATH, { expectedGeneration: cookieVaultGeneration });
@@ -1535,7 +1835,9 @@ async function executeScrapeProcess(config, onProgress) {
               profileKey: profileDir,
               keepOpen: options.headless === false
             });
-            return browserLease.browser;
+            // A scrape ends its browser when it finishes, visible or not. The
+            // retained browser exists so a mid-run sign-in can use it.
+            return releaseOnClose(browserLease.browser, () => externalBrowserSession.close({ profileKey: profileDir, reason: 'scrape-finished' }));
           };
         }
       });
@@ -1632,15 +1934,48 @@ registerHandler('open-diagnostics', async () => {
   return error ? { success: false, error } : { success: true, path: DIAGNOSTICS_DIR };
 });
 registerHandler('get-config', () => loadConfig());
+function configPatchError(patch) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return 'Settings must be an object.';
+  const has = key => Object.hasOwn(patch, key);
+  if ((has('scheduledHour') || has('scheduledMinute')) &&
+      !isValidScheduleTime(has('scheduledHour') ? patch.scheduledHour : 0, has('scheduledMinute') ? patch.scheduledMinute : 0)) {
+    return 'Scheduled time must be a whole hour from 0 to 23 and a whole minute from 0 to 59.';
+  }
+  for (const key of ['scheduleEnabled', 'startAtLogin', 'runInBackground']) {
+    if (has(key) && typeof patch[key] !== 'boolean') return `${key} must be true or false.`;
+  }
+  return null;
+}
+
 registerHandler('save-config', (e, config) => {
+  const invalid = configPatchError(config);
+  if (invalid) return { success: false, error: invalid };
   const stored = loadConfig();
   const merged = { ...stored, ...config };
   // A manually saved database URL is operator-entered: drop a stale analyst
   // read-only marker so the stored URL stays reusable by privileged roles.
-  if (config && 'databaseUrl' in config && String(config.databaseUrl || '') !== String(stored.databaseUrl || '')) {
+  if ('databaseUrl' in config && String(config.databaseUrl || '') !== String(stored.databaseUrl || '')) {
     merged.databaseUrlRole = '';
   }
-  return saveConfig(merged);
+  const result = saveConfig(merged);
+  if (result.success) applyStartAtLogin(merged);
+  return result;
+});
+
+registerHandler('get-schedule-status', () => {
+  const config = loadConfig();
+  const nextRunAt = nextScheduledTime(config, new Date());
+  return {
+    success: true,
+    enabled: config.scheduleEnabled !== false,
+    scheduledHour: config.scheduledHour,
+    scheduledMinute: config.scheduledMinute,
+    lastScheduledRunDate: config.lastScheduledRunDate || null,
+    scheduleState: config.scheduleState || null,
+    nextRunAt: nextRunAt ? nextRunAt.toISOString() : null,
+    startAtLogin: config.startAtLogin !== false,
+    runInBackground: config.runInBackground !== false
+  };
 });
 
 // ── Auto-Update IPC Handlers ─────────────────────────────────────────────────
@@ -1681,6 +2016,8 @@ registerHandler('update-install', () => {
   if (lastUpdateStatus?.status !== 'downloaded') {
     return { success: false, error: 'No downloaded update is ready to install yet.' };
   }
+  isQuitting = true; // the installer closes windows first; they must not hide to the tray
+  loginHelper.dispose();
   autoUpdater.quitAndInstall(true, true);
   return { success: true };
 });
@@ -2039,6 +2376,7 @@ registerHandler('auth-get-session', async () => {
   return publicSession(session);
 });
 registerHandler('auth-logout', async () => {
+  loginHelper.close();
   stopWorkerEngine();
   const cleared = clearAuthSession();
   await closeDesktopPool();
@@ -2088,6 +2426,11 @@ registerHandler('test-db-connection', async (e, customUrl) => {
 });
 registerHandler('interactive-login', async (e, marketplace) => {
   return await withBrowserTask(() => executeInteractiveLogin(marketplace));
+});
+registerHandler('login-helper-open', () => {
+  if (smokeOutput) return { success: false, error: 'The saved-login pop-up is not available in smoke-test mode.' };
+  loginHelper.open({ focus: true });
+  return { success: true };
 });
 
 registerHandler('clear-marketplace-session', async (e, marketplace) => {
@@ -2173,14 +2516,23 @@ registerHandler('start-scrape', async (e, options) => {
   stagedExtraction.invalidateReview();
   supersedeReviews(getStagingDb(USER_DATA_DIR), loadAuthSession().user.firebase_uid);
   const jobAuthGeneration = stagedExtraction.authGeneration;
-  const result = await withBrowserTask(() => executeScrapeProcess(mergedOptions, (msg) => {
+  const progress = (msg) => {
     desktopLogger.info('scrape.progress', msg, { marketplace: mergedOptions.marketplace });
-    if (mainWindow) mainWindow.webContents.send('scrape-progress', msg);
-  }));
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('scrape-progress', msg);
+  };
+  // Reported in the background so the review opens at once; the outcome appears in the progress log.
+  // scopeVerticals is non-empty only for an explicit vertical selection (configuredVerticals is [] here).
+  const reportManualRun = ({ coverage, ...run }) => void reportManualExtraction({
+    ...run, marketplace: mergedOptions.marketplace, startedAt: new Date(startedAt), jobAuthGeneration, send: progress,
+    sellerAccount: String(mergedOptions.seller_account || mergedOptions.sellerAccount || 'default').trim() || 'default',
+    scope: { brand: mergedOptions.brand, verticals: verticalSelection.scopeVerticals, coverage }
+  }).catch(err => desktopLogger.warn('scrape.manual_report_failed', `Manual run could not be reported: ${err.message}`));
+  const result = await withBrowserTask(() => executeScrapeProcess(mergedOptions, progress));
   if (!result.success) {
     desktopLogger.error('scrape.failed', result.error || 'Extraction failed.', {
       marketplace: mergedOptions.marketplace, errorCode: result.errorCode || null, durationMs: Date.now() - startedAt
     });
+    reportManualRun({ error: SELLER_HUB_SIGN_IN_ERROR.test(result.error || '') ? 'Seller Hub sign-in required' : (result.error || 'Manual extraction failed.'), coverage: result.coverage });
     return result;
   }
   // Re-verify the signed-in account AFTER the long browser run, then re-check the
@@ -2202,6 +2554,7 @@ registerHandler('start-scrape', async (e, options) => {
       marketplace: mergedOptions.marketplace, observationCount: result.data?.length || 0,
       durationMs: Date.now() - startedAt
     });
+    reportManualRun({ error: `Extraction review staging failed: ${stageErr.message}`, coverage: result.coverage });
     return { success: false, error: `Extraction review staging failed: ${stageErr.message}` };
   }
   desktopLogger.info('scrape.staged', 'Extraction passed validation and was saved for review.', {
@@ -2210,6 +2563,7 @@ registerHandler('start-scrape', async (e, options) => {
     coverageComplete: result.coverage?.complete ?? false,
     unavailableConfiguredVerticals: result.coverage?.unavailableConfiguredVerticals || []
   });
+  reportManualRun({ cards: stagedExtraction.cards, coverage: result.coverage });
   return { ...result, rateCards: stagedExtraction.cards };
 });
 
@@ -2342,7 +2696,7 @@ registerHandler('sync-brand-rate-cards', async (e, submitted, options = {}) => {
     return { success: false, error: 'Another rate publication is already in progress. Wait for it to finish.' };
   }
   try {
-    const result = await publishReviewedRatesViaApi(loadAuthSession(), cards, review.fingerprints, review.sellerAccount, isCurrent);
+    const result = await publishReviewedRatesViaApi(loadAuthSession(), cards, review.fingerprints, review.sellerAccount, isCurrent, options.effectiveDate);
     stagedExtraction.invalidateReview();
     desktopLogger.info(result.updated ? 'rate-review.published' : 'rate-review.unchanged',
       result.message || 'Reviewed rates are unchanged.', {

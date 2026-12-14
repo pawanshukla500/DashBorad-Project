@@ -57,7 +57,7 @@ export async function getRealTimeBrandFsnSamples(pool = null, { marketplace = nu
 
   const result = await p.query(`
     WITH ranked AS (
-      SELECT marketplace, category,
+      SELECT id, marketplace, category,
         COALESCE(NULLIF(TRIM(brand_name), ''), NULLIF(TRIM(brand), ''), 'General') AS brand,
         COALESCE(NULLIF(TRIM(seller_account), ''), 'default') AS seller_account,
         UPPER(TRIM(fsn)) AS fsn, sku,
@@ -75,12 +75,37 @@ export async function getRealTimeBrandFsnSamples(pool = null, { marketplace = nu
       FROM orders
       WHERE ${filters.join('\n        AND ')}
     )
+    , distinct_fsn AS (
+      -- Newest order per distinct valid FSN: ranking rows instead would let
+      -- 50 orders of one FSN crowd out every fallback.
+      SELECT DISTINCT ON (marketplace, category, brand, seller_account, fsn) *
+      FROM ranked WHERE UPPER(TRIM(fsn)) ~ '^[A-Z0-9]{16}$'
+      ORDER BY marketplace, category, brand, seller_account, fsn, id DESC
+    ), sample_rank AS (
+      SELECT *, ROW_NUMBER() OVER (
+        PARTITION BY marketplace, category, brand, seller_account
+        ORDER BY id DESC
+      ) AS frn FROM distinct_fsn
+    )
     SELECT marketplace, category, brand, seller_account, fsn AS sample_fsn,
       sku AS sample_sku, order_count::int AS order_count
-    FROM ranked WHERE rn = 1 AND UPPER(TRIM(fsn)) ~ '^[A-Z0-9]{16}$'
-    ORDER BY marketplace, category, seller_account, order_count DESC
+    FROM sample_rank WHERE frn <= 3
+    ORDER BY marketplace, category, seller_account, brand, frn
   `, params);
-  return result.rows;
+  // One row per (marketplace, category, brand, account): the newest valid FSN
+  // is the sample, the next two distinct FSNs are fallbacks the scraper tries
+  // when Seller Hub rejects the sample's search (dead listing), so one bad
+  // sample cannot abort a whole extraction day.
+  const byGroup = new Map();
+  for (const row of result.rows) {
+    const key = JSON.stringify([row.marketplace, row.category, row.brand, row.seller_account]);
+    if (!byGroup.has(key)) byGroup.set(key, { ...row, alternate_fsns: [] });
+    const group = byGroup.get(key);
+    if (row.sample_fsn !== group.sample_fsn && !group.alternate_fsns.some(alt => alt.fsn === row.sample_fsn)) {
+      if (group.alternate_fsns.length < 2) group.alternate_fsns.push({ fsn: row.sample_fsn, sku: row.sample_sku });
+    }
+  }
+  return [...byGroup.values()];
 }
 
 /** Load one consistent, read-only snapshot of active rates and their FSN catalog. */

@@ -8,6 +8,7 @@ import {
 } from '../services/skuSettlementBenchmark.js';
 import { sendSkuSettlementBenchmarkNotification } from '../services/skuSettlementNotifications.js';
 import { ACCOUNT_SQL } from '../services/feeAudit.js';
+import { MASTER_CATEGORY_SQL, MASTER_CATEGORY_JOINS } from '../services/categorySql.js';
 
 const router = express.Router();
 
@@ -78,7 +79,7 @@ export function buildMonthlyDetailedSql({ marketplace, sellerAccount, startDate,
       SELECT
         o.order_item_id,
         TO_CHAR(o.order_date, 'YYYY-MM-DD') as order_date,
-        COALESCE(o.vb_export_category, o.category, 'Uncategorized') as category,
+        ${MASTER_CATEGORY_SQL} as category,
         o.brand_name,
         o.final_invoice_amount,
         o.fulfilment_type,
@@ -92,6 +93,7 @@ export function buildMonthlyDetailedSql({ marketplace, sellerAccount, startDate,
         fd_comm.dispute_status as comm_dispute,
         fd_fixed.dispute_status as fixed_dispute
       FROM scoped_orders o
+      ${MASTER_CATEGORY_JOINS}
       LEFT JOIN sett s ON s.order_item_id = o.order_item_id
       LEFT JOIN fee_disputes fd_comm ON fd_comm.order_item_id = o.order_item_id AND fd_comm.fee_type = 'commission'
       LEFT JOIN fee_disputes fd_fixed ON fd_fixed.order_item_id = o.order_item_id AND fd_fixed.fee_type = 'fixed_fee'

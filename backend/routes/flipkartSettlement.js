@@ -11,6 +11,7 @@ import { notifySkuSettlementBenchmarkAfterImport } from '../services/skuSettleme
 import { refreshOrderSettlementTotals } from '../services/orderSettlementTotals.js';
 import { invalidateReportCache } from '../services/reportCache.js';
 import { parseSpreadsheet } from '../services/spreadsheetWorker.js';
+import { recordFeeSignals } from '../services/feeSignals.js';
 import { spreadsheetFileFilter } from '../utils/uploadSecurity.js';
 
 const router = express.Router();
@@ -43,7 +44,7 @@ function buildColIdx(rows, headerRowNum = 1) {
   const headerRow = (rows[headerRowNum] || []).map(h => (h + '').replace(/\r\n/g, ' ').trim());
   const colIdx = {};
   headerRow.forEach((h, i) => { if (h) colIdx[normalize(h)] = i; });
-  return { colIdx, data: rows.slice(headerRowNum + 1).filter(r => r.some(c => c !== '' && c !== null)) };
+  return { colIdx, headers: headerRow, data: rows.slice(headerRowNum + 1).filter(r => r.some(c => c !== '' && c !== null)) };
 }
 
 // Find column index: exact normalized match first, then startsWith
@@ -71,9 +72,18 @@ async function getSheetDateFormats(data, getter, datePrefixes) {
   });
 }
 
-// Detect new columns not in our known set (for alerting on new deductions)
-function findUnknownCols(colIdx, knownPrefixes) {
-  return Object.keys(colIdx).filter(k => !knownPrefixes.some(p => k.startsWith(p) || p.startsWith(k)));
+// A header's name without its unit / format tail: everything from the first unit
+// marker on ("(Rs.)", "(%)", "(kgs)", "(In Kgs)", "= SUM(J:R)") is format text.
+const HEADER_FORMAT_TAIL = /\s*(\((?:rs\.?|inr|%|kgs?|in kgs?)\)|=).*$/is;
+export function headerStem(header) {
+  return normalize(String(header ?? '').replace(HEADER_FORMAT_TAIL, ''));
+}
+
+// Report headers that are not known (new deductions). Reporting only: value mapping
+// still uses the prefix lookups above. An exact stem match is required, so a new
+// "Marketplace Fee Adjustment (Rs.)" is not hidden behind the known "Marketplace Fee".
+export function findUnknownCols(headers, knownStems) {
+  return headers.filter(h => String(h ?? '').trim() && !knownStems.has(headerStem(h)));
 }
 
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
@@ -180,34 +190,37 @@ const ORDER_COLS = [
   ['invoice_date'],            ['marketplace'],
 ];
 
-// Known normalized prefixes for Orders sheet columns (used to detect new/unknown columns)
-const ORDERS_KNOWN_PREFIXES = [
-  'neftid','nefttype','paymentdate','banksettlementvalue','inputgsttcs','incometaxcredits',
-  'orderid','orderitemid','saleamountrs','totalofferamountrs','mysharers',
-  'customeraddonsamountrs','marketplacefee','taxesrs','offeradjustmentsrs',
-  'protectionfundrs','refundrs','tier','commissionrate','commissionrs',
-  'fixedfeers','collectionfeers','pickandpackfeers','shippingfeers','reverseshippingfeers',
-  'nocostemi','installationfeers','techvisitfee','uninstallation',
-  'customeraddonsamountrecovery','franchisefeers','shopsymarketing','productcancellation',
-  'tcsrs','tdsrs','gstonmpfees','offeramountsettled','itemgstrate',
-  'discountinmpfees','gstondiscount','totaldiscountinmpfee','offeradjustmentrs',
-  'deadweight','lengthbreadth','volumetricweight','chargeableweightsource',
+// Header stems (headerStem) of every Orders sheet column the import knows, used only
+// to report new columns. Keep in step with the value lookups in insertOrders.
+export const ORDERS_KNOWN_HEADER_STEMS = new Set([
+  'neftid','nefttype','paymentdate','banksettlementvalue','inputgsttcscredits','incometaxcredits',
+  'orderid','orderitemid','saleamount','totalofferamount','myshare',
+  'customeraddonsamount','marketplacefee','taxes','offeradjustments',
+  'protectionfund','refund','tier','commissionrate','commission',
+  'fixedfee','collectionfee','pickandpackfee','shippingfee','reverseshippingfee',
+  'nocostemifeereimbursement','installationfee','techvisitfee','uninstallationpackagingfee',
+  'customeraddonsamountrecovery','franchisefee','shopsymarketingfee','productcancellationfee',
+  'tcs','tds','gstonmpfees','offeramountsettledasdiscountinmpfee','itemgstrate',
+  'discountinmpfees','gstondiscount','totaldiscountinmpfee','offeradjustment',
+  'deadweight','lengthbreadthheight','volumetricweight','chargeableweightsource',
   'chargeableweighttype','chargeablewtslab','shippingzone','orderdate','dispatchdate',
   'fulfilmenttype','sellersku','quantity','productsubcategory','additionalinformation',
   'returntype','shopsyorder','itemreturnstatus','invoiceid','invoicedate',
-  // summary columns at end (ignore these)
-  'saleamount','totalofferamount','myshare',
-];
+]);
 
 // ── Insert Orders sheet (bulk insert for performance with 30K rows) ───────────
 async function insertOrders(pool, sheetRows, marketplace, onProgress) {
-  const { colIdx, data } = buildColIdx(sheetRows, 1);
+  const { colIdx, headers, data } = buildColIdx(sheetRows, 1);
 
-  // Detect unknown columns and report them
-  const unknownCols = findUnknownCols(colIdx, ORDERS_KNOWN_PREFIXES);
-  const newDeductions = unknownCols.map(k => {
-    const origEntry = Object.entries(colIdx).find(([key]) => key === k);
-    return k;
+  // Detect unknown columns and report them, with how often they carry a value
+  const newDeductions = findUnknownCols(headers, ORDERS_KNOWN_HEADER_STEMS).map(header => {
+    const i = headers.indexOf(header);
+    let nonZeroRows = 0, total = 0;
+    for (const row of data) {
+      const n = num(row[i]);
+      if (n) { nonZeroRows++; total += n; }
+    }
+    return { header, nonZeroRows, total: Math.round(total * 100) / 100 };
   });
 
   if (!data.length) return { inserted: 0, skipped: 0, newColumns: newDeductions };
@@ -496,6 +509,27 @@ async function insertGoogleAds(pool, sheetRows, marketplace) {
   return { inserted, skipped, dateFormats: summarizeDateFormats(dateFormats) };
 }
 
+// Workbook sheets the import knowingly does not read (statutory / help sheets).
+const KNOWN_SKIPPED_SHEETS = ['MP Fee Rebate','Value Added Services','TCS_Recovery','TDS','GST_Details','Report Help','Summary of report'];
+
+/** Sheets neither parsed nor knowingly skipped: a new sheet may carry a new deduction. */
+export function findNewSheets(sheetNames = []) {
+  const known = new Set([...Object.values(SETTLEMENT_SHEETS), ...KNOWN_SKIPPED_SHEETS].map(normalize));
+  return sheetNames.filter(name => String(name ?? '').trim() && !known.has(normalize(name)));
+}
+
+/** New Orders columns and new sheets as fee signals (location = sheet, label = original name). */
+export function feeSignalsFromUpload(newColumns = [], newSheets = []) {
+  return [
+    // Identity is the format-free name: column-letter formulas in headers ('= SUM(J:R)') shift when Flipkart
+    // inserts a column, which must not make a known new fee look new again. The raw header stays in the sample.
+    ...(newColumns || []).map(c => ({ location: SETTLEMENT_SHEETS.orders,
+      label: String(c.header ?? '').replace(HEADER_FORMAT_TAIL, '').replace(/\s+/g, ' ').trim() || String(c.header ?? '').trim(),
+      sample: { sheet: SETTLEMENT_SHEETS.orders, header: c.header, nonZeroRows: c.nonZeroRows, total: c.total } })),
+    ...(newSheets || []).map(name => ({ location: 'workbook', label: name, sample: { sheet: name, header: null } })),
+  ];
+}
+
 // ── Main endpoint ──────────────────────────────────────────────────────────────
 // POST /api/upload/flipkart-settlement
 // ── In-process job store (survives across requests, cleared after 5 min) ─────
@@ -529,7 +563,7 @@ async function processAllSheets(jobId, pool, wb, marketplace, filename, sheetKey
         job.sheetDone = done; job.sheetTotal = total;
       });
       results.orders = r;
-      if (r.newColumns?.length) newColumnsFound.push(...r.newColumns.map(c => `Orders/${c}`));
+      if (r.newColumns?.length) newColumnsFound.push(...r.newColumns.map(c => `Orders/${c.header}`));
       mainLogId = await logUpload(pool, 'fk_settlement_orders', filename, marketplace, r.inserted, 0, r.skipped, 'ok');
     }
 
@@ -561,9 +595,10 @@ async function processAllSheets(jobId, pool, wb, marketplace, filename, sheetKey
       if (r.inserted) await logUpload(pool, 'fk_google_ads', filename, marketplace, r.inserted, 0, r.skipped, 'ok');
     }
 
-    const skippedSheets = ['MP Fee Rebate','Value Added Services','TCS_Recovery','TDS','GST_Details','Report Help','Summary of report']
-      .filter(s => wb.SheetNames.includes(s));
+    const skippedSheets = KNOWN_SKIPPED_SHEETS.filter(s => wb.SheetNames.includes(s));
     results.skipped_sheets = skippedSheets;
+    const newSheets = findNewSheets(wb.SheetNames);
+    if (newSheets.length) results.new_sheets = newSheets;
 
     const totalInserted = Object.values(results)
       .filter(r => typeof r === 'object' && r?.inserted !== undefined)
@@ -580,10 +615,14 @@ async function processAllSheets(jobId, pool, wb, marketplace, filename, sheetKey
     Object.assign(job, {
       status: 'done', ok: true,
       filename, results, totalInserted,
-      sheetsProcessed: Object.keys(results).filter(k => k !== 'skipped_sheets'),
+      sheetsProcessed: Object.keys(results).filter(k => k !== 'skipped_sheets' && k !== 'new_sheets'),
       newColumnsFound: newColumnsFound.length ? newColumnsFound : undefined,
       logId: mainLogId,
     });
+
+    // Non-fatal: alerts the admin once per new fee column / sheet and queues a rate-card scrape.
+    const signals = feeSignalsFromUpload(results.orders?.newColumns, newSheets);
+    if (signals.length) await recordFeeSignals(pool, { marketplace: 'flipkart', source: 'settlement_upload', signals });
 
   } catch (e) {
     job.status = 'error';

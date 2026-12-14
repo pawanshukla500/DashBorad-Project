@@ -66,7 +66,7 @@ export default function StatementPage() {
         <div>
           <h1 className="font-display text-headline-lg font-semibold text-ink">Statements</h1>
           <p className="text-sm text-outline mt-0.5">
-            Sale-based P&amp;L · carry forward of pending orders
+            Sale-based P&amp;L, marketplace fee deductions, carry forward of pending orders
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -185,7 +185,7 @@ function SaleStatementView({ data, marketplace }) {
 
       {/* Info note */}
       <div className="flex items-start gap-2 bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 text-xs text-blue-800">
-        <svg className="w-4 h-4 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <svg aria-hidden="true" className="w-4 h-4 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
         <span>
@@ -269,7 +269,7 @@ function SaleStatementView({ data, marketplace }) {
             <p className="text-sm font-semibold text-ink text-left">Bank Receipts by Payment Month</p>
             <p className="text-xs text-outline mt-0.5 text-left">Actual cash received from Marketplace — grouped by payment date (not sale date)</p>
           </div>
-          <svg className={`w-4 h-4 text-outline transition-transform ${showCash?'rotate-180':''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <svg aria-hidden="true" className={`w-4 h-4 text-outline transition-transform ${showCash?'rotate-180':''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
           </svg>
         </button>
@@ -440,7 +440,7 @@ function SummaryView({ data }) {
                       <tr key={i} className={`hover:bg-surface-container-low/60 ${isHot?(isUp?'bg-emerald-50/50':'bg-rose-50/50'):item.description==='Sale Amount'?'bg-primary-container/30':''}`}>
                         <td className="px-4 py-2.5 font-medium text-ink">{item.description}</td>
                         <td className="px-4 py-2.5">
-                          <span className="px-2 py-0.5 rounded-full text-2xs font-semibold" style={{backgroundColor:(CAT_COLOR[item.category]||'#94a3b8')+'20',color:CAT_COLOR[item.category]||'#94a3b8'}}>
+                          <span className="px-2 py-0.5 rounded-full text-2xs font-semibold" style={{backgroundColor:CAT_COLOR[item.category]?CAT_COLOR[item.category]+'20':'var(--chart-chip-bg)',color:CAT_COLOR[item.category]||'var(--chart-muted)'}}>
                             {item.category}
                           </span>
                         </td>
@@ -508,7 +508,7 @@ function PctBar({ value, net }) {
   return (
     <div className="flex items-center gap-2 min-w-[90px]">
       <div className="flex-1 bg-surface-container rounded-full h-1.5 overflow-hidden">
-        <div className="h-full rounded-full" style={{width:`${Math.max(w,1)}%`,backgroundColor:pos?'#10b981':'#f43f5e'}} />
+        <div className="h-full rounded-full" style={{width:`${Math.max(w,1)}%`,backgroundColor:pos?'var(--positive-soft)':'var(--negative-soft)'}} />
       </div>
       <span className={`text-2xs font-semibold w-10 text-right ${pos?'text-emerald-700':'text-rose-600'}`}>{pos?'+':''}{(value||0).toFixed(1)}%</span>
     </div>

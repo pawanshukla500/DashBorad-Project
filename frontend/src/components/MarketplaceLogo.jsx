@@ -141,7 +141,7 @@ export default function MarketplaceLogo({
   return (
     <div
       className={`relative inline-flex items-center justify-center shrink-0 border border-border/80 bg-surface shadow-2xs overflow-hidden transition-transform duration-150 ${sz.container} ${className}`}
-      style={{ backgroundColor: logoUrl ? '#FFFFFF' : config.bgColor }}
+      style={{ backgroundColor: logoUrl ? 'white' : config.bgColor }}
       title={config.name}
     >
       {logoUrl ? (

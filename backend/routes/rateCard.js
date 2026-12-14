@@ -27,7 +27,10 @@ import {
   detectExtractionAnomalies,
   parseRateNumber
 } from '../services/rateCardDailyValidation.js';
-import { sendAdminRateCardAlert } from '../services/rateCardNotifications.js';
+import { alertMissedExtractions, dispatchRateCardAlerts, sendAdminRateCardAlert, sweepExtractionAlerts } from '../services/rateCardAlerts.js';
+import { alertPendingFeeSignals, acknowledgeFeeSignal, listFeeSignals } from '../services/feeSignals.js';
+import { approveRateCardExtraction, listExtractionRuns, processRateCardExtraction, rejectRateCardExtraction } from '../services/rateCardExtractionPipeline.js';
+import { rollbackPublishedVersion } from '../services/rateCardRollback.js';
 import { reportCacheMiddleware } from '../services/reportCache.js';
 import { computeFeeAudit, filterIssueRows, ISSUE_FILTERS, parseFeeAuditQuery } from '../services/feeAudit.js';
 import { requireRole } from '../utils/authMiddleware.js';
@@ -78,7 +81,7 @@ const DEFAULT_SELLER_ACCOUNT_SQL = "COALESCE(NULLIF(TRIM(seller_account), ''), '
 const TABLE_EXTRA_COLUMNS = {
   commission:      ['brand_name', 'price_min', 'price_max', 'rate'],
   fixed_fee:       ['fulfilment_type', 'price_min', 'price_max', 'rate'],
-  collection_fee:  ['price_min', 'price_max', 'prepaid', 'postpaid', 'prepaid_type', 'postpaid_type'],
+  collection_fee:  ['fulfilment_type', 'price_min', 'price_max', 'prepaid', 'postpaid', 'prepaid_type', 'postpaid_type'],
   pick_pack:       ['fulfilment_type', 'price_min', 'price_max', 'rate'],
   reverse_shipping:['price_min', 'price_max', 'weight_slab', 'local_fee', 'zonal_fee', 'national_fee'],
   franchise_fee:   ['brand_name', 'price_min', 'price_max', 'rate'],
@@ -116,7 +119,7 @@ function blankRateError(type, row, { partial = false } = {}) {
 }
 
 function resolveTable(type) {
-  const table = TABLE_MAP[type];
+  const table = Object.hasOwn(TABLE_MAP, type) ? TABLE_MAP[type] : undefined;
   if (!table) throw Object.assign(new Error(`Unknown rate card type: ${type}`), { status: 400 });
   return table;
 }
@@ -237,11 +240,44 @@ export function resolveMarketplaceAndAccount(rawMarketplace, rawSellerAccount) {
 
 // ── FIXED-ROUTE HANDLERS (must come BEFORE parameterized routes) ────────────
 
-// GET /api/rate-card/config/template — download Excel template
+// Starter-sheet columns per fee type. `type` defaults to commission so older
+// callers keep working; unknown types are a 400 via resolveTable.
+export const TEMPLATE_COLUMNS = {
+  commission: row => ({
+    Marketplace: row.marketplace, Category: row.category, Brand: row.brand || 'ANY',
+    'Sample SKU (FSN)': row.sample_sku || '', 'Min Price': 0, 'Max Price': 99999, 'Commission Rate (%)': '',
+  }),
+  fixed_fee: row => ({
+    Marketplace: row.marketplace, Category: row.category, 'Seller Tier': 'All',
+    'Sample SKU (FSN)': row.sample_sku || '', 'Min Price': 0, 'Max Price': 99999, 'Fee (₹)': '',
+  }),
+  collection_fee: row => ({
+    Marketplace: row.marketplace, Category: row.category, Fulfilment: 'ALL',
+    'Sample SKU (FSN)': row.sample_sku || '', 'Min Price': 0, 'Max Price': 99999,
+    Prepaid: '', 'Prepaid Type': '%', Postpaid: '', 'Postpaid Type': '%',
+  }),
+  pick_pack: row => ({
+    Marketplace: row.marketplace, Category: row.category, 'Fulfilment Type': 'ALL',
+    'Sample SKU (FSN)': row.sample_sku || '', 'Min Price': 0, 'Max Price': 99999, 'Fee (₹)': '',
+  }),
+  reverse_shipping: row => ({
+    Marketplace: row.marketplace, Category: row.category,
+    'Sample SKU (FSN)': row.sample_sku || '', 'Min Price': 0, 'Max Price': 99999, 'Weight Slab': '0-0.5kg',
+    'Local (₹)': '', 'Zonal (₹)': '', 'National (₹)': '',
+  }),
+  franchise_fee: row => ({
+    Marketplace: row.marketplace, Category: row.category, Brand: row.brand || 'ANY',
+    'Sample SKU (FSN)': row.sample_sku || '', 'Min Price': 0, 'Max Price': 99999, 'Fee (₹)': '',
+  }),
+};
+
+// GET /api/rate-card/config/template?type=<fee_type> — download Excel template
 router.get('/config/template', async (req, res) => {
   try {
     if (!(await isDbConfigured())) return res.status(503).json({ error: 'DB not configured' });
     const pool = getPool();
+    const feeType = String(req.query.type || 'commission');
+    resolveTable(feeType);
     const { marketplace, sellerAccount } = resolveMarketplaceAndAccount(req.query.marketplace, req.query.seller_account);
 
     const { rows } = await pool.query(`
@@ -257,21 +293,13 @@ router.get('/config/template', async (req, res) => {
       ORDER BY category, brand
     `, [marketplace]);
 
-    const data = rows.map(row => ({
-      Marketplace: row.marketplace,
-      Category: row.category,
-      Brand: row.brand || 'ANY',
-      'Sample SKU (FSN)': row.sample_sku || '',
-      'Min Price': 0,
-      'Max Price': 99999,
-      'Commission Rate (%)': ''
-    }));
+    const toTemplateRow = TEMPLATE_COLUMNS[feeType];
+    const data = rows.map(toTemplateRow);
 
     if (data.length === 0) {
-      data.push({
-        Marketplace: marketplace, Category: 'Example Category', Brand: 'ANY',
-        'Sample SKU (FSN)': 'SKU123', 'Min Price': 0, 'Max Price': 99999, 'Commission Rate (%)': ''
-      });
+      data.push(toTemplateRow({
+        marketplace, category: 'Example Category', brand: null, sample_sku: 'SKU123',
+      }));
     }
     
     const XLSXLIB = await import('xlsx');
@@ -280,14 +308,44 @@ router.get('/config/template', async (req, res) => {
     XLSXLIB.utils.book_append_sheet(wb, ws, 'Template');
     const buffer = XLSXLIB.write(wb, { type: 'buffer', bookType: 'xlsx' });
     
-    res.setHeader('Content-Disposition', `attachment; filename="RateCard_Commission_Template.xlsx"`);
+    res.setHeader('Content-Disposition', `attachment; filename="RateCard_${feeType}_Template.xlsx"`);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.send(buffer);
   } catch (err) {
     console.error('[rate-card/template]', err);
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
+
+/**
+ * Per-category commission brand gaps for the Rate Cards coverage panel.
+ * `soldRows`: distinct (category, brand_name) sold in orders for the account.
+ * `coveredRows`: distinct (category, brand_name) with an active brand-specific
+ * commission row. A sold brand is a gap for a category when it has no active
+ * brand row there (the category is already known to lack a generic row —
+ * that is why the panel lists it).
+ */
+export function computeCommissionBrandGaps({ soldRows = [], coveredRows = [], categories = [], marketplace } = {}) {
+  const brandsByCat = rows => {
+    const byCat = new Map();
+    for (const r of rows) {
+      if (!r.brand_name) continue;
+      const cat = normalizeMarketplaceCategory(r.category, marketplace);
+      if (!byCat.has(cat)) byCat.set(cat, new Set());
+      byCat.get(cat).add(r.brand_name);
+    }
+    return byCat;
+  };
+  const coveredByCat = brandsByCat(coveredRows);
+  const soldByCat = brandsByCat(soldRows);
+  const gaps = {};
+  for (const cat of categories) {
+    const covered = coveredByCat.get(cat);
+    const missing = [...(soldByCat.get(cat) || [])].filter(b => !covered?.has(b)).sort();
+    if (missing.length) gaps[cat] = missing;
+  }
+  return gaps;
+}
 
 // GET /api/rate-card/config/categories — distinct categories for a marketplace
 // Supports ?includeBrands=true to also return brand-level categories
@@ -334,7 +392,28 @@ router.get('/config/categories', async (req, res) => {
           [marketplace, sellerAccount],
         );
         const brands = brandRows.map(r => r.brand_name).filter(Boolean).sort();
-        return res.json({ categories, brands });
+
+        // Brand gaps per category: brands sold in orders for the category
+        // with no active brand-specific commission row. The coverage panel
+        // reads brandGaps[category]; a flat brand list cannot answer it.
+        const [{ rows: soldRows }, { rows: coveredRows }] = await Promise.all([
+          pool.query(
+            `SELECT DISTINCT COALESCE(vb_export_category, category) AS category, brand_name
+             FROM orders
+             WHERE ${orderCond} AND brand_name IS NOT NULL AND brand_name != ''`,
+            orderParams,
+          ),
+          pool.query(
+            `SELECT DISTINCT category, brand_name FROM rc_commission
+             WHERE marketplace = $1 AND ${DEFAULT_SELLER_ACCOUNT_SQL} = $2
+               AND brand_name IS NOT NULL AND brand_name != ''
+               AND (start_date IS NULL OR start_date <= CURRENT_DATE)
+               AND (end_date IS NULL OR end_date >= CURRENT_DATE)`,
+            [marketplace, sellerAccount],
+          ),
+        ]);
+        const brandGaps = computeCommissionBrandGaps({ soldRows, coveredRows, categories, marketplace });
+        return res.json({ categories, brands, brandGaps });
       } catch { /* ignore */ }
     }
 
@@ -915,13 +994,34 @@ router.post('/versions/:id/publish', async (req, res) => {
   if (!(await isDbConfigured())) return res.status(503).json({ error: 'Database not configured' });
   try {
     const pool = getPool();
-    const { rows } = await pool.query(
-      `UPDATE rate_card_versions SET status = 'published', published_at = NOW()
-       WHERE id = $1 RETURNING id, version_name, status, published_at`,
-      [req.params.id],
-    );
-    if (!rows.length) return res.status(404).json({ error: 'Version not found' });
-    res.json({ ok: true, version: rows[0] });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(RATE_CARD_PUBLISH_LOCK_SQL);
+      const { rows } = await client.query(
+        `UPDATE rate_card_versions SET status = 'published', published_at = NOW(), effective_from = COALESCE(effective_from, CURRENT_DATE)
+         WHERE id = $1 RETURNING id, marketplace, seller_account, version_name, status, published_at, effective_from`,
+        [req.params.id],
+      );
+      if (!rows.length) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Version not found' });
+      }
+      // One live version per marketplace account: close the previous one the day before this starts.
+      await client.query(
+        `UPDATE rate_card_versions SET status = 'archived', effective_to = ($4::date - 1)
+          WHERE marketplace = $1 AND seller_account = $2 AND status = 'published' AND id <> $3
+            AND effective_from < $4::date AND (effective_to IS NULL OR effective_to >= $4::date)`,
+        [rows[0].marketplace, rows[0].seller_account, rows[0].id, rows[0].effective_from],
+      );
+      await client.query('COMMIT');
+      res.json({ ok: true, version: rows[0] });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
   } catch (e) {
     console.error('[rate-card/publish]', e);
     res.status(500).json({ error: e.message });
@@ -951,12 +1051,20 @@ router.post('/versions/:id/rollback', async (req, res) => {
         await client.query('ROLLBACK');
         return res.status(400).json({ error: 'Version has no snapshot data' });
       }
+      if (snapshot.changeLog) {
+        // Published by the monitoring pipeline: undo exactly that change log, history intact.
+        await client.query('ROLLBACK');
+        const result = await rollbackPublishedVersion(version.id, { actor: req.user?.email || 'admin', pool });
+        return res.json({ ok: true, message: `Rolled back "${result.versionName}" and re-opened the previous version`, ...result });
+      }
       const mp = version.marketplace;
       const sa = version.seller_account;
 
+      let restoredTables = 0;
       for (const [type, table] of Object.entries(TABLE_MAP)) {
         const rows = snapshot[type];
         if (!Array.isArray(rows) || !rows.length) continue;
+        restoredTables++;
         // Delete current rows for this marketplace/seller_account
         await client.query(`DELETE FROM ${table} WHERE marketplace = $1 AND seller_account = $2`, [mp, sa]);
 
@@ -982,6 +1090,11 @@ router.post('/versions/:id/rollback', async (req, res) => {
         });
       }
 
+      if (!restoredTables) {
+        // Never report a rollback that restored nothing.
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'This version has no restorable rate data.', code: 'ROLLBACK_UNSUPPORTED' });
+      }
       await client.query('COMMIT');
       clearRateCardCache();
       res.json({ ok: true, message: `Rolled back to version "${version.version_name}"` });
@@ -992,6 +1105,7 @@ router.post('/versions/:id/rollback', async (req, res) => {
       client.release();
     }
   } catch (e) {
+    if (e.status && e.code) return res.status(e.status).json({ error: e.message, code: e.code });
     console.error('[rate-card/rollback]', e);
     res.status(500).json({ error: e.message });
   }
@@ -1199,12 +1313,12 @@ router.post('/calculate', async (req, res) => {
 router.post('/compare', async (req, res) => {
   try {
     const { getRateCard, calculateFees, normalizeCategory } = await import('../services/rateCard.js');
-    const rc = await getRateCard();
+    const [rc, shopsyRc] = await Promise.all([getRateCard(), getRateCard('shopsy')]);
     const body = req.body;
     const cat = normalizeCategory(body.category || '');
     const shopsyCat = cat.startsWith('shopsy_') ? cat : `shopsy_${cat}`;
     const flipkart = calculateFees(rc, { ...body, category: cat });
-    const shopsy = calculateFees(rc, { ...body, category: shopsyCat });
+    const shopsy = calculateFees(shopsyRc, { ...body, category: shopsyCat });
     res.json({ flipkart, shopsy });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -1591,9 +1705,12 @@ router.post('/daily-validation/evaluate', async (req, res) => {
       marketplace = 'flipkart',
       sellerAccount = 'default',
       extractionDate = new Date().toISOString().slice(0, 10),
-      effectiveDate = extractionDate,
+      effectiveDate: requestedEffectiveDate,
       notifyOnAnomalies = false,
     } = req.body;
+    // The run date is only a placeholder: an effective date counts as documented only when the caller supplies one.
+    const effectiveDate = requestedEffectiveDate || extractionDate;
+    const effectiveDateSource = req.body.effectiveDateSource || (requestedEffectiveDate ? 'documented' : 'unknown');
 
     let prevRecord = previousExtractionRecord;
     if (!prevRecord) {
@@ -1630,6 +1747,7 @@ router.post('/daily-validation/evaluate', async (req, res) => {
         sellerAccount,
         currentDate: extractionDate,
         effectiveDate,
+        effectiveDateSource,
       }
     });
 
@@ -1645,6 +1763,7 @@ router.post('/daily-validation/evaluate', async (req, res) => {
           changes: dbDiffs,
           autoApplied: false,
           requiresApproval: true,
+          validationWarnings: report.completeness.warnings,
         });
       } catch (notifyErr) {
         console.warn('[daily-validation] Alert notification failed:', notifyErr.message);
@@ -1684,5 +1803,102 @@ router.post('/daily-validation/save', async (req, res) => {
   }
 });
 
-export default router;
+const pipelineFailure = (res, error, label) => {
+  if (error.status) return res.status(error.status).json({ success: false, error: error.message, code: error.code });
+  console.error(`[rate-card/${label}]`, error);
+  return res.status(500).json({ success: false, error: 'Rate card monitoring request failed.' });
+};
 
+/**
+ * POST /api/rate-card/daily-validation/process (admin)
+ * One call for a whole extraction run: validate, compare with the last validated run and the
+ * active rate card, flag anomalies, apply a verified change or queue it for approval, alert.
+ * A run that failed is reported with `runError`; `effectiveDate` is only trusted when the
+ * marketplace documented it.
+ */
+router.post('/daily-validation/process', async (req, res) => {
+  try {
+    const result = await processRateCardExtraction(getPool(), {
+      marketplace: req.body.marketplace,
+      sellerAccount: req.body.sellerAccount || req.body.seller_account,
+      extractionDate: req.body.extractionDate,
+      effectiveDate: req.body.effectiveDate,
+      effectiveDateSource: req.body.effectiveDateSource,
+      cards: req.body.cards,
+      runError: req.body.runError,
+      scopedRun: req.body.scopedRun === true,
+      source: req.body.source || 'api',
+      actor: req.user?.email || 'rate-card-pipeline',
+    });
+    res.json({ success: true, result });
+  } catch (error) {
+    pipelineFailure(res, error, 'daily-validation/process');
+  }
+});
+
+/** GET /api/rate-card/daily-validation/runs — recent runs with their decision trail (audit). */
+router.get('/daily-validation/runs', async (req, res) => {
+  try {
+    res.json({ success: true, runs: await listExtractionRuns(getPool(), { status: req.query.status, limit: req.query.limit }) });
+  } catch (error) {
+    pipelineFailure(res, error, 'daily-validation/runs');
+  }
+});
+
+/** POST /api/rate-card/daily-validation/:id/approve (admin) — body.effectiveDate is required when the marketplace did not document one. */
+router.post('/daily-validation/:id/approve', async (req, res) => {
+  try {
+    const result = await approveRateCardExtraction(getPool(), req.params.id, { approvedBy: req.user?.email, effectiveDate: req.body?.effectiveDate });
+    res.json({ success: true, result });
+  } catch (error) {
+    pipelineFailure(res, error, 'daily-validation/approve');
+  }
+});
+
+router.post('/daily-validation/:id/reject', async (req, res) => {
+  try {
+    const result = await rejectRateCardExtraction(getPool(), req.params.id, { rejectedBy: req.user?.email, reason: req.body?.reason });
+    res.json({ success: true, result });
+  } catch (error) {
+    pipelineFailure(res, error, 'daily-validation/reject');
+  }
+});
+
+/** POST /api/rate-card/notifications/retry (admin) — raise alerts for unalerted runs, then deliver anything due. */
+router.post('/notifications/retry', async (_req, res) => {
+  try {
+    const pool = getPool();
+    const swept = await sweepExtractionAlerts(pool);
+    // A failing missed-run or fee-signal check must not stop delivery of what is already queued.
+    const missed = await alertMissedExtractions(pool).catch(error => { console.warn('[notifications/retry] missed-run check failed:', error.message); return null; });
+    const feeSignals = await alertPendingFeeSignals(pool);
+    const delivered = await dispatchRateCardAlerts(pool);
+    res.json({ success: true, swept, missed, feeSignals, delivered });
+  } catch (error) {
+    pipelineFailure(res, error, 'notifications/retry');
+  }
+});
+
+/** GET /api/rate-card/fee-signals?status=open|acknowledged — fees seen that the rate card does not model. */
+router.get('/fee-signals', async (req, res) => {
+  try {
+    res.json({ success: true, signals: await listFeeSignals(getPool(), { status: req.query.status, limit: req.query.limit }) });
+  } catch (error) {
+    pipelineFailure(res, error, 'fee-signals');
+  }
+});
+
+/** POST /api/rate-card/fee-signals/:id/acknowledge (admin, via rateCardAccessGuard). */
+router.post('/fee-signals/:id/acknowledge', async (req, res) => {
+  const id = /^[1-9]\d{0,17}$/.test(req.params.id) ? req.params.id : null;
+  if (!id) return res.status(400).json({ success: false, error: 'Signal id must be a positive integer.', code: 'INVALID_ID' });
+  try {
+    const signal = await acknowledgeFeeSignal(getPool(), id, req.user?.email);
+    if (!signal) return res.status(404).json({ success: false, error: 'Fee signal not found.', code: 'NOT_FOUND' });
+    res.json({ success: true, signal });
+  } catch (error) {
+    pipelineFailure(res, error, 'fee-signals/acknowledge');
+  }
+});
+
+export default router;

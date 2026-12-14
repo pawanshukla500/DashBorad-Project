@@ -55,7 +55,7 @@ export function encryptCredential(plaintext) {
 
 /**
  * Resolves previous encryption keys configured in the environment keyring (e.g. during secret rotation).
- * Also supports legacy transition fallback when explicitly allowed or during non-production testing.
+ * Legacy-key migration is explicit: put the old secret in CREDENTIALS_PREVIOUS_KEYS.
  * 
  * @returns {Buffer[]} Array of 32-byte key buffers
  */
@@ -70,15 +70,12 @@ export function getPreviousKeys() {
     .filter(Boolean)
     .map(s => crypto.createHash('sha256').update(s).digest());
 
-  // Allow legacy key transition if explicitly enabled or in development/test
-  if (process.env.ALLOW_LEGACY_CRYPTO_FALLBACK === 'true' || process.env.NODE_ENV !== 'production') {
-    keys.push(crypto.createHash('sha256').update(LEGACY_FALLBACK_SECRET).digest());
-  }
+  // No source-known fallback key is trusted here: ciphertexts made under the
+  // old development default migrate by listing that secret in
+  // CREDENTIALS_PREVIOUS_KEYS explicitly (see getMasterKey dev fallback).
 
   return keys;
 }
-
-const LEGACY_FALLBACK_SECRET = 'reconcentral-credentials-master-aes256-encryption-key-secret';
 
 /**
  * Attempts single AES-256-GCM payload decryption using the provided key buffer.

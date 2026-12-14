@@ -1672,21 +1672,29 @@ test('scraping opens Seller Hub root, verifies dashboard session, and requires a
   const navigations = [];
   let currentUrl = 'about:blank';
   let loggedIn = false;
+  let searchInput = '';
+  let searchRoute = '#dashboard/payments/rate-card';
   const page = {
     on() {}, off() {},
     goto: async url => { currentUrl = url; navigations.push(url); },
     reload: async () => {},
     setCookie: async () => {},
     waitForSelector: async () => {},
-    type: async () => {},
+    type: async (_selector, text) => { searchInput = text; },
     cookies: async () => [{ name: 'session', value: 'saved', domain: '.flipkart.com' }],
     url: () => currentUrl,
     title: () => 'Seller Hub',
     screenshot: async () => Buffer.from('test screenshot'),
     evaluate: async (fn, ...args) => {
       if (fn.name === 'isFlipkartAuthenticated') return loggedIn && currentUrl.includes('#dashboard');
-      if (fn.toString().includes('KeyboardEvent')) return true;
-      if (fn.toString().includes('q.fsn === expected')) return true;
+      if (fn.toString().includes('HTMLInputElement')) { searchInput = ''; return undefined; }
+      if (fn.toString().includes('?.value')) return searchInput;
+      if (fn.toString() === '() => location.hash') return searchRoute;
+      if (fn.toString().includes('KeyboardEvent')) {
+        const query = JSON.parse(decodeURIComponent(currentUrl.split('?query=')[1]));
+        searchRoute = `#dashboard/payments/rate-card?query=${encodeURIComponent(JSON.stringify({ ...query, fsn: searchInput }))}`;
+        return true;
+      }
       return [];
     }
   };
@@ -1755,13 +1763,15 @@ test('a slowly hydrating Seller Hub dashboard is accepted before manual sign-in 
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rcw-slow-dashboard-'));
   let currentUrl = '';
   let authChecks = 0;
+  let searchInput = '';
+  let searchRoute = '#dashboard/payments/rate-card';
   let reauthenticationPrompts = 0;
   const page = {
     on() {}, off() {},
     goto: async url => { currentUrl = url; },
     reload: async () => {},
     waitForSelector: async () => {},
-    type: async () => {},
+    type: async (_selector, text) => { searchInput = text; },
     cookies: async () => [],
     url: () => currentUrl,
     title: () => 'Seller Hub',
@@ -1772,8 +1782,14 @@ test('a slowly hydrating Seller Hub dashboard is accepted before manual sign-in 
         const authenticated = authChecks >= 8;
         return { surface:'flipkart', stage:authenticated ? 'authenticated' : 'portal', authenticated, loginFormVisible:false, challengeVisible:false, publicLanding:false };
       }
-      if (fn.toString().includes('KeyboardEvent')) return true;
-      if (fn.toString().includes('q.fsn === expected')) return true;
+      if (fn.toString().includes('HTMLInputElement')) { searchInput = ''; return undefined; }
+      if (fn.toString().includes('?.value')) return searchInput;
+      if (fn.toString() === '() => location.hash') return searchRoute;
+      if (fn.toString().includes('KeyboardEvent')) {
+        const query = JSON.parse(decodeURIComponent(currentUrl.split('?query=')[1]));
+        searchRoute = `#dashboard/payments/rate-card?query=${encodeURIComponent(JSON.stringify({ ...query, fsn: searchInput }))}`;
+        return true;
+      }
       return [];
     }
   };
@@ -1798,6 +1814,69 @@ test('a slowly hydrating Seller Hub dashboard is accepted before manual sign-in 
     assert.equal(reauthenticationPrompts, 0, 'slow dashboard hydration must not trigger a false sign-in prompt');
     assert.equal(result.success, false, 'the fixture provides no actual rate-card responses');
     assert.match(result.error, /Missing rate responses/);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('a rejected FSN search falls back to the catalog alternate instead of aborting the run', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rcw-fsn-fallback-'));
+  let currentUrl = '';
+  let authChecks = 0;
+  let searchInput = '';
+  let searchRoute = '#dashboard/payments/rate-card';
+  const typedFsns = [];
+  const page = {
+    on() {}, off() {},
+    goto: async url => { currentUrl = url; },
+    reload: async () => {},
+    waitForSelector: async () => {},
+    type: async (_selector, text) => { searchInput = text; typedFsns.push(text); },
+    cookies: async () => [],
+    url: () => currentUrl,
+    title: () => 'Seller Hub',
+    screenshot: async () => Buffer.from('test screenshot'),
+    evaluate: async (fn) => {
+      if (fn.name === 'inspectFlipkartLoginState') {
+        authChecks++;
+        const authenticated = authChecks >= 8;
+        return { surface:'flipkart', stage:authenticated ? 'authenticated' : 'portal', authenticated, loginFormVisible:false, challengeVisible:false, publicLanding:false };
+      }
+      if (fn.toString().includes('HTMLInputElement')) { searchInput = ''; return undefined; }
+      if (fn.toString().includes('?.value')) return searchInput;
+      if (fn.toString() === '() => location.hash') return searchRoute;
+      if (fn.toString().includes('KeyboardEvent')) {
+        // Seller Hub rejects the dead primary listing; only the alternate is accepted.
+        if (searchInput !== 'QRSTUVWXYZ123456') return true;
+        const query = JSON.parse(decodeURIComponent(currentUrl.split('?query=')[1]));
+        searchRoute = `#dashboard/payments/rate-card?query=${encodeURIComponent(JSON.stringify({ ...query, fsn: searchInput }))}`;
+        return true;
+      }
+      return [];
+    }
+  };
+  const runtime = { partition: 'persist:test', launch: async () => ({ pages: async () => [page], newPage: async () => page, close: async () => {} }) };
+  try {
+    const result = await scrapeFlipkartRateCards({
+      marketplace: 'flipkart',
+      fsnCatalog: [{ marketplace:'flipkart', category:'kurta', brand:'Fixture', sample_fsn:'ABCDEFGHIJKLMNOP', sample_sku:'SKU-DEAD',
+        alternate_fsns:[{ fsn:'QRSTUVWXYZ123456', sku:'SKU-ALIVE' }] }],
+      scopeVerticals: ['kurta'],
+      requiredVerticals: ['kurta']
+    }, {
+      runtime,
+      cookiesPath: path.join(tempDir, 'cookies.json'),
+      fallbackCookiesPath: path.join(tempDir, 'fallback.json'),
+      stagingDir: path.join(tempDir, 'staging'),
+      delay: async () => {},
+      onProgress: () => {},
+      onSessionExpiry: async () => false
+    });
+
+    assert(typedFsns.includes('QRSTUVWXYZ123456'), 'the alternate FSN is searched after the primary is rejected');
+    assert.equal(result.success, false, 'the fixture provides no actual rate-card responses');
+    assert.match(result.error, /Missing rate responses/, 'the accepted alternate search proceeds to capture instead of aborting on the dead primary');
+    assert.doesNotMatch(result.error, /did not accept FSN search/);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }

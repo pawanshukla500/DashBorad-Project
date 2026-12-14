@@ -51,6 +51,14 @@ describe('data.js uses canonical category SQL consistently', () => {
     expect(source).not.toMatch(/COALESCE\(o\.vb_export_category,\s*o\.category/);
   });
 
+  it('reconcile.js and export.js category breakdowns use the master category SQL', () => {
+    for (const routeFile of ['routes/reconcile.js', 'routes/export.js']) {
+      const routeSource = fs.readFileSync(path.resolve(routeFile), 'utf-8');
+      expect(routeSource).not.toMatch(/COALESCE\(o\.vb_export_category,\s*o\.category/);
+      expect(routeSource).toContain('MASTER_CATEGORY_SQL');
+    }
+  });
+
   it('uses CANONICAL_CATEGORY_SQL in the unsettled-summary route', () => {
     // The unsettled-summary route should reference CANONICAL_CATEGORY_SQL
     // rather than inline COALESCE expressions.

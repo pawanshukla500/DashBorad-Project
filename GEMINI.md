@@ -248,6 +248,8 @@ Whenever modifying, extending, or debugging data ingestion, orders, returns, set
    - Master Catalog Upload Template: Downloadable template format strictly has columns: `Marketplace SKU`, `VB EXPORT SKU's`, `VB Export Product Category`, `Weight Slab (kg)`, `COGS (₹)`, `Marketplace`.
    - UI Layout & Anti-Clutter Rule: Strictly maintain 6 clean top-level tabs on Analytics → Profit & Loss (`/profit-analysis`, `ProfitAnalysisPage.jsx`: `Overview`, `By Category`, `By SKU`, `By Account`, `By Zone`, `COGS & Weight Slabs`). Do NOT create redundant top-level tabs; use in-tab toggles or sub-tabs instead.
 
+6. **Shopsy Rate Channel**: a Shopsy order (marketplace `shopsy`, or a `shopsy_` category under `flipkart`) is priced from the `shopsy` rate rows with its `shopsy_` category, in every order-to-rate join. Use `backend/services/orderRateChannel.js` (`ORDER_RATE_MARKETPLACE_SQL`, `ORDER_RATE_CATEGORY_SQL`, `APPLICABLE_FIXED_FEE_ORDER_SQL`). Never write `COALESCE(o.marketplace,'flipkart')` or a stripped `shopsy_` category into a rate join; `backend/tests/orderRateChannel.test.js` fails on it. Legacy Shopsy rows under `flipkart` moved to `shopsy` once (`2026.12.shopsy-channel-1`). The seller's applicable fixed fee is Gold (or NON_FBF/FBF, or All). Details: [`docs/RATE_CARD_FEE_MONITORING.md`](docs/RATE_CARD_FEE_MONITORING.md).
+
 ## Marketplace Analysis Workspace Page
 
 Analytics → **Marketplace Analysis** (`/marketplace-analysis`, API
@@ -267,6 +269,41 @@ with rule-based insights and an action plan. Full design:
   (no `CURRENT_SCHEMA_VERSION` bump).
 - **Roles** — reads: any signed-in role; import: operator/admin; delete: admin
   (`protectMutations('/api/mp-analysis')`).
+
+## SOP Workspace
+
+**Data Upload SOP** (sidebar **SOP** → `/sop/data-upload`, all signed-in roles; no
+role gate) is the in-app home for marketplace-wise upload SOPs:
+`frontend/src/pages/SopDataUploadPage.jsx` renders one card ("Data Upload SOP —
+Marketplace wise") per marketplace as a guided stepper: Order / Return /
+Payment flow tabs, a sticky step list on desktop (native select picker on
+mobile), one active step paired with its screenshot, and Back/Next plus a
+progress heading. The URL is the source of truth — `?flow=&step=<flow>-NN`
+(step IDs are derived from flow + index, never stored) syncs both ways after
+mount, so deep links, browser Back/Forward and arriving via the bare sidebar
+path (reset to the first step) all land correctly; bad params fall back to
+step 1. Each step carries the workbook instruction plus newcomer
+`detail`/`watchOut` guidance and a Hindi (`hi`) variant; the page has an
+English/Hिंदी switch (localStorage `sop-lang`). Steps come from the operator
+Excel workbooks (`frontend/src/data/flipkartUploadSop.js`), Flipkart built in
+full; each further marketplace is another SOP object of the same shape —
+never invented steps. Per flow, an expandable "Field map & example file"
+details block carries the checklist (report, format, date basis, access,
+destination), file checks, the parser field map with synthetic example rows,
+a copyable Remarks example naming source + From/To dates, the coverage note
+(cumulative stored range vs requested range) and where the rows land
+downstream. The last step's Open Uploads link uses `uploadHref` and is shown
+only to operator/admin (`hasRole` + `OPS_ROLES`), so viewers/analysts read
+the handoff without a dead end. Step search matches EN+HI text, keeps the
+original numbering, and picking a result navigates and clears the search.
+Print/PDF prints the complete selected flow expanded (all steps, shots,
+field map) with screen controls and the page header hidden
+(`.page-header` print CSS). The Uploads page links here via "How to upload —
+SOP" (dataset-aware `?flow=` deep link, Flipkart only). Screenshots sit in
+`frontend/src/assets/sop/` (ReconCentral) and `src/assets/sop/portal/`
+(live Seller Hub captures, Chrome banner cropped, only navigation/request/
+status/download screens — never order/customer/metric data); a step's
+highlight box is %-of-image geometry placed from the real screen.
 
 ## Reliability, Performance & UI Gates (2026-12)
 
@@ -441,8 +478,14 @@ bullet here.
   formatters and skeleton rules as Sales, with an "Open Sales Analysis" link to
   `/sales`), a
   "Returns health" card (Return Rate and Recovery Rate; Return Rate is kept out
-  of the snapshot so it is not shown twice) and an `outstandingHref()` link to
-  Outstanding Payments. A failed `/summary` shows `ReportError` inside the
+  of the snapshot so it is not shown twice), a "Money flow" card (Gross
+  revenue, Bank received, Refunds and Marketplace fees from the same
+  `/summary`, each scaled by gross revenue; no time series, which stays on
+  Sales Analysis) and a "Needs attention" card (unsettled orders and amount,
+  returns pending QC check, good and bad returns) holding the single
+  `outstandingHref()` link to Outstanding Payments as a primary button. The
+  snapshot KPIs carry icon chips and sub-lines from the same payload (returns,
+  avg order value, marketplace fees). A failed `/summary` shows `ReportError` inside the
   snapshot card while the header search and links stay usable. The Dashboard
   has no Group By (`ROUTE_FILTERS['/'].groupBy` is false). Its "Fees Paid" card
   is gone: marketplace fees live in Analytics → Profit & Loss
@@ -540,7 +583,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
    - **Release Directory Integrity**: All built installer binaries, portable executables, and Linux installation packages strictly reside in `released/` (`released/ReconCentral-RateCard-Worker-Setup.exe`, `released/ReconCentral-RateCard-Worker-Portable.exe`, `released/linux/install-linux.sh`). The typo directory `relased/` is permanently prohibited.
    - **Database Query & Mutation Extension Engine (`desktop/db.js`)**:
      - Exposes parameterized, SQL-injection-safe data access via `downloadTableDetails` and `uploadTableUpdates`.
-     - Strictly restricted to allowlisted tables: `orders`, `returns`, `settlements`, `rc_commission`, `rc_fixed_fee`, `rc_collection_fee`, `rc_reverse_shipping`, `rate_card_versions`, `sku_master`, `vb_sku_master`.
+     - Strictly restricted to allowlisted tables: `orders`, `returns`, `settlements`, `rc_commission`, `rc_fixed_fee`, `rc_collection_fee`, `rc_reverse_shipping`, `rc_pick_pack`, `rc_franchise_fee`, `rate_card_versions`, `rate_card_extractions`, `sku_master`, `vb_sku_master` (the `rc_*`/`rate_card_*` tables are download-only; `uploadTableUpdates` rejects them).
      - Identifier validation enforces `/^[a-zA-Z_][a-zA-Z0-9_]*$/` for all tables, columns, and sort keys.
      - Role-gated: Read/Query operations require `isAuthorizedDesktopRole` (`admin`, `operator`, `analyst`); mutations require `isAuthorizedMutationRole` (`admin`, `operator`).
      - PostgreSQL parameter limit: All batch upserts are chunked to prevent exceeding the 65,535 parameter limit.
@@ -557,7 +600,9 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
     - **Non-Overlapping Contiguous Versioning**: When changes are published, prior published rate card records are automatically closed with `effective_to = dayBefore(new_effective_from)` and `status = 'archived'`. Uncommitted draft records are strictly preserved.
     - **Admin Alerts & Error Containment**: Automated dual notification via Resend Email and WhatsApp reporting fee shifts, absolute and percentage diffs, previous/new versions, and validation status, backed by persistent delivery logging in `rate_card_notification_log`.
     - **FBF Pick & Pack Invariant**: Warehouse units (FBF) incur pick & pack fees; non-FBF seller fulfillment is strictly ₹0.
+    - **Collection Fee Fulfilment Invariant** (owner decision 2026-12-12): the exact-fulfilment collection slab wins, then the generic ALL slab; other fulfilment slabs never apply. Implemented in `matchCollectionFee` (`backend/services/rateCard.js`, loader now selects `fulfilment_type`) and every SQL collection join in `backend/routes/data.js` via `collectionFulfilmentWhereSql`/`collectionFulfilmentOrderSql` (`backend/services/orderRateChannel.js`). Live rows are ALL-only today, so current results are unchanged until FBF/NON_FBF slabs are added. Missing fulfilment: DB-null orders price as ALL on both paths (JS matcher fallback, SQL COALESCE); only the compare API with an omitted fulfilmentType takes the calculateFees NON_FBF default — pre-existing across fee types, no live impact while slabs are ALL-only.
     - **Missing Excel Auto-Generation**: `/api/open-excel` automatically generates `Flipkart_Shopsy_Brandwise_RateCard.xlsx` on demand from active database rates if absent from disk.
+    - **Fee-Monitoring Pipeline (2026-12)**: `processRateCardExtraction` (`backend/services/rateCardExtractionPipeline.js`) is the one chain from extraction to audit: a failed or partial run is logged and alerted, never a fee change; every run is compared with the last validated run and the active card; no change means no version; a repeat run on the same day is one row only while the active card decides it the same way (`content_hash` over the fee values, the scope, `DECISION_RULE_VERSION` and the comparison's `plan_fingerprint`); once the active card has changed, the same fees are decided again, so a backfilled earlier date can correct a day already scraped (`services/rateCardDailyValidation.js` `repeatRunOf`). A run held under an older rule is decided again. A complete change is applied automatically, with or without an anomaly. A documented effective date is used as is; without one the run date is the **observed** effective date (`effective_date_source = 'observed'`, never recorded as documented). Only integrity failures hold a run for an admin (`approve` / `reject` routes, admin only; the Rate Cards page shows them in `FeeMonitoringApprovalPanel`): missing parameters, a Seller Hub fee the model lacks, a future-dated effective date, or no date at all (`unknown`). Every applied change alerts with its anomalies, and `rollbackPublishedVersion` undoes it. The desktop review modal also requires the marketplace-documented effective date (`#modal-effective-date`, sent as `effectiveDate` through `publishReviewedRatesViaApi` to `POST /api/worker-jobs/:id/publish`, which answers 400 `EFFECTIVE_DATE_REQUIRED` without it); the desktop never publishes unattended, so the autonomous rate check only flags changes. The desktop runs the extraction daily on its own (`desktop/scheduleDue.js`: local-date due check, 30-minute retries up to 3 a day, catch-up after sleep or restart, single instance, tray, start at login; 12:00 noon by default, and a saved 06:00 moves to 12:00 once via `migrateScheduleTime`). A scrape keeps one Seller Hub tab: tabs restored from the last session and popups are closed (`desktop/browserTabGuard.js`), popups stay open only during a sign-in, and the scrape closes its browser when it finishes, visible or not (`releaseOnClose`); a manual sign-in keeps its verified browser open for the worker until the next run. The desktop reports every scheduled run through its own `RATE_CARD_SYNC` job; a day counts as done only once the server has it, and the sweeper alerts a missed day (`alertMissedExtractions`). Each FSN sample's search falls back to up to two alternate catalog FSNs for the same category/brand (`alternate_fsns`) when Seller Hub rejects it, so one dead listing cannot abort a whole extraction day (9 Dec 2026). Fees the rate card does not model (unknown Flipkart settlement columns or sheets, unknown Seller Hub fee families) go to `marketplace_fee_signals` (`backend/services/feeSignals.js`, migration `2026.12.fee-signals-1`): alerted once (retried until queued), one `RATE_CARD_SCRAPE` job per account, and an open Seller Hub signal forces approval of that run's changes. Every run is also checked automatically for table/format errors (`checkFeeTables`: missing Seller Hub fee tables, overlapping or duplicate slabs, out-of-range values; gaps are warnings; errors make the run `incomplete`) and, when it has changes, gets a 30-day order impact estimate (`services/rateCardImpact.js`, stored in `dual_comparison.analysis`, shown in alerts and the approval panel). Full-scope manual desktop runs report to the server like scheduled ones. During a Seller Hub sign-in the desktop shows a sandboxed side pop-up with the saved Flipkart login (`desktop/loginHelperWindow.js`; password fetched only on Show/Copy from the audited operator/admin `reveal` endpoint, never stored or logged, clipboard cleared after 45 s and on close/quit) Versions carry a `changeLog` so `rollbackPublishedVersion` undoes exactly one publish atomically and refuses if a row changed since. Alerts are an outbox in `rate_card_notification_log` (`dedupe_key`, retry with backoff) raised through `rateCardAlerts.js`; the desktop worker only writes extraction rows and the server sweeper alerts. The desktop and backend copies of `rateCardDailyValidation.js` must stay in lock-step (drift test in `rateCardMonitoringUnit.test.js`). Migration `2026.12.ratecard-monitoring-1`. The rc_* unique indexes must match the planner identity (`RATE_TABLES` keys): brand is compared case-insensitively and pick-and-pack includes the weight band (`backend/db/rateCardIdentityKeyMigration.js`, `2026.12.rc-identity-keys-1`); `rateCardIdentityKeyMigration.test.js` fails when a planner key and its index drift. Full design: [`docs/RATE_CARD_FEE_MONITORING.md`](docs/RATE_CARD_FEE_MONITORING.md).    - **Effective-rate anomalies, new categories, Shopsy key (2026-12)**: a band that is split, merged or re-keyed is judged on the effective fee at each shared price point, grouped per commission brand, per fixed-fee or collection-fee fulfilment, per pick & pack fulfilment and weight band, or per reverse-shipping weight slab, not per row (`backend/services/rateCardEffectiveChanges.js`, mirrored byte-for-byte in `desktop/`, drift-tested); open-ended ceilings ₹999999 and ₹10000000 are one band (`canonicalPriceCeiling`); a scraped category the account already sells with valid FSNs is accepted and its rows are created on publish (`rateCardCoverage.js`), anything else is still rejected; Shopsy rates live under marketplace `shopsy`, and migration `2026.12.rc-shopsy-legacy-1` closes the old open `flipkart`-keyed `shopsy_*` rows the day before their first `shopsy` row; `POST /api/rate-card/compare` prices Shopsy from the `shopsy` card. Section: "Effective-rate anomalies, new categories and the Shopsy key" in [`docs/RATE_CARD_FEE_MONITORING.md`](docs/RATE_CARD_FEE_MONITORING.md).
     - **Automated GitHub Releases**: Desktop installer releases publish versioned Windows installer (`ReconCentral-RateCard-Worker-Setup-X.Y.Z.exe`), auto-update metadata (`latest.yml`, `.blockmap`), and Linux AppImage on tag push and manual workflow dispatch.
 
 ### Mandatory Review Gate: CodeAnt AI Review, then Automatic Merge
@@ -569,7 +614,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
   4. Merge with `gh pr merge <n> --squash` once all of these hold: every check passes, CodeAnt has reviewed the PR and rates it low risk or every finding is fixed or answered, no human review comment is unanswered, and the branch is mergeable. Stacked PRs merge bottom-up, each after the one below it.
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging is not deploying**: a push to `master` only runs CI. Production (Hostinger) deploys only through a manual `workflow_dispatch` of `.github/workflows/deploy-hostinger.yml`.
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-03 with the single-fee-audit-home PR: 116 files, 1090 tests, of which 2 files / 15 tests are skipped locally (114 files / 1075 tests pass) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 20 files, 244 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-14 with the single-fee-audit-home and dashboard PRs: 143 files, 1288 tests, of which 4 files / 88 tests are skipped locally (139 files / 1200 tests pass; `backend/vitest.config.js` runs the files one at a time when `RATECARD_TEST_DATABASE_URL` is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 24 files, 287 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 

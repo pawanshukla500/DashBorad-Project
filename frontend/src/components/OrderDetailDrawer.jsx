@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CircleCheck, Info, TriangleAlert } from 'lucide-react';
 import { fetchOrderDetail } from '../api/client';
 import { currencyFull, pct } from '../utils/format';
 

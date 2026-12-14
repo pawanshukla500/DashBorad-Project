@@ -19,6 +19,11 @@ import { featureUnavailable, setFeatureReadiness } from '../services/featureRead
 import { rebuildAjioSorLedger } from '../services/sorMirror.js';
 import { reencryptMarketplaceCredentials } from '../utils/credentialCrypto.js';
 import { runRateCardDimensionalMigration } from './rateCardDimensionalMigration.js';
+import { runRateCardIdentityKeyMigration } from './rateCardIdentityKeyMigration.js';
+import { runRateCardShopsyLegacyMigration } from './rateCardShopsyLegacyMigration.js';
+import { runShopsyChannelMigration } from './shopsyChannelMigration.js';
+import { runRateCardMonitoringMigration } from './rateCardMonitoringMigration.js';
+import { runFeeSignalsMigration } from './feeSignalsMigration.js';
 
 // Every item below this version is idempotent but not free: ALTER TABLE takes
 // a table lock even when the column already exists. Record completion so a
@@ -3768,6 +3773,22 @@ export async function ensureRateCardWorkerSchema(pool) {
   if (mig3 === false) {
     console.error('[db] 2026.10.ratecard-worker-jobs-3 is pending; rate-card publishing stays unavailable until it applies on a later start.');
   }
+  const migIdentityKeys = await runRateCardIdentityKeyMigration(pool, runVersionedMigration);
+  if (migIdentityKeys === false) {
+    console.error('[db] 2026.12.rc-identity-keys-1 is pending; rate-card publishing stays unavailable until it applies on a later start.');
+  }
+  const migShopsyLegacy = await runRateCardShopsyLegacyMigration(pool, runVersionedMigration);
+  if (migShopsyLegacy === false) {
+    // The channel migration moves flipkart-keyed Shopsy rows to 'shopsy'; running it
+    // before the legacy close would hide the rows the legacy migration still has to
+    // close (overlapping identities then block publication). It runs on a later start.
+    console.error('[db] 2026.12.rc-shopsy-legacy-1 is pending; Shopsy rows still keyed under flipkart stay open until it applies on a later start.');
+  } else {
+    const migShopsyChannel = await runShopsyChannelMigration(pool, runVersionedMigration);
+    if (migShopsyChannel === false) {
+      console.error('[db] 2026.12.shopsy-channel-1 is pending; Shopsy rates stay under flipkart until it applies on a later start.');
+    }
+  }
 
   const mig4 = await runVersionedMigration(pool, '2026.11.ratecard-extractions-1', async (tx) => {
     await tx.query(`
@@ -3801,7 +3822,17 @@ export async function ensureRateCardWorkerSchema(pool) {
     console.error('[db] 2026.10.ratecard-worker-jobs-2 is pending; it will be retried on the next start.');
   }
 
-  return mig1 !== false && mig2 !== false && mig3 !== false && mig4 !== false;
+  const mig5 = await runRateCardMonitoringMigration(pool, runVersionedMigration);
+  if (mig5 === false) {
+    console.error('[db] 2026.12.ratecard-monitoring-1 is pending; alert dedupe/retry and extraction idempotency stay unavailable until it applies on a later start.');
+  }
+
+  const mig6 = await runFeeSignalsMigration(pool, runVersionedMigration);
+  if (mig6 === false) {
+    console.error('[db] 2026.12.fee-signals-1 is pending; new-fee signals are not recorded until it applies on a later start.');
+  }
+
+  return mig1 !== false && mig2 !== false && mig3 !== false && mig4 !== false && mig5 !== false && mig6 !== false;
 }
 
 /**

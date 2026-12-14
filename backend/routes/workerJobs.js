@@ -4,6 +4,64 @@ import { requireRole } from '../utils/authMiddleware.js';
 import { requireFeatureReady } from '../services/featureReadiness.js';
 import { compareScrapedRatesWithActive } from '../services/rateCardCanonicalEngine.js';
 import { publishRateCardObservations } from '../services/rateCardPublisher.js';
+import { processRateCardExtraction } from '../services/rateCardExtractionPipeline.js';
+import { runInBackground } from '../utils/backgroundJobs.js';
+
+const RATE_CARD_JOB_TYPES = ['RATE_CARD_SCRAPE', 'RATE_CARD_SYNC'];
+
+const SELLER_HUB_REPORT_MAX_CHARS = 20000;
+const SELLER_HUB_BACKFILL_COUNTS = ['total', 'done', 'pending', 'running', 'waitingSignIn', 'failed'];
+const countOf = value => Math.max(0, Math.trunc(Number(value)) || 0);
+const textOf = (value, max) => String(value ?? '').slice(0, max);
+
+// Only session states, counts, cookie names and expiries are stored. Anything else a worker sends is dropped.
+export function sanitizeWorkerMetadata(metadata) {
+  const report = metadata?.sellerHub;
+  if (!report || typeof report !== 'object' || JSON.stringify(report).length > SELLER_HUB_REPORT_MAX_CHARS) return {};
+  const backfill = report.backfill && typeof report.backfill === 'object'
+    ? Object.fromEntries(SELLER_HUB_BACKFILL_COUNTS.map(key => [key, countOf(report.backfill[key])]))
+    : null;
+  const cookies = (Array.isArray(report.cookies) ? report.cookies : []).slice(0, 60).map(cookie => ({
+    name: textOf(cookie?.name, 120),
+    domain: textOf(cookie?.domain, 120),
+    expires: cookie?.expires ? textOf(cookie.expires, 40) : null,
+    session: cookie?.session === true
+  }));
+  return {
+    sellerHub: {
+      profileState: textOf(report.profileState || 'unknown', 40),
+      checkedAt: textOf(report.checkedAt, 40),
+      cookieCount: countOf(report.cookieCount),
+      cookies,
+      backfill
+    }
+  };
+}
+
+/** Registration metadata gets the same allow-list as heartbeat: other fields (arch) stay, sellerHub is replaced by its sanitized form. */
+export function safeWorkerMetadata(metadata) {
+  const clean = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? { ...metadata } : {};
+  delete clean.sellerHub;
+  return Object.assign(clean, sanitizeWorkerMetadata(metadata));
+}
+
+/**
+ * Hand a finished or failed extraction to the fee-monitoring pipeline (comparison, anomaly
+ * detection, audit row, admin alert). Runs after the response and never fails the job request.
+ * No effective date is passed: Seller Hub does not document one, so a reviewer must confirm it.
+ */
+// Provenance label only (which desktop path ran it), from a fixed list; it changes no decision.
+const EXTRACTION_SOURCES = new Set(['desktop_manual', 'desktop_schedule']);
+function monitorExtraction(input, job) {
+  const source = EXTRACTION_SOURCES.has(job?.parameters?.source) ? job.parameters.source : 'desktop_worker';
+  runInBackground('rate-card-monitoring', async () => {
+    try {
+      await processRateCardExtraction(getPool(), { source, ...input });
+    } catch (error) {
+      console.warn('[Worker API] Fee monitoring skipped:', error.message);
+    }
+  });
+}
 import { validateRateObservations } from '../services/rateCardObservationPlan.js';
 import { assertRateObservationCoverage, loadRateCardCoverage } from '../services/rateCardCoverage.js';
 import { resolveRateCardEffectiveDate } from '../utils/rateCardDate.js';
@@ -42,7 +100,7 @@ workersRouter.post('/register', async (req, res) => {
         metadata = EXCLUDED.metadata,
         updated_at = NOW()
       RETURNING *
-    `, [id, name, version || '2.0.0', platform || 'unknown', JSON.stringify(capabilities), JSON.stringify(metadata)]);
+    `, [id, name, version || '2.0.0', platform || 'unknown', JSON.stringify(capabilities), JSON.stringify(safeWorkerMetadata(metadata))]);
 
     res.json({ success: true, worker: result.rows[0] });
   } catch (err) {
@@ -56,16 +114,17 @@ workersRouter.post('/register', async (req, res) => {
  * POST /api/workers/heartbeat
  */
 workersRouter.post('/heartbeat', async (req, res) => {
-  const { id, status = 'online' } = req.body;
+  const { id, status = 'online', metadata } = req.body;
   if (!id) return res.status(400).json({ error: 'Worker id is required' });
 
   const pool = getPool();
   try {
     await pool.query(`
       UPDATE workers 
-      SET last_heartbeat = NOW(), status = $2, updated_at = NOW()
+      SET last_heartbeat = NOW(), status = $2, updated_at = NOW(),
+          metadata = COALESCE(metadata, '{}'::jsonb) || $3::jsonb
       WHERE id = $1
-    `, [id, status]);
+    `, [id, status, JSON.stringify(sanitizeWorkerMetadata(metadata))]);
 
     // Renew lease on any active jobs held by this worker
     await pool.query(`
@@ -100,7 +159,16 @@ workersRouter.get('/', async (req, res) => {
       ORDER BY last_heartbeat DESC
       LIMIT 50
     `);
-    res.json({ success: true, workers: result.rows });
+    // Seller Hub session details (cookie names/expiry, backfill state) are admin-only:
+    // the panel that shows them is admin-gated in the UI, so the API must not hand
+    // them to every signed-in role either.
+    const isAdmin = req.user?.role === 'admin';
+    const workers = isAdmin ? result.rows : result.rows.map(row => {
+      if (!row.metadata || typeof row.metadata !== 'object' || !('sellerHub' in row.metadata)) return row;
+      const { sellerHub: _sellerHub, ...metadata } = row.metadata;
+      return { ...row, metadata };
+    });
+    res.json({ success: true, workers });
   } catch (err) {
     console.error('[Worker API] List workers error:', err.message);
     res.status(500).json({ error: 'Failed to list workers' });
@@ -334,12 +402,16 @@ workerJobsRouter.post('/:id/fail', async (req, res) => {
 
   const pool = getPool();
   try {
-    const jobRes = await pool.query('SELECT lease_worker_id, status FROM worker_jobs WHERE id = $1', [id]);
+    const jobRes = await pool.query('SELECT lease_worker_id, status, marketplace, seller_account, job_type, created_by, parameters FROM worker_jobs WHERE id = $1', [id]);
     if (jobRes.rows.length === 0) {
       return res.status(404).json({ error: 'Job not found' });
     }
     const currentJob = jobRes.rows[0];
-    if (!['claimed', 'running'].includes(currentJob.status)) {
+    // A scheduled desktop run reports through a RATE_CARD_SYNC job it created itself; no worker
+    // ever claims one, so its creator (or an admin) may fail it while it is still queued.
+    const ownQueuedSync = currentJob.status === 'queued' && !currentJob.lease_worker_id && currentJob.job_type === 'RATE_CARD_SYNC'
+      && (req.user?.role === 'admin' || (Boolean(req.user?.email) && currentJob.created_by === req.user.email));
+    if (!['claimed', 'running'].includes(currentJob.status) && !ownQueuedSync) {
       return res.status(409).json({ error: 'Job is not running', code: 'JOB_NOT_ACTIVE' });
     }
     if (currentJob.lease_worker_id && (!worker_id || currentJob.lease_worker_id !== worker_id)) {
@@ -349,14 +421,19 @@ workerJobsRouter.post('/:id/fail', async (req, res) => {
     const updateRes = await pool.query(`
       UPDATE worker_jobs
       SET status = 'failed', error_message = $2, error_code = $3, completed_at = NOW(), updated_at = NOW()
-      WHERE id = $1 AND status IN ('claimed', 'running')
+      WHERE id = $1 AND (status IN ('claimed', 'running')
+        OR ($4::boolean AND status = 'queued' AND lease_worker_id IS NULL AND job_type = 'RATE_CARD_SYNC'))
       RETURNING id, status
-    `, [id, error_message, error_code]);
+    `, [id, error_message, error_code, ownQueuedSync]);
 
     if (updateRes.rows.length === 0) {
       return res.status(409).json({ error: 'Job is not running or no longer assigned to this worker', code: 'JOB_NOT_ACTIVE' });
     }
 
+    if (RATE_CARD_JOB_TYPES.includes(currentJob.job_type)) {
+      monitorExtraction({ marketplace: currentJob.marketplace, sellerAccount: currentJob.seller_account,
+        runError: error_message || `Worker job failed (${error_code || 'unknown'})`, jobId: id }, currentJob);
+    }
     res.json({ success: true });
   } catch (err) {
     console.error('[Worker API] Fail job error:', err.message);
@@ -440,6 +517,10 @@ workerJobsRouter.post('/:id/results', async (req, res) => {
         marketplace: job.marketplace, sellerAccount: job.seller_account,
         code: err.code || 'INCOMPLETE_EXTRACTION', message: err.message,
       }));
+      // A rejected extraction is a failed run (not a fee change); a database outage is not the extraction's fault.
+      if (err.code !== 'RATE_CARD_COVERAGE_UNAVAILABLE') {
+        monitorExtraction({ marketplace: job.marketplace, sellerAccount: job.seller_account, runError: err.message, jobId: id }, job);
+      }
       return res.status(err.code === 'RATE_CARD_COVERAGE_UNAVAILABLE' ? 503 : 400)
         .json({ error: err.message, code: err.code || 'INCOMPLETE_EXTRACTION' });
     }
@@ -483,14 +564,25 @@ workerJobsRouter.post('/:id/results', async (req, res) => {
       return res.status(409).json({ error: 'Job lease was reclaimed, cancelled, or expired before results could be saved', code: 'LEASE_LOST' });
     }
 
+    monitorExtraction({ marketplace: job.marketplace, sellerAccount: job.seller_account, extractionDate: scrapeEffectiveDate,
+      cards: normalizedResults, jobId: id }, job);
     res.json({
       success: true,
       job: updateRes.rows[0],
       diffResult
     });
   } catch (err) {
-    console.error('[Worker API] Save results error:', err.message);
-    res.status(500).json({ error: 'Failed to process job results', details: err.message });
+    // A broken database connection is transient: answer 503 so the desktop sends the results again
+    // (after checking the job state), instead of a generic 500 that looks like a bad payload.
+    const databaseDown = err?.name === 'DatabaseUnavailableError';
+    console.error('[Worker API] Save results error:', JSON.stringify({
+      event: 'worker_results_failed', jobId: req.params.id, code: err.code || null, databaseUnavailable: databaseDown,
+      message: err.message, stack: String(err.stack || '').split('\n').slice(0, 6).join(' | ')
+    }));
+    if (databaseDown) {
+      return res.status(503).json({ error: 'Database temporarily unavailable; the results were not recorded. Send them again.', code: 'DATABASE_UNAVAILABLE', retryable: true, details: err.message });
+    }
+    res.status(500).json({ error: 'Failed to process job results', code: 'RESULTS_PROCESSING_FAILED', retryable: false, details: err.message });
   }
 });
 
@@ -553,28 +645,50 @@ workerJobsRouter.post('/:id/publish', requireRole('admin'), async (req, res) => 
       return res.status(400).json({ error: 'Job does not contain valid extraction results to publish' });
     }
 
-    const effectiveDate = resolveRateCardEffectiveDate(req.body?.effectiveDate ||
-      job.diff_summary?.effectiveDate ||
-      job.results.find(r => r.effectiveDate || r.source_effective_date)?.effectiveDate ||
-      job.results.find(r => r.source_effective_date)?.source_effective_date ||
-      job.parameters?.effectiveDate ||
-      (job.completed_at ? new Date(job.completed_at).toISOString().slice(0, 10) : null) ||
-      (job.created_at ? new Date(job.created_at).toISOString().slice(0, 10) : null) ||
-      new Date().toISOString().slice(0, 10));
+    // The reviewer's publish is the verification of the effective date. Seller Hub only reports the rates
+    // in force on the day it is read, so the scrape date is never assumed.
+    if (!req.body?.effectiveDate) {
+      return res.status(400).json({
+        error: 'Enter the effective date the marketplace documented before publishing. Update the desktop app if it does not ask for one.',
+        code: 'EFFECTIVE_DATE_REQUIRED',
+      });
+    }
+    const effectiveDate = resolveRateCardEffectiveDate(req.body.effectiveDate);
 
-    validateRateObservations(job.results, { marketplace: job.marketplace, sellerAccount: job.seller_account });
+    // Results and the review fingerprint carry the scrape date; the reviewer's documented date is when the
+    // version starts. Re-stamp the observations and, if the date differs, check the reviewed plan is still
+    // current at its own date before fingerprinting the plan for the new one.
+    const reviewedDate = job.diff_summary?.effectiveDate || job.results.find(r => r.effectiveDate)?.effectiveDate;
+    const observations = job.results.map(row => ({ ...row, effectiveDate }));
+    let reviewFingerprint = job.diff_summary?.fingerprint;
+    if (reviewedDate && reviewedDate !== effectiveDate) {
+      const reviewedPlan = await compareScrapedRatesWithActive(job.results.map(row => ({ ...row, effectiveDate: reviewedDate })),
+        { marketplace: job.marketplace, sellerAccount: job.seller_account, effectiveDate: reviewedDate });
+      if (reviewedPlan.fingerprint !== reviewFingerprint) {
+        return res.status(409).json({ error: 'Rates changed since this extraction was reviewed. Refresh and review again.', code: 'REVIEW_STALE' });
+      }
+      reviewFingerprint = (await compareScrapedRatesWithActive(observations,
+        { marketplace: job.marketplace, sellerAccount: job.seller_account, effectiveDate })).fingerprint;
+    }
+
+    validateRateObservations(observations, { marketplace: job.marketplace, sellerAccount: job.seller_account });
     const coverage = await loadRateCardCoverage(pool, { marketplace: job.marketplace, sellerAccount: job.seller_account, effectiveDate });
-    const expectedVerticals = assertRateObservationCoverage(job.results, coverage);
-    validateRateObservations(job.results, { marketplace: job.marketplace, sellerAccount: job.seller_account, complete: true, expectedVerticals });
+    const expectedVerticals = assertRateObservationCoverage(observations, coverage);
+    validateRateObservations(observations, { marketplace: job.marketplace, sellerAccount: job.seller_account, complete: true, expectedVerticals });
 
-    const publishResult = await publishRateCardObservations(job.results, {
+    // The reviewer's publish is the approval: link it to the monitoring run this job produced.
+    const monitored = await pool.query(`SELECT id FROM rate_card_extractions WHERE parameters_summary->>'jobId' = $1 ORDER BY id DESC LIMIT 1`, [String(job.id)])
+      .catch(() => ({ rows: [] }));
+    const publishResult = await publishRateCardObservations(observations, {
+      approvedBy: req.user?.email,
+      extractionId: monitored.rows[0]?.id,
       marketplace: job.marketplace,
       sellerAccount: job.seller_account,
       effectiveDate,
       jobId: job.id,
       publishedBy: req.user?.email,
       requireConfiguredCoverage: true,
-      reviewFingerprint: job.diff_summary?.fingerprint
+      reviewFingerprint
     });
 
     res.json({
@@ -585,7 +699,7 @@ workerJobsRouter.post('/:id/publish', requireRole('admin'), async (req, res) => 
     console.error('[Worker API] Publish job error:', err.message);
     const status = err.code === 'RATE_CARD_COVERAGE_UNAVAILABLE' ? 503
       : ['RATE_CARD_COVERAGE_INCOMPLETE', 'RATE_CARD_NO_FSN_BACKED_CATEGORIES'].includes(err.code) ? 409
-        : err.code === 'INVALID_EFFECTIVE_DATE' ? 400
+        : ['INVALID_EFFECTIVE_DATE', 'EFFECTIVE_DATE_REQUIRED'].includes(err.code) ? 400
           : err.code === 'SELLER_ACCOUNT_MISMATCH' ? 409 : 500;
     res.status(status).json({ error: 'Failed to publish rate card changes', details: err.message, code: err.code });
   }
