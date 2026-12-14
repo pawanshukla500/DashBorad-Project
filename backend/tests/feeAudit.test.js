@@ -310,6 +310,12 @@ describe('fee-audit query marketplace channel', () => {
     expect(values).toEqual(['shopsy']);
   });
 
+  it('falls back to the settlement payment date when order_date is null', () => {
+    // A null orderDate would make calculateFees price at today's period.
+    const { text } = buildFeeAuditQuery({ marketplace: 'flipkart' });
+    expect(text).toContain("COALESCE(o.order_date, s.payment_date)");
+  });
+
   it('flipkart scope keeps the stored-marketplace filter', () => {
     const { text } = buildFeeAuditQuery({ marketplace: 'flipkart' });
     expect(text).toContain("IS DISTINCT FROM 'shopsy'");

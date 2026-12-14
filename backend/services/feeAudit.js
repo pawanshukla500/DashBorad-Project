@@ -497,8 +497,8 @@ export function buildFeeAuditQuery({ marketplace, sellerAccount, startDate, endD
       )
       SELECT
         o.order_item_id,
-        TO_CHAR(o.order_date, 'YYYY-MM-DD') AS order_date,
-        TO_CHAR(DATE_TRUNC('month', o.order_date), 'YYYY-MM') AS month,
+        TO_CHAR(COALESCE(o.order_date, s.payment_date), 'YYYY-MM-DD') AS order_date,
+        TO_CHAR(DATE_TRUNC('month', COALESCE(o.order_date, s.payment_date)), 'YYYY-MM') AS month,
         ${ORDER_RATE_MARKETPLACE_SQL} AS marketplace,
         ${ACCOUNT_SQL} AS seller_account,
         o.category AS rate_category,
