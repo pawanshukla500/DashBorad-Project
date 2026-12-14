@@ -6,7 +6,7 @@ import { fetchSummary, searchOrder } from '../api/client';
 import KPICard from '../components/KPICard';
 import PageHeader from '../components/PageHeader';
 import ReportError from '../components/ReportError';
-import { SkeletonKpiCard } from '../components/Skeleton';
+import { SkeletonKpiCard, SkeletonBlock } from '../components/Skeleton';
 import { currency, pct, num } from '../utils/format';
 import { marketplaceLabel } from '../utils/marketplaceLabels';
 import { outstandingHref } from '../utils/outstandingLinks';
@@ -221,6 +221,84 @@ function OrderSearch() {
   );
 }
 
+// Money flow bars: every width is a real /summary field scaled by gross
+// revenue. No time series lives on this page (Sales Analysis owns charts),
+// so the reference overview chart becomes an honest money breakdown.
+function MoneyFlow({ summary, loading, error }) {
+  const gross = +summary?.totalRevenue || 0;
+  // Signed, unclamped share for the accessible text (net-negative bank keeps
+  // its negative %); only the bar width clamps to 0–100.
+  const rawShare = (v) => (gross > 0 ? ((+v || 0) / gross) * 100 : 0);
+  const pctOf = (v) => Math.min(100, Math.max(0, rawShare(v)));
+  const shareText = (v) => (+rawShare(v).toFixed(1)).toFixed(1);
+  // /summary totalFees excludes commission; marketplace fees include it.
+  const fees = (+summary?.totalFees || 0) + (+summary?.totalCommission || 0);
+  const rows = [
+    { label: 'Gross revenue', value: gross, bar: 'bg-primary' },
+    { label: 'Bank received', value: +(summary?.bankReceived ?? summary?.myShare ?? 0), bar: 'bg-emerald-500' },
+    { label: 'Refunds', value: +summary?.totalRefunds || 0, bar: 'bg-rose-400' },
+    { label: 'Marketplace fees', value: fees, bar: 'bg-amber-400' },
+  ];
+  return (
+    <section aria-labelledby="money-flow-title" className="xl:col-span-2 bg-surface rounded-xl border border-border shadow-sm p-4">
+      <h2 id="money-flow-title" className="text-sm font-semibold text-ink">Money flow</h2>
+      <p className="text-xs text-outline mt-0.5 mb-4">Share of gross revenue for the selected filters</p>
+      {error ? (
+        <p className="text-sm text-secondary">Not available until the summary loads.</p>
+      ) : (
+        <div className="space-y-4" aria-busy={loading || undefined}>
+          {loading ? (
+            Array.from({ length: 4 }).map((_, i) => <SkeletonBlock key={i} className="h-3 w-full" rounded="rounded-full" />)
+          ) : rows.map(row => (
+            <div key={row.label}>
+              <div className="flex items-baseline justify-between gap-2 mb-1.5">
+                <span className="text-sm text-secondary">{row.label}</span>
+                <span className="text-sm font-semibold text-ink tabular-nums">{currency(row.value)}<span className="sr-only"> ({shareText(row.value)}% of gross revenue)</span></span>
+              </div>
+              <div aria-hidden="true" className="h-2.5 rounded-full bg-surface-container overflow-hidden">
+                <div className={`h-full rounded-full ${row.bar} transition-[width]`} style={{ width: `${pctOf(row.value)}%` }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// Reference "Recent Sales" list, with our counts. The single Outstanding
+// Payments link lives here so it stays reachable in loading and error states.
+function NeedsAttention({ summary, loading, error, filters }) {
+  const rows = [
+    { label: 'Unsettled orders', value: `${num(summary?.unsettledCount || 0)} · ${currency(summary?.unsettledAmount)}` },
+    { label: 'Returns pending QC check', value: num(summary?.pendingCondition || 0) },
+    { label: 'Good returns', value: num(summary?.goodReturns || 0) },
+    { label: 'Bad returns', value: num(summary?.badReturns || 0) },
+  ];
+  return (
+    <section aria-labelledby="needs-attention-title" className="bg-surface rounded-xl border border-border shadow-sm p-4 flex flex-col">
+      <h2 id="needs-attention-title" className="text-sm font-semibold text-ink mb-3">Needs attention</h2>
+      {error ? (
+        <p className="text-sm text-secondary">Not available until the summary loads.</p>
+      ) : (
+        <div className="space-y-3" aria-busy={loading || undefined}>
+          {loading ? (
+            Array.from({ length: 4 }).map((_, i) => <SkeletonBlock key={i} className="h-4 w-full" />)
+          ) : rows.map(row => (
+            <div key={row.label} className="flex items-baseline justify-between gap-2">
+              <span className="text-sm text-secondary">{row.label}</span>
+              <span className="text-sm font-semibold text-ink tabular-nums text-right">{row.value}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="mt-auto pt-4">
+        <Link to={outstandingHref(filters)} className="inline-flex items-center rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary hover:bg-primary/90 transition-colors">Outstanding Payments</Link>
+      </div>
+    </section>
+  );
+}
+
 export default function Dashboard() {
   const { filters, refreshKey } = useFilters();
   const dep = [JSON.stringify(filters), refreshKey];
@@ -238,16 +316,16 @@ export default function Dashboard() {
     : 0;
 
   return (
-    <div className="space-y-6 max-w-[1600px]">
+    <div className="space-y-4 max-w-[1600px]">
       <PageHeader title="Dashboard" subtitle={marketplaceLabel(filters.marketplace)}>
         <OrderSearch />
       </PageHeader>
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-        <section aria-labelledby="sales-snapshot-title" className="xl:col-span-2 bg-surface rounded-xl border border-border p-4">
+        <section aria-labelledby="sales-snapshot-title" className="xl:col-span-2 bg-surface rounded-xl border border-border shadow-sm p-4">
           <div className="flex items-center justify-between gap-2 mb-3">
             <h2 id="sales-snapshot-title" ref={snapshotTitleRef} tabIndex={-1} className="text-sm font-semibold text-ink">Sales snapshot</h2>
-            <Link to="/sales" className="text-xs font-semibold text-primary hover:underline">Open Sales Analysis</Link>
+            <Link to="/sales" className="inline-flex items-center rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary hover:bg-primary/90 transition-colors">Open Sales Analysis</Link>
           </div>
           {error ? (
             <ReportError msg={error} status={errorStatus} onRetry={refetch} focusRef={snapshotTitleRef} />
@@ -257,16 +335,19 @@ export default function Dashboard() {
                 Array.from({ length: 3 }).map((_, i) => <SkeletonKpiCard key={i} />)
               ) : (
                 <>
-                  <KPICard compact title="Total Orders" value={num(summary?.totalOrders)} />
-                  <KPICard compact title="Gross Revenue" value={currency(summary?.totalRevenue)} />
-                  <KPICard compact title="Bank Received" value={currency(summary?.bankReceived ?? summary?.myShare)} />
+                  <KPICard compact title="Total Orders" value={num(summary?.totalOrders)} icon={<OrdersIcon />}
+                    sub={`${num(summary?.returnCount || 0)} returns`} />
+                  <KPICard compact title="Gross Revenue" value={currency(summary?.totalRevenue)} icon={<RevenueIcon />}
+                    sub={`Avg ${currency(summary?.avgOrderValue)} per order`} />
+                  <KPICard compact title="Bank Received" value={currency(summary?.bankReceived ?? summary?.myShare)} icon={<BankIcon />}
+                    sub={`${currency((+summary?.totalFees || 0) + (+summary?.totalCommission || 0))} in marketplace fees`} />
                 </>
               )}
             </div>
           )}
         </section>
 
-        <section aria-labelledby="returns-health-title" className="bg-surface rounded-xl border border-border p-4">
+        <section aria-labelledby="returns-health-title" className="bg-surface rounded-xl border border-border shadow-sm p-4">
           <h2 id="returns-health-title" className="text-sm font-semibold text-ink mb-3">Returns health</h2>
           {error ? (
             <p className="text-sm text-secondary">Not available until the summary loads.</p>
@@ -286,6 +367,7 @@ export default function Dashboard() {
                       </>
                     }
                     color="rose"
+                    icon={<ReturnIcon />}
                   />
                   <KPICard
                     title="Recovery Rate"
@@ -301,12 +383,16 @@ export default function Dashboard() {
         </section>
       </div>
 
-      <p className="text-xs text-secondary">
-        Unsettled orders and ageing:{' '}
-        <Link to={outstandingHref(filters)} className="font-semibold text-primary hover:underline">Outstanding Payments</Link>
-      </p>
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+        <MoneyFlow summary={summary} loading={loading} error={error} />
+        <NeedsAttention summary={summary} loading={loading} error={error} filters={filters} />
+      </div>
     </div>
   );
 }
 
 function TrendingUpIcon()  { return <svg aria-hidden="true" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 17l6-6 4 4 8-8M15 7h6v6" /></svg>; }
+function OrdersIcon()      { return <svg aria-hidden="true" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5h11M9 12h11M9 19h11M4 5h.01M4 12h.01M4 19h.01" /></svg>; }
+function RevenueIcon()     { return <svg aria-hidden="true" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><rect x="2.5" y="6" width="19" height="12" rx="2" strokeWidth={2} /><circle cx="12" cy="12" r="2.6" strokeWidth={2} /><path strokeLinecap="round" strokeWidth={2} d="M6 15.5h.01M18 8.5h.01" /></svg>; }
+function BankIcon()        { return <svg aria-hidden="true" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 21h18M4 21v-8M20 21v-8M8.5 21v-8M15.5 21v-8M12 21v-8M3 9l9-6 9 6H3z" /></svg>; }
+function ReturnIcon()      { return <svg aria-hidden="true" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 14L4 9l5-5M4 9h9a7 7 0 017 7v1" /></svg>; }

@@ -43,7 +43,7 @@ const { default: ReportError } = await import('../components/ReportError');
 const SUMMARY = {
   totalOrders: 1234, totalRevenue: 456789, bankReceived: 321000, myShare: 321000, avgOrderValue: 370,
   returnCount: 100, returnRate: 8.1, customerReturns: 60, courierReturns: 40, totalRefunds: 12000,
-  goodReturns: 3, badReturns: 1, totalFees: 5000, unsettledCount: 7,
+  goodReturns: 3, badReturns: 1, totalFees: 5000, totalCommission: 2000, unsettledCount: 7, unsettledAmount: 21000, pendingCondition: 9,
 };
 const SNAPSHOT_TITLES = ['Total Orders', 'Gross Revenue', 'Bank Received'];
 
@@ -107,6 +107,66 @@ describe('Test 1: the Dashboard keeps a values-only sales snapshot and returns h
       expect(screen.queryByText(new RegExp(gone, 'i')), gone).toBeNull();
     }
     expect(screen.getByText('Combined view across all marketplaces')).toBeTruthy();
+  });
+
+  it('shows KPI sub-lines, Money flow and Needs attention from the same /summary', async () => {
+    renderAt('/', <Dashboard />);
+    const snapshot = await screen.findByRole('region', { name: 'Sales snapshot' });
+    await within(snapshot).findByRole('group', { name: 'Total Orders' });
+    expect(within(within(snapshot).getByRole('group', { name: 'Total Orders' })).getByText('100 returns')).toBeTruthy();
+    expect(within(within(snapshot).getByRole('group', { name: 'Gross Revenue' })).getByText('Avg ₹370 per order')).toBeTruthy();
+    // Marketplace fees include commission: /summary totalFees (₹5.0K) + totalCommission (₹2.0K).
+    expect(within(within(snapshot).getByRole('group', { name: 'Bank Received' })).getByText('₹7.0K in marketplace fees')).toBeTruthy();
+
+    const flow = screen.getByRole('region', { name: 'Money flow' });
+    expect(within(flow).getByText('Gross revenue')).toBeTruthy();
+    expect(within(flow).getByText('₹4.57L')).toBeTruthy();
+    expect(within(flow).getByText('Bank received')).toBeTruthy();
+    expect(within(flow).getByText('₹3.21L')).toBeTruthy();
+    expect(within(flow).getByText('Refunds')).toBeTruthy();
+    expect(within(flow).getByText('₹12.0K')).toBeTruthy();
+    expect(within(flow).getByText('Marketplace fees')).toBeTruthy();
+    expect(within(flow).getByText('₹7.0K')).toBeTruthy();
+    // Bar widths are aria-hidden; each row also carries its share as text.
+    expect(within(flow).getByText('(100.0% of gross revenue)')).toBeTruthy();
+    expect(within(flow).getByText('(70.3% of gross revenue)')).toBeTruthy();
+
+    const attention = screen.getByRole('region', { name: 'Needs attention' });
+    expect(within(attention).getByText('Unsettled orders')).toBeTruthy();
+    expect(within(attention).getByText('7 · ₹21.0K')).toBeTruthy();
+    expect(within(attention).getByText('Returns pending QC check')).toBeTruthy();
+    expect(within(attention).getByText('9')).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: 'Outstanding Payments' })).toHaveLength(1);
+  });
+
+  it('money flow: net-negative bank received keeps its signed share as text', async () => {
+    api.fetchSummary.mockResolvedValueOnce({ ...SUMMARY, bankReceived: -120000 });
+    renderAt('/', <Dashboard />);
+    const flow = await screen.findByRole('region', { name: 'Money flow' });
+    // -120000 / 456789 gross = -26.3%; the bar clamps to 0 but the text must not.
+    expect(await within(flow).findByText('(-26.3% of gross revenue)')).toBeTruthy();
+    expect(within(flow).getByText('₹-1.20L')).toBeTruthy();
+  });
+
+  it('order search: typing a query opens the results dropdown', async () => {
+    api.searchOrder.mockResolvedValue({
+      orders: [{
+        order_item_id: 'OD-88231', order_id: 'OD-88231', orders_status: 'Delivered',
+        sku: 'EJ1201-16001', category: 'Kurta Sets', marketplace: 'flipkart',
+        order_date: '2026-12-10', final_invoice_amount: 1299,
+      }],
+      settlements: [], returns: [],
+    });
+    renderAt('/', <Dashboard />);
+    const input = await screen.findByRole('combobox', { name: 'Search order by ID or item ID' });
+    fireEvent.change(input, { target: { value: 'OD-88231' } });
+    // The 420 ms debounce then the stubbed searchOrder answer the query.
+    expect(await screen.findByText('OD-88231')).toBeTruthy();
+    expect(screen.getByText('EJ1201-16001')).toBeTruthy();
+    expect(screen.getByText('Delivered')).toBeTruthy();
+    expect(api.searchOrder).toHaveBeenCalledWith('OD-88231');
+    fireEvent.keyDown(input, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByText('EJ1201-16001')).toBeNull());
   });
 
   it('links unsettled orders to Outstanding Payments for the selected Myntra account', async () => {
