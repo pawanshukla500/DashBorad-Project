@@ -9,6 +9,7 @@
  */
 import { calculateFees, loadFromDb, normalizeCategory } from './rateCard.js';
 import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL } from './categorySql.js';
+import { ORDER_RATE_MARKETPLACE_SQL, orderMarketplaceFilterSql } from './orderRateChannel.js';
 import { currentDataVersion, reportCacheGeneration } from './reportCache.js';
 
 /** A charged fee within ±₹2 of the rate card is not an issue. */
@@ -471,7 +472,9 @@ export function buildFeeAuditQuery({ marketplace, sellerAccount, startDate, endD
     where.push(`o.order_item_id = $${values.push(orderItemId)}`);
   } else {
     where.push('o.order_date IS NOT NULL');
-    where.push(`o.marketplace = $${values.push(marketplace)}`);
+    // Shopsy scope = the Shopsy channel (shopsy rows plus legacy flipkart
+    // rows with shopsy_ categories); other scopes keep the stored value.
+    where.push(`(${orderMarketplaceFilterSql(`$${values.push(marketplace)}`)})`);
     if (sellerAccount) where.push(`${ACCOUNT_SQL} = $${values.push(sellerAccount)}`);
     if (startDate) where.push(`o.order_date >= $${values.push(startDate)}::date`);
     if (endDate) where.push(`o.order_date <= $${values.push(endDate)}::date`);
@@ -490,7 +493,7 @@ export function buildFeeAuditQuery({ marketplace, sellerAccount, startDate, endD
         o.order_item_id,
         TO_CHAR(o.order_date, 'YYYY-MM-DD') AS order_date,
         TO_CHAR(DATE_TRUNC('month', o.order_date), 'YYYY-MM') AS month,
-        o.marketplace,
+        ${ORDER_RATE_MARKETPLACE_SQL} AS marketplace,
         ${ACCOUNT_SQL} AS seller_account,
         o.category AS rate_category,
         ${MASTER_CATEGORY_SQL} AS master_category,

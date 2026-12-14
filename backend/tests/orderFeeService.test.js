@@ -6,7 +6,10 @@ import * as rateCardService from '../services/rateCard.js';
 // Mock the dependencies
 vi.mock('../services/rateCard.js', () => ({
   getRateCard: vi.fn(),
-  calculateFees: vi.fn()
+  calculateFees: vi.fn(),
+  // feeAudit -> orderRateChannel reads CAT_MAP at module init to build its
+  // category SQL; the drawer tests never run that SQL.
+  CAT_MAP: {},
 }));
 
 describe('orderFeeService - attachRcFees', () => {

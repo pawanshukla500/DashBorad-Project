@@ -120,7 +120,7 @@ export function AmazonReconciliationPanel({ account = 'all', onAccountChange }) 
 
   const currentRows = data?.rows || [];
   const totalPages = Math.max(1, Math.ceil((data?.pagination?.total || 0) / (data?.pagination?.pageSize || 100)));
-  const nonZeroFeeCodes = useMemo(() => new Set((data?.feeBreakdown || []).filter(row => row.actualTotal > 0 || row.credits > 0).map(row => row.code)), [data]);
+  const nonZeroFeeCodes = useMemo(() => new Set((data?.feeBreakdown || []).filter(row => row.actualTotal > 0 || row.credits > 0 || row.expectedTotal > 0 || row.variance !== 0).map(row => row.code)), [data]);
 
   return (
     <div className="space-y-5">

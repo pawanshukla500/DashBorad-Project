@@ -32,6 +32,7 @@ function cardQuery(sql, params = []) {
 
 const {
   aggregateFeeAudit,
+  buildFeeAuditQuery,
   auditOrder,
   feeBase,
   feeQuantity,
@@ -273,6 +274,25 @@ describe('aggregateFeeAudit', () => {
     const audit = aggregateFeeAudit(rows().map(row => ({ ...row, marketplace: 'meesho' })), new Map());
     expect(audit.summary).toMatchObject({ checkedOrders: 0, noRuleOrders: 5, issueCount: 0, issuePct: 0, feeVariance: 0 });
     expect(audit.summary.totalDeducted).toBeGreaterThan(0);
+  });
+});
+
+describe('fee-audit query marketplace channel', () => {
+  it('shopsy scope selects the Shopsy channel, including legacy flipkart rows', () => {
+    const { text, values } = buildFeeAuditQuery({ marketplace: 'shopsy' });
+    // orderMarketplaceFilterSql: shopsy param matches IS_SHOPSY_ORDER rows.
+    expect(text).toContain("= 'shopsy' AND");
+    expect(text).toContain("'^shopsy([[:space:]_-]+)'");
+    // Rows carry the channel marketplace, so legacy rows price from the
+    // shopsy card, not the flipkart card they are stored under.
+    expect(text).toContain("THEN 'shopsy' ELSE COALESCE(o.marketplace, 'flipkart') END) AS marketplace");
+    expect(values).toEqual(['shopsy']);
+  });
+
+  it('flipkart scope keeps the stored-marketplace filter', () => {
+    const { text } = buildFeeAuditQuery({ marketplace: 'flipkart' });
+    expect(text).toContain("IS DISTINCT FROM 'shopsy'");
+    expect(text).toContain("COALESCE(o.marketplace, 'flipkart') = $1");
   });
 });
 
