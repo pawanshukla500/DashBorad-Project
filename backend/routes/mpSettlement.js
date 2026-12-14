@@ -843,7 +843,8 @@ const invoiceAuditMemo = new Map();
 
 // The rate check of every invoice matching `wh`, memoised per data version (as
 // computeFeeAudit is) so each rate_status page and the export reuse one pass.
-const invoiceAccountOf = row => String(row.seller_account || '').trim() || 'default';
+export const invoiceAccountOf = row => String(row.seller_account || '').trim()
+  || (row.marketplace === 'myntra' ? 'myntra_vb' : 'default');
 
 // DB cards per (marketplace, account) present in the rows. A DB load failure
 // throws, so it surfaces instead of being labelled "not configured". A pair

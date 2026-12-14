@@ -181,6 +181,27 @@ describe('auditOrder', () => {
     expect(kurta.lines.map(line => line.key)).toContain('franchise_fee');
   });
 
+  it('compares a category-specific franchise fee even when it is the only rule', () => {
+    const franchiseOnly = {
+      commission: [], fixedFee: [], collectionFee: [], pickAndPack: [], reverseShipping: [],
+      franchiseFee: [{ category: 'kurta', brandName: null, startDate: '2026-01-01', endDate: null, priceMin: 0, priceMax: 999999, rate: 5 }],
+    };
+    const audit = auditOrder(franchiseOnly, settledRow({ franchise_fee: -8 }));
+    expect(audit.status).toBe('overcharged');
+    expect(audit.lines.map(line => line.key)).toContain('franchise_fee');
+    expect(audit.totalOvercharge).toBe(3);
+  });
+
+  it('names the shopsy channel category for a Shopsy order stored unprefixed', () => {
+    expect(toAuditOrder({ marketplace: 'shopsy', category: 'kurta' }).rateCategory).toBe('shopsy_kurta');
+    const shopsyCard = {
+      commission: [{ category: 'shopsy_kurta', brandName: null, startDate: '2026-01-01', endDate: null, priceMin: 0, priceMax: 999999, rate: 0.1 }],
+      fixedFee: [], collectionFee: [], pickAndPack: [], reverseShipping: [], franchiseFee: [],
+    };
+    const audit = auditOrder(shopsyCard, settledRow({ marketplace: 'shopsy', rate_category: 'kurta' }));
+    expect(audit.status).toBe('ok');
+  });
+
   it('throws when a card cannot be read instead of calling it not configured', async () => {
     mocks.pool.query.mockImplementation(async (sql, params) => {
       if (/FROM rc_fixed_fee/.test(sql)) throw new Error('Connection terminated unexpectedly');

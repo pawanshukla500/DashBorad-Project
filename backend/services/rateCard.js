@@ -608,7 +608,7 @@ export function calculateFees(rc, params) {
       priceMin: reverseShippingRow.priceMin ?? 0, priceMax: reverseShippingRow.priceMax ?? 999999,
       weightSlab: reverseShippingRow.weightSlab,
     } : null,
-    franchiseFeeMeta:  franRow    ? { startDate: franRow.startDate,     endDate: franRow.endDate     } : null,
+    franchiseFeeMeta:  franRow    ? { startDate: franRow.startDate,     endDate: franRow.endDate, category: franRow.category } : null,
   };
 }
 

@@ -10,6 +10,11 @@ vi.mock('../services/rateCard.js', () => ({
   // feeAudit -> orderRateChannel reads CAT_MAP at module init to build its
   // category SQL; the drawer tests never run that SQL.
   CAT_MAP: {},
+  // feeAudit's order normalization names the channel category through this.
+  normalizeMarketplaceCategory: (category, marketplace) => {
+    const c = String(category || '').toLowerCase().trim().replace(/[\s-]+/g, '_');
+    return String(marketplace || '').toLowerCase() === 'shopsy' && c && !c.startsWith('shopsy_') ? `shopsy_${c}` : c;
+  },
 }));
 
 describe('orderFeeService - attachRcFees', () => {

@@ -2,6 +2,7 @@ import express from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import mpSettlementRouter, {
   auditInvoiceRow,
+  invoiceAccountOf,
   invoiceSourceFingerprint,
   parseInvoiceUploadRow,
   validateMyntraInvoiceSellerIds,
@@ -61,6 +62,12 @@ const VB_PAYMENT_REVERSE = {
 };
 
 describe('invoice rate card auditing', () => {
+  it('maps a blank Myntra account to myntra_vb, like ACCOUNT_SQL', () => {
+    expect(invoiceAccountOf({ marketplace: 'myntra', seller_account: '' })).toBe('myntra_vb');
+    expect(invoiceAccountOf({ marketplace: 'myntra', seller_account: 'myntra_ej' })).toBe('myntra_ej');
+    expect(invoiceAccountOf({ marketplace: 'cocoblu', seller_account: '' })).toBe('default');
+  });
+
   it('returns not_configured when no rate card rules exist', () => {
     const invoice = {
       invoice_amount: 1000,

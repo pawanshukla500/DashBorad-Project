@@ -7,7 +7,7 @@
  * the Sales estimate (orderFeeService) all use these exports, so a fee never
  * has two expected values. Amazon keeps its own amazon_rate_card_rules engine.
  */
-import { calculateFees, loadFromDb, normalizeCategory } from './rateCard.js';
+import { calculateFees, loadFromDb, normalizeCategory, normalizeMarketplaceCategory } from './rateCard.js';
 import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL } from './categorySql.js';
 import { ORDER_RATE_MARKETPLACE_SQL, orderMarketplaceFilterSql } from './orderRateChannel.js';
 import { currentDataVersion, reportCacheGeneration } from './reportCache.js';
@@ -79,13 +79,16 @@ export function parseWeightKg(slab) {
 /** Accepts /orders rows (camelCase) and audit-SQL rows (snake_case). */
 export function toAuditOrder(row = {}) {
   if (row.isAuditOrder) return row;
+  const marketplace = String(pick(row, 'marketplace') || 'flipkart').toLowerCase();
   return {
     isAuditOrder: true,
     orderItemId: pick(row, 'orderItemId', 'order_item_id'),
     orderDate: pick(row, 'rawDate', 'order_date', 'orderDate'),
-    marketplace: String(pick(row, 'marketplace') || 'flipkart').toLowerCase(),
+    marketplace,
     sellerAccount: String(pick(row, 'sellerAccount', 'seller_account') || 'default'),
-    rateCategory: pick(row, 'rateCategory', 'rate_category', 'category'),
+    // A Shopsy order stored with a plain category ('kurta') prices from the
+    // shopsy_ rule rows, so name the channel category at normalization.
+    rateCategory: normalizeMarketplaceCategory(pick(row, 'rateCategory', 'rate_category', 'category') || '', marketplace),
     masterCategory: pick(row, 'masterCategory', 'master_category'),
     // COALESCE(o.brand, o.brand_name)
     brand: pick(row, 'brand', 'brandName', 'brand_name'),
@@ -194,9 +197,12 @@ export function auditOrder(rc, row) {
   if (!rulesConfigured(rc) || !o.rateCategory || base <= 0) return { ...result, status: 'no_rule' };
 
   const expected = expectedFeesForOrder(rc, o);
-  // A franchise row may be generic (category 'all'), so it alone never means the
-  // card prices this category; the Exception Inbox flags the same gap.
-  if (FEE_LINES.every(line => !line.compared || line.key === 'franchise_fee' || expected[line.expected] == null)) {
+  // A generic franchise row (category 'all') alone never means the card
+  // prices this category; the Exception Inbox flags the same gap. A
+  // category-specific franchise rule does price it, so its comparison runs.
+  const franchiseSpecific = expected.franchiseFee != null
+    && expected.franchiseFeeMeta?.category && expected.franchiseFeeMeta.category !== 'all';
+  if (!franchiseSpecific && FEE_LINES.every(line => !line.compared || line.key === 'franchise_fee' || expected[line.expected] == null)) {
     return { ...result, status: 'no_rule' };
   }
   let over = 0;
