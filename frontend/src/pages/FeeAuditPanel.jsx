@@ -79,6 +79,7 @@ export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown'
   const [disputeError, setDisputeError] = useState('');
   const headingRef = useRef(null);
   const disputeSeq = useRef(new Map());
+  const disputeConfirmed = useRef(new Map());
 
   const { data, loading, error, refetch } = useFetch(
     () => fetchRateCardReconcile({ ...scope, status, issuesPage: page, issuesPageSize: PAGE_SIZE }),
@@ -97,7 +98,6 @@ export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown'
     const key = `${row.orderItemId}|${issue.key}`;
     const seq = (disputeSeq.current.get(key) || 0) + 1;
     disputeSeq.current.set(key, seq);
-    const previous = Object.hasOwn(disputes, key) ? disputes[key] : issue.disputeStatus;
     setDisputes(current => ({ ...current, [key]: value }));
     setDisputeError('');
     try {
@@ -108,11 +108,15 @@ export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown'
         actual_amount: issue.actual,
         dispute_status: value,
       });
+      disputeConfirmed.current.set(key, value);
     } catch (err) {
       // A newer save for the same row already landed; its failure is stale
-      // and must not roll the newer status back to the old one.
+      // and must not roll the newer status back to the old one. The latest
+      // save rolls back to the last server-confirmed value, never to an
+      // earlier optimistic value the server may not have saved either.
       if (disputeSeq.current.get(key) !== seq) return;
-      setDisputes(current => ({ ...current, [key]: previous }));
+      const confirmed = disputeConfirmed.current.has(key) ? disputeConfirmed.current.get(key) : issue.disputeStatus;
+      setDisputes(current => ({ ...current, [key]: confirmed }));
       setDisputeError(err?.response?.data?.error || err?.message || 'The dispute status could not be saved.');
     }
   };
@@ -130,7 +134,7 @@ export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown'
             {scopeLabel} rate card check
           </h2>
           <p className="mt-0.5 text-xs text-secondary">
-            Charged fees on each order&apos;s paid settlement row against the rate card, within ±₹2. Fee base: the settled sale price.
+            Charged fees on each order&apos;s paid settlement row against the rate card, within ±₹2. Fee base: {marketplace === 'myntra' ? 'the Myntra share amount.' : 'the settled sale price.'}
           </p>
         </div>
         <TabGroup tabs={VIEWS} value={view} onChange={onViewChange} label="Fee audit view" />

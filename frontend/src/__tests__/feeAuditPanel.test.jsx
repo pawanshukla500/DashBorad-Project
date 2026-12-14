@@ -173,6 +173,25 @@ describe('FeeAuditPanel', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('rolls back to the confirmed status, not an unsaved optimistic one, when overlapping saves both fail', async () => {
+    let rejectFirst;
+    let rejectSecond;
+    api.updateDisputeStatus
+      .mockImplementationOnce(() => new Promise((_, reject) => { rejectFirst = reject; }))
+      .mockImplementationOnce(() => new Promise((_, reject) => { rejectSecond = reject; }));
+    renderPanel('issues');
+    const select = await screen.findByRole('combobox', { name: 'Dispute status for Commission on OI-TEST-1' });
+    fireEvent.change(select, { target: { value: 'raised' } });
+    fireEvent.change(select, { target: { value: 'open' } });
+    await waitFor(() => expect(api.updateDisputeStatus).toHaveBeenCalledTimes(2));
+    rejectSecond(new Error('Network down'));
+    rejectFirst(new Error('Network down'));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    await new Promise(resolve => setTimeout(resolve, 60));
+    // Neither save landed, so the server-confirmed empty status stands.
+    expect(select.value).toBe('');
+  });
+
   it.each(['viewer', 'analyst'])('shows a %s a read-only dispute chip', async role => {
     session.role = role;
     renderPanel('issues');
