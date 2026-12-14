@@ -125,6 +125,9 @@ describe('Test 1: the Dashboard keeps a values-only sales snapshot and returns h
     expect(within(flow).getByText('Refunds')).toBeTruthy();
     expect(within(flow).getByText('₹12.0K')).toBeTruthy();
     expect(within(flow).getByText('Marketplace fees')).toBeTruthy();
+    // Bar widths are aria-hidden; each row also carries its share as text.
+    expect(within(flow).getByText('(100.0% of gross revenue)')).toBeTruthy();
+    expect(within(flow).getByText('(70.3% of gross revenue)')).toBeTruthy();
 
     const attention = screen.getByRole('region', { name: 'Needs attention' });
     expect(within(attention).getByText('Unsettled orders')).toBeTruthy();

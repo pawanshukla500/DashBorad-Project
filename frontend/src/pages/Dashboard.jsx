@@ -247,7 +247,7 @@ function MoneyFlow({ summary, loading, error }) {
             <div key={row.label}>
               <div className="flex items-baseline justify-between gap-2 mb-1.5">
                 <span className="text-sm text-secondary">{row.label}</span>
-                <span className="text-sm font-semibold text-ink tabular-nums">{currency(row.value)}</span>
+                <span className="text-sm font-semibold text-ink tabular-nums">{currency(row.value)}<span className="sr-only"> ({pctOf(row.value).toFixed(1)}% of gross revenue)</span></span>
               </div>
               <div aria-hidden="true" className="h-2.5 rounded-full bg-surface-container overflow-hidden">
                 <div className={`h-full rounded-full ${row.bar} transition-[width]`} style={{ width: `${pctOf(row.value)}%` }} />
