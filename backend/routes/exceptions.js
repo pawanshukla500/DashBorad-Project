@@ -76,10 +76,13 @@ const isoDay = (value) => {
 };
 
 export async function missingRateCards({ rows }) {
-  const pairs = new Map(rows.map(row => [`${row.marketplace}\u0001${row.seller_account}`, [row.marketplace, row.seller_account]]));
+  // A null marketplace prices as flipkart everywhere else (toAuditOrder), so
+  // normalize here too or those orders falsely report no Flipkart rate card.
+  const normalized = rows.map(row => ({ ...row, marketplace: row.marketplace || 'flipkart' }));
+  const pairs = new Map(normalized.map(row => [`${row.marketplace}\u0001${row.seller_account}`, [row.marketplace, row.seller_account]]));
   const cards = await loadRateCards(pairs.values());
   return {
-    rows: rows
+    rows: normalized
       // A rule on any order date in the group's range prices those orders;
       // judging by today alone hides gaps for orders before the rule began.
       .filter(row => !hasCommissionRuleInRange(

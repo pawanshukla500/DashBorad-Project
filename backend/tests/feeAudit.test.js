@@ -284,8 +284,10 @@ describe('missing rate card exceptions', () => {
         { marketplace: 'flipkart', seller_account: 'second_store', category: 'Kurta', count: 7, today: '2026-11-10' },
         { marketplace: 'flipkart', seller_account: 'default', category: 'Saree', count: 5, today: '2026-11-10' },
         { marketplace: 'meesho', seller_account: 'default', category: 'Kurta', count: 3, today: '2026-11-10' },
+        { marketplace: null, seller_account: 'default', category: 'Kurta', count: 2, today: '2026-11-10' },
       ],
     });
+    // The null-marketplace group normalizes to flipkart (whose Kurta rule prices it).
     expect(result.rows.map(row => `${row.marketplace}:${row.category}`)).toEqual(['flipkart:Saree', 'meesho:Kurta']);
     expect(hasCommissionRule(card, 'Kurta', '2025-12-31')).toBe(false);
     expect(hasCommissionRuleInRange(card, 'Kurta', '2025-12-01', '2026-02-01')).toBe(true);
