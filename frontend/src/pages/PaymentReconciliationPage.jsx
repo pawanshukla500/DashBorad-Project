@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Check, Settings, Siren, TriangleAlert } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useFilters } from '../context/FilterContext';
 import PageHeader from '../components/PageHeader';
 import ExportButton from '../components/ExportButton';
 import UploadLink from '../components/UploadLink';
@@ -142,10 +143,11 @@ function InvoicePaymentPanel({ market }) {
   const [page, setPage] = useResettingPage(`${mp}|${viewTab}`);
   // The overview request carries the payment summary and the rate check
   // (rate_audit) over every invoice, not only the rows on screen.
-  const { data, loading, error } = useFetch(() => fetchMpInvoices(mp, '', 1, 1, '', undefined, { includeRateAudit: true }), [mp]);
+  const { refreshKey } = useFilters();
+  const { data, loading, error } = useFetch(() => fetchMpInvoices(mp, '', 1, 1, '', refreshKey || undefined, { includeRateAudit: true }), [mp, refreshKey]);
   const { data: list, stale: listStale, error: listError } = useFetch(
-    () => fetchMpInvoices(mp, view.status, page, INVOICE_PAGE_SIZE, '', undefined, { rateStatus: view.rateStatus }),
-    [mp, viewTab, page],
+    () => fetchMpInvoices(mp, view.status, page, INVOICE_PAGE_SIZE, '', refreshKey || undefined, { rateStatus: view.rateStatus }),
+    [mp, viewTab, page, refreshKey],
   );
 
   const summary = data?.summary?.[0] || {};
@@ -259,8 +261,9 @@ function InvoicePaymentPanel({ market }) {
 }
 
 function LedgerPaymentPanel({ market }) {
-  const { data, loading, error } = useFetch(() => fetchMpLedger(market.marketplace, '', 1, 500), [market.marketplace]);
-  const { data: summaryData } = useFetch(() => fetchMpLedgerSummary(market.marketplace), [market.marketplace]);
+  const { refreshKey } = useFilters();
+  const { data, loading, error } = useFetch(() => fetchMpLedger(market.marketplace, '', 1, 500, refreshKey || undefined), [market.marketplace, refreshKey]);
+  const { data: summaryData } = useFetch(() => fetchMpLedgerSummary(market.marketplace, refreshKey || undefined), [market.marketplace, refreshKey]);
   // /ledger is deliberately paged. The summary endpoint is aggregated but the
   // row endpoint is the source for the case file, capped at its safe API limit.
   const summary = summaryData?.[0] || {};
@@ -414,9 +417,10 @@ function SettlementBenchmarkPanel() {
   const [month, setMonth] = useState('');
   const [notice, setNotice] = useState('');
   const [sending, setSending] = useState(false);
+  const { refreshKey } = useFilters();
   const { data: report, loading, error } = useFetch(
-    () => fetchSkuSettlementBenchmark(marketplace, month),
-    [marketplace, month]
+    () => fetchSkuSettlementBenchmark(marketplace, month, refreshKey || undefined),
+    [marketplace, month, refreshKey]
   );
 
   const switchMarketplace = value => {

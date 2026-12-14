@@ -357,8 +357,8 @@ export const fetchMonthlyDetailedReport = (month, marketplace = 'flipkart', sell
       ...(endDate ? { endDate } : {}),
     },
   }).then(r => r.data);
-export const fetchSkuSettlementBenchmark = (marketplace = 'flipkart', month = '') =>
-  api.get('/export/sku-settlement/benchmark', { params: { marketplace, ...(month ? { month } : {}) } }).then(r => r.data);
+export const fetchSkuSettlementBenchmark = (marketplace = 'flipkart', month = '', refreshToken) =>
+  api.get('/export/sku-settlement/benchmark', { params: { marketplace, ...(month ? { month } : {}), ...(refreshToken ? { _refresh: refreshToken } : {}) } }).then(r => r.data);
 export const sendSkuSettlementBenchmarkNotification = (marketplace, month) =>
   api.post('/export/sku-settlement/notify', { marketplace, ...(month ? { month } : {}) }).then(r => r.data);
 
@@ -579,9 +579,9 @@ export const downloadMyntraTemplate = (type) =>
 export const backfillMyntraOrders   = (sellerAccount) =>
   api.post('/mp-settlement/invoices/backfill-myntra', sellerAccount ? { seller_account: sellerAccount } : {}).then(r => r.data);
 
-export const fetchMpLedger          = (mp, type, page = 1, pageSize = 50) =>
-  api.get('/mp-settlement/ledger', { params: { marketplace: mp, entry_type: type, page, pageSize } }).then(r => r.data);
-export const fetchMpLedgerSummary   = (mp)            => api.get('/mp-settlement/ledger/summary', { params: mp ? { marketplace: mp } : {} }).then(r => r.data);
+export const fetchMpLedger          = (mp, type, page = 1, pageSize = 50, refreshToken) =>
+  api.get('/mp-settlement/ledger', { params: { marketplace: mp, entry_type: type, page, pageSize, ...(refreshToken ? { _refresh: refreshToken } : {}) } }).then(r => r.data);
+export const fetchMpLedgerSummary   = (mp, refreshToken) => api.get('/mp-settlement/ledger/summary', { params: { ...(mp ? { marketplace: mp } : {}), ...(refreshToken ? { _refresh: refreshToken } : {}) } }).then(r => r.data);
 export const clearMpLedger          = (mp)            => api.delete('/mp-settlement/ledger', { params: { marketplace: mp } }).then(r => r.data);
 export const patchMpLedgerEntry     = (id, body)      => api.patch(`/mp-settlement/ledger/${id}`, body).then(r => r.data);
 
