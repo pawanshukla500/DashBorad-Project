@@ -104,9 +104,9 @@ describe('FeeAuditPanel', () => {
   it('serves all three views from one request with explicit params only', async () => {
     renderPanel('breakdown');
     await screen.findByRole('group', { name: 'Total deducted' });
-    fireEvent.click(screen.getByRole('tab', { name: 'By month' }));
+    fireEvent.click(screen.getByRole('button', { name: 'By month' }));
     await screen.findByTestId('monthly-total-deducted');
-    fireEvent.click(screen.getByRole('tab', { name: 'Order issues' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Order issues' }));
     await screen.findByText('OI-TEST-1');
 
     expect(api.fetchRateCardReconcile).toHaveBeenCalledTimes(1);
@@ -123,7 +123,7 @@ describe('FeeAuditPanel', () => {
     renderPanel('breakdown');
     await screen.findByRole('group', { name: 'Total deducted' });
     const breakdownTotal = kpiValue('Total deducted');
-    fireEvent.click(screen.getByRole('tab', { name: 'By month' }));
+    fireEvent.click(screen.getByRole('button', { name: 'By month' }));
     expect((await screen.findByTestId('monthly-total-deducted')).textContent).toBe(breakdownTotal);
   });
 

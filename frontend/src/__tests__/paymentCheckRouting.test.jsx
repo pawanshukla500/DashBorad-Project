@@ -93,13 +93,13 @@ describe('Payment Check routing', () => {
   it('selects Amazon from ?mp=amazon', async () => {
     renderAt('/payments?mp=amazon');
     expect(await screen.findByText('Amazon fee check')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'Amazon', selected: true })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Amazon', pressed: true })).toBeTruthy();
   });
 
   it('opens Flipkart By month with the month chip pressed', async () => {
     renderAt('/payments?mp=flipkart&view=monthly&month=2026-10');
     expect(await screen.findByRole('button', { name: 'Oct 2026', pressed: true })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'By month', selected: true })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'By month', pressed: true })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'All months', pressed: false })).toBeTruthy();
     // A month chip click writes ?month= back (replace).
     fireEvent.click(screen.getByRole('button', { name: 'Sep 2026' }));
@@ -109,7 +109,7 @@ describe('Payment Check routing', () => {
 
   it('ignores an unknown view and a malformed month', async () => {
     renderAt('/payments?mp=flipkart&view=leaks&month=2026-13');
-    expect(await screen.findByRole('tab', { name: 'Fee breakdown', selected: true })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Fee breakdown', pressed: true })).toBeTruthy();
   });
 
   it('keeps ?mp=<configured marketplace> while mp_config is still loading', async () => {
@@ -122,7 +122,7 @@ describe('Payment Check routing', () => {
     await act(async () => {
       resolveConfig([{ marketplace: 'cocoblue', display_name: 'Cocoblue', reco_type: 'invoice', is_active: true }]);
     });
-    expect(await screen.findByRole('tab', { name: 'Cocoblue', selected: true })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Cocoblue', pressed: true })).toBeTruthy();
     expect(search().get('mp')).toBe('cocoblue');
   });
 
@@ -193,14 +193,14 @@ describe('Payment Check routing', () => {
   it('sends a Meesho fee-audit view to its rate card check sub-tab', async () => {
     renderAt('/payments?mp=meesho&view=issues');
     expect(await screen.findByRole('heading', { name: 'Meesho rate card check' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'Order issues', selected: true })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Order issues', pressed: true })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Rate card check', pressed: true })).toBeTruthy();
   });
 
   it('rewrites ?mp with replace on a tab click and drops the fee-audit params', async () => {
     renderAt('/payments?mp=flipkart&view=monthly&month=2026-10');
     await screen.findByRole('button', { name: 'Oct 2026', pressed: true });
-    fireEvent.click(screen.getByRole('tab', { name: 'Amazon' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Amazon' }));
     expect(await screen.findByText('Amazon fee check')).toBeTruthy();
     expect(screen.getByTestId('location').textContent).toBe('?mp=amazon');
     expect(screen.getByTestId('location').dataset.type).toBe('REPLACE');

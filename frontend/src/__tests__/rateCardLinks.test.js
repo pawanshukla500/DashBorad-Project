@@ -142,17 +142,17 @@ describe('Payment Check rate-card link', () => {
   it('keeps the Myntra panel and the header link on the same account across a tab switch', async () => {
     render(createElement(MemoryRouter, { useTransitions: false }, createElement(PaymentReconciliationPage)));
 
-    fireEvent.click(await screen.findByRole('tab', { name: 'Myntra' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Myntra' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Myntra (EJ)' }));
     expect(screen.getByRole('button', { name: 'Myntra (EJ)', pressed: true })).toBeTruthy();
     expect(headerLinkHref()).toBe('/rate-card-config?marketplace=myntra&account=myntra_ej');
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Amazon' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Amazon' }));
     expect(screen.queryByRole('button', { name: 'Myntra (EJ)' })).toBeNull();
     expect(headerLinkHref()).toBe('/rate-card-config?marketplace=amazon');
 
     api.fetchReconciliationSummary.mockClear();
-    fireEvent.click(screen.getByRole('tab', { name: 'Myntra' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Myntra' }));
     // The remounted panel shows, and loads, the account the link opens.
     expect(await screen.findByRole('button', { name: 'Myntra (EJ)', pressed: true })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'All Accounts', pressed: false })).toBeTruthy();
