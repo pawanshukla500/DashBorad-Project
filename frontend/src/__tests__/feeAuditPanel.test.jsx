@@ -21,8 +21,9 @@ const session = vi.hoisted(() => ({ role: 'operator' }));
 vi.mock('../api/client', () => api);
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: session.role, email: 'user@example.test' } }) }));
 // Category and brand are global filters the fee audit must never send.
+const filterState = vi.hoisted(() => ({ refreshKey: 0 }));
 vi.mock('../context/FilterContext', () => ({
-  useFilters: () => ({ filters: { startDate: '2026-10-01', endDate: '2026-11-30', category: 'Kurta', brand: 'Test Brand' }, refreshKey: 0 }),
+  useFilters: () => ({ filters: { startDate: '2026-10-01', endDate: '2026-11-30', category: 'Kurta', brand: 'Test Brand' }, refreshKey: filterState.refreshKey }),
 }));
 
 const { FeeAuditPanel } = await import('../pages/FeeAuditPanel');
@@ -78,6 +79,7 @@ const renderPanel = (initialView, initialMonth) => render(
 const kpiValue = title => screen.getByRole('group', { name: title }).querySelector('p.tabular-nums').textContent;
 
 beforeEach(() => {
+  filterState.refreshKey = 0;
   // KPI values count up unless reduced motion is preferred; jsdom has no matchMedia.
   window.matchMedia = query => ({
     matches: String(query).includes('prefers-reduced-motion'),
@@ -215,6 +217,24 @@ describe('FeeAuditPanel', () => {
     expect(await screen.findByRole('alert')).toBeTruthy();
     // Rollback lands on 'open' (the newest confirmed save, sent and confirmed in order).
     expect(select.value).toBe('open');
+  });
+
+  it('lets fresh server data override a saved dispute choice after refresh', async () => {
+    api.updateDisputeStatus.mockResolvedValue({});
+    const view = renderPanel('issues');
+    const select = await screen.findByRole('combobox', { name: 'Dispute status for Commission on OI-TEST-1' });
+    fireEvent.change(select, { target: { value: 'raised' } });
+    await waitFor(() => expect(select.value).toBe('raised'));
+    await waitFor(() => expect(api.updateDisputeStatus).toHaveBeenCalledTimes(1));
+    // Another operator saved 'closed' meanwhile; a refresh must show it,
+    // not the stale local override.
+    api.fetchRateCardReconcile.mockResolvedValue({
+      ...REPORT,
+      issues: { ...REPORT.issues, rows: [{ ...REPORT.issues.rows[0], issues: [{ ...REPORT.issues.rows[0].issues[0], disputeStatus: 'closed' }] }] },
+    });
+    filterState.refreshKey = 1;
+    view.rerender(<MemoryRouter useTransitions={false}><Harness initialView="issues" /></MemoryRouter>);
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Dispute status for Commission on OI-TEST-1' }).value).toBe('closed'));
   });
 
   it.each(['viewer', 'analyst'])('shows a %s a read-only dispute chip', async role => {

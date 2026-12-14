@@ -100,7 +100,7 @@ export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown'
     const key = `${row.orderItemId}|${issue.key}`;
     const seq = (disputeSeq.current.get(key) || 0) + 1;
     disputeSeq.current.set(key, seq);
-    setDisputes(current => ({ ...current, [key]: value }));
+    setDisputes(current => ({ ...current, [key]: { value, base: issue.disputeStatus } }));
     setDisputeError('');
     // Saves for one row are serialized: a slow earlier request can never
     // reach the server after (and overwrite) a newer optimistic choice.
@@ -127,7 +127,7 @@ export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown'
       // earlier optimistic value the server may not have saved either.
       if (disputeSeq.current.get(key) !== seq) return;
       const confirmed = disputeConfirmed.current.has(key) ? disputeConfirmed.current.get(key) : issue.disputeStatus;
-      setDisputes(current => ({ ...current, [key]: confirmed }));
+      setDisputes(current => ({ ...current, [key]: { value: confirmed, base: issue.disputeStatus } }));
       setDisputeError(err?.response?.data?.error || err?.message || 'The dispute status could not be saved.');
     }
     };
@@ -457,6 +457,14 @@ function MonthChip({ pressed, onClick, children }) {
   );
 }
 
+// A local dispute choice overrides the API value only while the API still
+// reports the status the choice was made against; once fresh data carries
+// a different status (another operator saved meanwhile), the server wins.
+function disputeDisplayValue(disputes, row, issue) {
+  const local = disputes[`${row.orderItemId}|${issue.key}`];
+  return local && local.value && local.base === issue.disputeStatus ? local.value : issue.disputeStatus;
+}
+
 function IssuesView({ data, summary, status, onStatusChange, page, setPage, onOpen, canDispute, disputes, onDispute, disputeError, exportIssues }) {
   const issues = data?.issues || { rows: [], total: 0 };
   const pages = Math.max(1, Math.ceil((issues.total || 0) / PAGE_SIZE));
@@ -549,7 +557,7 @@ function IssuesView({ data, summary, status, onStatusChange, page, setPage, onOp
                           <td className="px-3 py-2 text-right text-secondary">{currencyFull(issue.actual)}</td>
                           <td className={`px-3 py-2 text-right font-semibold ${issue.overcharged ? 'text-rose-700' : 'text-amber-800'}`}>{signed(issue.diff)}</td>
                           <td className="px-3 py-2">
-                            <DisputeCell row={row} issue={issue} canDispute={canDispute} value={disputes[`${row.orderItemId}|${issue.key}`] ?? issue.disputeStatus} onDispute={onDispute} />
+                            <DisputeCell row={row} issue={issue} canDispute={canDispute} value={disputeDisplayValue(disputes, row, issue)} onDispute={onDispute} />
                           </td>
                         </>
                       ) : (
