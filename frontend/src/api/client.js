@@ -611,18 +611,18 @@ async function fetchAllPages(url, params, pageSize = EXPORT_PAGE_SIZE) {
   // the filtered total, so a changed total (or a short page before the end)
   // means the set moved: fail without creating a file rather than export a
   // shifted list. A same-total swap (one row leaves the filter, another
-  // enters) keeps the total unchanged, so the seam is checked too: the next
-  // page must not restart with the previous page's last row.
+  // enters) keeps the total unchanged, so every row's identity is also
+  // tracked: a row seen twice means OFFSET drift repeated it. Identity is
+  // the stable row id when present, so two legitimate adjacent rows with
+  // identical content do not false-trigger.
   const changed = () => new Error('The report changed while the export was being collected. No partial file was created; please retry.');
   const rows = [...firstPayload.data];
-  // Identity by stable row id when present, so two legitimate adjacent rows
-  // with identical content do not false-trigger the seam check.
   const fingerprintOf = (row) => {
     if (!row || typeof row !== 'object') return JSON.stringify(row);
     const id = row.order_item_id ?? row.orderItemId ?? row.id;
     return id != null ? `id:${id}` : JSON.stringify(row);
   };
-  let lastBoundary = rows.length ? fingerprintOf(rows[rows.length - 1]) : null;
+  const seen = new Set(rows.map(fingerprintOf));
   if (rows.length < expectedRows && rows.length !== pageSize) throw changed();
   for (let page = 2; rows.length < expectedRows; page += 1) {
     const next = await api.get(url, {
@@ -634,8 +634,11 @@ async function fetchAllPages(url, params, pageSize = EXPORT_PAGE_SIZE) {
     const pageTotal = Number(next.data?.total);
     if (Number.isSafeInteger(total) && Number.isSafeInteger(pageTotal) && pageTotal !== total) throw changed();
     if (rows.length + batch.length < expectedRows && batch.length !== pageSize) throw changed();
-    if (lastBoundary !== null && fingerprintOf(batch[0]) === lastBoundary) throw changed();
-    lastBoundary = fingerprintOf(batch[batch.length - 1]);
+    for (const row of batch) {
+      const fp = fingerprintOf(row);
+      if (seen.has(fp)) throw changed();
+      seen.add(fp);
+    }
     rows.push(...batch);
   }
   return rows.slice(0, expectedRows);
