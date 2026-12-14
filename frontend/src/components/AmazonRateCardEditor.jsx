@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { fetchAmazonRateRules, createAmazonRateRule, updateAmazonRateRule, deleteAmazonRateRule, fetchRateCardCategoryList } from '../api/client';
 import { currency as amount } from '../utils/format';
 import { useAuth } from '../context/AuthContext';
@@ -196,16 +196,31 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
   const [error, setError] = useState('');
   const [showMissing, setShowMissing] = useState(true);
 
+  // Scope guard: a late response for the previous account must not render
+  // under the newly selected one (its rules would then save under the
+  // wrong account and move between accounts).
+  const loadSeq = useRef(0);
+  const accountRef = useRef(sellerAccount);
+  accountRef.current = sellerAccount;
+
   const loadData = () => {
-    fetchAmazonRateRules(sellerAccount)
-      .then(res => setData({ rules: res?.rules || [], feeCatalog: res?.feeCatalog || [] }))
-      .catch(err => setError(err.message));
-    fetchRateCardCategoryList('amazon', sellerAccount, false)
-      .then(res => setCategories(res.categories || []))
+    const seq = ++loadSeq.current;
+    const account = sellerAccount;
+    const current = () => seq === loadSeq.current && account === accountRef.current;
+    fetchAmazonRateRules(account)
+      .then(res => { if (current()) setData({ rules: res?.rules || [], feeCatalog: res?.feeCatalog || [] }); })
+      .catch(err => { if (current()) setError(err.message); });
+    fetchRateCardCategoryList('amazon', account, false)
+      .then(res => { if (current()) setCategories(res.categories || []); })
       .catch(console.error);
   };
 
-  useEffect(() => { loadData(); }, [sellerAccount]);
+  useEffect(() => {
+    // An edit in progress belongs to the account its rule was loaded under.
+    setEditing(null);
+    setError('');
+    loadData();
+  }, [sellerAccount]);
 
   const saveRule = async (values) => {
     setSaving(true);
