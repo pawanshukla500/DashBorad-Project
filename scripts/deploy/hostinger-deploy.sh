@@ -154,6 +154,30 @@ record_previous_image() {
   log "Rollback target: $IMAGE_REPO:$PREV_TAG ($ref, $PREV_IMAGE_ID)"
 }
 
+# The server .env is the working source for DB credentials: the uploaded
+# env is regenerated from CI secrets, which go stale when the server
+# password rotates (the release then never connects and rolls back).
+# Carry the previous release's DB settings over verbatim; values are
+# never printed.
+preserve_server_db_env() {
+  [ "$MOVED_PREVIOUS" -eq 1 ] && [ -f "$PREV_DIR/.env" ] || return 0
+  local key value tmp preserved=0
+  for key in DATABASE_URL DESKTOP_DATABASE_URL PG_SSL; do
+    value="$(grep -E "^${key}=" "$PREV_DIR/.env" | tail -n 1 | cut -d= -f2- || true)"
+    [ -n "$value" ] || continue
+    tmp="$(mktemp)" || return 1
+    if ! grep -vE "^${key}=" "$APP_DIR/.env" > "$tmp" \
+      || ! printf '%s=%s\n' "$key" "$value" >> "$tmp" \
+      || ! chmod 600 "$tmp" \
+      || ! mv "$tmp" "$APP_DIR/.env"; then
+      rm -f "$tmp"
+      return 1
+    fi
+    preserved=1
+  done
+  [ "$preserved" -eq 0 ] || log "Preserved DB settings from the previous release .env."
+}
+
 # Called from `if !`, where errexit is off, so every step is chained.
 stage_release() {
   rm -rf "$PREV_DIR" "$NEXT_DIR" || return 1
@@ -167,6 +191,7 @@ stage_release() {
     && tar --no-same-owner -xzf "$SOURCE_TARBALL" -C "$APP_DIR" \
     && mv "$UPLOADED_ENV" "$APP_DIR/.env" \
     && chmod 600 "$APP_DIR/.env" \
+    && preserve_server_db_env \
     && ln -sf "$COMPOSE_FILE" "$APP_DIR/docker-compose.yml"
 }
 
