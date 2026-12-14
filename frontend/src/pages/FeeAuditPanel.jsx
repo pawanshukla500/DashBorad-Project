@@ -80,6 +80,7 @@ export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown'
   const headingRef = useRef(null);
   const disputeSeq = useRef(new Map());
   const disputeConfirmed = useRef(new Map());
+  const disputeConfirmedSeq = useRef(new Map());
 
   const { data, loading, error, refetch } = useFetch(
     () => fetchRateCardReconcile({ ...scope, status, issuesPage: page, issuesPageSize: PAGE_SIZE }),
@@ -108,7 +109,13 @@ export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown'
         actual_amount: issue.actual,
         dispute_status: value,
       });
-      disputeConfirmed.current.set(key, value);
+      // The confirmed value only moves forward: an outdated save's late
+      // success must not overwrite a newer confirmed status, but an in-order
+      // success still counts even while a newer save is in flight.
+      if (seq > (disputeConfirmedSeq.current.get(key) || 0)) {
+        disputeConfirmedSeq.current.set(key, seq);
+        disputeConfirmed.current.set(key, value);
+      }
     } catch (err) {
       // A newer save for the same row already landed; its failure is stale
       // and must not roll the newer status back to the old one. The latest
@@ -483,7 +490,11 @@ function IssuesView({ data, summary, status, onStatusChange, page, setPage, onOp
               ? 'No rate card rules, so no order can be checked yet.'
               : status === 'no_rule'
                 ? 'Every settled order matched a rate-card rule.'
-                : `No discrepancies above ±₹2 among ${num(summary.checkedOrders)} checked orders.`}
+                : status === 'overcharged'
+                  ? `No overcharged orders among ${num(summary.checkedOrders)} checked orders.`
+                  : status === 'undercharged'
+                    ? `No undercharged orders among ${num(summary.checkedOrders)} checked orders.`
+                    : `No discrepancies above ±₹2 among ${num(summary.checkedOrders)} checked orders.`}
           </div>
         ) : (
           <div className="overflow-x-auto">

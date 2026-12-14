@@ -173,7 +173,7 @@ function InvoicePaymentPanel({ market }) {
     <div className={`rounded-xl border p-4 transition ${rateCardConfigured ? 'border-primary/20 bg-primary-container/40' : 'border-amber-200 bg-amber-50/70'}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl font-bold text-lg ${rateCardConfigured ? 'bg-primary text-on-primary shadow-sm' : 'bg-amber-500 text-white'}`}>
+          <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl font-bold text-lg ${rateCardConfigured ? 'bg-primary text-on-primary shadow-sm' : 'bg-amber-700 text-white'}`}>
             {rateCardConfigured ? <Check className="w-5 h-5" aria-hidden="true" /> : <TriangleAlert className="w-5 h-5" aria-hidden="true" />}
 
           </div>

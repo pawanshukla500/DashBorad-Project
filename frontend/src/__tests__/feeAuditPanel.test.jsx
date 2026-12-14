@@ -192,6 +192,29 @@ describe('FeeAuditPanel', () => {
     expect(select.value).toBe('');
   });
 
+  it('a late success from an outdated save does not overwrite the confirmed status', async () => {
+    let resolveFirst;
+    let resolveSecond;
+    let rejectThird;
+    api.updateDisputeStatus
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; }))
+      .mockImplementationOnce(() => new Promise((_, reject) => { rejectThird = reject; }));
+    renderPanel('issues');
+    const select = await screen.findByRole('combobox', { name: 'Dispute status for Commission on OI-TEST-1' });
+    fireEvent.change(select, { target: { value: 'raised' } });
+    fireEvent.change(select, { target: { value: 'open' } });
+    await waitFor(() => expect(api.updateDisputeStatus).toHaveBeenCalledTimes(2));
+    resolveSecond({});
+    resolveFirst({});
+    fireEvent.change(select, { target: { value: 'closed' } });
+    await waitFor(() => expect(api.updateDisputeStatus).toHaveBeenCalledTimes(3));
+    rejectThird(new Error('Network down'));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    // Rollback lands on 'open' (the newest confirmed save), not the late 'raised'.
+    expect(select.value).toBe('open');
+  });
+
   it.each(['viewer', 'analyst'])('shows a %s a read-only dispute chip', async role => {
     session.role = role;
     renderPanel('issues');
