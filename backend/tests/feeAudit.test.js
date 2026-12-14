@@ -36,6 +36,7 @@ const {
   feeBase,
   feeQuantity,
   hasCommissionRule,
+  hasCommissionRuleInRange,
   loadRateCard,
   loadRateCards,
   parseFeeAuditQuery,
@@ -287,6 +288,8 @@ describe('missing rate card exceptions', () => {
     });
     expect(result.rows.map(row => `${row.marketplace}:${row.category}`)).toEqual(['flipkart:Saree', 'meesho:Kurta']);
     expect(hasCommissionRule(card, 'Kurta', '2025-12-31')).toBe(false);
+    expect(hasCommissionRuleInRange(card, 'Kurta', '2025-12-01', '2026-02-01')).toBe(true);
+    expect(hasCommissionRuleInRange(card, 'Kurta', '2025-01-01', '2025-01-31')).toBe(false);
   });
 
   it('opens the Payment Check No rule list for the marketplace and account', () => {

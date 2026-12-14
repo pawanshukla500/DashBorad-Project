@@ -145,6 +145,15 @@ export function hasCommissionRule(rc, category, onDate) {
     && (!r.startDate || r.startDate <= onDate) && (!r.endDate || r.endDate >= onDate)));
 }
 
+/** True when a commission rule for the category overlaps [from, to] (inclusive ISO dates). */
+export function hasCommissionRuleInRange(rc, category, from, to) {
+  const key = normalizeCategory(category);
+  if (!rc?.commission?.some(r => r.category === key)) return false;
+  if (!from || !to) return hasCommissionRule(rc, category, to || from);
+  return rc.commission.some(r => r.category === key
+    && (!r.startDate || r.startDate <= to) && (!r.endDate || r.endDate >= from));
+}
+
 export function rulesConfigured(rc) {
   return Boolean(rc && (rc.commission?.length || rc.fixedFee?.length || rc.collectionFee?.length
     || rc.pickAndPack?.length || rc.franchiseFee?.length));
@@ -216,7 +225,7 @@ export function auditOrder(rc, row) {
   };
 }
 
-const cardKey = (marketplace, account) => `${marketplace}\u0001${account}`;
+export const cardKey = (marketplace, account) => `${marketplace}\u0001${account}`;
 
 /**
  * One DB-only rate card per (marketplace, account); never the Excel workbook.
@@ -367,7 +376,10 @@ export function aggregateFeeAudit(rows, cards = new Map()) {
     pctOfSales: pct(line.charged, money.saleValue),
     pctOfTotal: pct(line.charged, totalDeducted),
   }));
-  const mpCharged = byFee.filter(line => line.group === 'mp').reduce((sum, line) => sum + line.charged, 0);
+  // Statutory GST base is commission + fixed fee + franchise only (the same
+  // base calculateFees charges GST on), not every marketplace fee line.
+  const gstBaseCharged = ['commission', 'fixed_fee', 'franchise_fee']
+    .reduce((sum, key) => sum + (lines.get(key)?.charged || 0), 0);
   const gstCharged = lines.get('gst_on_fees').charged;
 
   const byMonth = [...months.values()].sort((a, b) => a.month.localeCompare(b.month)).map(m => ({
@@ -385,6 +397,10 @@ export function aggregateFeeAudit(rows, cards = new Map()) {
   const issueCount = counts.overchargedCount + counts.underchargedCount;
   issueRows.sort((a, b) => (b.totalOvercharge + b.totalUndercharge) - (a.totalOvercharge + a.totalUndercharge)
     || String(b.orderDate || '').localeCompare(String(a.orderDate || '')));
+  // no_rule rows are paged: a deterministic order keeps pages stable when
+  // the audit recomputes over a differently-ordered source query.
+  noRuleRows.sort((a, b) => String(a.month || '').localeCompare(String(b.month || ''))
+    || String(a.orderItemId || '').localeCompare(String(b.orderItemId || '')));
 
   return {
     summary: {
@@ -404,10 +420,10 @@ export function aggregateFeeAudit(rows, cards = new Map()) {
     },
     byFee,
     statutoryGst: {
-      label: 'Statutory check: 18% of actual MP fees',
-      expected: round2(mpCharged * 0.18),
+      label: 'Statutory check: 18% of commission + fixed + franchise',
+      expected: round2(gstBaseCharged * 0.18),
       charged: round2(gstCharged),
-      variance: round2(gstCharged - mpCharged * 0.18),
+      variance: round2(gstCharged - gstBaseCharged * 0.18),
     },
     byMonth,
     issueRows,

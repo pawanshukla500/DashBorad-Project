@@ -68,11 +68,13 @@ function downloadInvoiceExceptions(marketplace, summary, rows) {
       },
       {
         sheetName: 'Payment Exceptions',
-        headers: ['Status', 'Invoice number', 'Invoice date', 'Seller account', 'SKU', 'Quantity', 'Invoice amount (Rs)', 'Expected payment (Rs)', 'Received (Rs)', 'Outstanding (Rs)', 'Payment reference', 'Notes'],
+        headers: ['Status', 'Invoice number', 'Invoice date', 'Seller account', 'SKU', 'Quantity', 'Invoice amount (Rs)', 'Expected payment (Rs)', 'Received (Rs)', 'Outstanding (Rs)', 'Rate status', 'Expected commission %', 'Expected commission (Rs)', 'Charged commission (Rs)', 'Variance (Rs)', 'Payment reference', 'Notes'],
         rows: (rows || []).map(row => [
           row.status, row.invoice_number || '', row.invoice_date || '', row.seller_account || 'default', row.sku || '', row.quantity || 1,
-          Number(row.invoice_amount || 0), Number(row.net_payable || 0), Number(row.amount_received || 0), Math.max(0, Number(row.net_payable || 0) - Number(row.amount_received || 0)), row.payment_reference || '', row.notes || '',
-        ]), colWidths: [14, 22, 14, 18, 22, 10, 18, 20, 16, 18, 22, 32],
+          Number(row.invoice_amount || 0), Number(row.net_payable || 0), Number(row.amount_received || 0), Math.max(0, Number(row.net_payable || 0) - Number(row.amount_received || 0)),
+          row.rate_card_status || '', row.expected_commission_pct ?? '', row.expected_commission_amount ?? '', row.commission_amount ?? '', row.commission_variance ?? '',
+          row.payment_reference || '', row.notes || '',
+        ]), colWidths: [14, 22, 14, 18, 22, 10, 18, 20, 16, 18, 14, 16, 20, 20, 16, 22, 32],
       },
     ],
   };
@@ -140,7 +142,7 @@ function InvoicePaymentPanel({ market }) {
   // The overview request carries the payment summary and the rate check
   // (rate_audit) over every invoice, not only the rows on screen.
   const { data, loading, error } = useFetch(() => fetchMpInvoices(mp, '', 1, 1, '', undefined, { includeRateAudit: true }), [mp]);
-  const { data: list, error: listError } = useFetch(
+  const { data: list, stale: listStale, error: listError } = useFetch(
     () => fetchMpInvoices(mp, view.status, page, INVOICE_PAGE_SIZE, '', undefined, { rateStatus: view.rateStatus }),
     [mp, viewTab, page],
   );
@@ -243,7 +245,7 @@ function InvoicePaymentPanel({ market }) {
         tone={overchargedCount ? 'rose' : 'emerald'}
       />
     </div>
-    {!list ? (listError ? <ProblemPanel message={listError} /> : <LoadingPanel label={market.display_name} />) : <ExceptionTable rows={list.data} type="invoice" />}
+    {!list ? (listError ? <ProblemPanel message={listError} /> : <LoadingPanel label={market.display_name} />) : listStale && !listError ? <LoadingPanel label={market.display_name} /> : <><ExceptionTable rows={list.data} type="invoice" />{listError && <div role="alert" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Showing the last verified list. Refresh failed: {listError}</div>}</>}
     {pages > 1 && (
       <div className="flex items-center justify-end gap-2">
         <button type="button" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page <= 1} className="rounded-lg border border-border px-3 py-1.5 text-xs text-secondary hover:bg-surface-container-low disabled:opacity-40">Previous</button>
@@ -583,6 +585,6 @@ export default function PaymentReconciliationPage() {
       <button type="button" onClick={() => selectMarket('sku-benchmark')} aria-pressed={activeKey === 'sku-benchmark'} className={`shrink-0 rounded-lg px-4 py-2 text-sm font-bold transition ${activeKey === 'sku-benchmark' ? 'bg-primary text-on-primary shadow-sm' : 'text-secondary hover:bg-surface-container-low'}`}>SKU Benchmark</button>
       {markets.map(market => <button key={market.marketplace} type="button" onClick={() => selectMarket(market.marketplace)} aria-pressed={activeKey === market.marketplace} className={`shrink-0 rounded-lg px-4 py-2 text-sm font-bold transition ${activeKey === market.marketplace ? 'bg-primary text-on-primary shadow-sm' : 'text-secondary hover:bg-surface-container-low'}`}>{market.display_name}{market.reco_type === 'setup' && <span className="ml-1.5 text-2xs font-medium opacity-70">Setup</span>}</button>)}
     </div>
-    {configLoading && !config ? <LoadingPanel label="marketplace configuration" /> : activeKey === 'sku-benchmark' ? <SettlementBenchmarkPanel /> : active?.marketplace === 'flipkart' ? <FlipkartFeeAuditTab account={account} onAccountChange={selectAccount} feeAudit={feeAudit} /> : active?.marketplace === 'amazon' ? <AmazonReconciliationPanel /> : active?.marketplace === 'myntra' ? <MyntraReconciliationPanel market={active} embedded account={account} onAccountChange={selectAccount} sub={sub} onSubChange={selectSub} feeAudit={feeAudit} /> : active?.marketplace === 'meesho' ? <MeeshoReconciliationPanel market={active} embedded sub={sub} onSubChange={selectSub} feeAudit={feeAudit} /> : active?.reco_type === 'invoice' ? <InvoicePaymentPanel market={active} /> : active?.reco_type === 'ledger' ? <LedgerPaymentPanel market={active} /> : <SetupPanel market={active || PRESET_MARKETS[0]} />}
+    {configLoading && !config ? <LoadingPanel label="marketplace configuration" /> : activeKey === 'sku-benchmark' ? <SettlementBenchmarkPanel /> : active?.marketplace === 'flipkart' ? <FlipkartFeeAuditTab account={account} onAccountChange={selectAccount} feeAudit={feeAudit} /> : active?.marketplace === 'amazon' ? <AmazonReconciliationPanel account={account} onAccountChange={selectAccount} /> : active?.marketplace === 'myntra' ? <MyntraReconciliationPanel market={active} embedded account={account} onAccountChange={selectAccount} sub={sub} onSubChange={selectSub} feeAudit={feeAudit} /> : active?.marketplace === 'meesho' ? <MeeshoReconciliationPanel market={active} embedded sub={sub} onSubChange={selectSub} feeAudit={feeAudit} /> : active?.reco_type === 'invoice' ? <InvoicePaymentPanel market={active} /> : active?.reco_type === 'ledger' ? <LedgerPaymentPanel market={active} /> : <SetupPanel market={active || PRESET_MARKETS[0]} />}
   </div>;
 }

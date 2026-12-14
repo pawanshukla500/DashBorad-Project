@@ -2777,6 +2777,7 @@ export async function fetchAmazonReconciliationRows(pool, query = {}) {
     seller_account: String(query.seller_account || 'default').trim() || 'default',
     settlement_id: query.settlement_id || null,
     month: query.month || null,
+    latest: String(query.latest || '').toLowerCase() === 'true',
     order_id: query.order_id || null,
   });
   const cached = readAmazonReconciliationCache(cacheKey);

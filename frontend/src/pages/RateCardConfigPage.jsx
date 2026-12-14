@@ -1946,13 +1946,18 @@ function RatePeriodDrawer({
     const [confirmBusy, setConfirmBusy] = useState(false);
     const [autoClosingAll, setAutoClosingAll] = useState(false);
 
+    const loadSeq = useRef(0);
     const load = useCallback(async () => {
+      // Only the newest account's response may replace the table; a slow
+      // earlier account must not overwrite the current one (or its edits).
+      const seq = ++loadSeq.current;
       setLoading(true); setErr(null);
       try {
         const d = await fetchRateCardConfig(type, marketplace, sellerAccount);
+        if (seq !== loadSeq.current) return;
         setRows(d.rows || []);
-      } catch (e) { setErr(e.message); }
-      setLoading(false);
+      } catch (e) { if (seq === loadSeq.current) setErr(e.message); }
+      if (seq === loadSeq.current) setLoading(false);
     }, [type, marketplace, sellerAccount]);
 
   useEffect(() => { load(); }, [load]);
@@ -2621,12 +2626,15 @@ function RateCardVersionPanel({ marketplace, sellerAccount, onRestored }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
 
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     try {
       const data = await fetchRateCardVersions(marketplace, sellerAccount);
+      if (seq !== loadSeq.current) return;
       setVersions(data.versions || []);
     } catch (err) {
-      setError(err.response?.data?.error || err.message);
+      if (seq === loadSeq.current) setError(err.response?.data?.error || err.message);
     }
   }, [marketplace, sellerAccount]);
 
@@ -3582,6 +3590,10 @@ export default function RateCardConfigPage() {
       {/* ── 3. Operations panels (below the fee tables they support) ── */}
       {marketplace === 'flipkart' && (
         <FlipkartAutomationPanel onSyncComplete={handleCoverageDirty} />
+      )}
+
+      {marketplace === 'amazon' && (
+        <AmazonRateCardEditor sellerAccount={sellerAccount} />
       )}
 
       {isAdmin && (

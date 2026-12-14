@@ -2,7 +2,7 @@ import express from 'express';
 import { getPool, isDbConfigured } from '../db/index.js';
 import { requireRole } from '../utils/authMiddleware.js';
 import { COVERAGE_SOURCES } from './upload.js';
-import { ACCOUNT_SQL, hasCommissionRule, loadRateCards } from '../services/feeAudit.js';
+import { ACCOUNT_SQL, hasCommissionRuleInRange, loadRateCards } from '../services/feeAudit.js';
 
 const router = express.Router();
 
@@ -69,12 +69,23 @@ export function missingRateCardRoute(marketplace, account, role) {
 
 // Keeps the (marketplace, account, category) groups the fee audit cannot price:
 // the same DB-only card (account rows, then 'default') and normalizeCategory key.
+const isoDay = (value) => {
+  if (!value) return null;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? String(value).slice(0, 10) : parsed.toISOString().slice(0, 10);
+};
+
 export async function missingRateCards({ rows }) {
   const pairs = new Map(rows.map(row => [`${row.marketplace}\u0001${row.seller_account}`, [row.marketplace, row.seller_account]]));
   const cards = await loadRateCards(pairs.values());
   return {
     rows: rows
-      .filter(row => !hasCommissionRule(cards.get(`${row.marketplace}\u0001${row.seller_account}`), row.category, row.today))
+      // A rule on any order date in the group's range prices those orders;
+      // judging by today alone hides gaps for orders before the rule began.
+      .filter(row => !hasCommissionRuleInRange(
+        cards.get(`${row.marketplace}\u0001${row.seller_account}`), row.category,
+        isoDay(row.first_order) || row.today, isoDay(row.last_order) || row.today,
+      ))
       .slice(0, 25),
   };
 }
@@ -137,7 +148,7 @@ router.get('/', async (req, res) => {
       // every saved resolution, stays as it was; cards use the normalised account.
       pool.query(`
         SELECT o.marketplace, o.seller_account AS raw_account, ${ACCOUNT_SQL} AS seller_account,
-          o.category, COUNT(*) AS count, TO_CHAR(CURRENT_DATE, 'YYYY-MM-DD') AS today
+          o.category, COUNT(*) AS count, MIN(o.order_date) AS first_order, MAX(o.order_date) AS last_order
         FROM orders o
         WHERE o.category IS NOT NULL AND o.category <> ''
           AND o.order_date >= CURRENT_DATE - INTERVAL '90 days'

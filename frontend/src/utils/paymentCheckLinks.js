@@ -14,12 +14,15 @@ const clean = value => String(value ?? '').trim().toLowerCase();
 
 /** True for a FilterBar marketplace whose rows can link to the fee audit. */
 export function hasFeeAudit(marketplace) {
-  return FEE_AUDIT_MARKETPLACES.has(clean(marketplace));
+  const id = clean(marketplace);
+  return FEE_AUDIT_MARKETPLACES.has(id) || id === 'shopsy';
 }
 
 /** Payment Check for a FilterBar marketplace id (Myntra accounts are ids). */
 export function paymentCheckHref(marketplace, { view, month, sub, account } = {}) {
-  const id = clean(marketplace);
+  // Shopsy shares the Flipkart channel and its fee audit (legacyFeeAuditHref
+  // already maps it there); emitting mp=shopsy would land on the fallback.
+  const id = clean(marketplace) === 'shopsy' ? 'flipkart' : clean(marketplace);
   if (!id || id === 'all') return '/payments';
   const params = new URLSearchParams();
   if (MYNTRA_ACCOUNTS.has(id)) {

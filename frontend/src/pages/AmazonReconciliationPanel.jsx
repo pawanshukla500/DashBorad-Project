@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import ExportButton from '../components/ExportButton';
 import { useAnimatedDisplayValue } from '../hooks/useAnimatedDisplayValue';
 import useFetch from '../hooks/useFetch';
-import { fetchAmazonReconciliation } from '../api/client';
+import { fetchAmazonReconciliation, fetchMarketplaceAccounts, invalidateApiReadCache } from '../api/client';
 import { buildAmazonPaymentExport } from '../utils/exportXlsx';
 
 // Payment Check's Amazon tab. Amazon keeps its own engine
@@ -24,9 +24,9 @@ function SummaryCard({ label, value, detail, tone = 'slate' }) {
   const animatedValue = useAnimatedDisplayValue(value);
   return (
     <div className={`rounded-xl border p-4 ${tones[tone] || tones.slate}`}>
-      <p className="text-2xs font-bold uppercase tracking-[0.11em] opacity-60">{label}</p>
+      <p className="text-2xs font-bold uppercase tracking-[0.11em]">{label}</p>
       <p className="mt-1 text-financial-lg font-semibold tabular-nums">{animatedValue}</p>
-      {detail && <p className="mt-1 text-xs opacity-70">{detail}</p>}
+      {detail && <p className="mt-1 text-xs">{detail}</p>}
     </div>
   );
 }
@@ -76,7 +76,7 @@ function FeeSummary({ rows }) {
               <td className="px-4 py-3 text-right text-emerald-700">{amount(row.credits)}</td>
               <td className="px-4 py-3 text-right font-semibold text-ink">{amount(row.actualTotal)}</td>
               <td className="px-4 py-3 text-right text-secondary">{row.configuredLines ? amount(row.expectedTotal) : 'Not configured'}</td>
-              <td className={`px-4 py-3 text-right font-semibold ${row.variance > 0.01 ? 'text-rose-600' : row.variance < -0.01 ? 'text-sky-600' : 'text-secondary'}`}>
+              <td className={`px-4 py-3 text-right font-semibold ${row.variance > 0.01 ? 'text-rose-600' : row.variance < -0.01 ? 'text-sky-700' : 'text-secondary'}`}>
                 {row.configuredLines ? amount(row.variance) : '—'}
               </td>
               <td className="px-4 py-3 text-right text-secondary">{row.configuredLines}/{row.chargeLines || 0} lines</td>
@@ -88,22 +88,28 @@ function FeeSummary({ rows }) {
   );
 }
 
-export function AmazonReconciliationPanel() {
+export function AmazonReconciliationPanel({ account = 'all', onAccountChange }) {
   const [month, setMonth] = useState('latest');
   const [page, setPage] = useState(1);
+  const { data: accountsData } = useFetch(() => fetchMarketplaceAccounts('amazon'), []);
+  const accounts = accountsData?.accounts || [];
 
   const request = useMemo(() => ({
     ...(month && month !== 'latest' ? { month } : {}),
     ...(month === 'latest' ? { latest: true } : {}),
+    ...(account && account !== 'all' ? { seller_account: account } : {}),
     page,
     pageSize: 100,
-  }), [month, page]);
-  const { data, loading, error, refetch } = useFetch(
+  }), [month, page, account]);
+  const { data, loading, stale, error, refetch } = useFetch(
     () => fetchAmazonReconciliation(request),
-    [month, page],
+    [month, page, account],
   );
   const renderedPage = data?.pagination?.page || page;
   const refreshReport = () => {
+    // Always invalidate first: at page > 1 the setPage(1) refetch would
+    // otherwise serve the cached page-1 response.
+    invalidateApiReadCache();
     if (page === 1) refetch();
     else setPage(1);
   };
@@ -122,13 +128,20 @@ export function AmazonReconciliationPanel() {
         <b>How it works:</b> Principal + Product Tax is the sale value. Shipping and shipping tax are shown against their discount lines. FBA uses Pick & Pack; Flex uses Technology Fee. Weight handling, closing fee, GST, TCS/TDS, returns, and fulfilment-fee credits stay separate. Return rows are marked for review instead of being falsely compared to a full-sale rate. Expected charges come from the Payment Check rules on Rate Cards → Amazon.
       </div>
       <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-border bg-surface p-4">
+        <label className="block text-xs font-semibold text-secondary">Seller account
+          <select value={account} onChange={event => onAccountChange?.(event.target.value)} className="input mt-1 w-44">
+            <option value="all">All accounts</option>
+            {accounts.map(item => <option key={item.account_id} value={item.account_id}>{item.display_name || item.account_id}</option>)}
+            {account !== 'all' && !accounts.some(item => item.account_id === account) && <option value={account}>{account}</option>}
+          </select>
+        </label>
         <label className="block text-xs font-semibold text-secondary">Settlement month
           <input type="month" value={month === 'latest' ? '' : month} onChange={event => selectMonth(event.target.value || '')} className="input mt-1 w-44" />
           <span className="mt-1 block text-2xs font-normal text-secondary">{month === 'latest' ? 'Latest uploaded month' : month ? 'Selected month' : 'All uploaded data'}</span>
         </label>
-        <div className="flex flex-wrap gap-2"><ExportButton label="Download visible payment check" disabled={loading || !data?.rows?.length} buildExport={() => buildAmazonPaymentExport(data, month === 'latest' ? 'latest-settlement-month' : month)} /><button type="button" onClick={() => selectMonth('latest')} className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-secondary hover:bg-surface-container-low">Latest month</button><button type="button" onClick={() => selectMonth('')} className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-secondary hover:bg-surface-container-low">All data</button><button type="button" onClick={refreshReport} disabled={loading} className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-on-primary disabled:opacity-60">{loading ? 'Refreshing…' : 'Refresh'}</button></div>
+        <div className="flex flex-wrap gap-2"><ExportButton label="Download visible payment check" disabled={loading || stale || !data?.rows?.length} buildExport={() => buildAmazonPaymentExport(data, month === 'latest' ? 'latest-settlement-month' : month)} /><button type="button" onClick={() => selectMonth('latest')} className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-secondary hover:bg-surface-container-low">Latest month</button><button type="button" onClick={() => selectMonth('')} className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-secondary hover:bg-surface-container-low">All data</button><button type="button" onClick={refreshReport} disabled={loading || stale} className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-on-primary disabled:opacity-60">{loading || stale ? 'Refreshing…' : 'Refresh'}</button></div>
       </div>
-      {loading && data && <p className="text-xs font-medium text-secondary">Refreshing the selected payment report. The last verified report remains visible.</p>}
+      {(loading || stale) && data && <p className="text-xs font-medium text-secondary">Refreshing the selected payment report. The last verified report remains visible.</p>}
       {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><span>{data ? `Showing the last verified payment report. Refresh failed: ${error}` : error}</span>{data && <button type="button" onClick={refreshReport} className="rounded-md border border-amber-300 bg-surface px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100">Retry</button>}</div>}
       {loading && !data ? <div className="rounded-xl border border-border bg-surface p-10 text-center text-sm text-secondary">Loading Amazon settlement ledger…</div> : data && <>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
@@ -145,7 +158,7 @@ export function AmazonReconciliationPanel() {
           <div className="overflow-x-auto rounded-xl border border-border bg-surface"><table className="w-full min-w-[1100px] text-xs tabular-nums"><thead className="border-b border-border bg-surface-container-low text-left text-secondary"><tr><th className="px-3 py-2.5">Order / SKU</th><th className="px-3 py-2.5">Program</th><th className="px-3 py-2.5 text-right">Sale value</th><th className="px-3 py-2.5 text-right">Net settled</th><th className="px-3 py-2.5">Fee details</th></tr></thead><tbody className="divide-y divide-border">
             {currentRows.map(row => <tr key={`${row.order_id}-${row.sku || 'no-sku'}`} className="align-top hover:bg-surface-container-low/70"><td className="px-3 py-3"><p className="font-semibold text-ink">{row.order_id}</p><p className="mt-0.5 text-secondary">{row.sku || 'No SKU on payment line'} · Qty {row.quantity || 1}{row.has_refund ? ' · Refund' : ''}{row.has_fee_refund ? ' · Fee credit' : ''}</p></td><td className="px-3 py-3"><span className={`rounded-full px-2 py-0.5 text-2xs font-bold ${row.program === 'FBA' ? 'bg-orange-100 text-orange-700' : row.program === 'FLEX' ? 'bg-cyan-100 text-cyan-700' : 'bg-violet-100 text-violet-700'}`}>{row.program}</span></td><td className="px-3 py-3 text-right font-semibold text-ink">{amount(row.sale_amount)}</td><td className="px-3 py-3 text-right font-semibold text-ink">{amount(row.net_settlement)}</td><td className="px-3 py-3"><div className="flex max-w-xl flex-wrap gap-1.5">{Object.values(row.fees || {}).filter(fee => fee.actualTotal > 0 || fee.credits > 0).map(fee => <div key={fee.code} className="rounded-lg border border-border bg-surface px-2 py-1"><div className="flex items-center gap-1.5"><span className="font-semibold text-ink">{fee.label}</span><StatusPill status={fee.status} /></div><p className="mt-0.5 text-secondary">Actual {amount(fee.actualTotal)}{fee.expectedTotal != null ? ` · Expected ${amount(fee.expectedTotal)} · Δ ${amount(fee.variance)}` : fee.credits ? ` · Credit ${amount(fee.credits)}` : ''}</p></div>)}</div></td></tr>)}
           </tbody></table></div>
-          <div className="flex items-center justify-between"><p className="text-xs text-secondary">Showing {currentRows.length ? (renderedPage - 1) * 100 + 1 : 0}–{Math.min(renderedPage * 100, data.pagination.total)} of {data.pagination.total.toLocaleString()} order lines</p><div className="flex gap-2"><button type="button" onClick={() => setPage(renderedPage - 1)} disabled={renderedPage <= 1 || loading} className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-secondary disabled:opacity-40">Previous</button><button type="button" onClick={() => setPage(renderedPage + 1)} disabled={renderedPage >= totalPages || loading} className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-secondary disabled:opacity-40">Next</button></div></div>
+          <div className="flex items-center justify-between"><p className="text-xs text-secondary">Showing {currentRows.length ? (renderedPage - 1) * 100 + 1 : 0}–{Math.min(renderedPage * 100, data.pagination.total)} of {data.pagination.total.toLocaleString()} order lines</p><div className="flex gap-2"><button type="button" onClick={() => setPage(renderedPage - 1)} disabled={renderedPage <= 1 || loading || stale} className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-secondary disabled:opacity-40">Previous</button><button type="button" onClick={() => setPage(renderedPage + 1)} disabled={renderedPage >= totalPages || loading || stale} className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-secondary disabled:opacity-40">Next</button></div></div>
         </section>
       </>}
     </div>

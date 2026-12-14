@@ -1352,7 +1352,7 @@ router.get('/order/:orderItemId', async (req, res) => {
       // unconfigured card loads as empty rows), so a failure must surface as
       // the outer 500, not as "does not cover this marketplace".
       {
-        const rc = await loadRateCard(auditRow.marketplace, auditRow.seller_account);
+        const rc = await loadRateCard(auditRow.marketplace || 'flipkart', auditRow.seller_account);
         const audit = auditOrder(rc, auditRow);
         rcAudit = {
           status: audit.status,

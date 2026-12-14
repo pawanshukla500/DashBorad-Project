@@ -81,8 +81,9 @@ export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown'
   const disputeSeq = useRef(new Map());
   const disputeConfirmed = useRef(new Map());
   const disputeConfirmedSeq = useRef(new Map());
+  const disputePending = useRef(new Map());
 
-  const { data, loading, error, refetch } = useFetch(
+  const { data, loading, stale, error, refetch } = useFetch(
     () => fetchRateCardReconcile({ ...scope, status, issuesPage: page, issuesPageSize: PAGE_SIZE }),
     [scopeKey, page],
   );
@@ -101,6 +102,9 @@ export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown'
     disputeSeq.current.set(key, seq);
     setDisputes(current => ({ ...current, [key]: value }));
     setDisputeError('');
+    // Saves for one row are serialized: a slow earlier request can never
+    // reach the server after (and overwrite) a newer optimistic choice.
+    const runSave = async () => {
     try {
       await updateDisputeStatus({
         order_item_id: row.orderItemId,
@@ -126,6 +130,13 @@ export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown'
       setDisputes(current => ({ ...current, [key]: confirmed }));
       setDisputeError(err?.response?.data?.error || err?.message || 'The dispute status could not be saved.');
     }
+    };
+    const pending = disputePending.current.get(key);
+    const task = pending ? pending.then(runSave, runSave) : runSave();
+    disputePending.current.set(key, task);
+    try { await task; } finally {
+      if (disputePending.current.get(key) === task) disputePending.current.delete(key);
+    }
   };
 
   const exportIssues = async () => {
@@ -147,7 +158,7 @@ export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown'
         <TabGroup tabs={VIEWS} value={view} onChange={onViewChange} label="Fee audit view" />
       </div>
 
-      {data && data.rulesConfigured === false && (
+      {!stale && data && data.rulesConfigured === false && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <span><b>Rate card not configured.</b> No {scopeLabel} rule is set up, so every settled order is listed under No rule and nothing is called an overcharge.</span>
           {user?.role === 'admin' && rateCardConfigHref(marketplace, account !== 'all' ? account : '') && (
@@ -158,15 +169,15 @@ export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown'
         </div>
       )}
 
-      {error && data && (
+      {!stale && error && data && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
           <span>Showing the last verified report. Refresh failed: {error}</span>
           <button type="button" onClick={refetch} className="rounded-md border border-amber-300 bg-surface px-2.5 py-1 font-semibold text-amber-900 hover:bg-amber-100">Retry</button>
         </div>
       )}
 
-      {error && !data ? <ReportError msg={error} onRetry={refetch} focusRef={headingRef} />
-        : loading && !data ? <div className="space-y-4"><SkeletonKpiGrid count={4} /><SkeletonTable rows={6} /></div>
+      {error && (!data || stale) ? <ReportError msg={error} onRetry={refetch} focusRef={headingRef} />
+        : loading || stale ? <div className="space-y-4"><SkeletonKpiGrid count={4} /><SkeletonTable rows={6} /></div>
         : view === 'monthly' ? (
           <MonthlyView
             byMonth={byMonth}

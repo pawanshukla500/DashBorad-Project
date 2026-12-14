@@ -165,7 +165,7 @@ describe('Payment Check routing', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Overcharged/ }));
     expect(search().get('status')).toBe('overcharged');
     // All issues is the default and is not written.
-    fireEvent.click(screen.getByRole('button', { name: /^All issues/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^All issues/ }));
     expect(search().get('status')).toBeNull();
   });
 

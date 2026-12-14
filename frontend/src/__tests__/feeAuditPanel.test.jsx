@@ -154,7 +154,7 @@ describe('FeeAuditPanel', () => {
     expect(select.value).toBe('');
   });
 
-  it('keeps the newer dispute status when an earlier save fails late', async () => {
+  it('keeps the newer dispute status when an earlier save fails (saves are serialized)', async () => {
     let rejectFirst;
     let resolveSecond;
     api.updateDisputeStatus
@@ -164,12 +164,12 @@ describe('FeeAuditPanel', () => {
     const select = await screen.findByRole('combobox', { name: 'Dispute status for Commission on OI-TEST-1' });
     fireEvent.change(select, { target: { value: 'raised' } });
     fireEvent.change(select, { target: { value: 'open' } });
+    // Serialized per row: the second save is not sent until the first settles.
+    await waitFor(() => expect(api.updateDisputeStatus).toHaveBeenCalledTimes(1));
+    rejectFirst(new Error('Network down'));
     await waitFor(() => expect(api.updateDisputeStatus).toHaveBeenCalledTimes(2));
     resolveSecond({});
-    rejectFirst(new Error('Network down'));
-    // Give the stale rejection its chance to (wrongly) roll back.
-    await new Promise(resolve => setTimeout(resolve, 60));
-    expect(select.value).toBe('open');
+    await waitFor(() => expect(select.value).toBe('open'));
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -183,16 +183,17 @@ describe('FeeAuditPanel', () => {
     const select = await screen.findByRole('combobox', { name: 'Dispute status for Commission on OI-TEST-1' });
     fireEvent.change(select, { target: { value: 'raised' } });
     fireEvent.change(select, { target: { value: 'open' } });
+    await waitFor(() => expect(api.updateDisputeStatus).toHaveBeenCalledTimes(1));
+    rejectFirst(new Error('Network down'));
     await waitFor(() => expect(api.updateDisputeStatus).toHaveBeenCalledTimes(2));
     rejectSecond(new Error('Network down'));
-    rejectFirst(new Error('Network down'));
     expect(await screen.findByRole('alert')).toBeTruthy();
     await new Promise(resolve => setTimeout(resolve, 60));
     // Neither save landed, so the server-confirmed empty status stands.
     expect(select.value).toBe('');
   });
 
-  it('a late success from an outdated save does not overwrite the confirmed status', async () => {
+  it('rollback lands on the newest confirmed save after serialized successes', async () => {
     let resolveFirst;
     let resolveSecond;
     let rejectThird;
@@ -204,14 +205,15 @@ describe('FeeAuditPanel', () => {
     const select = await screen.findByRole('combobox', { name: 'Dispute status for Commission on OI-TEST-1' });
     fireEvent.change(select, { target: { value: 'raised' } });
     fireEvent.change(select, { target: { value: 'open' } });
+    await waitFor(() => expect(api.updateDisputeStatus).toHaveBeenCalledTimes(1));
+    resolveFirst({});
     await waitFor(() => expect(api.updateDisputeStatus).toHaveBeenCalledTimes(2));
     resolveSecond({});
-    resolveFirst({});
     fireEvent.change(select, { target: { value: 'closed' } });
     await waitFor(() => expect(api.updateDisputeStatus).toHaveBeenCalledTimes(3));
     rejectThird(new Error('Network down'));
     expect(await screen.findByRole('alert')).toBeTruthy();
-    // Rollback lands on 'open' (the newest confirmed save), not the late 'raised'.
+    // Rollback lands on 'open' (the newest confirmed save, sent and confirmed in order).
     expect(select.value).toBe('open');
   });
 

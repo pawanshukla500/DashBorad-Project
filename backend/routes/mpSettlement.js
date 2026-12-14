@@ -15,7 +15,7 @@ import { getPool, isDbConfigured } from '../db/index.js';
 import { clearSkuSettlementBenchmarkCache } from '../services/skuSettlementBenchmark.js';
 import { notifySkuSettlementBenchmarkAfterImport } from '../services/skuSettlementNotifications.js';
 import { logUpload, saveSkippedRows } from '../services/uploadLog.js';
-import { getRateCard } from '../services/rateCard.js';
+import { cardKey, loadRateCards } from '../services/feeAudit.js';
 import { currentDataVersion, reportCacheGeneration } from '../services/reportCache.js';
 import { forEachDbBatch } from '../utils/dbBatch.js';
 import { refreshOrderSettlementTotals } from '../services/orderSettlementTotals.js';
@@ -842,17 +842,42 @@ const invoiceAuditMemo = new Map();
 
 // The rate check of every invoice matching `wh`, memoised per data version (as
 // computeFeeAudit is) so each rate_status page and the export reuse one pass.
-async function auditMatchingInvoices(pool, { wh, whereVals, order, rc }) {
+const invoiceAccountOf = row => String(row.seller_account || '').trim() || 'default';
+
+// DB-only cards per (marketplace, account) present in the rows. Loading
+// throws on query failure (unlike the workbook-backed getRateCard), so a
+// load failure surfaces instead of being labelled "not configured".
+async function loadInvoiceCards(rows) {
+  const pairs = new Map();
+  for (const row of rows) {
+    if (!row.marketplace) continue;
+    const account = invoiceAccountOf(row);
+    pairs.set(cardKey(row.marketplace, account), [row.marketplace, account]);
+  }
+  return pairs.size ? loadRateCards(pairs.values()) : new Map();
+}
+
+async function auditMatchingInvoices(pool, { wh, whereVals, order }) {
   const version = await currentDataVersion();
   const prefix = version == null ? null : `${reportCacheGeneration()}|${version}|`;
-  // No card (getRateCard failed) is never memoised: it would read "not configured" until the next write.
-  const key = prefix && rc && `${prefix}${wh}|${JSON.stringify(whereVals)}`;
+  // A failed load rejects and is never memoised (see the catch below).
+  const key = prefix && `${prefix}${wh}|${JSON.stringify(whereVals)}`;
   if (prefix) for (const old of invoiceAuditMemo.keys()) if (!old.startsWith(prefix)) invoiceAuditMemo.delete(old);
   if (key && invoiceAuditMemo.has(key)) return invoiceAuditMemo.get(key);
-  const work = pool.query(
-    `SELECT id, invoice_amount, quantity, selling_price, invoice_date, commission_pct, commission_amount FROM mp_invoices ${wh} ${order}`,
-    whereVals,
-  ).then(({ rows }) => rows.map(row => ({ id: row.id, ...auditInvoiceRow(row, rc) })));
+  const work = (async () => {
+    const { rows } = await pool.query(
+      `SELECT id, marketplace, seller_account, invoice_amount, quantity, selling_price, invoice_date, commission_pct, commission_amount FROM mp_invoices ${wh} ${order}`,
+      whereVals,
+    );
+    const cards = await loadInvoiceCards(rows);
+    return {
+      cards,
+      rows: rows.map(row => ({
+        id: row.id,
+        ...auditInvoiceRow(row, cards.get(cardKey(row.marketplace, invoiceAccountOf(row))) || null),
+      })),
+    };
+  })();
   if (key) {
     invoiceAuditMemo.set(key, work);
     while (invoiceAuditMemo.size > INVOICE_AUDIT_MEMO_MAX) invoiceAuditMemo.delete(invoiceAuditMemo.keys().next().value);
@@ -887,8 +912,8 @@ router.get('/invoices', async (req, res) => {
     const whereVals = [...vals];
     const ORDER = 'ORDER BY invoice_date DESC NULLS LAST, id DESC';
 
-    const rc = mp ? await getRateCard(mp, account || 'default').catch(() => null) : null;
-    const audited = wantAudit ? await auditMatchingInvoices(pool, { wh, whereVals, order: ORDER, rc }) : null;
+    const auditedResult = wantAudit ? await auditMatchingInvoices(pool, { wh, whereVals, order: ORDER }) : null;
+    const audited = auditedResult?.rows || null;
 
     let pageQuery;
     let countQuery;
@@ -925,10 +950,22 @@ router.get('/invoices', async (req, res) => {
       `, whereVals),
     ]);
 
-    const enrichedRows = rows.rows.map(row => ({
-      ...row,
-      ...auditInvoiceRow(row, rc),
-    }));
+    let enrichedRows;
+    if (audited) {
+      const byId = new Map(audited.map(row => [row.id, row]));
+      enrichedRows = rows.rows.map(row => {
+        const { id, ...fields } = byId.get(row.id) || {};
+        return { ...row, ...fields };
+      });
+    } else if (mp) {
+      const cards = await loadInvoiceCards(rows.rows);
+      enrichedRows = rows.rows.map(row => ({
+        ...row,
+        ...auditInvoiceRow(row, cards.get(cardKey(row.marketplace || mp, invoiceAccountOf(row))) || null),
+      }));
+    } else {
+      enrichedRows = rows.rows.map(row => ({ ...row, ...auditInvoiceRow(row, null) }));
+    }
 
     res.json({
       data: enrichedRows,
@@ -937,8 +974,8 @@ router.get('/invoices', async (req, res) => {
       ...(audited ? {
         rate_audit: {
           ...summarizeInvoiceRateAudit(audited),
-          configured: Boolean(rc?.commission?.length),
-          rulesCount: rc?.commission?.length || 0,
+          configured: [...auditedResult.cards.values()].some(card => card?.commission?.length),
+          rulesCount: [...auditedResult.cards.values()].reduce((sum, card) => sum + (card?.commission?.length || 0), 0),
         },
       } : {}),
       page, pageSize,

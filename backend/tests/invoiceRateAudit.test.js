@@ -18,6 +18,10 @@ vi.mock('../db/index.js', async (importOriginal) => ({
 vi.mock('../services/rateCard.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getRateCard: async () => ({ commission: [{ rate: 0.1, startDate: null, endDate: null, priceMin: 0, priceMax: 999999 }] }),
+  loadFromDb: async () => ({
+    commission: [{ category: 'all', brandName: null, rate: 0.1, startDate: null, endDate: null, priceMin: 0, priceMax: 999999 }],
+    fixedFee: [], collectionFee: [], pickAndPack: [], reverseShipping: [], franchiseFee: [],
+  }),
 }));
 
 // Realistic Myntra payment-export row (VB layout, seller id 10708).
@@ -334,7 +338,7 @@ describe('GET /invoices rate check over every matching invoice', () => {
 
   function respond(sql, params = []) {
     if (/pg_stat_user_tables/.test(sql)) return { rows: [{ version: '7' }] };
-    if (/^SELECT id, invoice_amount/.test(sql.trim())) return { rows: mocks.invoices };
+    if (/^SELECT id, marketplace, seller_account, invoice_amount/.test(sql.trim())) return { rows: mocks.invoices };
     if (/WHERE id = ANY\(\$1\)/.test(sql)) return { rows: mocks.invoices.filter(row => params[0].includes(row.id)) };
     if (/LIMIT \$\d+ OFFSET/.test(sql)) {
       const [limit, offset] = params.slice(-2);
@@ -368,7 +372,7 @@ describe('GET /invoices rate check over every matching invoice', () => {
     invalidateReportCache();
   });
 
-  const auditPasses = () => mocks.pool.query.mock.calls.filter(([sql]) => /^SELECT id, invoice_amount/.test(sql.trim())).length;
+  const auditPasses = () => mocks.pool.query.mock.calls.filter(([sql]) => /^SELECT id, marketplace, seller_account, invoice_amount/.test(sql.trim())).length;
 
   it('summarizes the rate check over all invoices, not the first page', async () => {
     const { status, body } = await get('/invoices?marketplace=cocoblu&page=1&pageSize=500&includeRateAudit=1');
