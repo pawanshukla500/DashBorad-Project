@@ -1234,8 +1234,15 @@ router.get('/order/:orderItemId', async (req, res) => {
     const pool = getPool();
     const id = req.params.orderItemId;
     const auditQuery = buildFeeAuditQuery({ orderItemId: id });
-    const [orderRes, retRes, settRes, auditRes] = await Promise.all([
-      pool.query(`
+    // One REPEATABLE READ snapshot for the whole drawer: the settlement
+    // lines (unified_settlements) and the fee audit (order_settlement_totals)
+    // must agree within one response, even if an import commits mid-read.
+    const client = await pool.connect();
+    let orderRes, retRes, settRes, auditRes;
+    try {
+      await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+      [orderRes, retRes, settRes, auditRes] = await Promise.all([
+      client.query(`
         SELECT
           o.order_item_id                              AS "orderItemId",
           o.order_id                                   AS "orderId",
@@ -1268,7 +1275,7 @@ router.get('/order/:orderItemId', async (req, res) => {
         LEFT JOIN order_settlement_totals ost ON ost.order_item_id = o.order_item_id
         WHERE o.order_item_id = $1
       `, [id]),
-      pool.query(`
+      client.query(`
         SELECT
           return_id                                         AS "returnId",
           order_item_id                                     AS "orderItemId",
@@ -1287,7 +1294,7 @@ router.get('/order/:orderItemId', async (req, res) => {
           fulfilment_type AS "fulfilmentType"
         FROM order_returns WHERE order_item_id = $1
       `, [id]),
-      pool.query(`
+      client.query(`
         SELECT
           neft_id                                           AS "neftId",
           neft_type                                         AS "neftType",
@@ -1322,8 +1329,15 @@ router.get('/order/:orderItemId', async (req, res) => {
           tier, quantity
         FROM unified_settlements WHERE order_item_id = $1 ORDER BY payment_date
       `, [id]),
-      pool.query(auditQuery.text, auditQuery.values),
-    ]);
+      client.query(auditQuery.text, auditQuery.values),
+      ]);
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
 
     const settlementRows = settRes.rows;
     const bankReceived   = settlementRows.reduce((s, r) => s + (+r.bankSettlement || 0), 0);

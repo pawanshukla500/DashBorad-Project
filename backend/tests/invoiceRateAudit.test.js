@@ -10,7 +10,7 @@ import mpSettlementRouter, {
 import { invalidateReportCache } from '../services/reportCache.js';
 
 // GET /invoices runs against a mocked pool and a fixed 10% commission card.
-const mocks = vi.hoisted(() => ({ pool: { query: vi.fn() }, invoices: [] }));
+const mocks = vi.hoisted(() => ({ pool: { query: vi.fn(), connect: vi.fn() }, invoices: [] }));
 vi.mock('../db/index.js', async (importOriginal) => ({
   ...(await importOriginal()),
   isDbConfigured: async () => true,
@@ -379,6 +379,13 @@ describe('GET /invoices rate check over every matching invoice', () => {
     ];
     mocks.pool.query.mockReset();
     mocks.pool.query.mockImplementation(async (sql, params) => respond(sql, params));
+    // Audited invoice reads run in a REPEATABLE READ tx on a pooled client;
+    // the client delegates to the same SQL responder, tx verbs are no-ops.
+    mocks.pool.connect.mockReset();
+    mocks.pool.connect.mockResolvedValue({
+      query: async (sql, params) => (/^(BEGIN|COMMIT|ROLLBACK)/.test(sql.trim()) ? { rows: [] } : mocks.pool.query(sql, params)),
+      release: () => {},
+    });
     // A new generation empties the per-version invoice audit memo between tests.
     invalidateReportCache();
   });

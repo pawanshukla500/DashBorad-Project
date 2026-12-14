@@ -926,8 +926,16 @@ router.get('/invoices', async (req, res) => {
     const whereVals = [...vals];
     const ORDER = 'ORDER BY invoice_date DESC NULLS LAST, id DESC';
 
-    const auditedResult = wantAudit ? await auditMatchingInvoices(pool, { wh, whereVals, order: ORDER }) : null;
-    const audited = auditedResult?.rows || null;
+    // Audit, page, count and aggregates read one REPEATABLE READ snapshot
+    // when auditing: an invoice changed/deleted between the audit query
+    // and the page query must not pair stale audit fields with current
+    // rows, or vanish from a counted page.
+    const client = wantAudit ? await pool.connect() : null;
+    const readPool = client || pool;
+    try {
+      if (client) await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+      const auditedResult = wantAudit ? await auditMatchingInvoices(readPool, { wh, whereVals, order: ORDER }) : null;
+      const audited = auditedResult?.rows || null;
 
     let pageQuery;
     let countQuery;
@@ -935,18 +943,18 @@ router.get('/invoices', async (req, res) => {
       const ids = audited.filter(row => matchesRateStatus(row.rate_card_status, rateStatus)).map(row => row.id);
       const pageIds = ids.slice(offset, offset + pageSize);
       pageQuery = pageIds.length
-        ? pool.query(`SELECT * FROM mp_invoices WHERE id = ANY($1) ${ORDER}`, [pageIds])
+        ? readPool.query(`SELECT * FROM mp_invoices WHERE id = ANY($1) ${ORDER}`, [pageIds])
         : Promise.resolve({ rows: [] });
       countQuery = Promise.resolve({ rows: [{ cnt: ids.length }] });
     } else {
-      pageQuery = pool.query(`SELECT * FROM mp_invoices ${wh} ${ORDER} LIMIT $${whereVals.length + 1} OFFSET $${whereVals.length + 2}`, [...whereVals, pageSize, offset]);
-      countQuery = pool.query(`SELECT COUNT(*) AS cnt FROM mp_invoices ${wh}`, whereVals);
+      pageQuery = readPool.query(`SELECT * FROM mp_invoices ${wh} ${ORDER} LIMIT $${whereVals.length + 1} OFFSET $${whereVals.length + 2}`, [...whereVals, pageSize, offset]);
+      countQuery = readPool.query(`SELECT COUNT(*) AS cnt FROM mp_invoices ${wh}`, whereVals);
     }
 
     const [rows, cnt, agg] = await Promise.all([
       pageQuery,
       countQuery,
-      pool.query(`
+      readPool.query(`
         SELECT
           marketplace,
           COUNT(*)                                  AS invoice_count,
@@ -982,6 +990,7 @@ router.get('/invoices', async (req, res) => {
       }));
     }
 
+    if (client) await client.query('COMMIT');
     res.json({
       data: enrichedRows,
       total: +(cnt.rows[0].cnt || 0),
@@ -995,6 +1004,12 @@ router.get('/invoices', async (req, res) => {
       } : {}),
       page, pageSize,
     });
+    } catch (err) {
+      if (client) await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client?.release();
+    }
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
