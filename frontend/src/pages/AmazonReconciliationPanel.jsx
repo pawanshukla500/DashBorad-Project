@@ -129,7 +129,7 @@ export function AmazonReconciliationPanel({ account = 'all', onAccountChange }) 
       </div>
       <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-border bg-surface p-4">
         <label className="block text-xs font-semibold text-secondary">Seller account
-          <select value={account} onChange={event => onAccountChange?.(event.target.value)} className="input mt-1 w-44">
+          <select value={account} onChange={event => { setPage(1); onAccountChange?.(event.target.value); }} className="input mt-1 w-44">
             <option value="all">All accounts</option>
             {accounts.map(item => <option key={item.account_id} value={item.account_id}>{item.display_name || item.account_id}</option>)}
             {account !== 'all' && !accounts.some(item => item.account_id === account) && <option value={account}>{account}</option>}

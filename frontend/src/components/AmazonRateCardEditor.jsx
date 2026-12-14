@@ -231,13 +231,16 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
   }, [sellerAccount]);
 
   const saveRule = async (values) => {
+    const account = sellerAccount;
     setSaving(true);
     setError('');
     try {
-      if (editing?.id) await updateAmazonRateRule(editing.id, { ...values, seller_account: sellerAccount });
-      else await createAmazonRateRule({ ...values, seller_account: sellerAccount });
+      if (editing?.id) await updateAmazonRateRule(editing.id, { ...values, seller_account: account });
+      else await createAmazonRateRule({ ...values, seller_account: account });
       setEditing(null);
-      loadData();
+      // Reload only if this account is still selected: a stale reload would
+      // bump the sequence and discard the new account's in-flight load.
+      if (account === accountRef.current) loadData();
     } catch (err) {
       setError(err?.response?.data?.error || err.message || 'Could not save the rate parameter');
     } finally {
@@ -247,11 +250,12 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
 
   const removeRule = async (rule) => {
     if (!window.confirm('Delete this rule?')) return;
+    const account = sellerAccount;
     setDeleting(rule.id);
     setError('');
     try {
       await deleteAmazonRateRule(rule.id);
-      loadData();
+      if (account === accountRef.current) loadData();
     } catch (err) {
       setError(err?.response?.data?.error || err.message || 'Could not remove the rate parameter');
     } finally {
