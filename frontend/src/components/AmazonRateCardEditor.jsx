@@ -232,17 +232,21 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
 
   const saveRule = async (values) => {
     const account = sellerAccount;
+    const savedForm = editing;
     setSaving(true);
     setError('');
     try {
-      if (editing?.id) await updateAmazonRateRule(editing.id, { ...values, seller_account: account });
+      if (savedForm?.id) await updateAmazonRateRule(savedForm.id, { ...values, seller_account: account });
       else await createAmazonRateRule({ ...values, seller_account: account });
-      setEditing(null);
+      // Close the form only if it is still the one this save started from
+      // and its account is still selected: after a switch, the mounted
+      // editor may already hold the new account's unsaved form.
+      setEditing(current => (current === savedForm && account === accountRef.current ? null : current));
       // Reload only if this account is still selected: a stale reload would
       // bump the sequence and discard the new account's in-flight load.
       if (account === accountRef.current) loadData();
     } catch (err) {
-      setError(err?.response?.data?.error || err.message || 'Could not save the rate parameter');
+      if (account === accountRef.current) setError(err?.response?.data?.error || err.message || 'Could not save the rate parameter');
     } finally {
       setSaving(false);
     }
