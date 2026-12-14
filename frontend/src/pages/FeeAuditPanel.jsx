@@ -390,7 +390,7 @@ function MonthlyView({ byMonth, byFee, month, onMonthChange, marketplace, accoun
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {byMonth.map(row => (
+              {rows.map(row => (
                 <tr key={row.month} className={row.month === month ? 'bg-primary-container/30' : ''}>
                   <th scope="row" className="px-3 py-2 text-left font-semibold text-ink">{monthLabel(row.month)}</th>
                   <td className="px-3 py-2 text-right">{num(row.orders)}</td>
@@ -409,22 +409,22 @@ function MonthlyView({ byMonth, byFee, month, onMonthChange, marketplace, accoun
                 </tr>
               ))}
             </tbody>
-            {byMonth.length > 0 && (
+            {rows.length > 0 && (
               <tfoot className="border-t border-border bg-surface-container-low font-semibold text-ink">
                 <tr>
                   <th scope="row" className="px-3 py-2 text-left">Total</th>
-                  <td className="px-3 py-2 text-right">{num(sumBy(byMonth, 'orders'))}</td>
-                  <td className="px-3 py-2 text-right">{num(sumBy(byMonth, 'settledOrders'))}</td>
-                  <td className="px-3 py-2 text-right">{num(sumBy(byMonth, 'checkedOrders'))}</td>
-                  <td className="px-3 py-2 text-right">{num(sumBy(byMonth, 'issueCount'))}</td>
-                  <td className="px-3 py-2 text-right">{num(sumBy(byMonth, 'returnOrders'))}</td>
-                  <td className="px-3 py-2 text-right">{currencyFull(sumBy(byMonth, 'returnAmount'))}</td>
-                  <td className="px-3 py-2 text-right">{currencyFull(sumBy(byMonth, 'saleValue'))}</td>
-                  <td className="px-3 py-2 text-right">{currencyFull(sumBy(byMonth, 'invoiceValue'))}</td>
-                  <td className="px-3 py-2 text-right">{currencyFull(sumBy(byMonth, 'netSettled'))}</td>
-                  <td className="px-3 py-2 text-right" data-testid="monthly-total-deducted">{currencyFull(sumBy(byMonth, 'totalDeducted'))}</td>
-                  <td className="px-3 py-2 text-right">{signed(sumBy(byMonth, 'feeVariance'))}</td>
-                  <td className="px-3 py-2 text-right">{currencyFull(sumBy(byMonth, 'expectedNet'))}</td>
+                  <td className="px-3 py-2 text-right">{num(sumBy(rows, 'orders'))}</td>
+                  <td className="px-3 py-2 text-right">{num(sumBy(rows, 'settledOrders'))}</td>
+                  <td className="px-3 py-2 text-right">{num(sumBy(rows, 'checkedOrders'))}</td>
+                  <td className="px-3 py-2 text-right">{num(sumBy(rows, 'issueCount'))}</td>
+                  <td className="px-3 py-2 text-right">{num(sumBy(rows, 'returnOrders'))}</td>
+                  <td className="px-3 py-2 text-right">{currencyFull(sumBy(rows, 'returnAmount'))}</td>
+                  <td className="px-3 py-2 text-right">{currencyFull(sumBy(rows, 'saleValue'))}</td>
+                  <td className="px-3 py-2 text-right">{currencyFull(sumBy(rows, 'invoiceValue'))}</td>
+                  <td className="px-3 py-2 text-right">{currencyFull(sumBy(rows, 'netSettled'))}</td>
+                  <td className="px-3 py-2 text-right" data-testid="monthly-total-deducted">{currencyFull(sumBy(rows, 'totalDeducted'))}</td>
+                  <td className="px-3 py-2 text-right">{signed(sumBy(rows, 'feeVariance'))}</td>
+                  <td className="px-3 py-2 text-right">{currencyFull(sumBy(rows, 'expectedNet'))}</td>
                   <td className="px-3 py-2" />
                 </tr>
               </tfoot>
