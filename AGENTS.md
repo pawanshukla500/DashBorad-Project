@@ -583,8 +583,14 @@ bullet here.
   formatters and skeleton rules as Sales, with an "Open Sales Analysis" link to
   `/sales`), a
   "Returns health" card (Return Rate and Recovery Rate; Return Rate is kept out
-  of the snapshot so it is not shown twice) and an `outstandingHref()` link to
-  Outstanding Payments. A failed `/summary` shows `ReportError` inside the
+  of the snapshot so it is not shown twice), a "Money flow" card (Gross
+  revenue, Bank received, Refunds and Marketplace fees from the same
+  `/summary`, each scaled by gross revenue; no time series, which stays on
+  Sales Analysis) and a "Needs attention" card (unsettled orders and amount,
+  returns pending QC check, good and bad returns) holding the single
+  `outstandingHref()` link to Outstanding Payments as a primary button. The
+  snapshot KPIs carry icon chips and sub-lines from the same payload (returns,
+  avg order value, marketplace fees). A failed `/summary` shows `ReportError` inside the
   snapshot card while the header search and links stay usable. The Dashboard
   has no Group By (`ROUTE_FILTERS['/'].groupBy` is false). Its "Fees Paid" card
   is gone: marketplace fees live in Analytics → Profit & Loss
@@ -698,7 +704,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
   4. Merge with `gh pr merge <n> --squash` once all of these hold: every check passes, CodeAnt has reviewed the PR and rates it low risk or every finding is fixed or answered, no human review comment is unanswered, and the branch is mergeable. Stacked PRs merge bottom-up, each after the one below it.
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging is not deploying**: a push to `master` only runs CI. Production (Hostinger) deploys only through a manual `workflow_dispatch` of `.github/workflows/deploy-hostinger.yml`.
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-11 with the effective-rate and session-panel PRs: 140 files, 1252 tests, of which 4 files / 88 tests are skipped locally (136 files / 1164 tests pass; `backend/vitest.config.js` runs the files one at a time when `RATECARD_TEST_DATABASE_URL` is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 20 files, 230 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-11 with the effective-rate and session-panel PRs: 140 files, 1252 tests, of which 4 files / 88 tests are skipped locally (136 files / 1164 tests pass; `backend/vitest.config.js` runs the files one at a time when `RATECARD_TEST_DATABASE_URL` is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 20 files, 232 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 
