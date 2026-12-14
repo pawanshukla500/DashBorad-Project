@@ -186,6 +186,8 @@ export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown'
             onMonthChange={onMonthChange}
             marketplace={marketplace}
             account={account}
+            startDate={scope.startDate}
+            endDate={scope.endDate}
             scopeLabel={scopeLabel}
             fileLabel={fileLabel}
             canExport={canExport}
@@ -317,7 +319,7 @@ function FeeLineTable({ title, lines, statutoryGst }) {
   );
 }
 
-function MonthlyView({ byMonth, byFee, month, onMonthChange, marketplace, account, scopeLabel, fileLabel, canExport }) {
+function MonthlyView({ byMonth, byFee, month, onMonthChange, marketplace, account, startDate, endDate, scopeLabel, fileLabel, canExport }) {
   const selected = month ? byMonth.find(row => row.month === month) : null;
   // A ?month= deep link (Statements ignore the date filter) can name a month
   // outside the selected dates: say so rather than show every month's totals.
@@ -352,7 +354,7 @@ function MonthlyView({ byMonth, byFee, month, onMonthChange, marketplace, accoun
               label="Detailed Monthly Report"
               disabled={!selected}
               buildExport={async () => {
-                const res = await fetchMonthlyDetailedReport(month, marketplace, account);
+                const res = await fetchMonthlyDetailedReport(month, marketplace, account, { startDate, endDate });
                 return buildDetailedReportExport(res.data || [], month, fileLabel);
               }}
             />

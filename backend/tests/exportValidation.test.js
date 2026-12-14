@@ -29,6 +29,25 @@ describe('monthly detailed export query validation', () => {
       .toBeNull();
   });
 
+  it('intersects optional audit bounds with the month window', () => {
+    expect(parseMonthlyDetailedQuery({
+      month: '2026-06', marketplace: 'flipkart', startDate: '2026-06-10', endDate: '2026-06-20',
+    })).toMatchObject({ startDate: '2026-06-10', endDate: '2026-06-21' });
+    // Bounds outside the month clamp to it (inclusive end -> exclusive next day).
+    expect(parseMonthlyDetailedQuery({
+      month: '2026-06', marketplace: 'flipkart', startDate: '2026-05-01', endDate: '2026-08-31',
+    })).toMatchObject({ startDate: '2026-06-01', endDate: '2026-07-01' });
+    expect(() => parseMonthlyDetailedQuery({ month: '2026-06', startDate: '2026-02-30' }))
+      .toThrow(/YYYY-MM-DD/);
+  });
+
+  it('scopes the shopsy export through the shared marketplace channel', () => {
+    const sql = buildMonthlyDetailedSql(parseMonthlyDetailedQuery({ month: '2026-06', marketplace: 'shopsy' }));
+    expect(sql.text).toContain("= 'shopsy' AND");
+    expect(sql.text).toContain("'^shopsy([[:space:]_-]+)'");
+    expect(sql.values[0]).toBe('shopsy');
+  });
+
   it('accepts the all-marketplaces view without treating all as a database value', () => {
     expect(parseMonthlyDetailedQuery({ month: '2026-12', marketplace: 'all' }).marketplace).toBeNull();
   });

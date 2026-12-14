@@ -348,9 +348,14 @@ export const refreshRateCard         = ()      => api.post('/rate-card/refresh')
 export const updateDisputeStatus = (payload) => api.post('/disputes', payload).then(r => r.data);
 
 // Exports
-export const fetchMonthlyDetailedReport = (month, marketplace = 'flipkart', sellerAccount = '') =>
+export const fetchMonthlyDetailedReport = (month, marketplace = 'flipkart', sellerAccount = '', { startDate = '', endDate = '' } = {}) =>
   api.get('/export/monthly-detailed', {
-    params: { month, marketplace, ...(sellerAccount && sellerAccount !== 'all' ? { seller_account: sellerAccount } : {}) },
+    params: {
+      month, marketplace,
+      ...(sellerAccount && sellerAccount !== 'all' ? { seller_account: sellerAccount } : {}),
+      ...(startDate ? { startDate } : {}),
+      ...(endDate ? { endDate } : {}),
+    },
   }).then(r => r.data);
 export const fetchSkuSettlementBenchmark = (marketplace = 'flipkart', month = '') =>
   api.get('/export/sku-settlement/benchmark', { params: { marketplace, ...(month ? { month } : {}) } }).then(r => r.data);
