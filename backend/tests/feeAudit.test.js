@@ -312,8 +312,13 @@ describe('fee-audit query marketplace channel', () => {
 
   it('falls back to the settlement payment date when order_date is null', () => {
     // A null orderDate would make calculateFees price at today's period.
-    const { text } = buildFeeAuditQuery({ marketplace: 'flipkart' });
+    // The WHERE inclusion and the date-range filters must use the same
+    // effective date, or settled null-order_date rows never reach the SELECT.
+    const { text } = buildFeeAuditQuery({ marketplace: 'flipkart', startDate: '2026-01-01', endDate: '2026-01-31' });
     expect(text).toContain("COALESCE(o.order_date, s.payment_date)");
+    expect(text).toContain("COALESCE(o.order_date, s.payment_date) IS NOT NULL");
+    expect(text).toContain("COALESCE(o.order_date, s.payment_date) >= $2::date");
+    expect(text).toContain("COALESCE(o.order_date, s.payment_date) <= $3::date");
   });
 
   it('flipkart scope keeps the stored-marketplace filter', () => {

@@ -477,13 +477,16 @@ export function buildFeeAuditQuery({ marketplace, sellerAccount, startDate, endD
   if (orderItemId) {
     where.push(`o.order_item_id = $${values.push(orderItemId)}`);
   } else {
-    where.push('o.order_date IS NOT NULL');
+    // Effective date = order date, else the settlement payment date (the
+    // SELECT below coalesces the same way); a row with neither has no month.
+    const effectiveDate = 'COALESCE(o.order_date, s.payment_date)';
+    where.push(`${effectiveDate} IS NOT NULL`);
     // Shopsy scope = the Shopsy channel (shopsy rows plus legacy flipkart
     // rows with shopsy_ categories); other scopes keep the stored value.
     where.push(`(${orderMarketplaceFilterSql(`$${values.push(marketplace)}`)})`);
     if (sellerAccount) where.push(`${ACCOUNT_SQL} = $${values.push(sellerAccount)}`);
-    if (startDate) where.push(`o.order_date >= $${values.push(startDate)}::date`);
-    if (endDate) where.push(`o.order_date <= $${values.push(endDate)}::date`);
+    if (startDate) where.push(`${effectiveDate} >= $${values.push(startDate)}::date`);
+    if (endDate) where.push(`${effectiveDate} <= $${values.push(endDate)}::date`);
     // The filter is the master category; the rate lookup still uses o.category.
     if (category) where.push(`${MASTER_CATEGORY_SQL} = $${values.push(category)}`);
   }
