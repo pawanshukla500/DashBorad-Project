@@ -501,6 +501,12 @@ bullet here.
   `backend/tests/salesReportSingleSource.test.js` fails if a removed route,
   cache path or helper returns; `frontend/src/__tests__/dashboardSalesHome.test.jsx`
   pins the snapshot strings to the Sales KPIs and the removed client calls.
+  Brand Performance, Top 25 SKUs by Brand, the `/filters` brand list and the
+  `brand` filter group/compare by canonical brand key
+  (`backend/services/brandSql.js`: trimmed, whitespace-collapsed, upper-cased
+  `brand_name`, blank as `Unknown`), displaying the most frequent stored
+  spelling, so HERE&NOW/Here&Now and DIVASTRI/Divastri are one line
+  (`backend/tests/brandCanonical.test.js`, `brandCanonicalPostgres.test.js`).
 - **Single fee-audit home.** Reconciliation → Payment Check (`/payments`,
   `frontend/src/pages/PaymentReconciliationPage.jsx`) is the only page that
   shows marketplace fees charged vs expected. Its URL contract is
@@ -614,7 +620,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
   4. Merge with `gh pr merge <n> --squash` once all of these hold: every check passes, CodeAnt has reviewed the PR and rates it low risk or every finding is fixed or answered, no human review comment is unanswered, and the branch is mergeable. Stacked PRs merge bottom-up, each after the one below it.
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging is not deploying**: a push to `master` only runs CI. Production (Hostinger) deploys only through a manual `workflow_dispatch` of `.github/workflows/deploy-hostinger.yml`.
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-14 with the single-fee-audit-home and dashboard PRs: 143 files, 1299 tests, of which 4 files / 88 tests are skipped locally (139 files / 1211 tests pass; `backend/vitest.config.js` runs the files one at a time when `RATECARD_TEST_DATABASE_URL` is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 25 files, 294 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-15 with the brand canonical grouping PR: 145 files, 1314 tests, of which 5 files / 93 tests are skipped locally (140 files / 1221 tests pass; `backend/vitest.config.js` runs the files one at a time when `RATECARD_TEST_DATABASE_URL` is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 25 files, 294 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 
