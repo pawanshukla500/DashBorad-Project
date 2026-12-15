@@ -533,7 +533,11 @@ bullet here.
   | no_settlement | no_rule`. The order drawer's "Charged vs rate card" is a
   drill-down of the same engine (`rcAudit` on `GET /api/order/:id`, not
   Amazon); Sales shows the rate-card estimate only (`orderFeeService` →
-  `expectedFeesForOrder()`) plus an "Audit fees" link; the Sale Statement shows
+  `expectedFeesForOrder()` over the same DB-only `loadRateCards`, with the
+  Shopsy channel marketplace and the `COALESCE(brand, brand_name)` brand
+  resolved exactly as `toAuditOrder` resolves them, so an order never prices
+  three different ways across Sales, the drawer and Payment Check) plus an
+  "Audit fees" link; the Sale Statement shows
   `totalMpFees` (paid-row fees; reverse shipping over all settlement rows) and a per-row "Fee audit" link from its SQL `monthKey`.
   `order_settlement_totals` carries `settled_sale_amount` (MAX of paid-row
   `sale_amount`, so a re-settlement never doubles it) and `settled_quantity`
@@ -620,7 +624,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
   4. Merge with `gh pr merge <n> --squash` once all of these hold: every check passes, CodeAnt has reviewed the PR and rates it low risk or every finding is fixed or answered, no human review comment is unanswered, and the branch is mergeable. Stacked PRs merge bottom-up, each after the one below it.
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging is not deploying**: a push to `master` only runs CI. Production (Hostinger) deploys only through a manual `workflow_dispatch` of `.github/workflows/deploy-hostinger.yml`.
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-15 with the brand canonical grouping PR: 145 files, 1314 tests, of which 5 files / 93 tests are skipped locally (140 files / 1221 tests pass; `backend/vitest.config.js` runs the files one at a time when `RATECARD_TEST_DATABASE_URL` is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 25 files, 294 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-15 with the order rate-link consistency PR: 145 files, 1316 tests, of which 5 files / 93 tests are skipped locally (140 files / 1223 tests pass; `backend/vitest.config.js` runs the files one at a time when `RATECARD_TEST_DATABASE_URL` is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 25 files, 294 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 
