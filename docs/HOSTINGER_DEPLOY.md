@@ -178,7 +178,8 @@ Each deploy runs these steps in order:
    server `.env` (and the CI secret to match); changing the secret alone
    no longer applies new DB settings for keys the previous release's
    `.env` sets, while a key it does not set still comes from the uploaded
-   env. Values are never printed.
+   env. A double-quoted multiline value (a PEM CA certificate) is carried
+   over with every line. Values are never printed.
 3. Builds `reconcentral:<commit SHA>`. The old container keeps serving during
    the build. If the build fails, the job stops and production is unchanged.
 4. Takes `pg_dump -Fc` of **`paymentapp` only** into
