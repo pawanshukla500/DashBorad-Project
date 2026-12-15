@@ -217,7 +217,12 @@ export async function loadFromDb(marketplace = 'flipkart', sellerAccount = 'defa
     const reverseShipping = revRes.rows.map(r  => ({ category: normalizeCategory(r.category), sellerAccount: r.seller_account, startDate: r.start_date, endDate: r.end_date, priceMin: Number(r.price_min ?? 0), priceMax: Number(r.price_max ?? 999999), weightSlab: r.weight_slab, local: +r.local_fee, zonal: +r.zonal_fee, national: +r.national_fee, ...dimensions(r) }));
     const franchiseFee    = franRes.rows.map(r => ({ category: normalizeCategory(r.category) || 'all', brandName: r.brand_name || null, startDate: r.start_date, endDate: r.end_date, priceMin: +r.price_min, priceMax: +r.price_max, rate: +r.rate }));
     return { commission, fixedFee, collectionFee, pickAndPack, reverseShipping, franchiseFee, sellerAccount };
-  } catch { return null; }
+  } catch (error) {
+    // Keep the null contract (callers surface "could not be loaded"), but
+    // never fail silently: the underlying query error is the diagnosis.
+    console.error(`[rateCard] loadFromDb failed for ${marketplace}/${sellerAccount}: ${error?.message || error}`);
+    return null;
+  }
 }
 
 // ── Load from Excel ─────────────────────────────────────────────────────────
