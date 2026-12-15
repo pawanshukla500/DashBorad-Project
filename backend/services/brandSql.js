@@ -29,5 +29,7 @@ export function brandKeySql(alias = 'o') {
 }
 
 export function brandDisplaySql(rawExpr, countExpr) {
-  return `(ARRAY_AGG(${rawExpr} ORDER BY ${countExpr} DESC, ${rawExpr}))[1]`;
+  // COLLATE "C" makes the spelling tie-break byte-ordered, so the same
+  // data displays the same spelling on every database collation.
+  return `(ARRAY_AGG(${rawExpr} ORDER BY ${countExpr} DESC, ${rawExpr} COLLATE "C"))[1]`;
 }

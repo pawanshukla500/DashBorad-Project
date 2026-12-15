@@ -54,7 +54,7 @@ const FILTERS_SQL = `
       WHERE o.brand_name IS NOT NULL AND BTRIM(o.brand_name) <> ''
       GROUP BY brand_key, raw_brand
     ) brand_counts
-    ORDER BY brand_key, c DESC, raw_brand
+    ORDER BY brand_key, c DESC, raw_brand COLLATE "C"
   ) brands`;
 
 const SKU_MERGE_SQL = `

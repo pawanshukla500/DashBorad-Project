@@ -47,7 +47,7 @@ describe('brand SQL fragments', () => {
 
   it('picks the most frequent spelling, ties broken by spelling', () => {
     expect(brandDisplaySql('raw_brand', 'orders'))
-      .toBe('(ARRAY_AGG(raw_brand ORDER BY orders DESC, raw_brand))[1]');
+      .toBe('(ARRAY_AGG(raw_brand ORDER BY orders DESC, raw_brand COLLATE "C"))[1]');
   });
 });
 

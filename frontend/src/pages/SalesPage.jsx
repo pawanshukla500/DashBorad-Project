@@ -195,7 +195,8 @@ const BRAND_PALETTE_BY_KEY = Object.fromEntries(
   Object.entries(BRAND_PALETTE).map(([k, v]) => [k.toUpperCase(), v]),
 );
 function brandPalette(name) {
-  return BRAND_PALETTE_BY_KEY[String(name || '').trim().toUpperCase()] || BRAND_DEFAULT;
+  const key = String(name || '').trim().replace(/\s+/g, ' ').toUpperCase();
+  return BRAND_PALETTE_BY_KEY[key] || BRAND_DEFAULT;
 }
 
 const MP_BADGE = {

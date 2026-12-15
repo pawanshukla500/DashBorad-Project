@@ -884,7 +884,7 @@ router.get('/filters', async (req, res) => {
           WHERE o.brand_name IS NOT NULL AND BTRIM(o.brand_name) <> ''
           GROUP BY brand_key, raw_brand
         ) brand_counts
-        ORDER BY brand_key, c DESC, raw_brand
+        ORDER BY brand_key, c DESC, raw_brand COLLATE "C"
       ) brands
       UNION ALL
       SELECT DISTINCT marketplace     AS val,'marketplace'    AS type FROM orders WHERE marketplace     IS NOT NULL
@@ -2075,7 +2075,7 @@ router.get('/brand-top-skus', async (req, res) => {
         SELECT
           brand_key,
           sku,
-          (ARRAY_AGG(title ORDER BY revenue DESC, title))[1]                  AS title,
+          (ARRAY_AGG(title ORDER BY revenue DESC, title COLLATE "C"))[1]       AS title,
           SUM(orders)                                                         AS orders,
           SUM(revenue)                                                        AS revenue,
           SUM("myShare")                                                      AS "myShare",
