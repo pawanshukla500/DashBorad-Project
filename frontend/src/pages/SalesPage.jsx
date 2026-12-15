@@ -187,10 +187,16 @@ const BRAND_PALETTE = {
   'Divastri':        { bg: 'bg-purple-100',  text: 'text-purple-700',  dot: 'bg-purple-500',  bar: 'bg-purple-400' },
   'Anmi':            { bg: 'bg-amber-100',   text: 'text-amber-700',   dot: 'bg-amber-500',   bar: 'bg-amber-400' },
   'HERE&NOW':        { bg: 'bg-orange-100',  text: 'text-orange-700',  dot: 'bg-orange-500',  bar: 'bg-orange-400' },
-  'Here&Now':        { bg: 'bg-orange-100',  text: 'text-orange-700',  dot: 'bg-orange-500',  bar: 'bg-orange-400' },
 };
 const BRAND_DEFAULT = { bg: 'bg-surface-container', text: 'text-secondary', dot: 'bg-surface-container-highest', bar: 'bg-surface-container-highest' };
-function brandPalette(name) { return BRAND_PALETTE[name] || BRAND_DEFAULT; }
+// Brands group by canonical key server-side (services/brandSql.js), so any
+// stored spelling (DIVASTRI, Divastri) must take the same colour.
+const BRAND_PALETTE_BY_KEY = Object.fromEntries(
+  Object.entries(BRAND_PALETTE).map(([k, v]) => [k.toUpperCase(), v]),
+);
+function brandPalette(name) {
+  return BRAND_PALETTE_BY_KEY[String(name || '').trim().toUpperCase()] || BRAND_DEFAULT;
+}
 
 const MP_BADGE = {
   flipkart: 'bg-primary-container text-primary border border-primary/20',

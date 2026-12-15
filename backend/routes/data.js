@@ -11,6 +11,7 @@ import { forEachDbBatch } from '../utils/dbBatch.js';
 import { optionalQueryText, pagination } from '../utils/requestParams.js';
 import { invalidateReportCache, reportCacheMiddleware } from '../services/reportCache.js';
 import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL, masterCategoryScalarSql } from '../services/categorySql.js';
+import { brandDisplaySql, brandKey, brandKeySql, brandRawSql } from '../services/brandSql.js';
 import { APPLICABLE_FIXED_FEE_ORDER_SQL, ORDER_FULFILMENT_SQL, ORDER_RATE_CATEGORY_SQL, ORDER_RATE_MARKETPLACE_SQL, BASE_FULFILMENT_SQL, collectionFulfilmentOrderSql, collectionFulfilmentWhereSql, orderMarketplaceFilterSql } from '../services/orderRateChannel.js';
 
 const router = express.Router();
@@ -113,7 +114,7 @@ function buildWhere(
   if (sellerAccount && sellerAccount !== 'all' && sellerAccount !== 'default' && sellerAccount !== 'myntra_vb' && sellerAccount !== 'myntra_ej') {
     conds.push(`${saCol} = $${values.push(sellerAccount)}`);
   }
-  if (q.brand)       { conds.push(`${alias}.brand_name  = $${values.push(q.brand)}`); }
+  if (q.brand)       { conds.push(`${brandKeySql(alias)} = $${values.push(brandKey(q.brand))}`); }
   return { where: conds.length ? 'AND ' + conds.join(' AND ') : '', values };
 }
 
@@ -875,7 +876,16 @@ router.get('/filters', async (req, res) => {
       UNION ALL
       SELECT DISTINCT fulfilment_type AS val,'fulfilmentType' AS type FROM orders WHERE fulfilment_type IS NOT NULL
       UNION ALL
-      SELECT DISTINCT brand_name      AS val,'brand'          AS type FROM orders WHERE brand_name      IS NOT NULL
+      SELECT raw_brand AS val,'brand' AS type FROM (
+        SELECT DISTINCT ON (brand_key) raw_brand
+        FROM (
+          SELECT ${brandKeySql('o')} AS brand_key, ${brandRawSql('o')} AS raw_brand, COUNT(*) AS c
+          FROM orders o
+          WHERE o.brand_name IS NOT NULL AND BTRIM(o.brand_name) <> ''
+          GROUP BY brand_key, raw_brand
+        ) brand_counts
+        ORDER BY brand_key, c DESC, raw_brand
+      ) brands
       UNION ALL
       SELECT DISTINCT marketplace     AS val,'marketplace'    AS type FROM orders WHERE marketplace     IS NOT NULL
     `);
@@ -1937,38 +1947,72 @@ router.get('/brand-sales', async (req, res) => {
 
     const [combinedRes, byMpRes] = await Promise.all([
       pool.query(`
-        ${SETT_CTE}
+        ${SETT_CTE.replace(/;\s*$/, '')}, raw AS (
+          SELECT
+            ${brandKeySql('o')}                                             AS brand_key,
+            ${brandRawSql('o')}                                             AS raw_brand,
+            COUNT(*)                                                             AS orders,
+            COALESCE(SUM(o.final_invoice_amount), 0)                            AS revenue,
+            COALESCE(SUM(COALESCE(s.net_bank,0)), 0)                            AS "myShare",
+            COALESCE(SUM(
+              COALESCE(s.commission,0) + COALESCE(s.fixed_fee,0) +
+              COALESCE(s.collection_fee,0) + COALESCE(s.pick_pack_fee,0)
+            ), 0)                                                               AS fees,
+            COUNT(ret.order_item_id)                                            AS returns
+          FROM orders o
+          LEFT JOIN order_returns ret ON ret.order_item_id = o.order_item_id
+          LEFT JOIN sett s ON s.order_item_id = o.order_item_id
+          WHERE 1=1 ${where}
+          GROUP BY brand_key, raw_brand
+        ), mode AS (
+          SELECT brand_key, ${brandDisplaySql('raw_brand', 'orders')} AS brand
+          FROM raw
+          GROUP BY brand_key
+        )
         SELECT
-          COALESCE(o.brand_name, 'Unknown')                                   AS brand,
-          COUNT(*)                                                             AS orders,
-          COALESCE(SUM(o.final_invoice_amount), 0)                            AS revenue,
-          COALESCE(SUM(COALESCE(s.net_bank,0)), 0)                            AS "myShare",
-          COALESCE(SUM(
-            COALESCE(s.commission,0) + COALESCE(s.fixed_fee,0) +
-            COALESCE(s.collection_fee,0) + COALESCE(s.pick_pack_fee,0)
-          ), 0)                                                               AS fees,
-          COUNT(ret.order_item_id)                                            AS returns
-        FROM orders o
-        LEFT JOIN order_returns ret ON ret.order_item_id = o.order_item_id
-        LEFT JOIN sett s ON s.order_item_id = o.order_item_id
-        WHERE 1=1 ${where}
-        GROUP BY COALESCE(o.brand_name, 'Unknown')
+          mode.brand                                                              AS brand,
+          SUM(raw.orders)                                                         AS orders,
+          SUM(raw.revenue)                                                        AS revenue,
+          SUM(raw."myShare")                                                      AS "myShare",
+          SUM(raw.fees)                                                           AS fees,
+          SUM(raw.returns)                                                        AS returns
+        FROM raw JOIN mode USING (brand_key)
+        GROUP BY brand_key, mode.brand
         ORDER BY revenue DESC NULLS LAST
       `, values),
       pool.query(`
-        ${SETT_CTE}
+        ${SETT_CTE.replace(/;\s*$/, '')}, raw AS (
+          SELECT
+            ${brandKeySql('o')}                                             AS brand_key,
+            ${brandRawSql('o')}                                             AS raw_brand,
+            COALESCE(o.marketplace, 'Unknown')                                  AS marketplace,
+            COUNT(*)                                                             AS orders,
+            COALESCE(SUM(o.final_invoice_amount), 0)                            AS revenue,
+            COALESCE(SUM(COALESCE(s.net_bank,0)), 0)                            AS "myShare",
+            COUNT(ret.order_item_id)                                            AS returns
+          FROM orders o
+          LEFT JOIN order_returns ret ON ret.order_item_id = o.order_item_id
+          LEFT JOIN sett s ON s.order_item_id = o.order_item_id
+          WHERE 1=1 ${where}
+          GROUP BY brand_key, raw_brand, COALESCE(o.marketplace, 'Unknown')
+        ), totals AS (
+          SELECT brand_key, raw_brand, SUM(orders) AS c
+          FROM raw
+          GROUP BY brand_key, raw_brand
+        ), mode AS (
+          SELECT brand_key, ${brandDisplaySql('raw_brand', 'c')} AS brand
+          FROM totals
+          GROUP BY brand_key
+        )
         SELECT
-          COALESCE(o.brand_name, 'Unknown')                                   AS brand,
-          COALESCE(o.marketplace, 'Unknown')                                  AS marketplace,
-          COUNT(*)                                                             AS orders,
-          COALESCE(SUM(o.final_invoice_amount), 0)                            AS revenue,
-          COALESCE(SUM(COALESCE(s.net_bank,0)), 0)                            AS "myShare",
-          COUNT(ret.order_item_id)                                            AS returns
-        FROM orders o
-        LEFT JOIN order_returns ret ON ret.order_item_id = o.order_item_id
-        LEFT JOIN sett s ON s.order_item_id = o.order_item_id
-        WHERE 1=1 ${where}
-        GROUP BY COALESCE(o.brand_name, 'Unknown'), COALESCE(o.marketplace, 'Unknown')
+          mode.brand                                                              AS brand,
+          raw.marketplace                                                         AS marketplace,
+          SUM(raw.orders)                                                         AS orders,
+          SUM(raw.revenue)                                                        AS revenue,
+          SUM(raw."myShare")                                                      AS "myShare",
+          SUM(raw.returns)                                                        AS returns
+        FROM raw JOIN mode USING (brand_key)
+        GROUP BY brand_key, mode.brand, raw.marketplace
         ORDER BY marketplace, revenue DESC NULLS LAST
       `, values),
     ]);
@@ -1995,9 +2039,10 @@ router.get('/brand-top-skus', async (req, res) => {
 
     const { rows } = await pool.query(`
       ${SETT_CTE.replace(/;\s*$/, '')},
-      agg AS (
+      raw_agg AS (
         SELECT
-          COALESCE(o.brand_name, 'Unknown')                                   AS brand,
+          ${brandKeySql('o')}                                             AS brand_key,
+          ${brandRawSql('o')}                                             AS raw_brand,
           COALESCE(o.sku, 'Unknown')                                          AS sku,
           COALESCE(MAX(COALESCE(sm_mp.product_name, sm_all.product_name)), MAX(ret.product_title), COALESCE(o.sku, 'Unknown')) AS title,
           COUNT(*)                                                             AS orders,
@@ -2014,20 +2059,42 @@ router.get('/brand-top-skus', async (req, res) => {
         LEFT JOIN sku_master sm_all
           ON sm_all.listing_sku = o.sku AND sm_all.marketplace = 'all'
         WHERE 1=1 ${where}
-        GROUP BY COALESCE(o.brand_name, 'Unknown'), COALESCE(o.sku, 'Unknown')
+        GROUP BY brand_key, raw_brand, COALESCE(o.sku, 'Unknown')
+      ),
+      totals AS (
+        SELECT brand_key, raw_brand, SUM(orders) AS c
+        FROM raw_agg
+        GROUP BY brand_key, raw_brand
+      ),
+      mode AS (
+        SELECT brand_key, ${brandDisplaySql('raw_brand', 'c')} AS brand
+        FROM totals
+        GROUP BY brand_key
+      ),
+      agg AS (
+        SELECT
+          brand_key,
+          sku,
+          (ARRAY_AGG(title ORDER BY revenue DESC, title))[1]                  AS title,
+          SUM(orders)                                                         AS orders,
+          SUM(revenue)                                                        AS revenue,
+          SUM("myShare")                                                      AS "myShare",
+          SUM("returnCount")                                                  AS "returnCount"
+        FROM raw_agg
+        GROUP BY brand_key, sku
       ),
       ranked AS (
         SELECT *,
           ROW_NUMBER() OVER (
-            PARTITION BY brand
+            PARTITION BY brand_key
             ORDER BY revenue DESC NULLS LAST
           ) AS rn
         FROM agg
       )
-      SELECT brand, sku, title, orders, revenue, "myShare", "returnCount"
-      FROM ranked
+      SELECT mode.brand, ranked.sku, ranked.title, ranked.orders, ranked.revenue, ranked."myShare", ranked."returnCount"
+      FROM ranked JOIN mode USING (brand_key)
       WHERE rn <= 25
-      ORDER BY brand, revenue DESC NULLS LAST
+      ORDER BY mode.brand, revenue DESC NULLS LAST
     `, values);
 
     // Group by brand
