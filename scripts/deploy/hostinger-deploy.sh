@@ -154,6 +154,60 @@ record_previous_image() {
   log "Rollback target: $IMAGE_REPO:$PREV_TAG ($ref, $PREV_IMAGE_ID)"
 }
 
+# The server .env is the working source for DB credentials: the uploaded
+# env is regenerated from CI secrets, which go stale when the server
+# password rotates (the release then never connects and rolls back).
+# Carry the previous release's DB settings over verbatim; values are
+# never printed.
+preserve_server_db_env() {
+  [ "$MOVED_PREVIOUS" -eq 1 ] && [ -f "$PREV_DIR/.env" ] || return 0
+  local key block tmp preserved=0
+  for key in DATABASE_URL DESKTOP_DATABASE_URL PG_SSL PG_SSL_CA PG_SSL_REJECT_UNAUTHORIZED; do
+    # Capture the raw assignment (last occurrence). A double-quoted value
+    # may span lines (a PEM CA certificate); carry every physical line
+    # verbatim instead of truncating at the first newline.
+    block="$(awk -v key="$key" '
+      $0 ~ "^" key "=" {
+        block = $0
+        rest = substr($0, length(key) + 2)
+        inq = (rest ~ /^"/ && rest !~ /^"[^"]*"[ \t]*(#.*)?$/)
+        next
+      }
+      inq {
+        block = block "\n" $0
+        if ($0 ~ /"[ \t]*(#.*)?$/) inq = 0
+      }
+      END { if (block != "") printf "%s", block }
+    ' "$PREV_DIR/.env")" || return 1
+    # A key the previous .env does not set (or sets empty) keeps the
+    # uploaded value.
+    case "$block" in
+      "$key=") continue ;;
+      "$key=\"\"") continue ;;
+      "$key="*) ;;
+      *) continue ;;
+    esac
+    tmp="$(mktemp)" || return 1
+    if ! awk -v key="$key" '
+        !inq && $0 ~ "^" key "=" {
+          rest = substr($0, length(key) + 2)
+          if (rest ~ /^"/ && rest !~ /^"[^"]*"[ \t]*(#.*)?$/) inq = 1
+          next
+        }
+        inq { if ($0 ~ /"[ \t]*(#.*)?$/) inq = 0; next }
+        { print }
+      ' "$APP_DIR/.env" > "$tmp" \
+      || ! printf '%s\n' "$block" >> "$tmp" \
+      || ! chmod 600 "$tmp" \
+      || ! mv "$tmp" "$APP_DIR/.env"; then
+      rm -f "$tmp"
+      return 1
+    fi
+    preserved=1
+  done
+  [ "$preserved" -eq 0 ] || log "Preserved DB settings from the previous release .env."
+}
+
 # Called from `if !`, where errexit is off, so every step is chained.
 stage_release() {
   rm -rf "$PREV_DIR" "$NEXT_DIR" || return 1
@@ -167,6 +221,7 @@ stage_release() {
     && tar --no-same-owner -xzf "$SOURCE_TARBALL" -C "$APP_DIR" \
     && mv "$UPLOADED_ENV" "$APP_DIR/.env" \
     && chmod 600 "$APP_DIR/.env" \
+    && preserve_server_db_env \
     && ln -sf "$COMPOSE_FILE" "$APP_DIR/docker-compose.yml"
 }
 

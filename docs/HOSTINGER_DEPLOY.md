@@ -169,6 +169,17 @@ Each deploy runs these steps in order:
    commit-SHA tag is pinned as `reconcentral:rollback-<image id>`.
 2. Moves the current `/opt/reconcentral/ReconCentral` to
    `ReconCentral.prev` and unpacks the new release in its place.
+   `DATABASE_URL`, `DESKTOP_DATABASE_URL`, `PG_SSL`, `PG_SSL_CA` and
+   `PG_SSL_REJECT_UNAUTHORIZED` are then carried over verbatim from the
+   previous release's `.env`: the server `.env` is the working source for
+   DB credentials, and the uploaded env is regenerated from CI secrets,
+   which go stale when the server password rotates (the release then
+   never connects and rolls back). Rotate the password by updating the
+   server `.env` (and the CI secret to match); changing the secret alone
+   no longer applies new DB settings for keys the previous release's
+   `.env` sets, while a key it does not set still comes from the uploaded
+   env. A double-quoted multiline value (a PEM CA certificate) is carried
+   over with every line. Values are never printed.
 3. Builds `reconcentral:<commit SHA>`. The old container keeps serving during
    the build. If the build fails, the job stops and production is unchanged.
 4. Takes `pg_dump -Fc` of **`paymentapp` only** into
