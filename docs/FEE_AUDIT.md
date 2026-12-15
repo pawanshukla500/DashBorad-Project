@@ -83,7 +83,15 @@ Redirects (`frontend/src/App.jsx`): `/rate-audit` → `LegacyFeeAuditRedirect`
   query failed) makes `loadRateCards()` throw: the request answers 500 and
   nothing is memoised or cached, so a connection reset is never reported as
   "not configured". The Exception Inbox fails the same way rather than raising
-  a "Missing rate card" item for every category.
+  a "Missing rate card" item for every category. `loadFromDb()` logs the
+  underlying error before returning `null`, and startup ensures every column
+  it selects exists on the `rc_*` tables (`ensureRateCardLoaderColumns` in
+  `backend/db/initDb.js`, self-versioned `2026.12.rc-loader-columns-1`, run on
+  already-current databases too): the same ALTERs in the full startup pass
+  never run there, so a table created before a column existed (collection
+  `fulfilment_type`, fixed-fee `fulfilment_type`, franchise
+  `marketplace`/`seller_account`) failed every card load and the order
+  drawer died with "The flipkart rate card could not be loaded".
 
 ### Inputs
 

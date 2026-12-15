@@ -68,6 +68,7 @@ const SEARCH_TRGM_SCHEMA_VERSION = '2026.11.search-trgm-1';
 const MYNTRA_SHIPPED_SYNTHETIC_RETURNS_SCHEMA_VERSION = '2026.11.myntra-shipped-synthetic-returns-2';
 const MARKETPLACE_CREDENTIALS_SCHEMA_VERSION = '2026.10.marketplace-credentials-1';
 export const RATE_CARD_WORKER_SCHEMA_VERSION = '2026.10.ratecard-worker-jobs-1';
+export const RATE_CARD_LOADER_COLUMNS_SCHEMA_VERSION = '2026.12.rc-loader-columns-1';
 // Dimensional rate-card migration version lives in ./rateCardDimensionalMigration.js.
 
 const TABLES = [`
@@ -1114,6 +1115,7 @@ export async function initDb() {
       await ensureMyntraSellerIdSchema(db);
       await ensureUploadAuditRetentionSchema(db);
       await ensureNormalizedRateCardSchema(db);
+      await ensureRateCardLoaderColumns(db);
       await ensureMpInvoiceIdempotencySchema(db);
       await ensureMpLedgerIdempotencySchema(db);
       await ensureMyntraPaymentLinkageSchema(db);
@@ -1817,6 +1819,7 @@ export async function initDb() {
     await ensureMyntraSellerIdSchema(db);
     await ensureUploadAuditRetentionSchema(db);
     await ensureNormalizedRateCardSchema(db);
+    await ensureRateCardLoaderColumns(db);
     await ensureMpInvoiceIdempotencySchema(db);
     await ensureMpLedgerIdempotencySchema(db);
     await ensureMyntraPaymentLinkageSchema(db);
@@ -1995,6 +1998,53 @@ async function ensureNormalizedRateCardSchema(pool) {
     [NORMALIZED_RATE_CARD_SCHEMA_VERSION],
   );
   console.log(`[db] Schema ${NORMALIZED_RATE_CARD_SCHEMA_VERSION} applied.`);
+}
+
+/**
+ * Every column loadFromDb selects from the rc_* tables, ensured on
+ * already-current databases too. The same ALTERs in the full startup pass
+ * never run there, so a table created before a column existed (collection
+ * fulfilment_type, fixed-fee fulfilment_type, franchise marketplace /
+ * seller_account, ...) failed every card load and the order drawer died
+ * with "The <marketplace> rate card could not be loaded".
+ */
+export async function ensureRateCardLoaderColumns(pool) {
+  const { rowCount } = await pool.query(
+    `SELECT 1 FROM schema_version WHERE version = $1 LIMIT 1`,
+    [RATE_CARD_LOADER_COLUMNS_SCHEMA_VERSION],
+  );
+  if (rowCount) return;
+
+  const TABLES = ['rc_commission', 'rc_fixed_fee', 'rc_collection_fee', 'rc_pick_pack', 'rc_reverse_shipping', 'rc_franchise_fee'];
+  // A table may legitimately be absent on an already-current database
+  // (loadFromDb reads a missing rc_franchise_fee as empty); ALTERs against
+  // it would abort startup with 42P01, so only existing tables are altered.
+  const { rows: present } = await pool.query(
+    // Scoped to the active schema: a table that exists only in another
+    // schema is not ALTER-able unqualified and must count as absent.
+    `SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = ANY($1)`,
+    [TABLES],
+  );
+  const existing = new Set(present.map(r => r.table_name));
+  const alter = (table, sql) => (existing.has(table) ? pool.query(sql) : Promise.resolve());
+  for (const t of TABLES) {
+    await alter(t, `ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS marketplace TEXT NOT NULL DEFAULT 'flipkart'`);
+    await alter(t, `ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS seller_account TEXT NOT NULL DEFAULT 'default'`);
+  }
+  await alter('rc_commission', `ALTER TABLE rc_commission ADD COLUMN IF NOT EXISTS brand_name TEXT DEFAULT NULL`);
+  await alter('rc_fixed_fee', `ALTER TABLE rc_fixed_fee ADD COLUMN IF NOT EXISTS fulfilment_type TEXT DEFAULT 'ALL'`);
+  await alter('rc_collection_fee', `ALTER TABLE rc_collection_fee ADD COLUMN IF NOT EXISTS fulfilment_type TEXT DEFAULT 'All'`);
+  await alter('rc_collection_fee', `ALTER TABLE rc_collection_fee ADD COLUMN IF NOT EXISTS prepaid_type TEXT DEFAULT 'pct'`);
+  await alter('rc_collection_fee', `ALTER TABLE rc_collection_fee ADD COLUMN IF NOT EXISTS postpaid_type TEXT DEFAULT 'pct'`);
+  await alter('rc_pick_pack', `ALTER TABLE rc_pick_pack ADD COLUMN IF NOT EXISTS fulfilment_type TEXT NOT NULL DEFAULT 'ALL'`);
+  await alter('rc_reverse_shipping', `ALTER TABLE rc_reverse_shipping ADD COLUMN IF NOT EXISTS price_min NUMERIC(12,2) NOT NULL DEFAULT 0`);
+  await alter('rc_reverse_shipping', `ALTER TABLE rc_reverse_shipping ADD COLUMN IF NOT EXISTS price_max NUMERIC(12,2) NOT NULL DEFAULT 999999`);
+  await alter('rc_franchise_fee', `ALTER TABLE rc_franchise_fee ADD COLUMN IF NOT EXISTS brand_name TEXT DEFAULT NULL`);
+
+  await pool.query(
+    `INSERT INTO schema_version (version) VALUES ($1) ON CONFLICT (version) DO NOTHING`,
+    [RATE_CARD_LOADER_COLUMNS_SCHEMA_VERSION],
+  );
 }
 
 /**
