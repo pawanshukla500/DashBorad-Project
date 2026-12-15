@@ -2020,7 +2020,9 @@ export async function ensureRateCardLoaderColumns(pool) {
   // (loadFromDb reads a missing rc_franchise_fee as empty); ALTERs against
   // it would abort startup with 42P01, so only existing tables are altered.
   const { rows: present } = await pool.query(
-    `SELECT table_name FROM information_schema.tables WHERE table_name = ANY($1)`,
+    // Scoped to the active schema: a table that exists only in another
+    // schema is not ALTER-able unqualified and must count as absent.
+    `SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = ANY($1)`,
     [TABLES],
   );
   const existing = new Set(present.map(r => r.table_name));

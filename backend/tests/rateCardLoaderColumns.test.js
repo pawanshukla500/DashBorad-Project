@@ -47,6 +47,7 @@ describe('ensureRateCardLoaderColumns', () => {
     expect(sql).toContain('ALTER TABLE rc_pick_pack ADD COLUMN IF NOT EXISTS fulfilment_type');
     expect(sql).toContain('ALTER TABLE rc_commission ADD COLUMN IF NOT EXISTS brand_name');
     expect(sql).toContain('ALTER TABLE rc_franchise_fee ADD COLUMN IF NOT EXISTS brand_name');
+    expect(sql).toContain('table_schema = current_schema()');
     expect(sql).toContain('INSERT INTO schema_version');
   });
 
