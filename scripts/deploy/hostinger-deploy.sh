@@ -162,7 +162,7 @@ record_previous_image() {
 preserve_server_db_env() {
   [ "$MOVED_PREVIOUS" -eq 1 ] && [ -f "$PREV_DIR/.env" ] || return 0
   local key value tmp preserved=0
-  for key in DATABASE_URL DESKTOP_DATABASE_URL PG_SSL; do
+  for key in DATABASE_URL DESKTOP_DATABASE_URL PG_SSL PG_SSL_CA PG_SSL_REJECT_UNAUTHORIZED; do
     value="$(grep -E "^${key}=" "$PREV_DIR/.env" | tail -n 1 | cut -d= -f2- || true)"
     [ -n "$value" ] || continue
     tmp="$(mktemp)" || return 1
