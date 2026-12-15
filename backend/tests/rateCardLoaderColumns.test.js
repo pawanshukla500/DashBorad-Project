@@ -15,13 +15,18 @@ vi.mock('../db/index.js', async (importOriginal) => ({
 const { ensureRateCardLoaderColumns } = await import('../db/initDb.js');
 const { loadFromDb } = await import('../services/rateCard.js');
 
-function recordingPool(versionExists) {
+const ALL_RC_TABLES = ['rc_commission', 'rc_fixed_fee', 'rc_collection_fee', 'rc_pick_pack', 'rc_reverse_shipping', 'rc_franchise_fee'];
+
+function recordingPool(versionExists, presentTables = ALL_RC_TABLES) {
   const statements = [];
   return {
     statements,
     async query(text, params) {
       statements.push({ text, params });
       if (/FROM schema_version/.test(text)) return { rowCount: versionExists ? 1 : 0, rows: [] };
+      if (/FROM information_schema\.tables/.test(text)) {
+        return { rowCount: presentTables.length, rows: presentTables.map(table_name => ({ table_name })) };
+      }
       return { rowCount: 0, rows: [] };
     },
   };
@@ -42,6 +47,15 @@ describe('ensureRateCardLoaderColumns', () => {
     expect(sql).toContain('ALTER TABLE rc_pick_pack ADD COLUMN IF NOT EXISTS fulfilment_type');
     expect(sql).toContain('ALTER TABLE rc_commission ADD COLUMN IF NOT EXISTS brand_name');
     expect(sql).toContain('ALTER TABLE rc_franchise_fee ADD COLUMN IF NOT EXISTS brand_name');
+    expect(sql).toContain('INSERT INTO schema_version');
+  });
+
+  it('skips ALTERs for a legitimately absent table instead of aborting (CodeAnt)', async () => {
+    const pool = recordingPool(false, ALL_RC_TABLES.filter(t => t !== 'rc_franchise_fee'));
+    await ensureRateCardLoaderColumns(pool);
+    const sql = pool.statements.map(s => s.text).join('\n');
+    expect(sql).not.toContain('ALTER TABLE rc_franchise_fee');
+    expect(sql).toContain('ALTER TABLE rc_commission ADD COLUMN IF NOT EXISTS marketplace');
     expect(sql).toContain('INSERT INTO schema_version');
   });
 

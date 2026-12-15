@@ -2015,19 +2015,29 @@ export async function ensureRateCardLoaderColumns(pool) {
   );
   if (rowCount) return;
 
-  for (const t of ['rc_commission', 'rc_fixed_fee', 'rc_collection_fee', 'rc_pick_pack', 'rc_reverse_shipping', 'rc_franchise_fee']) {
-    await pool.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS marketplace TEXT NOT NULL DEFAULT 'flipkart'`);
-    await pool.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS seller_account TEXT NOT NULL DEFAULT 'default'`);
+  const TABLES = ['rc_commission', 'rc_fixed_fee', 'rc_collection_fee', 'rc_pick_pack', 'rc_reverse_shipping', 'rc_franchise_fee'];
+  // A table may legitimately be absent on an already-current database
+  // (loadFromDb reads a missing rc_franchise_fee as empty); ALTERs against
+  // it would abort startup with 42P01, so only existing tables are altered.
+  const { rows: present } = await pool.query(
+    `SELECT table_name FROM information_schema.tables WHERE table_name = ANY($1)`,
+    [TABLES],
+  );
+  const existing = new Set(present.map(r => r.table_name));
+  const alter = (table, sql) => (existing.has(table) ? pool.query(sql) : Promise.resolve());
+  for (const t of TABLES) {
+    await alter(t, `ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS marketplace TEXT NOT NULL DEFAULT 'flipkart'`);
+    await alter(t, `ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS seller_account TEXT NOT NULL DEFAULT 'default'`);
   }
-  await pool.query(`ALTER TABLE rc_commission ADD COLUMN IF NOT EXISTS brand_name TEXT DEFAULT NULL`);
-  await pool.query(`ALTER TABLE rc_fixed_fee ADD COLUMN IF NOT EXISTS fulfilment_type TEXT DEFAULT 'ALL'`);
-  await pool.query(`ALTER TABLE rc_collection_fee ADD COLUMN IF NOT EXISTS fulfilment_type TEXT DEFAULT 'All'`);
-  await pool.query(`ALTER TABLE rc_collection_fee ADD COLUMN IF NOT EXISTS prepaid_type TEXT DEFAULT 'pct'`);
-  await pool.query(`ALTER TABLE rc_collection_fee ADD COLUMN IF NOT EXISTS postpaid_type TEXT DEFAULT 'pct'`);
-  await pool.query(`ALTER TABLE rc_pick_pack ADD COLUMN IF NOT EXISTS fulfilment_type TEXT NOT NULL DEFAULT 'ALL'`);
-  await pool.query(`ALTER TABLE rc_reverse_shipping ADD COLUMN IF NOT EXISTS price_min NUMERIC(12,2) NOT NULL DEFAULT 0`);
-  await pool.query(`ALTER TABLE rc_reverse_shipping ADD COLUMN IF NOT EXISTS price_max NUMERIC(12,2) NOT NULL DEFAULT 999999`);
-  await pool.query(`ALTER TABLE rc_franchise_fee ADD COLUMN IF NOT EXISTS brand_name TEXT DEFAULT NULL`);
+  await alter('rc_commission', `ALTER TABLE rc_commission ADD COLUMN IF NOT EXISTS brand_name TEXT DEFAULT NULL`);
+  await alter('rc_fixed_fee', `ALTER TABLE rc_fixed_fee ADD COLUMN IF NOT EXISTS fulfilment_type TEXT DEFAULT 'ALL'`);
+  await alter('rc_collection_fee', `ALTER TABLE rc_collection_fee ADD COLUMN IF NOT EXISTS fulfilment_type TEXT DEFAULT 'All'`);
+  await alter('rc_collection_fee', `ALTER TABLE rc_collection_fee ADD COLUMN IF NOT EXISTS prepaid_type TEXT DEFAULT 'pct'`);
+  await alter('rc_collection_fee', `ALTER TABLE rc_collection_fee ADD COLUMN IF NOT EXISTS postpaid_type TEXT DEFAULT 'pct'`);
+  await alter('rc_pick_pack', `ALTER TABLE rc_pick_pack ADD COLUMN IF NOT EXISTS fulfilment_type TEXT NOT NULL DEFAULT 'ALL'`);
+  await alter('rc_reverse_shipping', `ALTER TABLE rc_reverse_shipping ADD COLUMN IF NOT EXISTS price_min NUMERIC(12,2) NOT NULL DEFAULT 0`);
+  await alter('rc_reverse_shipping', `ALTER TABLE rc_reverse_shipping ADD COLUMN IF NOT EXISTS price_max NUMERIC(12,2) NOT NULL DEFAULT 999999`);
+  await alter('rc_franchise_fee', `ALTER TABLE rc_franchise_fee ADD COLUMN IF NOT EXISTS brand_name TEXT DEFAULT NULL`);
 
   await pool.query(
     `INSERT INTO schema_version (version) VALUES ($1) ON CONFLICT (version) DO NOTHING`,
