@@ -212,8 +212,13 @@ Other callers of the engine:
   quantity, invoice amount, rate-card category key, tolerance 2, lines, issues,
   totals) from the same query and `auditOrder()`. It is `null` for Amazon.
 - `orderFeeService.attachRcFees()` (the Sales "Rate-card estimate" columns) calls
-  `expectedFeesForOrder()`. `GET /api/orders` selects `settledSaleAmount` and
-  `settledQuantity` for it.
+  `expectedFeesForOrder()` over the same DB-only `loadRateCards` as this engine
+  (never the Excel workbook behind `getRateCard`). `toAuditOrder` resolves the
+  Shopsy channel marketplace in JavaScript (mirroring `IS_SHOPSY_ORDER`), so a
+  legacy Shopsy order stored under `flipkart` prices from the `shopsy` card on
+  the Sales list exactly as the SQL audit paths price it. `GET /api/orders`
+  selects `settledSaleAmount`, `settledQuantity` and the audit's brand
+  expression `COALESCE(NULLIF(o.brand, ''), o.brand_name)` for it.
 - The Exception Inbox `missing_rate_card` item groups orders by (marketplace,
   stored account, category) and keeps those `hasCommissionRule()` cannot price
   with the same DB-only card (looked up under the normalised account). Its key

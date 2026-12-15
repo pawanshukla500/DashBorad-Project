@@ -79,7 +79,13 @@ export function parseWeightKg(slab) {
 /** Accepts /orders rows (camelCase) and audit-SQL rows (snake_case). */
 export function toAuditOrder(row = {}) {
   if (row.isAuditOrder) return row;
-  const marketplace = String(pick(row, 'marketplace') || 'flipkart').toLowerCase();
+  const storedMarketplace = String(pick(row, 'marketplace') || 'flipkart').trim().toLowerCase();
+  const rawCategory = pick(row, 'rateCategory', 'rate_category', 'category') || '';
+  // Mirror IS_SHOPSY_ORDER (orderRateChannel.js): a Shopsy order stored under
+  // flipkart with a shopsy_ category prices from the shopsy card on every
+  // engine path (the SQL paths already alias the channel marketplace).
+  const marketplace = storedMarketplace === 'shopsy' || /^shopsy[\s_-]+/i.test(String(rawCategory).trim())
+    ? 'shopsy' : storedMarketplace;
   return {
     isAuditOrder: true,
     orderItemId: pick(row, 'orderItemId', 'order_item_id'),
@@ -88,7 +94,7 @@ export function toAuditOrder(row = {}) {
     sellerAccount: String(pick(row, 'sellerAccount', 'seller_account') || 'default'),
     // A Shopsy order stored with a plain category ('kurta') prices from the
     // shopsy_ rule rows, so name the channel category at normalization.
-    rateCategory: normalizeMarketplaceCategory(pick(row, 'rateCategory', 'rate_category', 'category') || '', marketplace),
+    rateCategory: normalizeMarketplaceCategory(rawCategory, marketplace),
     masterCategory: pick(row, 'masterCategory', 'master_category'),
     // COALESCE(o.brand, o.brand_name)
     brand: pick(row, 'brand', 'brandName', 'brand_name'),

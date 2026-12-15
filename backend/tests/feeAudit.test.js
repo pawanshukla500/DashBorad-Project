@@ -192,6 +192,17 @@ describe('auditOrder', () => {
     expect(audit.totalOvercharge).toBe(3);
   });
 
+  it('resolves the shopsy channel marketplace like ORDER_RATE_MARKETPLACE_SQL', () => {
+    // Legacy Shopsy orders are stored under flipkart with a shopsy_ category;
+    // every engine path must price them from the shopsy card.
+    expect(toAuditOrder({ marketplace: 'flipkart', category: 'shopsy_kurta' }).marketplace).toBe('shopsy');
+    expect(toAuditOrder({ marketplace: 'flipkart', category: 'shopsy_kurta' }).rateCategory).toBe('shopsy_kurta');
+    expect(toAuditOrder({ marketplace: ' Shopsy ', category: 'kurta' }).marketplace).toBe('shopsy');
+    expect(toAuditOrder({ marketplace: 'flipkart', category: 'kurta' }).marketplace).toBe('flipkart');
+    // The SQL predicate needs a separator after "shopsy".
+    expect(toAuditOrder({ marketplace: 'flipkart', category: 'shopsy' }).marketplace).toBe('flipkart');
+  });
+
   it('names the shopsy channel category for a Shopsy order stored unprefixed', () => {
     expect(toAuditOrder({ marketplace: 'shopsy', category: 'kurta' }).rateCategory).toBe('shopsy_kurta');
     const shopsyCard = {

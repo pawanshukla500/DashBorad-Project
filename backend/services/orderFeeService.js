@@ -1,5 +1,4 @@
-import { getRateCard } from './rateCard.js';
-import { expectedFeesForOrder } from './feeAudit.js';
+import { cardKey, expectedFeesForOrder, loadRateCards, toAuditOrder } from './feeAudit.js';
 
 /**
  * Computes fees for a batch of order rows based on rate cards.
@@ -9,20 +8,28 @@ import { expectedFeesForOrder } from './feeAudit.js';
 export async function attachRcFees(orders) {
   if (!orders || orders.length === 0) return orders;
 
-  // Collect unique marketplace+account combos
-  const keys = [...new Set(orders.map(o => `${o.marketplace || 'flipkart'}:${o.sellerAccount || o.seller_account || 'default'}`))];
-
-  // Load each rate card (cached internally — fast)
+  // Same DB-only cards as Payment Check (feeAudit.loadRateCards): the Sales
+  // estimate must never price from the Excel workbook behind getRateCard,
+  // and toAuditOrder resolves the Shopsy channel card for legacy orders.
+  const pairs = new Map();
+  for (const o of orders) {
+    const a = toAuditOrder(o);
+    pairs.set(cardKey(a.marketplace, a.sellerAccount), [a.marketplace, a.sellerAccount]);
+  }
   const rcMap = {};
-  await Promise.all(keys.map(async key => {
-    const [mp, acct] = key.split(':');
-    rcMap[key] = await getRateCard(mp, acct).catch(() => null);
+  await Promise.all([...pairs.values()].map(async ([mp, acct]) => {
+    try {
+      const cards = await loadRateCards([[mp, acct]]);
+      rcMap[cardKey(mp, acct)] = cards.get(cardKey(mp, acct)) || null;
+    } catch {
+      // One unreadable card leaves its orders unestimated, not the page unserved.
+      rcMap[cardKey(mp, acct)] = null;
+    }
   }));
 
   return orders.map(o => {
-    const mp   = o.marketplace || 'flipkart';
-    const acct = o.sellerAccount || o.seller_account || 'default';
-    const rc   = rcMap[`${mp}:${acct}`];
+    const a = toAuditOrder(o);
+    const rc = rcMap[cardKey(a.marketplace, a.sellerAccount)];
     if (!rc) return { ...o, rcFees: null };
 
     // Same engine, price base and quantity as Payment Check (services/feeAudit.js).

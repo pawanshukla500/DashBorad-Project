@@ -920,7 +920,7 @@ router.get('/orders', async (req, res) => {
           o.order_id              AS "orderId",
           TO_CHAR(COALESCE(o.order_date, ost.payment_date), 'YYYY-MM-DD') AS "orderDate",
           o.sku, o.fsn, o.category,
-          o.brand               AS "brandName",
+          COALESCE(NULLIF(o.brand, ''), o.brand_name) AS "brandName",
           o.weight_slab         AS "weightSlab",
           o.marketplace,
           COALESCE(o.seller_account, 'default') AS "sellerAccount",
