@@ -439,17 +439,19 @@ show_output_on_failure "$before"
 
 echo "16. previous release DB settings survive a stale uploaded env"
 new_scenario preserve; seed_legacy_server; before=$FAILURES
-printf 'DATABASE_URL=postgresql://appuser:serverpass@postgres:5432/paymentapp\nDESKTOP_DATABASE_URL=postgresql://appuser:serverpass@postgres:5432/paymentapp\nPG_SSL=true\nPG_SSL_CA="-----BEGIN CERTIFICATE-----\nU0VSVkVSQ0E=\n-----END CERTIFICATE-----"\nPG_SSL_REJECT_UNAUTHORIZED=false\n' > "$ROOT/ReconCentral/.env"
-ENV_EXTRA=$'PG_SSL=false\nPG_SSL_CA=stale-ca\nPG_SSL_REJECT_UNAUTHORIZED=true\nJWT_SECRET=fresh-secret\n' deploy "$A"
+printf 'DATABASE_URL=postgresql://appuser:serverpass@postgres:5432/paymentapp\nDESKTOP_DATABASE_URL=postgresql://appuser:serverpass@postgres:5432/paymentapp\nPG_SSL=true\nPG_SSL_CA="-----BEGIN CERTIFICATE-----\nU0VSVkVSQ0E=\n-----END CERTIFICATE-----" # server CA\nPG_SSL_REJECT_UNAUTHORIZED=false\nSTALE_ONLY_KEY=previous-only\n' > "$ROOT/ReconCentral/.env"
+ENV_EXTRA=$'PG_SSL=false\nPG_SSL_CA="stale-ca" # trailing comment\nPG_SSL_REJECT_UNAUTHORIZED=true\nSTALE_ONLY_KEY=fresh\nJWT_SECRET=fresh-secret\n' deploy "$A"
 check "exit 0" [ "$RC" -eq 0 ]
 check "server DATABASE_URL preserved" grep -qx 'DATABASE_URL=postgresql://appuser:serverpass@postgres:5432/paymentapp' "$ROOT/ReconCentral/.env"
 check "server DESKTOP_DATABASE_URL preserved" grep -qx 'DESKTOP_DATABASE_URL=postgresql://appuser:serverpass@postgres:5432/paymentapp' "$ROOT/ReconCentral/.env"
 check "server PG_SSL preserved" grep -qx 'PG_SSL=true' "$ROOT/ReconCentral/.env"
 check "server PG_SSL_CA opening line preserved" grep -qx 'PG_SSL_CA="-----BEGIN CERTIFICATE-----' "$ROOT/ReconCentral/.env"
 check "server PG_SSL_CA body preserved" grep -qx 'U0VSVkVSQ0E=' "$ROOT/ReconCentral/.env"
-check "server PG_SSL_CA closing line preserved" grep -qx -- '-----END CERTIFICATE-----"' "$ROOT/ReconCentral/.env"
+check "server PG_SSL_CA closing line preserved" grep -qx -- '-----END CERTIFICATE-----" # server CA' "$ROOT/ReconCentral/.env"
 check "server PG_SSL_REJECT_UNAUTHORIZED preserved" grep -qx 'PG_SSL_REJECT_UNAUTHORIZED=false' "$ROOT/ReconCentral/.env"
 check "stale uploaded PG_SSL_CA gone" absent stale-ca "$ROOT/ReconCentral/.env"
+check "uploaded-only key stays uploaded" grep -qx 'STALE_ONLY_KEY=fresh' "$ROOT/ReconCentral/.env"
+check "previous-only key not carried" absent previous-only "$ROOT/ReconCentral/.env"
 check "uploaded keys still applied" grep -qx 'JWT_SECRET=fresh-secret' "$ROOT/ReconCentral/.env"
 check "stale uploaded password gone" absent s3cret "$ROOT/ReconCentral/.env"
 check "preservation logged" in_output 'Preserved DB settings from the previous release .env'

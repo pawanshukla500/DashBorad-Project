@@ -170,12 +170,12 @@ preserve_server_db_env() {
       $0 ~ "^" key "=" {
         block = $0
         rest = substr($0, length(key) + 2)
-        inq = (rest ~ /^"/ && rest !~ /"$/) || (rest ~ /^"$/)
+        inq = (rest ~ /^"/ && rest !~ /^"[^"]*"[ \t]*(#.*)?$/)
         next
       }
       inq {
         block = block "\n" $0
-        if ($0 ~ /"$/) inq = 0
+        if ($0 ~ /"[ \t]*(#.*)?$/) inq = 0
       }
       END { if (block != "") printf "%s", block }
     ' "$PREV_DIR/.env")" || return 1
@@ -191,10 +191,10 @@ preserve_server_db_env() {
     if ! awk -v key="$key" '
         !inq && $0 ~ "^" key "=" {
           rest = substr($0, length(key) + 2)
-          if (rest ~ /^"/ && rest !~ /"$/) inq = 1
+          if (rest ~ /^"/ && rest !~ /^"[^"]*"[ \t]*(#.*)?$/) inq = 1
           next
         }
-        inq { if ($0 ~ /"$/) inq = 0; next }
+        inq { if ($0 ~ /"[ \t]*(#.*)?$/) inq = 0; next }
         { print }
       ' "$APP_DIR/.env" > "$tmp" \
       || ! printf '%s\n' "$block" >> "$tmp" \
