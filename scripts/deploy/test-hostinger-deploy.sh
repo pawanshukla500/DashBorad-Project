@@ -152,12 +152,15 @@ case "$cmd" in
       esac
       exit 0
     fi
-    # pg_hba requires a password on the local socket (scram-sha-256).
+    # pg_hba requires a password on the local socket (scram-sha-256). The
+    # default is the fixture's s3cret%2Fp%40ss%0A, decoded (trailing newline).
+    expected_pw="${FAKE_PG_PASSWORD:-}"
+    [ -n "$expected_pw" ] || expected_pw=$'s3cret/p@ss\n'
     case "$1" in
       psql|pg_dump)
         if [ -z "$container_pw" ]; then
           echo "fe_sendauth: no password supplied" >&2; exit 2
-        elif [ "$container_pw" != "${FAKE_PG_PASSWORD:-s3cret/p@ss}" ]; then
+        elif [ "$container_pw" != "$expected_pw" ]; then
           echo "password authentication failed for user" >&2; exit 2
         fi
         ;;
@@ -210,7 +213,7 @@ make_release_tarball() { # marker compose_image
   echo "$1" > "$src/RELEASE"
   tar -czf "$ROOT/reconcentral-source.tar.gz" -C "$src" .
   if [ "${CORRUPT_TARBALL:-}" = 1 ]; then echo "not a tarball" > "$ROOT/reconcentral-source.tar.gz"; fi
-  printf 'APP_DOMAIN=example.test\nDATABASE_URL=postgresql://appuser:s3cret%%2Fp%%40ss@postgres:5432/paymentapp\n%s' \
+  printf 'APP_DOMAIN=example.test\nDATABASE_URL=postgresql://appuser:s3cret%%2Fp%%40ss%%0A@postgres:5432/paymentapp\n%s' \
     "${ENV_EXTRA:-}" > "$ROOT/hostinger.env"
 }
 
@@ -235,7 +238,7 @@ seed_release_dir() { # marker compose_image
   mkdir -p "$ROOT/ReconCentral"
   printf 'services:\n  reconcentral:\n    image: %s\n' "$2" > "$ROOT/ReconCentral/docker-compose.production.yml"
   echo "$1" > "$ROOT/ReconCentral/RELEASE"
-  printf 'DATABASE_URL=postgresql://appuser:s3cret%%2Fp%%40ss@postgres:5432/paymentapp\n' > "$ROOT/ReconCentral/.env"
+  printf 'DATABASE_URL=postgresql://appuser:s3cret%%2Fp%%40ss%%0A@postgres:5432/paymentapp\n' > "$ROOT/ReconCentral/.env"
 }
 
 # A server as it looks before this change: one image tagged `latest`, running,

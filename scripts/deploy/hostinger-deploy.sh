@@ -243,11 +243,12 @@ restore_previous_source() {
   MOVED_PREVIOUS=0
 }
 
-# Percent-decodes a URL component, as the app's pg driver does
-# (decodeURIComponent). printf is a builtin, so the value never reaches argv.
+# Percent-decodes $2 into the variable named $1, as the app's pg driver does
+# (decodeURIComponent). printf -v is a builtin that assigns directly: the value
+# never reaches argv, and no command substitution strips a trailing %0A.
 pct_decode() {
-  local s="${1//\\/\\\\}"
-  printf '%b' "${s//%/\\x}"
+  local s="${2//\\/\\\\}"
+  printf -v "$1" '%b' "${s//%/\\x}"
 }
 
 # Sets the caller's `role` and `password` from DATABASE_URL in the release
@@ -262,9 +263,9 @@ database_credentials() {
   authority="${authority%%[/?#]*}"
   case "$authority" in *@*) ;; *) return 1 ;; esac
   userinfo="${authority%@*}"
-  role="$(pct_decode "${userinfo%%:*}")"
+  pct_decode role "${userinfo%%:*}"
   password=""
-  case "$userinfo" in *:*) password="$(pct_decode "${userinfo#*:}")" ;; esac
+  case "$userinfo" in *:*) pct_decode password "${userinfo#*:}" ;; esac
   [ -n "$role" ]
 }
 
