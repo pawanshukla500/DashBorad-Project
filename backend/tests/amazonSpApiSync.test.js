@@ -139,9 +139,12 @@ describe('sync engine', () => {
 
   it('treats a CANCELLED (no data) report as an empty, completed window', async () => {
     const pool = fakePool(); pool.cursors.set('orders', new Date('2026-04-20T00:00:00Z'));
-    const { engine, handlers } = makeEngine(pool, { client: { fetchReport: async () => ({ status: 'CANCELLED', buffer: null, reportId: 'R' }) } });
+    const fetchReport = vi.fn(async () => ({ status: 'CANCELLED', buffer: null, reportId: 'R' }));
+    const { engine, handlers } = makeEngine(pool, { client: { fetchReport } });
     const r = await engine.run({ streams: ['returns_fba'], until: new Date('2026-04-20T00:00:00Z') });
     expect(r.status).toBe('ok');
+    expect(fetchReport).toHaveBeenCalled(); // the window was really requested
+    expect(+pool.cursors.get('returns_fba')).toBe(+new Date('2026-04-20T00:00:00Z')); // and counted as done
     expect(handlers.amazonFbaReturnsHandler).not.toHaveBeenCalled();
   });
 
