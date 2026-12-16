@@ -91,7 +91,14 @@ Redirects (`frontend/src/App.jsx`): `/rate-audit` → `LegacyFeeAuditRedirect`
   never run there, so a table created before a column existed (collection
   `fulfilment_type`, fixed-fee `fulfilment_type`, franchise
   `marketplace`/`seller_account`) failed every card load and the order
-  drawer died with "The flipkart rate card could not be loaded".
+  drawer died with "The flipkart rate card could not be loaded". The loader
+  orders by the table-qualified `start_date` / `id`: `rc_pick_pack` and
+  `rc_reverse_shipping` select `*` plus a formatted `start_date` alias, so a
+  bare `ORDER BY start_date` was ambiguous in PostgreSQL and every card load
+  (Flipkart, Myntra, Amazon) still failed on production after the columns were
+  ensured (log: `ORDER BY "start_date" is ambiguous`, 2026-12-16).
+  `rateCardLoaderColumnsPostgres.test.js` now runs the real `loadFromDb`
+  against PostgreSQL with dated rows in all six tables.
 
 ### Inputs
 

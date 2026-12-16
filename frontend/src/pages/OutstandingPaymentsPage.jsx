@@ -375,12 +375,12 @@ export default function OutstandingPaymentsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pt-1">
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-container px-2.5 py-0.5 text-2xs font-semibold text-on-primary-container border border-primary/20">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-container px-2.5 py-0.5 text-xs font-medium text-on-primary-container border border-primary/20">
               <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
               Live AR / AP Ledger
             </span>
-            <span className="text-xs text-outline font-mono">
-              Pure Live Database Mode • {b2cChannels.length} Channels Integrated
+            <span className="text-xs text-outline tabular-nums">
+              Live database · {b2cChannels.length} channels
             </span>
           </div>
           <h1 className="font-display text-headline-lg font-semibold text-ink">Outstanding Payments</h1>
@@ -393,17 +393,17 @@ export default function OutstandingPaymentsPage() {
           <button
             type="button"
             onClick={openConfigModal}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary-container px-3.5 py-2 text-xs font-semibold text-on-primary-container hover:bg-primary-container/80 transition-colors shadow-2xs focus-visible:ring-2 focus-visible:ring-primary/40"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary-container px-3.5 py-2 text-[13px] font-medium text-on-primary-container hover:bg-primary-container/80 transition-colors shadow-2xs focus-visible:ring-2 focus-visible:ring-primary/40"
           >
             <span className="material-symbols-outlined text-[16px]">settings</span>
-            Config Cycles
+            Config cycles
           </button>
 
           <button
             type="button"
             onClick={handleExportFull}
             disabled={!data || loading}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3.5 py-2 text-xs font-semibold text-secondary hover:text-ink hover:bg-surface-container-low transition-colors shadow-2xs disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3.5 py-2 text-[13px] font-medium text-secondary hover:text-ink hover:bg-surface-container-low transition-colors shadow-2xs disabled:opacity-50"
             title="Download Consolidated Excel Report"
           >
             <span className="material-symbols-outlined text-[16px] text-emerald-600">table_view</span>
@@ -428,13 +428,13 @@ export default function OutstandingPaymentsPage() {
         <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50/80 p-4 text-body-sm text-rose-800 flex items-start gap-3">
           <span className="material-symbols-outlined text-rose-600 shrink-0">error</span>
           <div className="flex-1">
-            <p className="font-semibold">Unable to load outstanding payments ledger</p>
+            <p className="font-medium">Unable to load outstanding payments ledger</p>
             <p className="mt-0.5 text-xs text-rose-700">{summaryError}</p>
           </div>
           <button
             type="button"
             onClick={() => loadSummary()}
-            className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 transition-colors"
+            className="rounded-lg bg-rose-600 px-3 py-1.5 text-[13px] font-medium text-white hover:bg-rose-700 transition-colors"
           >
             Retry
           </button>
@@ -446,21 +446,21 @@ export default function OutstandingPaymentsPage() {
         {/* TOTAL ORDERS (Gross GMV) */}
         <div className="rounded-xl border border-sky-200/80 bg-surface p-4 flex flex-col justify-between shadow-xs hover:border-sky-300 transition">
           <div className="flex items-center justify-between">
-            <span className="text-label-md font-semibold uppercase text-secondary tracking-wider">
-              TOTAL ORDERS
+            <span className="text-[13px] font-medium text-secondary">
+              Total orders
             </span>
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-50 text-sky-600 border border-sky-100">
               <span className="material-symbols-outlined text-[18px]">shopping_bag</span>
             </div>
           </div>
           <div className="mt-3">
-            <span className="text-financial-lg font-bold text-ink tabular-nums tracking-tight">
+            <span className="text-financial-lg text-ink tabular-nums">
               {data?.kpis ? formatCurrency(kpis.total_orders || kpis.unsettled) : '—'}
             </span>
-            <div className="flex items-center justify-between text-body-sm text-outline mt-1 font-mono text-2xs">
-              <span>Gross Order Value</span>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs text-outline mt-1 tabular-nums">
+              <span>Gross order value</span>
               {b2cTotal.total_orders_count > 0 && (
-                <span className="text-secondary font-medium">{num(b2cTotal.total_orders_count)} orders</span>
+                <span className="text-secondary font-medium whitespace-nowrap">{num(b2cTotal.total_orders_count)} orders</span>
               )}
             </div>
           </div>
@@ -469,21 +469,21 @@ export default function OutstandingPaymentsPage() {
         {/* RETURNS & REFUNDS */}
         <div className="rounded-xl border border-rose-200/80 bg-surface p-4 flex flex-col justify-between shadow-xs hover:border-rose-300 transition">
           <div className="flex items-center justify-between">
-            <span className="text-label-md font-semibold uppercase text-secondary tracking-wider">
-              RETURNS
+            <span className="text-[13px] font-medium text-secondary">
+              Returns
             </span>
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-50 text-rose-600 border border-rose-100">
               <span className="material-symbols-outlined text-[18px]">assignment_return</span>
             </div>
           </div>
           <div className="mt-3">
-            <span className="text-financial-lg font-bold text-ink tabular-nums tracking-tight">
+            <span className="text-financial-lg text-ink tabular-nums">
               {data?.kpis ? formatCurrency(kpis.returns) : '—'}
             </span>
-            <div className="flex items-center justify-between text-body-sm text-outline mt-1 font-mono text-2xs">
-              <span>Customer & RTO Refunds</span>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs text-outline mt-1 tabular-nums">
+              <span>Customer & RTO refunds</span>
               {b2cTotal.returns_orders_count > 0 && (
-                <span className="text-rose-600 font-medium">{num(b2cTotal.returns_orders_count)} returns</span>
+                <span className="text-rose-600 font-medium whitespace-nowrap">{num(b2cTotal.returns_orders_count)} returns</span>
               )}
             </div>
           </div>
@@ -492,18 +492,18 @@ export default function OutstandingPaymentsPage() {
         {/* MARKETPLACE FEES */}
         <div className="rounded-xl border border-purple-200/80 bg-surface p-4 flex flex-col justify-between shadow-xs hover:border-purple-300 transition">
           <div className="flex items-center justify-between">
-            <span className="text-label-md font-semibold uppercase text-secondary tracking-wider">
-              MARKETPLACE FEES
+            <span className="text-[13px] font-medium text-secondary">
+              Marketplace fees
             </span>
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-50 text-purple-600 border border-purple-100">
               <span className="material-symbols-outlined text-[18px]">receipt_long</span>
             </div>
           </div>
           <div className="mt-3">
-            <span className="text-financial-lg font-bold text-ink tabular-nums tracking-tight">
+            <span className="text-financial-lg text-ink tabular-nums">
               {data?.kpis ? formatCurrency(kpis.marketplace_fees) : '—'}
             </span>
-            <div className="text-body-sm text-outline mt-1 font-mono text-2xs">
+            <div className="text-xs text-outline mt-1 tabular-nums">
               Commissions, shipping & taxes
             </div>
           </div>
@@ -512,18 +512,18 @@ export default function OutstandingPaymentsPage() {
         {/* PAYMENT RECEIVED */}
         <div className="rounded-xl border border-emerald-200/80 bg-surface p-4 flex flex-col justify-between shadow-xs hover:border-emerald-300 transition">
           <div className="flex items-center justify-between">
-            <span className="text-label-md font-semibold uppercase text-secondary tracking-wider">
-              PAYMENT RECEIVED
+            <span className="text-[13px] font-medium text-secondary">
+              Payment received
             </span>
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-100">
               <span className="material-symbols-outlined text-[18px]">payments</span>
             </div>
           </div>
           <div className="mt-3">
-            <span className="text-financial-lg font-bold text-ink tabular-nums tracking-tight">
+            <span className="text-financial-lg text-ink tabular-nums">
               {data?.kpis ? formatCurrency(kpis.payment_received) : '—'}
             </span>
-            <div className="text-body-sm text-outline mt-1 font-mono text-2xs">
+            <div className="text-xs text-outline mt-1 tabular-nums">
               Direct bank payouts settled
             </div>
           </div>
@@ -533,21 +533,21 @@ export default function OutstandingPaymentsPage() {
         <div className="rounded-xl bg-primary text-on-primary p-4 flex flex-col justify-between shadow-md hover:shadow-lg transition border border-primary/20 relative overflow-hidden">
           <div className="absolute -right-4 -bottom-4 w-24 h-24 bg-white/5 rounded-full pointer-events-none" />
           <div className="flex items-center justify-between">
-            <span className="text-label-md font-bold uppercase text-white/80 tracking-wider">
-              TOTAL OUTSTANDING
+            <span className="text-[13px] font-medium text-white/80">
+              Total outstanding
             </span>
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/15 text-white backdrop-blur-xs">
               <span className="material-symbols-outlined text-[18px]">account_balance_wallet</span>
             </div>
           </div>
           <div className="mt-3">
-            <span className="text-financial-lg font-extrabold text-white tabular-nums tracking-tight">
+            <span className="text-financial-lg text-white tabular-nums">
               {data?.kpis ? formatCurrency(kpis.total_outstanding) : '—'}
             </span>
-            <div className="flex items-center justify-between text-body-sm text-white/80 mt-1 font-mono text-2xs">
-              <span>Net Receivable Balance</span>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs text-white/80 mt-1 tabular-nums">
+              <span>Net receivable balance</span>
               {totalAging60Plus > 0 && (
-                <span className="bg-white/20 text-white px-1.5 py-0.2 rounded text-2xs font-semibold">
+                <span className="bg-white/20 text-white px-1.5 py-0.5 rounded text-xs font-medium whitespace-nowrap">
                   {formatCurrency(totalAging60Plus)} overdue
                 </span>
               )}
@@ -559,41 +559,41 @@ export default function OutstandingPaymentsPage() {
       {/* 3. Reconciliation Equation & Aging Ribbon */}
       <div className="rounded-xl border border-border bg-surface p-3.5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         {/* Accounting Equation */}
-        <div className="flex items-center gap-1.5 flex-wrap text-xs text-secondary font-medium">
-          <span className="font-semibold text-ink uppercase tracking-wider text-2xs mr-1">Formula:</span>
-          <span className="bg-sky-50 text-sky-800 border border-sky-200 px-2.5 py-1 rounded-md font-mono font-medium shadow-2xs">
-            Total Orders
+        <div className="flex items-center gap-1.5 flex-wrap text-[13px] text-secondary">
+          <span className="font-medium text-ink mr-1">Formula</span>
+          <span className="bg-sky-50 text-sky-800 border border-sky-200 px-2.5 py-1 rounded-md font-medium shadow-2xs">
+            Total orders
           </span>
-          <span className="text-outline font-bold">−</span>
-          <span className="bg-rose-50 text-rose-800 border border-rose-200 px-2.5 py-1 rounded-md font-mono font-medium shadow-2xs">
+          <span className="text-outline font-medium">−</span>
+          <span className="bg-rose-50 text-rose-800 border border-rose-200 px-2.5 py-1 rounded-md font-medium shadow-2xs">
             Returns
           </span>
-          <span className="text-outline font-bold">−</span>
-          <span className="bg-purple-50 text-purple-800 border border-purple-200 px-2.5 py-1 rounded-md font-mono font-medium shadow-2xs">
-            Marketplace Fees
+          <span className="text-outline font-medium">−</span>
+          <span className="bg-purple-50 text-purple-800 border border-purple-200 px-2.5 py-1 rounded-md font-medium shadow-2xs">
+            Marketplace fees
           </span>
-          <span className="text-outline font-bold">−</span>
-          <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-md font-mono font-medium shadow-2xs">
-            Payment Received
+          <span className="text-outline font-medium">−</span>
+          <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-md font-medium shadow-2xs">
+            Payment received
           </span>
-          <span className="text-outline font-bold">=</span>
-          <span className="bg-primary text-on-primary px-3 py-1 rounded-md font-mono font-bold shadow-xs">
+          <span className="text-outline font-medium">=</span>
+          <span className="bg-primary text-on-primary px-3 py-1 rounded-md font-medium shadow-xs">
             Outstanding
           </span>
         </div>
 
         {/* Aging Buckets Mini Pills */}
-        <div className="flex items-center gap-2 flex-wrap text-xs font-mono">
-          <span className="text-outline text-2xs">Aging Tiers:</span>
-          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-emerald-700">
+        <div className="flex items-center gap-2 flex-wrap text-[13px] tabular-nums">
+          <span className="text-secondary">Aging</span>
+          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-emerald-700 whitespace-nowrap">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
             &lt;30d: {formatCurrency(totalAging0to30)}
           </span>
-          <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-amber-700">
+          <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-amber-700 whitespace-nowrap">
             <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
             31-60d: {formatCurrency(totalAging31to60)}
           </span>
-          <span className="inline-flex items-center gap-1 rounded-md bg-rose-50 border border-rose-200 px-2 py-0.5 text-rose-700 font-bold">
+          <span className="inline-flex items-center gap-1 rounded-md bg-rose-50 border border-rose-200 px-2 py-0.5 text-rose-700 font-medium whitespace-nowrap">
             <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
             &gt;60d: {formatCurrency(totalAging60Plus)}
           </span>
@@ -609,8 +609,8 @@ export default function OutstandingPaymentsPage() {
               <span className="material-symbols-outlined text-[18px]">storefront</span>
             </div>
             <div>
-              <h2 className="text-sm font-bold text-ink">B2C Marketplaces</h2>
-              <p className="text-2xs text-outline">
+              <h2 className="text-base font-semibold text-ink">B2C marketplaces</h2>
+              <p className="text-xs text-outline">
                 Click any row or account to filter unsettled orders and audit aging
               </p>
             </div>
@@ -620,31 +620,31 @@ export default function OutstandingPaymentsPage() {
             <button
               type="button"
               onClick={toggleAllAccounts}
-              className="text-xs font-medium text-primary hover:text-indigo-dark transition-colors inline-flex items-center gap-1"
+              className="text-[13px] font-medium text-primary hover:text-indigo-dark transition-colors inline-flex items-center gap-1"
             >
               <span className="material-symbols-outlined text-[14px]">unfold_more</span>
-              Toggle Sub-Accounts
+              Toggle sub-accounts
             </button>
-            <span className="text-xs text-outline font-medium">
-              {b2cChannels.length} Channels Integrated
+            <span className="text-[13px] text-outline tabular-nums">
+              {b2cChannels.length} channels
             </span>
           </div>
         </div>
 
         {/* Table */}
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm border-collapse">
+          <table className="w-full text-left text-[13px] border-collapse">
             <thead>
-              <tr className="border-b border-border bg-surface-container-low text-secondary text-label-md uppercase font-semibold">
-                <th className="py-3 px-4 min-w-[220px]">Channels & Accounts</th>
-                <th className="py-3 px-4 text-right">Total Orders</th>
-                <th className="py-3 px-4 text-right">Returns</th>
-                <th className="py-3 px-4 text-right">Marketplace Fees</th>
-                <th className="py-3 px-4 text-right">Payment Received</th>
-                <th className="py-3 px-4 text-right font-bold text-ink">Net Outstanding</th>
-                <th className="py-3 px-4 text-right">Overdue (&gt;60d)</th>
-                <th className="py-3 px-4 text-center">Status</th>
-                <th className="py-3 px-4 text-center">Action</th>
+              <tr className="border-b border-border bg-surface-container-low text-secondary [&>th]:font-medium">
+                <th className="py-3 px-3 min-w-[220px]">Channels & accounts</th>
+                <th className="py-3 px-3 text-right">Total orders</th>
+                <th className="py-3 px-3 text-right">Returns</th>
+                <th className="py-3 px-3 text-right">Marketplace fees</th>
+                <th className="py-3 px-3 text-right">Payment received</th>
+                <th className="py-3 px-3 text-right text-ink">Net outstanding</th>
+                <th className="py-3 px-3 text-right">Overdue (&gt;60d)</th>
+                <th className="py-3 px-3 text-center">Status</th>
+                <th className="py-3 px-3 text-center">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border text-ink">
@@ -656,27 +656,27 @@ export default function OutstandingPaymentsPage() {
                 let statusBadge = null;
                 if ((channel.total_orders_amount || 0) === 0) {
                   statusBadge = (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-2xs font-semibold bg-surface-container text-outline border border-border">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-surface-container text-outline border border-border">
                       No Orders
                     </span>
                   );
                 } else if ((channel.total || 0) === 0) {
                   statusBadge = (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-2xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
                       <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                       Settled
                     </span>
                   );
                 } else if ((channel.overdue || 0) > 0) {
                   statusBadge = (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-2xs font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200">
                       <span className="h-1.5 w-1.5 rounded-full bg-rose-600 animate-pulse" />
                       Overdue
                     </span>
                   );
                 } else {
                   statusBadge = (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-2xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
                       <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                       Current
                     </span>
@@ -693,7 +693,7 @@ export default function OutstandingPaymentsPage() {
                           : 'hover:bg-surface-container-low'
                       }`}
                     >
-                      <td className="py-3 px-4">
+                      <td className="py-3 px-3">
                         <div className="flex items-center gap-2.5">
                           {channel.has_accounts ? (
                             <button
@@ -719,59 +719,59 @@ export default function OutstandingPaymentsPage() {
                               setSelectedChannel(selectedChannel === channel.channel_key ? null : channel.channel_key);
                               setSelectedAccount(null);
                             }}
-                            className="flex items-center gap-2.5 text-left font-semibold text-ink hover:text-primary transition-colors"
+                            className="flex items-center gap-2.5 text-left font-medium text-ink hover:text-primary transition-colors"
                           >
                             <MarketplaceLogo
                               marketplace={channel.channel_key}
                               size="sm"
                               className="shadow-2xs"
                             />
-                            <span className="text-sm">{channel.channel_name}</span>
+                            <span>{channel.channel_name}</span>
                           </button>
                         </div>
                       </td>
 
                       {/* Total Orders */}
-                      <td className="py-3 px-4 text-right tabular-nums text-ink">
-                        <div className="font-medium">{formatCurrency(channel.total_orders_amount || 0)}</div>
+                      <td className="py-3 px-3 text-right tabular-nums text-ink">
+                        <div>{formatCurrency(channel.total_orders_amount || 0)}</div>
                         {(channel.total_orders_count || 0) > 0 && (
-                          <div className="text-2xs text-outline font-mono">
+                          <div className="text-xs text-outline whitespace-nowrap">
                             {channel.total_orders_count.toLocaleString('en-IN')} orders
                           </div>
                         )}
                       </td>
 
                       {/* Returns */}
-                      <td className="py-3 px-4 text-right tabular-nums text-ink">
-                        <div className="font-medium">{formatCurrency(channel.returns_amount || 0)}</div>
+                      <td className="py-3 px-3 text-right tabular-nums text-ink">
+                        <div>{formatCurrency(channel.returns_amount || 0)}</div>
                         {(channel.returns_orders_count || 0) > 0 && (
-                          <div className="text-2xs text-outline font-mono">
+                          <div className="text-xs text-outline whitespace-nowrap">
                             {channel.returns_orders_count.toLocaleString('en-IN')} returns
                           </div>
                         )}
                       </td>
 
                       {/* Marketplace Fees */}
-                      <td className="py-3 px-4 text-right tabular-nums text-secondary font-medium">
+                      <td className="py-3 px-3 text-right tabular-nums text-secondary">
                         {formatCurrency(channel.marketplace_fees || 0)}
                       </td>
 
                       {/* Payment Received */}
-                      <td className="py-3 px-4 text-right tabular-nums text-ink font-medium">
+                      <td className="py-3 px-3 text-right tabular-nums text-ink">
                         {formatCurrency(channel.payment_received || 0)}
                       </td>
 
                       {/* Net Outstanding */}
-                      <td className="py-3 px-4 text-right tabular-nums font-bold text-ink">
+                      <td className="py-3 px-3 text-right tabular-nums font-semibold text-ink">
                         <span className={Number(channel.total || 0) > 0 ? 'text-ink' : 'text-outline'}>
                           {formatCurrency(channel.total || 0)}
                         </span>
                       </td>
 
                       {/* Overdue (>60d) */}
-                      <td className="py-3 px-4 text-right tabular-nums">
+                      <td className="py-3 px-3 text-right tabular-nums">
                         {Number(channel.overdue || 0) > 0 ? (
-                          <span className="font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
+                          <span className="font-medium text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200 whitespace-nowrap">
                             {formatCurrency(channel.overdue || 0)}
                           </span>
                         ) : (
@@ -780,12 +780,12 @@ export default function OutstandingPaymentsPage() {
                       </td>
 
                       {/* Status */}
-                      <td className="py-3 px-4 text-center">
+                      <td className="py-3 px-3 text-center">
                         {statusBadge}
                       </td>
 
                       {/* Action */}
-                      <td className="py-3 px-4 text-center">
+                      <td className="py-3 px-3 text-center">
                         <button
                           type="button"
                           onClick={() => {
@@ -794,7 +794,7 @@ export default function OutstandingPaymentsPage() {
                             const el = document.getElementById('outstanding-drilldown-section');
                             if (el) el.scrollIntoView({ behavior: 'smooth' });
                           }}
-                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-primary hover:bg-primary-container transition-colors"
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-primary hover:bg-primary-container transition-colors"
                           title="Drilldown to orders"
                         >
                           <span>Audit</span>
@@ -816,14 +816,14 @@ export default function OutstandingPaymentsPage() {
                               : 'border-primary/30 bg-surface-container-low hover:bg-surface-container'
                           }`}
                         >
-                          <td className="py-2.5 px-4 pl-12">
+                          <td className="py-2.5 px-3 pl-12">
                             <button
                               type="button"
                               onClick={() => {
                                 setSelectedChannel(channel.channel_key);
                                 setSelectedAccount(selectedAccount === acc.account_key ? null : acc.account_key);
                               }}
-                              className="flex items-center gap-2 text-left text-sm text-secondary hover:text-primary font-medium transition-colors"
+                              className="flex items-center gap-2 text-left text-secondary hover:text-primary font-medium transition-colors whitespace-nowrap"
                             >
                               <span className="material-symbols-outlined text-[14px] text-outline">subdirectory_arrow_right</span>
                               <MarketplaceLogo
@@ -833,45 +833,45 @@ export default function OutstandingPaymentsPage() {
                                 showAccountBadge={true}
                               />
                               <span>{acc.account_name}</span>
-                              <span className="rounded bg-surface px-1.5 py-0.2 text-2xs font-mono text-outline border border-border">
+                              <span className="rounded bg-surface px-1.5 py-0.5 text-xs font-mono text-outline border border-border">
                                 ID: {acc.seller_id}
                               </span>
                             </button>
                           </td>
 
-                          <td className="py-2.5 px-4 text-right tabular-nums text-secondary text-sm">
+                          <td className="py-2.5 px-3 text-right tabular-nums text-secondary">
                             <div>{formatCurrency(acc.total_orders_amount || 0)}</div>
                             {(acc.total_orders_count || 0) > 0 && (
-                              <div className="text-2xs text-outline font-mono">
+                              <div className="text-xs text-outline whitespace-nowrap">
                                 {acc.total_orders_count.toLocaleString('en-IN')} orders
                               </div>
                             )}
                           </td>
 
-                          <td className="py-2.5 px-4 text-right tabular-nums text-secondary text-sm">
+                          <td className="py-2.5 px-3 text-right tabular-nums text-secondary">
                             <div>{formatCurrency(acc.returns_amount || 0)}</div>
                             {(acc.returns_orders_count || 0) > 0 && (
-                              <div className="text-2xs text-outline font-mono">
+                              <div className="text-xs text-outline whitespace-nowrap">
                                 {acc.returns_orders_count.toLocaleString('en-IN')} returns
                               </div>
                             )}
                           </td>
 
-                          <td className="py-2.5 px-4 text-right tabular-nums text-secondary text-sm">
+                          <td className="py-2.5 px-3 text-right tabular-nums text-secondary">
                             {formatCurrency(acc.marketplace_fees || 0)}
                           </td>
 
-                          <td className="py-2.5 px-4 text-right tabular-nums text-ink text-sm">
+                          <td className="py-2.5 px-3 text-right tabular-nums text-ink">
                             {formatCurrency(acc.payment_received || 0)}
                           </td>
 
-                          <td className="py-2.5 px-4 text-right tabular-nums font-bold text-ink text-sm">
+                          <td className="py-2.5 px-3 text-right tabular-nums font-semibold text-ink">
                             {formatCurrency(acc.total || 0)}
                           </td>
 
-                          <td className="py-2.5 px-4 text-right tabular-nums text-sm">
+                          <td className="py-2.5 px-3 text-right tabular-nums">
                             {Number(acc.overdue || 0) > 0 ? (
-                              <span className="font-bold text-rose-700 bg-rose-50 px-1.5 py-0.2 rounded border border-rose-200">
+                              <span className="font-medium text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200 whitespace-nowrap">
                                 {formatCurrency(acc.overdue || 0)}
                               </span>
                             ) : (
@@ -879,23 +879,23 @@ export default function OutstandingPaymentsPage() {
                             )}
                           </td>
 
-                          <td className="py-2.5 px-4 text-center">
+                          <td className="py-2.5 px-3 text-center">
                             {(acc.overdue || 0) > 0 ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200">
                                 Overdue
                               </span>
                             ) : (acc.total || 0) > 0 ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200">
                                 Pending
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
                                 Settled
                               </span>
                             )}
                           </td>
 
-                          <td className="py-2.5 px-4 text-center">
+                          <td className="py-2.5 px-3 text-center">
                             <button
                               type="button"
                               onClick={() => {
@@ -904,7 +904,7 @@ export default function OutstandingPaymentsPage() {
                                 const el = document.getElementById('outstanding-drilldown-section');
                                 if (el) el.scrollIntoView({ behavior: 'smooth' });
                               }}
-                              className="text-outline hover:text-primary text-xs font-medium"
+                              className="text-outline hover:text-primary font-medium"
                             >
                               Filter
                             </button>
@@ -917,43 +917,43 @@ export default function OutstandingPaymentsPage() {
               })}
 
               {/* B2C Consolidated Summary Row */}
-              <tr className="border-t-2 border-border bg-surface-container font-bold text-ink">
-                <td className="py-3 px-4 font-bold text-ink">
+              <tr className="border-t-2 border-border bg-surface-container font-medium text-ink">
+                <td className="py-3 px-3 text-ink">
                   <div className="flex items-center gap-2">
                     <span className="material-symbols-outlined text-primary text-[18px]">functions</span>
-                    <span>Total Consolidated</span>
+                    <span>Total consolidated</span>
                   </div>
                 </td>
-                <td className="py-3 px-4 text-right tabular-nums">
+                <td className="py-3 px-3 text-right tabular-nums">
                   <div>{formatCurrency(b2cTotal.total_orders_amount || 0)}</div>
                   {(b2cTotal.total_orders_count || 0) > 0 && (
-                    <div className="text-2xs text-outline font-mono">
+                    <div className="text-xs text-outline whitespace-nowrap">
                       {b2cTotal.total_orders_count.toLocaleString('en-IN')} orders
                     </div>
                   )}
                 </td>
-                <td className="py-3 px-4 text-right tabular-nums">
+                <td className="py-3 px-3 text-right tabular-nums">
                   <div>{formatCurrency(b2cTotal.returns_amount || 0)}</div>
                   {(b2cTotal.returns_orders_count || 0) > 0 && (
-                    <div className="text-2xs text-outline font-mono">
+                    <div className="text-xs text-outline whitespace-nowrap">
                       {b2cTotal.returns_orders_count.toLocaleString('en-IN')} returns
                     </div>
                   )}
                 </td>
-                <td className="py-3 px-4 text-right tabular-nums">{formatCurrency(b2cTotal.marketplace_fees || 0)}</td>
-                <td className="py-3 px-4 text-right tabular-nums">{formatCurrency(b2cTotal.payment_received || 0)}</td>
-                <td className="py-3 px-4 text-right tabular-nums font-extrabold text-primary text-base">
+                <td className="py-3 px-3 text-right tabular-nums">{formatCurrency(b2cTotal.marketplace_fees || 0)}</td>
+                <td className="py-3 px-3 text-right tabular-nums">{formatCurrency(b2cTotal.payment_received || 0)}</td>
+                <td className="py-3 px-3 text-right tabular-nums font-semibold text-primary">
                   {formatCurrency(b2cTotal.total || 0)}
                 </td>
-                <td className="py-3 px-4 text-right tabular-nums font-bold text-rose-700">
+                <td className="py-3 px-3 text-right tabular-nums text-rose-700">
                   {formatCurrency(b2cTotal.overdue || 0)}
                 </td>
-                <td className="py-3 px-4 text-center">
-                  <span className="px-2.5 py-0.5 rounded-full text-2xs font-bold bg-primary-container text-on-primary-container border border-primary/20">
+                <td className="py-3 px-3 text-center">
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-primary-container text-on-primary-container border border-primary/20">
                     Consolidated
                   </span>
                 </td>
-                <td className="py-3 px-4 text-center text-xs text-outline font-mono">
+                <td className="py-3 px-3 text-center text-outline">
                   All
                 </td>
               </tr>
@@ -965,7 +965,7 @@ export default function OutstandingPaymentsPage() {
         <div className="px-5 py-2.5 border-t border-border bg-surface-container-low flex items-center justify-between text-xs text-outline flex-wrap gap-2">
           <div>
             {selectedChannel ? (
-              <span className="inline-flex items-center gap-1.5 font-semibold text-primary">
+              <span className="inline-flex items-center gap-1.5 font-medium text-primary">
                 <span className="material-symbols-outlined text-[15px]">filter_alt</span>
                 Filtering by: {selectedChannel} {selectedAccount ? `(${selectedAccount})` : ''}
                 <button
@@ -974,17 +974,17 @@ export default function OutstandingPaymentsPage() {
                     setSelectedChannel(null);
                     setSelectedAccount(null);
                   }}
-                  className="ml-1 text-secondary hover:text-ink underline text-2xs"
+                  className="ml-1 text-secondary hover:text-ink underline"
                 >
-                  Clear Selection
+                  Clear selection
                 </button>
               </span>
             ) : (
               <span>Showing all {b2cChannels.length} integrated marketplace channels</span>
             )}
           </div>
-          <div className="text-2xs text-secondary font-mono">
-            {b2cChannels.length} Marketplaces • 100% Real-Time Live Settlement Join
+          <div className="text-outline tabular-nums">
+            {b2cChannels.length} marketplaces
           </div>
         </div>
       </div>
@@ -997,8 +997,8 @@ export default function OutstandingPaymentsPage() {
               <span className="material-symbols-outlined text-[18px]">public</span>
             </div>
             <div>
-              <h2 className="text-sm font-bold text-ink">D2C Payment Gateways & Logistics</h2>
-              <p className="text-2xs text-outline">
+              <h2 className="text-base font-semibold text-ink">D2C payment gateways & logistics</h2>
+              <p className="text-xs text-outline">
                 Direct-to-consumer gateways (PhonePe, Gokwik) & COD courier remittance (Ekart, Bluedart)
               </p>
             </div>
@@ -1006,7 +1006,7 @@ export default function OutstandingPaymentsPage() {
           <button
             type="button"
             onClick={handleExportD2C}
-            className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-semibold text-secondary hover:text-ink hover:bg-surface-container-low transition-colors shadow-2xs"
+            className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-[13px] font-medium text-secondary hover:text-ink hover:bg-surface-container-low transition-colors shadow-2xs"
             title="Download D2C Report"
           >
             <span className="material-symbols-outlined text-[15px]">download</span>
@@ -1015,22 +1015,22 @@ export default function OutstandingPaymentsPage() {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm border-collapse">
+          <table className="w-full text-left text-[13px] border-collapse">
             <thead>
-              <tr className="border-b border-border bg-surface-container-low text-secondary text-label-md uppercase font-semibold">
-                <th className="py-2.5 px-4 min-w-[200px]">Vendor / Gateway</th>
-                <th className="py-2.5 px-4 text-right">Settled Not Paid</th>
-                <th className="py-2.5 px-4 text-right">Settled Adjusted</th>
-                <th className="py-2.5 px-4 text-right font-bold text-ink">Total Receivable</th>
+              <tr className="border-b border-border bg-surface-container-low text-secondary [&>th]:font-medium">
+                <th className="py-2.5 px-4 min-w-[200px]">Vendor / gateway</th>
+                <th className="py-2.5 px-4 text-right">Settled not paid</th>
+                <th className="py-2.5 px-4 text-right">Settled adjusted</th>
+                <th className="py-2.5 px-4 text-right text-ink">Total receivable</th>
                 <th className="py-2.5 px-4 text-right">Overdue</th>
-                <th className="py-2.5 px-4 text-right">Due (In Grace)</th>
+                <th className="py-2.5 px-4 text-right">Due (in grace)</th>
                 <th className="py-2.5 px-4 text-right">Upcoming</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border text-ink">
               {d2cVendors.map(vendor => (
                 <tr key={vendor.vendor_key} className="hover:bg-surface-container-low transition-colors">
-                  <td className="py-2.5 px-4 font-semibold text-ink flex items-center gap-2">
+                  <td className="py-2.5 px-4 font-medium text-ink flex items-center gap-2">
                     <span className="material-symbols-outlined text-[16px] text-outline">account_balance</span>
                     <span>{vendor.vendor_name}</span>
                   </td>
@@ -1040,7 +1040,7 @@ export default function OutstandingPaymentsPage() {
                   <td className="py-2.5 px-4 text-right tabular-nums text-secondary">
                     {formatCurrency(vendor.settled_adjusted)}
                   </td>
-                  <td className="py-2.5 px-4 text-right tabular-nums font-bold text-ink">
+                  <td className="py-2.5 px-4 text-right tabular-nums font-semibold text-ink">
                     {formatCurrency(vendor.total)}
                   </td>
                   <td className="py-2.5 px-4 text-right tabular-nums text-ink">
@@ -1056,11 +1056,11 @@ export default function OutstandingPaymentsPage() {
               ))}
 
               {/* D2C Total Row */}
-              <tr className="border-t-2 border-border bg-surface-container font-bold text-ink">
-                <td className="py-2.5 px-4 font-bold">Total D2C</td>
+              <tr className="border-t-2 border-border bg-surface-container font-medium text-ink">
+                <td className="py-2.5 px-4">Total D2C</td>
                 <td className="py-2.5 px-4 text-right tabular-nums">{formatCurrency(d2cTotal.settled_not_paid)}</td>
                 <td className="py-2.5 px-4 text-right tabular-nums">{formatCurrency(d2cTotal.settled_adjusted)}</td>
-                <td className="py-2.5 px-4 text-right tabular-nums font-extrabold">{formatCurrency(d2cTotal.total)}</td>
+                <td className="py-2.5 px-4 text-right tabular-nums font-semibold">{formatCurrency(d2cTotal.total)}</td>
                 <td className="py-2.5 px-4 text-right tabular-nums">{formatCurrency(d2cTotal.overdue)}</td>
                 <td className="py-2.5 px-4 text-right tabular-nums">{formatCurrency(d2cTotal.due_in_grace)}</td>
                 <td className="py-2.5 px-4 text-right tabular-nums">{formatCurrency(d2cTotal.upcoming)}</td>
@@ -1083,14 +1083,14 @@ export default function OutstandingPaymentsPage() {
                 setAgingFilter('');
                 setOrdersPagination(p => ({ ...p, page: 1 }));
               }}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition ${
                 activeDrilldownTab === 'orders'
                   ? 'bg-primary text-on-primary shadow-xs'
                   : 'text-secondary hover:text-ink hover:bg-surface-container'
               }`}
             >
               <span className="material-symbols-outlined text-[16px]">receipt</span>
-              Unsettled Delivered Orders {activeDrilldownTab === 'orders' ? `(${num(ordersPagination.total)})` : ''}
+              Unsettled delivered orders {activeDrilldownTab === 'orders' ? `(${num(ordersPagination.total)})` : ''}
             </button>
 
             <button
@@ -1101,14 +1101,14 @@ export default function OutstandingPaymentsPage() {
                 setAgingFilter('');
                 setOrdersPagination(p => ({ ...p, page: 1 }));
               }}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition ${
                 activeDrilldownTab === 'returns'
                   ? 'bg-rose-600 text-white shadow-xs'
                   : 'text-secondary hover:text-rose-700 hover:bg-rose-50'
               }`}
             >
               <span className="material-symbols-outlined text-[16px]">assignment_return</span>
-              Returns & Cancellations {activeDrilldownTab === 'returns' ? `(${num(ordersPagination.total)})` : ''}
+              Returns & cancellations {activeDrilldownTab === 'returns' ? `(${num(ordersPagination.total)})` : ''}
             </button>
 
             <button
@@ -1118,20 +1118,20 @@ export default function OutstandingPaymentsPage() {
                 setStatusFilter('');
                 setAgingFilter('');
               }}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition ${
                 activeDrilldownTab === 'invoices'
                   ? 'bg-primary text-on-primary shadow-xs'
                   : 'text-secondary hover:text-ink hover:bg-surface-container'
               }`}
             >
               <span className="material-symbols-outlined text-[16px]">description</span>
-              Pending Invoices ({num(invoicesPagination.total)})
+              Pending invoices ({num(invoicesPagination.total)})
             </button>
           </div>
 
           <div className="flex items-center gap-2 text-xs">
             {selectedChannel && (
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-primary-container border border-primary/30 px-2.5 py-1 text-primary font-semibold capitalize shadow-2xs">
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-primary-container border border-primary/30 px-2.5 py-1 text-primary font-medium capitalize shadow-2xs">
                 <MarketplaceLogo marketplace={selectedChannel} size="xs" />
                 <span>
                   {selectedChannel} {selectedAccount ? `· ${selectedAccount}` : ''}
@@ -1150,7 +1150,7 @@ export default function OutstandingPaymentsPage() {
               </span>
             )}
             {agingFilter && (
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-50 border border-amber-200 px-2.5 py-1 text-amber-700 font-semibold shadow-2xs">
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-50 border border-amber-200 px-2.5 py-1 text-amber-700 font-medium shadow-2xs">
                 <span>Tier: {agingFilter}</span>
                 <button
                   type="button"
@@ -1177,8 +1177,8 @@ export default function OutstandingPaymentsPage() {
                   type="text"
                   value={orderSearch}
                   onChange={e => setOrderSearch(e.target.value)}
-                  placeholder="Search Order ID, Item ID, or SKU..."
-                  className="w-full pl-8 pr-8 py-1.5 text-xs rounded-lg border border-border bg-surface text-ink placeholder:text-outline focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  placeholder="Search order ID, item ID or SKU…"
+                  className="w-full pl-8 pr-8 py-1.5 text-[13px] rounded-lg border border-border bg-surface text-ink placeholder:text-outline focus:outline-none focus:ring-2 focus:ring-primary/40"
                 />
                 {orderSearch && (
                   <button
@@ -1197,13 +1197,13 @@ export default function OutstandingPaymentsPage() {
                   <select
                     value={agingFilter}
                     onChange={e => setAgingFilter(e.target.value)}
-                    className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-secondary focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-[13px] text-secondary focus:outline-none focus:ring-2 focus:ring-primary/40"
                   >
-                    <option value="">All Aging Tiers</option>
-                    <option value="0-15">0-15 Days (Upcoming)</option>
-                    <option value="16-30">16-30 Days (In Grace)</option>
-                    <option value="31-60">31-60 Days (Aging Due)</option>
-                    <option value="60+">60+ Days (High Overdue)</option>
+                    <option value="">All aging tiers</option>
+                    <option value="0-15">0-15 days (upcoming)</option>
+                    <option value="16-30">16-30 days (in grace)</option>
+                    <option value="31-60">31-60 days (aging due)</option>
+                    <option value="60+">60+ days (high overdue)</option>
                   </select>
                 )}
 
@@ -1212,9 +1212,9 @@ export default function OutstandingPaymentsPage() {
                   <select
                     value={statusFilter}
                     onChange={e => setStatusFilter(e.target.value)}
-                    className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-secondary focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-[13px] text-secondary focus:outline-none focus:ring-2 focus:ring-primary/40"
                   >
-                    <option value="">All Return Statuses</option>
+                    <option value="">All return statuses</option>
                     <option value="Cancelled">Cancelled</option>
                     <option value="RTO">RTO</option>
                     <option value="Return Initiated">Return Initiated</option>
@@ -1224,9 +1224,9 @@ export default function OutstandingPaymentsPage() {
                   <select
                     value={statusFilter}
                     onChange={e => setStatusFilter(e.target.value)}
-                    className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-secondary focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-[13px] text-secondary focus:outline-none focus:ring-2 focus:ring-primary/40"
                   >
-                    <option value="">All Active Statuses</option>
+                    <option value="">All active statuses</option>
                     <option value="Delivered">Delivered</option>
                     <option value="SH">Shipped (SH)</option>
                     <option value="PK">Packed (PK)</option>
@@ -1240,7 +1240,7 @@ export default function OutstandingPaymentsPage() {
                     const limit = Number(e.target.value);
                     setOrdersPagination(p => ({ ...p, limit, page: 1 }));
                   }}
-                  className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-secondary focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-[13px] text-secondary focus:outline-none focus:ring-2 focus:ring-primary/40"
                 >
                   <option value={25}>25 / page</option>
                   <option value={50}>50 / page</option>
@@ -1257,8 +1257,8 @@ export default function OutstandingPaymentsPage() {
                 type="text"
                 value={invoiceSearch}
                 onChange={e => setInvoiceSearch(e.target.value)}
-                placeholder="Search invoice number, SKU, or notes..."
-                className="w-full pl-8 pr-8 py-1.5 text-xs rounded-lg border border-border bg-surface text-ink placeholder:text-outline focus:outline-none focus:ring-2 focus:ring-primary/40"
+                placeholder="Search invoice number, SKU or notes…"
+                className="w-full pl-8 pr-8 py-1.5 text-[13px] rounded-lg border border-border bg-surface text-ink placeholder:text-outline focus:outline-none focus:ring-2 focus:ring-primary/40"
               />
               {invoiceSearch && (
                 <button
@@ -1278,7 +1278,7 @@ export default function OutstandingPaymentsPage() {
           <div>
             {/* Informational Callout regarding Accounting Treatment */}
             <div
-              className={`mx-4 mt-3 p-3 rounded-xl border flex items-center gap-2.5 text-xs shadow-2xs ${
+              className={`mx-4 mt-3 p-3 rounded-xl border flex items-center gap-2.5 text-[13px] shadow-2xs ${
                 activeDrilldownTab === 'returns'
                   ? 'bg-rose-50/80 border-rose-200 text-rose-800'
                   : 'bg-sky-50/80 border-sky-200 text-sky-800'
@@ -1290,11 +1290,11 @@ export default function OutstandingPaymentsPage() {
               <div className="leading-relaxed">
                 {activeDrilldownTab === 'returns' ? (
                   <>
-                    <strong>Returns & Cancellations Accounting Treatment:</strong> These orders were cancelled or returned by customer/courier. <strong>No payment will be received</strong> for these orders. They are accounted for under Returns and deducted from gross revenue (Net Due = ₹0).
+                    <strong className="font-medium">Returns and cancellations:</strong> These orders were cancelled or returned by customer/courier. <strong className="font-medium">No payment will be received</strong> for these orders. They are accounted for under Returns and deducted from gross revenue (Net Due = ₹0).
                   </>
                 ) : (
                   <>
-                    <strong>Unsettled Delivered Orders:</strong> Active orders dispatched and delivered to customers that are awaiting bank settlement from marketplaces. All cancelled orders and returns are strictly excluded from this receivable ledger.
+                    <strong className="font-medium">Unsettled delivered orders:</strong> Active orders dispatched and delivered to customers that are awaiting bank settlement from marketplaces. All cancelled orders and returns are strictly excluded from this receivable ledger.
                   </>
                 )}
               </div>
@@ -1302,7 +1302,7 @@ export default function OutstandingPaymentsPage() {
 
             {ordersLoading ? (
               <div className="flex min-h-[220px] items-center justify-center">
-                <div className="flex items-center gap-3 rounded-xl border border-border bg-surface-container-low px-5 py-3 text-xs font-semibold text-secondary shadow-xs">
+                <div className="flex items-center gap-3 rounded-xl border border-border bg-surface-container-low px-5 py-3 text-[13px] font-medium text-secondary shadow-xs">
                   <span className="h-4 w-4 animate-spin rounded-full border-2 border-outline-variant border-t-primary" />
                   Loading {activeDrilldownTab === 'returns' ? 'returns' : 'orders'}...
                 </div>
@@ -1321,40 +1321,40 @@ export default function OutstandingPaymentsPage() {
               />
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
+                <table className="w-full text-left text-[13px] border-collapse">
                   <thead>
-                    <tr className="border-b border-border bg-surface-container-low text-secondary text-label-md uppercase font-semibold">
-                      <th className="py-2.5 px-4">Order Item ID</th>
+                    <tr className="border-b border-border bg-surface-container-low text-secondary [&>th]:font-medium">
+                      <th className="py-2.5 px-4">Order item ID</th>
                       <th className="py-2.5 px-4">Order ID</th>
-                      <th className="py-2.5 px-4">Order Date</th>
+                      <th className="py-2.5 px-4">Order date</th>
                       <th className="py-2.5 px-4">Channel</th>
                       <th className="py-2.5 px-4">Account</th>
-                      <th className="py-2.5 px-4">SKU / Category</th>
+                      <th className="py-2.5 px-4">SKU / category</th>
                       <th className="py-2.5 px-4">Status</th>
                       {activeDrilldownTab === 'returns' && (
                         <>
-                          <th className="py-2.5 px-4">Return Type</th>
-                          <th className="py-2.5 px-4">Return Reason</th>
+                          <th className="py-2.5 px-4">Return type</th>
+                          <th className="py-2.5 px-4">Return reason</th>
                         </>
                       )}
-                      <th className="py-2.5 px-4 text-right">Invoice Amount</th>
+                      <th className="py-2.5 px-4 text-right">Invoice amount</th>
                       <th className="py-2.5 px-4 text-center">
-                        {activeDrilldownTab === 'returns' ? 'Payment Expected' : 'Aging Tier'}
+                        {activeDrilldownTab === 'returns' ? 'Payment expected' : 'Aging tier'}
                       </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border text-ink">
                     {orders.map(o => (
                       <tr key={o.order_item_id} className="hover:bg-surface-container-low transition-colors">
-                        <td className="py-2.5 px-4 font-mono font-medium text-primary">
+                        <td className="py-2.5 px-4">
                           <OrderIdCell id={o.order_item_id} onOpen={setSelectedOrderItemId} />
                         </td>
-                        <td className="py-2.5 px-4 font-mono text-outline select-all">
+                        <td className="py-2.5 px-4 font-mono text-2xs text-secondary select-all">
                           {o.order_id}
                         </td>
                         <td className="py-2.5 px-4 whitespace-nowrap">
-                          <p className="font-medium text-ink">{o.order_date ? String(o.order_date).slice(0, 10) : '—'}</p>
-                          <p className="text-2xs text-outline font-mono">{o.days_outstanding}d ago</p>
+                          <p className="text-ink tabular-nums">{o.order_date ? String(o.order_date).slice(0, 10) : '—'}</p>
+                          <p className="text-xs text-outline tabular-nums">{o.days_outstanding}d ago</p>
                         </td>
                         <td className="py-2.5 px-4 whitespace-nowrap">
                           <div className="flex items-center gap-1.5">
@@ -1362,16 +1362,16 @@ export default function OutstandingPaymentsPage() {
                             <span className="capitalize font-medium">{o.marketplace}</span>
                           </div>
                         </td>
-                        <td className="py-2.5 px-4 text-secondary font-mono text-2xs">
+                        <td className="py-2.5 px-4 text-secondary">
                           {o.seller_account || 'default'}
                         </td>
                         <td className="py-2.5 px-4 max-w-[200px] truncate" title={`${o.sku} · ${o.category}`}>
-                          <p className="font-semibold text-ink truncate">{o.sku || '—'}</p>
-                          <p className="text-2xs text-outline truncate">{o.category || '—'}</p>
+                          <p className="font-medium text-ink truncate">{o.sku || '—'}</p>
+                          <p className="text-xs text-outline truncate">{o.category || '—'}</p>
                         </td>
                         <td className="py-2.5 px-4 whitespace-nowrap">
                           <span
-                            className={`inline-flex rounded px-2 py-0.5 text-2xs font-semibold border capitalize ${
+                            className={`inline-flex rounded px-2 py-0.5 text-xs font-medium border capitalize ${
                               o.orders_status === 'Cancelled'
                                 ? 'bg-rose-50 border-rose-200 text-rose-700'
                                 : o.orders_status === 'RTO'
@@ -1385,7 +1385,7 @@ export default function OutstandingPaymentsPage() {
                         {activeDrilldownTab === 'returns' && (
                           <>
                             <td className="py-2.5 px-4 whitespace-nowrap">
-                              <span className="inline-flex rounded px-1.5 py-0.5 text-2xs font-medium bg-surface-container text-ink">
+                              <span className="inline-flex rounded px-1.5 py-0.5 text-xs font-medium bg-surface-container text-ink">
                                 {o.ret_type || '—'}
                               </span>
                             </td>
@@ -1394,19 +1394,19 @@ export default function OutstandingPaymentsPage() {
                             </td>
                           </>
                         )}
-                        <td className="py-2.5 px-4 text-right tabular-nums font-bold text-ink">
+                        <td className="py-2.5 px-4 text-right tabular-nums font-medium text-ink">
                           {formatCurrency(o.final_invoice_amount)}
                         </td>
-                        <td className="py-2.5 px-4 text-center whitespace-nowrap tabular-nums text-2xs">
+                        <td className="py-2.5 px-4 text-center whitespace-nowrap tabular-nums text-xs">
                           {activeDrilldownTab === 'returns' ? (
-                            <span className="inline-flex items-center rounded-md px-2 py-0.5 text-2xs font-semibold border bg-emerald-50 border-emerald-200 text-emerald-700">
+                            <span className="inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium border bg-emerald-50 border-emerald-200 text-emerald-700">
                               ₹0 Due (Returned)
                             </span>
                           ) : (
                             <span
-                              className={`inline-flex items-center rounded-md px-2 py-0.5 text-2xs font-medium border ${
+                              className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium border ${
                                 o.aging_bucket === '60+'
-                                  ? 'bg-rose-50 border-rose-200 text-rose-700 font-bold'
+                                  ? 'bg-rose-50 border-rose-200 text-rose-700'
                                   : o.aging_bucket === '31-60'
                                   ? 'bg-amber-50 border-amber-200 text-amber-700'
                                   : 'bg-surface-container-low border-border text-secondary'
@@ -1426,7 +1426,7 @@ export default function OutstandingPaymentsPage() {
             {/* Pagination Controls */}
             {ordersPagination.pages > 1 && (
               <div className="flex items-center justify-between border-t border-border px-4 py-2.5 bg-surface-container-low text-xs text-secondary flex-wrap gap-2">
-                <span>
+                <span className="tabular-nums">
                   Page {ordersPagination.page} of {ordersPagination.pages} ({num(ordersPagination.total)} total orders)
                 </span>
                 <div className="flex items-center gap-1">
@@ -1438,7 +1438,7 @@ export default function OutstandingPaymentsPage() {
                   >
                     Previous
                   </button>
-                  <span className="px-2 font-semibold text-ink font-mono">
+                  <span className="px-2 font-medium text-ink tabular-nums">
                     {ordersPagination.page} / {ordersPagination.pages}
                   </span>
                   <button
@@ -1460,7 +1460,7 @@ export default function OutstandingPaymentsPage() {
           <div>
             {invoicesLoading ? (
               <div className="flex min-h-[220px] items-center justify-center">
-                <div className="flex items-center gap-3 rounded-xl border border-border bg-surface-container-low px-5 py-3 text-xs font-semibold text-secondary shadow-xs">
+                <div className="flex items-center gap-3 rounded-xl border border-border bg-surface-container-low px-5 py-3 text-[13px] font-medium text-secondary shadow-xs">
                   <span className="h-4 w-4 animate-spin rounded-full border-2 border-outline-variant border-t-primary" />
                   Loading invoices...
                 </div>
@@ -1473,27 +1473,27 @@ export default function OutstandingPaymentsPage() {
               />
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
+                <table className="w-full text-left text-[13px] border-collapse">
                   <thead>
-                    <tr className="border-b border-border bg-surface-container-low text-secondary text-label-md uppercase font-semibold">
+                    <tr className="border-b border-border bg-surface-container-low text-secondary [&>th]:font-medium">
                       <th className="py-2.5 px-4">Invoice #</th>
                       <th className="py-2.5 px-4">Date</th>
                       <th className="py-2.5 px-4">Channel</th>
                       <th className="py-2.5 px-4">Account</th>
                       <th className="py-2.5 px-4">SKU</th>
-                      <th className="py-2.5 px-4 text-right">Invoice Amt</th>
-                      <th className="py-2.5 px-4 text-right">Net Payable</th>
+                      <th className="py-2.5 px-4 text-right">Invoice amt</th>
+                      <th className="py-2.5 px-4 text-right">Net payable</th>
                       <th className="py-2.5 px-4 text-right">Received</th>
-                      <th className="py-2.5 px-4 text-right">Balance Due</th>
+                      <th className="py-2.5 px-4 text-right">Balance due</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border text-ink">
                     {invoices.map(inv => (
                       <tr key={inv.id || inv.invoice_number} className="hover:bg-surface-container-low transition-colors">
-                        <td className="py-2.5 px-4 font-mono font-semibold text-ink select-all">
+                        <td className="py-2.5 px-4 font-mono text-xs font-medium text-ink select-all">
                           {inv.invoice_number}
                         </td>
-                        <td className="py-2.5 px-4 whitespace-nowrap text-secondary">
+                        <td className="py-2.5 px-4 whitespace-nowrap text-secondary tabular-nums">
                           {inv.invoice_date || '—'}
                         </td>
                         <td className="py-2.5 px-4 capitalize">
@@ -1502,10 +1502,10 @@ export default function OutstandingPaymentsPage() {
                             <span>{inv.marketplace}</span>
                           </div>
                         </td>
-                        <td className="py-2.5 px-4 font-mono text-secondary">
+                        <td className="py-2.5 px-4 text-secondary">
                           {inv.seller_account || 'default'}
                         </td>
-                        <td className="py-2.5 px-4 font-mono">
+                        <td className="py-2.5 px-4">
                           {inv.sku}
                         </td>
                         <td className="py-2.5 px-4 text-right tabular-nums">
@@ -1517,7 +1517,7 @@ export default function OutstandingPaymentsPage() {
                         <td className="py-2.5 px-4 text-right tabular-nums text-emerald-700">
                           {formatCurrency(inv.amount_received)}
                         </td>
-                        <td className="py-2.5 px-4 text-right tabular-nums font-bold text-rose-700">
+                        <td className="py-2.5 px-4 text-right tabular-nums font-medium text-rose-700">
                           {formatCurrency(Number(inv.net_payable || 0) - Number(inv.amount_received || 0))}
                         </td>
                       </tr>
@@ -1554,13 +1554,13 @@ export default function OutstandingPaymentsPage() {
               {configLoading ? (
                 <div className="py-8 text-center text-xs text-outline">Loading configuration...</div>
               ) : (
-                <table className="w-full text-left text-xs border-collapse">
+                <table className="w-full text-left text-[13px] border-collapse">
                   <thead>
-                    <tr className="border-b border-border text-secondary text-label-md uppercase font-semibold">
+                    <tr className="border-b border-border text-secondary [&>th]:font-medium">
                       <th className="py-2 px-3">Type</th>
-                      <th className="py-2 px-3">Channel / Gateway</th>
-                      <th className="py-2 px-3 text-center">Grace Period (Days)</th>
-                      <th className="py-2 px-3 text-center">Payment Cycle (Days)</th>
+                      <th className="py-2 px-3">Channel / gateway</th>
+                      <th className="py-2 px-3 text-center">Grace period (days)</th>
+                      <th className="py-2 px-3 text-center">Payment cycle (days)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -1568,7 +1568,7 @@ export default function OutstandingPaymentsPage() {
                       <tr key={c.channel_key} className="hover:bg-surface-container-low">
                         <td className="py-2.5 px-3">
                           <span
-                            className={`inline-flex rounded px-2 py-0.5 text-2xs font-bold ${
+                            className={`inline-flex rounded px-2 py-0.5 text-xs font-medium ${
                               c.channel_type === 'B2C'
                                 ? 'bg-primary-container text-on-primary-container border border-primary/20'
                                 : 'bg-purple-50 text-purple-700 border border-purple-200'
@@ -1577,7 +1577,7 @@ export default function OutstandingPaymentsPage() {
                             {c.channel_type}
                           </span>
                         </td>
-                        <td className="py-2.5 px-3 font-semibold text-ink">
+                        <td className="py-2.5 px-3 font-medium text-ink">
                           <div className="flex items-center gap-2">
                             {c.channel_type === 'B2C' ? (
                               <MarketplaceLogo marketplace={c.channel_key} size="xs" />
@@ -1593,7 +1593,7 @@ export default function OutstandingPaymentsPage() {
                             defaultValue={c.grace_period_days}
                             disabled={savingConfigKey === c.channel_key}
                             onBlur={e => handleUpdateConfig(c.channel_key, 'grace_period_days', e.target.value)}
-                            className="w-16 text-center border border-border rounded-md px-1.5 py-1 text-xs font-mono focus:ring-2 focus:ring-primary/40 focus:border-primary"
+                            className="w-16 text-center border border-border rounded-md px-1.5 py-1 text-[13px] tabular-nums focus:ring-2 focus:ring-primary/40 focus:border-primary"
                           />
                         </td>
                         <td className="py-2.5 px-3 text-center">
@@ -1602,7 +1602,7 @@ export default function OutstandingPaymentsPage() {
                             defaultValue={c.payment_cycle_days}
                             disabled={savingConfigKey === c.channel_key}
                             onBlur={e => handleUpdateConfig(c.channel_key, 'payment_cycle_days', e.target.value)}
-                            className="w-16 text-center border border-border rounded-md px-1.5 py-1 text-xs font-mono focus:ring-2 focus:ring-primary/40 focus:border-primary"
+                            className="w-16 text-center border border-border rounded-md px-1.5 py-1 text-[13px] tabular-nums focus:ring-2 focus:ring-primary/40 focus:border-primary"
                           />
                         </td>
                       </tr>
@@ -1616,9 +1616,9 @@ export default function OutstandingPaymentsPage() {
               <button
                 type="button"
                 onClick={() => setConfigOpen(false)}
-                className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-on-primary shadow-xs hover:bg-indigo-dark transition-colors focus-visible:ring-2 focus-visible:ring-primary/40"
+                className="rounded-lg bg-primary px-4 py-2 text-[13px] font-medium text-on-primary shadow-xs hover:bg-indigo-dark transition-colors focus-visible:ring-2 focus-visible:ring-primary/40"
               >
-                Save & Close
+                Save & close
               </button>
             </div>
           </div>

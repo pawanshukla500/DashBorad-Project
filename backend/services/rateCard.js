@@ -178,32 +178,34 @@ export async function loadFromDb(marketplace = 'flipkart', sellerAccount = 'defa
     // overlap (an earlier one that was never closed), the later start wins —
     // the same rule as the SQL report paths. find() takes the first match.
     const accountSql = "COALESCE(NULLIF(TRIM(seller_account), ''), 'default')";
-    const orderBy = accounts.length > 1
-      ? `(CASE WHEN ${accountSql} = $2[1] THEN 0 ELSE 1 END), start_date DESC NULLS LAST, id DESC`
-      : `start_date DESC NULLS LAST, id DESC`;
+    // Table-qualified: `SELECT *, TO_CHAR(start_date) AS start_date` outputs
+    // start_date twice, and PostgreSQL rejects a bare ORDER BY start_date as ambiguous.
+    const orderBy = table => (accounts.length > 1
+      ? `(CASE WHEN ${accountSql} = $2[1] THEN 0 ELSE 1 END), ${table}.start_date DESC NULLS LAST, ${table}.id DESC`
+      : `${table}.start_date DESC NULLS LAST, ${table}.id DESC`);
 
     // During rolling PostgreSQL schema upgrades, keep current rate-card
     // calculations working until the optional price-band columns are visible.
     const reverseShippingQuery = pool.query(
-      `SELECT *, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date FROM rc_reverse_shipping WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy}, category, price_min, weight_slab`,
+      `SELECT *, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date FROM rc_reverse_shipping WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy('rc_reverse_shipping')}, category, price_min, weight_slab`,
       [marketplace, accounts]
     ).catch(async error => {
       if (!/price_(?:min|max)/i.test(error.message || '')) throw error;
       return pool.query(
-        `SELECT category, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, seller_account, weight_slab, local_fee, zonal_fee, national_fee FROM rc_reverse_shipping WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy}, category, weight_slab`,
+        `SELECT category, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, seller_account, weight_slab, local_fee, zonal_fee, national_fee FROM rc_reverse_shipping WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy('rc_reverse_shipping')}, category, weight_slab`,
         [marketplace, accounts]
       );
     });
 
     const [commRes, fixRes, colRes, ppRes, revRes, franRes] = await Promise.all([
-      pool.query(`SELECT category, COALESCE(brand_name, '') AS brand_name, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, price_min, price_max, rate FROM rc_commission WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy}, category, NULLIF(brand_name,'') NULLS LAST, price_min`, [marketplace, accounts]),
-      pool.query(`SELECT category, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, fulfilment_type, price_min, price_max, rate FROM rc_fixed_fee WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy}, category, price_min`, [marketplace, accounts]),
-      pool.query(`SELECT category, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, COALESCE(fulfilment_type,'ALL') AS fulfilment_type, COALESCE(NULLIF(TRIM(seller_account), ''), 'default') AS seller_account, price_min, price_max, prepaid, postpaid, COALESCE(prepaid_type,'pct') AS prepaid_type, COALESCE(postpaid_type,'pct') AS postpaid_type FROM rc_collection_fee WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy}, category, price_min`, [marketplace, accounts]),
-      pool.query(`SELECT *, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, COALESCE(fulfilment_type,'ALL') AS fulfilment_type FROM rc_pick_pack WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy}, category, price_min`, [marketplace, accounts]),
+      pool.query(`SELECT category, COALESCE(brand_name, '') AS brand_name, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, price_min, price_max, rate FROM rc_commission WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy('rc_commission')}, category, NULLIF(brand_name,'') NULLS LAST, price_min`, [marketplace, accounts]),
+      pool.query(`SELECT category, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, fulfilment_type, price_min, price_max, rate FROM rc_fixed_fee WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy('rc_fixed_fee')}, category, price_min`, [marketplace, accounts]),
+      pool.query(`SELECT category, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, COALESCE(fulfilment_type,'ALL') AS fulfilment_type, COALESCE(NULLIF(TRIM(seller_account), ''), 'default') AS seller_account, price_min, price_max, prepaid, postpaid, COALESCE(prepaid_type,'pct') AS prepaid_type, COALESCE(postpaid_type,'pct') AS postpaid_type FROM rc_collection_fee WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy('rc_collection_fee')}, category, price_min`, [marketplace, accounts]),
+      pool.query(`SELECT *, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, COALESCE(fulfilment_type,'ALL') AS fulfilment_type FROM rc_pick_pack WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy('rc_pick_pack')}, category, price_min`, [marketplace, accounts]),
       reverseShippingQuery,
       // Missing franchise table (pre-migration DB) reads as empty; any other
       // failure propagates so audits fail instead of omitting franchise fees.
-      pool.query(`SELECT category, COALESCE(brand_name,'') AS brand_name, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, price_min, price_max, rate FROM rc_franchise_fee WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy}, category, NULLIF(brand_name,'') NULLS LAST, price_min`, [marketplace, accounts]).catch(error => { if (error.code === '42P01') return { rows: [] }; throw error; }),
+      pool.query(`SELECT category, COALESCE(brand_name,'') AS brand_name, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, price_min, price_max, rate FROM rc_franchise_fee WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY ${orderBy('rc_franchise_fee')}, category, NULLIF(brand_name,'') NULLS LAST, price_min`, [marketplace, accounts]).catch(error => { if (error.code === '42P01') return { rows: [] }; throw error; }),
     ]);
     // normalizeCategory so DB categories match lookup keys regardless of stored case
     const commission      = commRes.rows.map(r => ({ category: normalizeCategory(r.category), brandName: r.brand_name || null, startDate: r.start_date, endDate: r.end_date, priceMin: +r.price_min, priceMax: +r.price_max, rate: +r.rate }));
