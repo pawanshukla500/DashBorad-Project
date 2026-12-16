@@ -475,7 +475,8 @@ function SummaryView({ data }) {
               <Tooltip formatter={(v,n)=>[currencyFull(v),n]} contentStyle={ttStyle} />
               <Legend wrapperStyle={{fontSize:11,paddingTop:8}} />
               <Bar dataKey="saleAmt"    name="Sale amount"   fill="#902A4A" opacity={0.25} radius={[3,3,0,0]} maxBarSize={40} />
-              <Bar dataKey="deductions" name="MP fees"       fill="#f59e0b" opacity={0.8}  radius={[3,3,0,0]} maxBarSize={40} />
+              {/* deductions = Marketplace Fee + Tax rows (TCS, TDS, GST on fees), the same sum as the Total deductions KPI */}
+              <Bar dataKey="deductions" name="Fees & taxes"  fill="#f59e0b" opacity={0.8}  radius={[3,3,0,0]} maxBarSize={40} />
               <Bar dataKey="refunds"    name="Refunds"       fill="#f43f5e" opacity={0.75} radius={[3,3,0,0]} maxBarSize={40} />
               <Line type="monotone" dataKey="netSettled" name="Net settlement" stroke="#10b981" strokeWidth={2.5} dot={{r:4,fill:'#10b981'}} />
             </ComposedChart>
