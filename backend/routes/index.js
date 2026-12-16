@@ -7,6 +7,7 @@ import returnTrackingRoutes from './returnTracking.js';
 import amazonUploadRoutes from './amazonUpload.js';
 import meeshoUploadRoutes from './meeshoUpload.js';
 import amazonFcRoutes from './amazonFc.js';
+import amazonSyncRoutes from './amazonSync.js';
 import uploadRoutes from './upload.js';
 import myntraUploadRoutes from './myntraUpload.js';
 import flipkartSettlementRoutes from './flipkartSettlement.js';
@@ -94,6 +95,9 @@ export function mountApiRoutes(app) {
   // Statement routes own the /api/statement namespace used by the frontend.
   protectMutations(app, '/api/statement');
   app.use('/api/statement', statementRoutes);
+
+  protectMutations(app, '/api/amazon-sync');
+  app.use('/api/amazon-sync', amazonSyncRoutes);
 
   protectMutations(app, '/api/amazon-fc');
   app.use('/api', amazonFcRoutes);

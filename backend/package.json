@@ -14,6 +14,7 @@
     "db:analyze": "node scripts/analyze-postgres.js"
   },
   "dependencies": {
+    "@google-cloud/secret-manager": "^8.1.0",
     "@google/generative-ai": "^0.24.1",
     "bcryptjs": "^3.0.3",
     "cheerio": "^1.2.0",

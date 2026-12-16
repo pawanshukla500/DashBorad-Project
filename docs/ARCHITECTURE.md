@@ -249,6 +249,12 @@ The **Outstanding Payments** workspace (`/outstanding-payments`) provides an aud
    - **Pending Invoices**: Invoice-level reconciliation matching billed invoices against actual payments.
    - Interactive `OrderDetailDrawer` for item-level fee and journey audit.
 
+## Amazon SP-API sync
+
+Automated weekly sync of Amazon orders, FBA returns, reimbursements, settlements and COD/prepaid method through the
+existing importers, with Secret Manager credentials, resumable chunks and a guarded reset script. Full design:
+[`AMAZON_SPAPI_SYNC.md`](AMAZON_SPAPI_SYNC.md).
+
 ## Agent Tooling (graphify + ponytail)
 
 Coding agents navigate the code through a local, code-only knowledge graph

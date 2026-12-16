@@ -6,6 +6,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { mountApiRoutes } from './routes/index.js';
 import { startRateCardAlertSweeper } from './services/rateCardAlerts.js';
+import { getAmazonSyncEngine } from './services/amazonSpApi/index.js';
+import { startAmazonSyncScheduler } from './services/amazonSpApi/sync.js';
 import { initDb, finishSorSchema, finishMarketplaceAnalysisSchema, schemaMigrationsEnabled } from './db/initDb.js';
 import {
   getDatabaseStatus,
@@ -18,7 +20,7 @@ import {
 } from './db/index.js';
 import { syncFirebaseRoleClaims } from './services/firebaseRoleClaims.js';
 import { publicApiError } from './utils/apiError.js';
-import { activeBackgroundJobs, waitForBackgroundJobs } from './utils/backgroundJobs.js';
+import { activeBackgroundJobs, waitForBackgroundJobs, runInBackground } from './utils/backgroundJobs.js';
 import { loadEnvFiles } from './utils/loadEnv.js';
 import { mountClient } from './utils/staticClient.js';
 
@@ -274,6 +276,8 @@ async function initialiseDatabaseWhenReachable() {
       void finishSorSchema(getPool()).catch(error => console.error('[db] SOR schema finish failed:', error.message));
       void finishMarketplaceAnalysisSchema(getPool()).catch(error => console.error('[db] Marketplace Analysis schema finish failed:', error.message));
       startRateCardAlertSweeper(getPool());
+      // Weekly Amazon SP-API sync: off unless AMAZON_SYNC_ENABLED=true, and (like every writer here) only where migrations are enabled.
+      startAmazonSyncScheduler({ pool: getPool(), engine: getAmazonSyncEngine(getPool()), runInBackground });
     }
   } catch (error) {
     // waitForDatabase normally does not return until success. Keep this guard

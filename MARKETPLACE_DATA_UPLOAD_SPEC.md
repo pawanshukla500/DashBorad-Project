@@ -243,6 +243,7 @@ Amazon uses a multi-source pipeline with **Zero Synthetic Keys**. Natural keys a
 ### 4.1 Zero Synthetic Keys Policy
 Previous migrations attempted to synthesize composite keys like `AMZ-{order_id}-{sku}`. **This is deprecated and strictly forbidden.**
 - Natural keys from Amazon Seller Central exports are stored directly.
+- The weekly SP-API sync (`docs/AMAZON_SPAPI_SYNC.md`) downloads the same reports and passes them through these importers unchanged; it adds no second writer for any table.
 - Cross-table linkages happen at query time using indexed natural columns.
 
 ### 4.1.1 Natural Uniqueness: Order ID + SKU Invariant

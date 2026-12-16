@@ -1,0 +1,89 @@
+/**
+ * Amazon SP-API sync schema (`2026.12.amazon-spapi-1`).
+ *
+ * - amazon_sync_runs     one row per sync run (audit + troubleshooting)
+ * - amazon_sync_chunks   one row per (stream, window): which date windows are
+ *                        already synced, so a run resumes and never refetches
+ * - amazon_sync_cursors  per stream, the date everything before which is synced
+ * - amazon_reimbursements  GET_FBA_REIMBURSEMENTS_DATA rows (many per order)
+ * - orders.payment_method  'COD' | 'PREPAID' from Orders API payment executions
+ *
+ * Additive and idempotent. Applied through runVersionedMigration, so it does
+ * not bump CURRENT_SCHEMA_VERSION.
+ */
+export const AMAZON_SPAPI_SCHEMA_VERSION = '2026.12.amazon-spapi-1';
+
+export const SYNC_STREAMS = Object.freeze(['orders', 'shipments', 'returns_fba', 'reimbursements', 'settlements', 'settlements_history', 'payments']);
+
+export async function applyAmazonSpApiSchema(tx) {
+  const streams = SYNC_STREAMS.map(s => `'${s}'`).join(',');
+  await tx.query(`
+    CREATE TABLE IF NOT EXISTS amazon_sync_runs (
+      id BIGSERIAL PRIMARY KEY,
+      trigger TEXT NOT NULL CHECK (trigger IN ('schedule','manual','backfill')),
+      status TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running','ok','partial','error')),
+      started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      finished_at TIMESTAMPTZ,
+      summary JSONB NOT NULL DEFAULT '{}'::jsonb,
+      error_msg TEXT
+    );
+    CREATE INDEX IF NOT EXISTS ix_amazon_sync_runs_started ON amazon_sync_runs (started_at DESC);
+
+    CREATE TABLE IF NOT EXISTS amazon_sync_chunks (
+      id BIGSERIAL PRIMARY KEY,
+      stream TEXT NOT NULL CHECK (stream IN (${streams})),
+      window_start TIMESTAMPTZ NOT NULL,
+      window_end TIMESTAMPTZ NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','running','done','error')),
+      attempts INT NOT NULL DEFAULT 0,
+      rows_in INT NOT NULL DEFAULT 0,
+      rows_out INT NOT NULL DEFAULT 0,
+      report_id TEXT,
+      run_id BIGINT REFERENCES amazon_sync_runs(id) ON DELETE SET NULL,
+      last_error TEXT,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT ux_amazon_sync_chunks UNIQUE (stream, window_start, window_end),
+      CONSTRAINT ck_amazon_sync_chunks_window CHECK (window_end > window_start)
+    );
+    CREATE INDEX IF NOT EXISTS ix_amazon_sync_chunks_run ON amazon_sync_chunks (run_id);
+
+    CREATE TABLE IF NOT EXISTS amazon_sync_cursors (
+      stream TEXT PRIMARY KEY CHECK (stream IN (${streams})),
+      synced_through TIMESTAMPTZ NOT NULL,
+      last_success_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS amazon_reimbursements (
+      id BIGSERIAL PRIMARY KEY,
+      reimbursement_id TEXT NOT NULL,
+      amazon_order_id TEXT NOT NULL DEFAULT '',
+      sku TEXT NOT NULL DEFAULT '',
+      original_reimbursement_id TEXT NOT NULL DEFAULT '',
+      case_id TEXT,
+      fnsku TEXT,
+      asin TEXT,
+      product_name TEXT,
+      reason TEXT,
+      condition TEXT,
+      currency TEXT,
+      amount_per_unit NUMERIC(14,2),
+      amount_total NUMERIC(14,2),
+      quantity_cash INT,
+      quantity_inventory INT,
+      quantity_total INT,
+      original_reimbursement_type TEXT,
+      approval_date TIMESTAMPTZ,
+      marketplace TEXT NOT NULL DEFAULT 'amazon',
+      uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT ux_amazon_reimbursements UNIQUE (reimbursement_id, amazon_order_id, sku, original_reimbursement_id)
+    );
+    CREATE INDEX IF NOT EXISTS ix_amazon_reimbursements_order ON amazon_reimbursements (amazon_order_id);
+    CREATE INDEX IF NOT EXISTS ix_amazon_reimbursements_approval ON amazon_reimbursements (approval_date);
+
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_method TEXT;
+  `);
+}
+
+export function runAmazonSpApiMigration(pool, runVersionedMigration) {
+  return runVersionedMigration(pool, AMAZON_SPAPI_SCHEMA_VERSION, applyAmazonSpApiSchema, { lockTimeout: '5s' });
+}

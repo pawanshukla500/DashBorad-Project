@@ -94,6 +94,10 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RESEND_FROM_EMAIL: ${{ secrets.RESEND_FROM_EMAIL }}
           RATE_CARD_NOTIFICATION_TO: ${{ secrets.RATE_CARD_NOTIFICATION_TO }}
+          # Amazon SP-API: only non-secret settings travel here. The LWA client id/secret
+          # and refresh token live in Google Secret Manager (docs/AMAZON_SPAPI_SYNC.md).
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          AMAZON_SYNC_ENABLED: ${{ vars.AMAZON_SYNC_ENABLED || 'false' }}
           HOSTINGER_HOST: ${{ secrets.HOSTINGER_HOST }}
           HOSTINGER_USER: ${{ secrets.HOSTINGER_USER }}
           HOSTINGER_PORT: ${{ secrets.HOSTINGER_SSH_PORT || 22 }}
@@ -122,6 +126,9 @@ jobs:
           RESEND_API_KEY=${RESEND_API_KEY}
           RESEND_FROM_EMAIL=${RESEND_FROM_EMAIL}
           RATE_CARD_NOTIFICATION_TO=${RATE_CARD_NOTIFICATION_TO}
+          GCP_PROJECT_ID=${GCP_PROJECT_ID}
+          AMAZON_SYNC_ENABLED=${AMAZON_SYNC_ENABLED}
+          GOOGLE_APPLICATION_CREDENTIALS=/run/secrets/gcp/amazon-spapi-reader.json
           EOF
 
           # Append single-line JSON secret
