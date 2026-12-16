@@ -33,8 +33,15 @@ router.post('/run', async (req, res) => {
   if (!Array.isArray(streams) || !streams.length || streams.some(s => !ALL_STREAMS.includes(s))) {
     return res.status(400).json({ error: `streams must be a non-empty subset of ${ALL_STREAMS.join(', ')}` });
   }
-  const engine = getAmazonSyncEngine(getPool());
-  runInBackground('amazon-sync', () => engine.run({ trigger: 'manual', streams }));
+  const pool = getPool();
+  // The engine skips silently when a run holds the advisory lock; say so instead of answering "Started" for a request that is dropped.
+  const { rowCount } = await pool.query(`SELECT 1 FROM amazon_sync_runs WHERE status = 'running' AND started_at > NOW() - interval '12 hours' LIMIT 1`);
+  if (rowCount) return res.status(409).json({ error: 'A sync run is already in progress; poll GET /api/amazon-sync/status.' });
+  const engine = getAmazonSyncEngine(pool);
+  runInBackground('amazon-sync', async () => {
+    const result = await engine.run({ trigger: 'manual', streams });
+    if (result?.skipped) console.warn(`[amazon-sync] manual run skipped: ${result.skipped}`);
+  });
   res.status(202).json({ ok: true, streams, note: 'Started; poll GET /api/amazon-sync/status.' });
 });
 
