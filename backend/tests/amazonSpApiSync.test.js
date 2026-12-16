@@ -138,11 +138,19 @@ describe('sync engine', () => {
   });
 
   it('treats a CANCELLED (no data) report as an empty, completed window', async () => {
-    const pool = fakePool();
+    const pool = fakePool(); pool.cursors.set('orders', new Date('2026-04-20T00:00:00Z'));
     const { engine, handlers } = makeEngine(pool, { client: { fetchReport: async () => ({ status: 'CANCELLED', buffer: null, reportId: 'R' }) } });
     const r = await engine.run({ streams: ['returns_fba'], until: new Date('2026-04-20T00:00:00Z') });
     expect(r.status).toBe('ok');
     expect(handlers.amazonFbaReturnsHandler).not.toHaveBeenCalled();
+  });
+
+  it('keeps a dependent stream behind the stored orders cursor even when orders is not in the run', async () => {
+    const pool = fakePool(); // no orders cursor yet: nothing may be written onto orders that do not exist
+    const { engine, fetchReport } = makeEngine(pool);
+    const r = await engine.run({ streams: ['returns_fba'], until: new Date('2026-04-20T00:00:00Z') });
+    expect(r.status).toBe('ok');
+    expect(fetchReport).not.toHaveBeenCalled();
   });
 
   it('does not let returns run past the orders that failed to sync', async () => {

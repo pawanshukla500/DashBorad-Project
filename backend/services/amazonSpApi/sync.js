@@ -375,7 +375,8 @@ export function createSyncEngine({ pool, client, handlers, log = console, env = 
           if (!fn) { summary[stream] = { failed: 'unknown stream' }; failed = true; continue; }
           // Returns and payment flags are written onto existing orders, so they must not run ahead of the orders that landed:
           // a chunk marked done for a window whose orders failed would never be revisited.
-          const dependsOnOrders = (stream === 'shipments' || stream === 'returns_fba' || stream === 'payments') && streams.includes('orders');
+          // Also when orders is not part of this run: it is the stored orders cursor that says which orders exist.
+          const dependsOnOrders = stream === 'shipments' || stream === 'returns_fba' || stream === 'payments';
           const streamUntil = dependsOnOrders ? new Date(Math.min(+horizon, +((await cursorOf('orders')) || 0))) : horizon;
           summary[stream] = await fn(runId, streamUntil);
           if (summary[stream].failed) failed = true;
