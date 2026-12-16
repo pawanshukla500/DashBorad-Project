@@ -1354,7 +1354,8 @@ export default function OutstandingPaymentsPage() {
                         </td>
                         <td className="py-2.5 px-4 whitespace-nowrap">
                           <p className="text-ink tabular-nums">{o.order_date ? String(o.order_date).slice(0, 10) : '—'}</p>
-                          <p className="text-xs text-secondary tabular-nums">{o.days_outstanding}d ago</p>
+                          {/* days_outstanding is the 999 sentinel when order_date is null (routes/reconcile.js) */}
+                          {o.order_date && <p className="text-xs text-secondary tabular-nums">{o.days_outstanding}d ago</p>}
                         </td>
                         <td className="py-2.5 px-4 whitespace-nowrap">
                           <div className="flex items-center gap-1.5">
