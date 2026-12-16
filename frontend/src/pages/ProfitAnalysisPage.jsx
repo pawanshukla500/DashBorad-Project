@@ -28,7 +28,7 @@ import {
 import { buildProfitAnalysisExport, CUSTOM_CHARGE_TYPE_LABELS, PROFIT_FEE_COMPONENTS } from '../utils/exportXlsx';
 import { returnRiskBand } from '../utils/returnRisk';
 import { outstandingHref } from '../utils/outstandingLinks';
-import { CHART_PALETTE } from '../components/charts/chartTheme';
+import { CHART_COLORS, CHART_PALETTE } from '../components/charts/chartTheme';
 
 // ── Formatters ──────────────────────────────────────────────────────────────────
 const fmtK = (v) => currencyCompact(v, '—');
@@ -208,7 +208,7 @@ const TREND_MODES = {
     label: 'Profit',
     title: 'Revenue / fees / COGS / gross profit',
     bars: [
-      { dataKey: 'revenue', name: 'Revenue', fill: '#902A4A' },
+      { dataKey: 'revenue', name: 'Revenue', fill: CHART_COLORS.primary },
       { dataKey: 'fkTotalFees', name: 'Fees', fill: '#fbbf24' },
       { dataKey: 'cogs', name: 'COGS', fill: '#fb923c' },
     ],
@@ -218,9 +218,9 @@ const TREND_MODES = {
     label: 'Settlement',
     title: 'Revenue / bank received / refunds / net bank',
     bars: [
-      { dataKey: 'revenue', name: 'Revenue', fill: '#902A4A' },
-      { dataKey: 'bankReceived', name: 'Bank received', fill: '#0ea5e9' },
-      { dataKey: 'refunds', name: 'Refunds', fill: '#f59e0b' },
+      { dataKey: 'revenue', name: 'Revenue', fill: CHART_COLORS.primary },
+      { dataKey: 'bankReceived', name: 'Bank received', fill: CHART_PALETTE[6] },
+      { dataKey: 'refunds', name: 'Refunds', fill: CHART_COLORS.warning },
     ],
     line: { dataKey: 'netBank', name: 'Net bank' },
   },
