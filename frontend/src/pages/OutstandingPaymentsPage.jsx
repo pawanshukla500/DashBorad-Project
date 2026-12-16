@@ -377,7 +377,7 @@ export default function OutstandingPaymentsPage() {
           <div className="flex items-center gap-2 mb-1">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-container px-2.5 py-0.5 text-xs font-medium text-on-primary-container border border-primary/20">
               <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
-              Live AR / AP Ledger
+              Live AR/AP ledger
             </span>
             <span className="text-xs text-secondary tabular-nums">
               Live database · {b2cChannels.length} channels
@@ -657,7 +657,7 @@ export default function OutstandingPaymentsPage() {
                 if ((channel.total_orders_amount || 0) === 0) {
                   statusBadge = (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-surface-container text-secondary border border-border">
-                      No Orders
+                      No orders
                     </span>
                   );
                 } else if ((channel.total || 0) === 0) {
@@ -1309,7 +1309,7 @@ export default function OutstandingPaymentsPage() {
               </div>
             ) : orders.length === 0 ? (
               <EmptyState
-                title={activeDrilldownTab === 'returns' ? 'No Returns or Cancellations' : 'No Outstanding Orders'}
+                title={activeDrilldownTab === 'returns' ? 'No returns or cancellations' : 'No outstanding orders'}
                 message={
                   orderSearch || agingFilter || statusFilter
                     ? 'No orders match your filter criteria.'
@@ -1349,7 +1349,7 @@ export default function OutstandingPaymentsPage() {
                         <td className="py-2.5 px-4">
                           <OrderIdCell id={o.order_item_id} onOpen={setSelectedOrderItemId} />
                         </td>
-                        <td className="py-2.5 px-4 font-mono text-2xs text-secondary select-all">
+                        <td className="py-2.5 px-4 font-mono text-xs text-secondary select-all">
                           {o.order_id}
                         </td>
                         <td className="py-2.5 px-4 whitespace-nowrap">
@@ -1467,7 +1467,7 @@ export default function OutstandingPaymentsPage() {
               </div>
             ) : invoices.length === 0 ? (
               <EmptyState
-                title="No Pending Invoices"
+                title="No pending invoices"
                 message="All uploaded marketplace invoices are settled and paid."
                 actionTo={null}
               />
@@ -1536,7 +1536,7 @@ export default function OutstandingPaymentsPage() {
           <div className="w-full max-w-2xl rounded-xl border border-border bg-surface shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b border-border bg-surface-container-low px-6 py-4">
               <div>
-                <h3 className="font-display font-semibold text-ink text-base">Configure Settlement Cycles & Grace Periods</h3>
+                <h3 className="font-display font-semibold text-ink text-base">Configure settlement cycles & grace periods</h3>
                 <p className="text-xs text-secondary mt-0.5">
                   Set settlement cycle days and grace thresholds for overdue risk classification
                 </p>

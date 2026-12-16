@@ -312,10 +312,14 @@ and AGENTS.md / GEMINI.md section 0.3.
 `design-taste-frontend` skill. Claude Code loads it as the `taste-skill@taste-skill`
 plugin declared in `.claude/settings.json`, pinned to commit
 `952435f63acece7d2fcb4b4d3c1786c1c43603e0` (version 2.5.1): accept the install
-prompt, or type `/plugin marketplace add Leonxlnx/taste-skill` then
-`/plugin install taste-skill@taste-skill`. Codex: `codex plugin marketplace add
-Leonxlnx/taste-skill` + `codex plugin add taste-skill@taste-skill`. Other agents
-use the rules below, which are what this repo takes from it.
+prompt when the folder is trusted. Only that route installs the audited commit.
+The other routes follow upstream's default branch, so re-audit before trusting
+a newer upstream: typing `/plugin marketplace add Leonxlnx/taste-skill` registers
+the marketplace with no ref, and Codex's upstream marketplace
+(`.agents/plugins/marketplace.json`) names the plugin at `ref: main`, so
+`codex plugin marketplace add Leonxlnx/taste-skill` +
+`codex plugin add taste-skill@taste-skill` installs whatever `main` holds. Other
+agents use the rules below, which are what this repo takes from it.
 
 Its page builder (dealt hero layouts, photographs, shader effects, the
 `start.mjs` / `gate.mjs` finish gate) is for marketing sites and is not used on
@@ -331,8 +335,11 @@ ReconCentral's data pages. Its type rules are, for every page restyled with it
   (`[&>th]:font-medium`), because the browser bolds header cells.
 - Sentence case for labels, headers, tabs and buttons; no tracked capitals.
 - One size per kind of element: 13px for every table cell, header and control,
-  12px for sub-lines and badges; a number never breaks from its unit
-  (`whitespace-nowrap` on the figure, not the label).
+  12px for sub-lines, badges and monospace identifier cells (the shared
+  `OrderIdCell` stays 11px until its other pages are restyled); a number never
+  breaks from its unit (`whitespace-nowrap` on the figure, not the label).
+- Small text (12-13px) uses `text-secondary` or darker; `text-outline` is
+  4.49:1 on white, so it is for icons and placeholders only.
 
 Outstanding Payments (`frontend/src/pages/OutstandingPaymentsPage.jsx`) is the
 first page restyled this way.
@@ -341,5 +348,12 @@ Its skill frontmatter declares a `Stop` hook that runs `scripts/gate.mjs --hook
 claude` (audited 2026-12-16 at the pinned commit): with no
 `.taste-skill/build.json` in the project and no recently changed `index.html`
 carrying a `page-type` meta, it exits 0 at once, makes no network call and
-writes nothing. Remove it with `/plugin uninstall taste-skill@taste-skill` and
-its two entries in `.claude/settings.json`.
+writes nothing. When a build does run the gate, its output goes to
+`.taste-skill/`, which `.gitignore` keeps out of the repository. Remove the
+plugin with `/plugin uninstall taste-skill@taste-skill` and its two entries in
+`.claude/settings.json`.
+
+To upgrade, read the new commit's `skills/taste-skill/SKILL.md` frontmatter
+hooks and `scripts/gate.mjs` (and anything they run), then move the `ref` in
+`.claude/settings.json`, the commit and version in this section and
+`TASTE_SKILL_COMMIT` in `backend/tests/agentTooling.test.js` together.

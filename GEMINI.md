@@ -167,10 +167,11 @@ reported done or a PR is opened:
    states why none needed to. A behaviour change without its doc update is not
    ready for review. The agent then runs the review, fix and merge loop of the
    review gate (near the end of this file) until the PR is merged.
-5. **Tooling versions:** when graphify or ponytail is upgraded, update
-   `MIN_GRAPHIFY_VERSION` in `scripts/agent-bootstrap.mjs`, the vendored
-   ponytail files, the commit in 0.3 and the matching `ref` pin in
-   `.claude/settings.json`, following `docs/AGENT_TOOLING.md`.
+5. **Tooling versions:** when graphify, ponytail or taste-skill is upgraded,
+   update `MIN_GRAPHIFY_VERSION` in `scripts/agent-bootstrap.mjs`, the vendored
+   ponytail files, the commit in 0.3 and the matching `ref` pins in
+   `.claude/settings.json` (taste-skill: re-audit its hooks first, per
+   `docs/AGENT_TOOLING.md` section 10), following `docs/AGENT_TOOLING.md`.
 
 ### 0.5 Files that implement this section
 
@@ -349,8 +350,8 @@ failed until a user opened the page). Each rule closes a whole class of bug.
    Pages restyled with taste-skill (`design-taste-frontend`, first:
    Outstanding Payments) use sentence-case labels without tracked caps,
    weights 400/500/600 only, `font-mono` only for identifiers (order,
-   invoice and seller ids), and `whitespace-nowrap` so a number never splits
-   from its unit ([`docs/AGENT_TOOLING.md` §10](docs/AGENT_TOOLING.md)).
+   invoice and seller ids), `text-secondary` or darker for 12-13px text, and
+   `whitespace-nowrap` so a number never splits from its unit ([`docs/AGENT_TOOLING.md` §10](docs/AGENT_TOOLING.md)).
    Do not use `transition-all`; name the properties (`transition`,
    `transition-colors`, `transition-[width]` for progress bars).
 6. **Colour.** Neutral grays/slates use design tokens (`text-secondary`,
@@ -637,7 +638,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
   4. Merge with `gh pr merge <n> --squash` once all of these hold: every check passes, CodeAnt has reviewed the PR and rates it low risk or every finding is fixed or answered, no human review comment is unanswered, and the branch is mergeable. Stacked PRs merge bottom-up, each after the one below it.
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging is not deploying**: a push to `master` only runs CI. Production (Hostinger) deploys only through a manual `workflow_dispatch` of `.github/workflows/deploy-hostinger.yml`.
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-16 with the order-detail loader PR: 147 files, 1324 tests, of which 6 files / 97 tests are skipped locally (141 files / 1227 tests pass; `backend/vitest.config.js` runs the files one at a time when `RATECARD_TEST_DATABASE_URL` is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 25 files, 294 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-16 with the order-detail loader PR: 147 files, 1325 tests, of which 6 files / 97 tests are skipped locally (141 files / 1228 tests pass; `backend/vitest.config.js` runs the files one at a time when `RATECARD_TEST_DATABASE_URL` is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 25 files, 294 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 

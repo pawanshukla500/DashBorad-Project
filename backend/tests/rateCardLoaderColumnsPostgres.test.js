@@ -95,6 +95,7 @@ describe.skipIf(!url)('rc loader columns heal old-shape tables (PostgreSQL)', ()
   });
 
   it('the real loadFromDb reads every table, later period first', async () => {
+    await ensureRateCardLoaderColumns(client); // no-op after the cases above; lets this case run alone
     const tables = ['rc_commission', 'rc_fixed_fee', 'rc_collection_fee', 'rc_pick_pack', 'rc_reverse_shipping', 'rc_franchise_fee'];
     for (const table of tables) {
       // Two overlapping periods of one category; the later start must come first.
