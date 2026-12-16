@@ -24,6 +24,7 @@ import { runRateCardShopsyLegacyMigration } from './rateCardShopsyLegacyMigratio
 import { runShopsyChannelMigration } from './shopsyChannelMigration.js';
 import { runRateCardMonitoringMigration } from './rateCardMonitoringMigration.js';
 import { runFeeSignalsMigration } from './feeSignalsMigration.js';
+import { runAmazonSpApiMigration } from './amazonSpApiMigration.js';
 
 // Every item below this version is idempotent but not free: ALTER TABLE takes
 // a table lock even when the column already exists. Record completion so a
@@ -1134,6 +1135,7 @@ export async function initDb() {
       scheduleBackgroundIndexBuilds(pool);
       await ensureMarketplaceCredentialsSchema(db);
       recordRateCardWorkerReadiness(await ensureRateCardWorkerSchema(pool));
+      await ensureAmazonSpApiSchema(pool);
       // A read-model migration changes the view definition as well as the
       // backing table, so it must run on already-current installations too.
       // Per-shipment Amazon Sale Order ledger (CREATE TABLE IF NOT EXISTS).
@@ -1838,6 +1840,7 @@ export async function initDb() {
     scheduleBackgroundIndexBuilds(pool);
     await ensureMarketplaceCredentialsSchema(db);
     recordRateCardWorkerReadiness(await ensureRateCardWorkerSchema(pool));
+    await ensureAmazonSpApiSchema(pool);
 
     db.throwIfInterrupted();
     await db.query(
@@ -3675,6 +3678,15 @@ export async function ensureMarketplaceCredentialsSchema(db) {
  * Sets up workers registry, central worker_jobs queue, lease tracking indexes,
  * and fixes unique period constraints on rc_* tables.
  */
+// Amazon SP-API sync tables (versioned, no CURRENT_SCHEMA_VERSION bump). Runs on
+// both startup paths; a failure leaves the sync disabled, never the app down.
+export async function ensureAmazonSpApiSchema(pool) {
+  const result = await runAmazonSpApiMigration(pool, runVersionedMigration);
+  if (result === false) console.error('[db] 2026.12.amazon-spapi-1 is pending; the Amazon SP-API sync stays unavailable until it applies on a later start.');
+  setFeatureReadiness('amazon-sync', result !== false, 'Amazon SP-API sync tables are being prepared; try again after the next start.');
+  return result !== false;
+}
+
 export async function ensureRateCardWorkerSchema(pool) {
   const mig1 = await runVersionedMigration(pool, RATE_CARD_WORKER_SCHEMA_VERSION, async client => {
     // 1. Workers registry table

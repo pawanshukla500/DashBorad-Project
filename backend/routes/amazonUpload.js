@@ -143,6 +143,24 @@ async function parseFile(buffer, preferredSheets = [], { read = REPORT_READ } = 
 //  - trailing/leading whitespace (e.g. Amazon's "order-item-id ")
 //  - case differences
 //  - underscore vs hyphen vs space
+const SUMMED_ORDER_FIELDS = ['qty', 'final_invoice_amount', 'item_tax', 'shipping_fee', 'shipping_tax', 'gift_wrap_price', 'gift_wrap_tax', 'item_promotion_discount', 'ship_promotion_discount'];
+
+// One stored row per (order_id, sku). A repeated order-item-id is a duplicate line (keep the last). Two different
+// order-item-ids with the same SKU in one order are two real lines of that SKU: their quantities and amounts add up
+// instead of one silently replacing the other.
+export function mergeAmazonOrderLines(rows) {
+  const byItemId = new Map();
+  for (const r of rows) byItemId.set(r.order_item_id, r);
+  const merged = new Map();
+  for (const r of byItemId.values()) {
+    const key = `${r.order_id}|${r.sku}`;
+    const prior = merged.get(key);
+    if (!prior) { merged.set(key, { ...r }); continue; }
+    for (const f of SUMMED_ORDER_FIELDS) if (r[f] != null || prior[f] != null) prior[f] = Math.round(((prior[f] || 0) + (r[f] || 0)) * 100) / 100;
+  }
+  return [...merged.values()];
+}
+
 export function buildHeaderIndex(headers) {
   const idx = {};
   headers.forEach((h, i) => {
@@ -757,7 +775,7 @@ async function batchUpsert(pool, table, keyCol, fields, rowObjs, updateOnConflic
 //    Primary order ingest from "order file.xlsx" (Amazon Order Reports).
 //    38 columns. Real 14-digit order-item-id.  Reads ALL sheets.
 // ═════════════════════════════════════════════════════════════════════════════
-router.post('/amazon-order-reports', upload.single('file'), async (req, res) => {
+export async function amazonOrderReportsHandler(req, res) {
   if (!(await isDbConfigured())) return res.status(503).json({ error: 'Database not configured' });
   if (!req.file) return res.status(400).json({ error: 'No file provided' });
 
@@ -798,12 +816,14 @@ router.post('/amazon-order-reports', upload.single('file'), async (req, res) => 
 
         // Real Amazon order-item-id is the natural PK. If it's missing, skip the
         // row (we no longer synthesize AMZ-{order_id}-{sku}).
-        if (!orderId || !itemId || !sku) {
+        // Amazon reports "0" as the item id of a line that has not shipped yet; it is picked up under its real id once it ships.
+        if (!orderId || !itemId || itemId === '0' || !sku) {
           totalSkipped++;
           allSkipped.push({
             rowNum: rowCounter + 1,
             reason: !orderId ? 'amazon-order-id is empty'
-                  : !itemId  ? 'order-item-id is empty — Order Reports MUST have this column populated'
+                  : !itemId ? 'order-item-id is empty — Order Reports MUST have this column populated'
+                  : itemId === '0' ? 'order-item-id is 0 (line not shipped yet)'
                              : 'sku is empty',
             data: { sheet: sheetName, headers: headers.slice(0, 5), row: row.slice(0, 5) },
           });
@@ -921,10 +941,7 @@ router.post('/amazon-order-reports', upload.single('file'), async (req, res) => 
       'is_replacement_order','is_exchange_order','original_order_id','is_iba','brand_name','brand','marketplace',
       'shipping_zone','category'
     ];
-    // Dedupe within this upload — keep last by (order_id, sku)
-    const seenInUpload = new Map();
-    for (const r of orderRows) seenInUpload.set(`${r.order_id}|${r.sku}`, r);
-    const dedupedRows = [...seenInUpload.values()];
+    const dedupedRows = mergeAmazonOrderLines(orderRows);
     if (!dedupedRows.length) {
       throw inputError('No valid Amazon Order Report rows were found. Review skipped-row reasons and correct the file before retrying.');
     }
@@ -992,7 +1009,9 @@ router.post('/amazon-order-reports', upload.single('file'), async (req, res) => 
                           totalInserted, totalUpdated, totalSkipped, 'error', e.message); } catch {}
     res.status(e.status || 500).json({ error: e.message });
   }
-});
+}
+
+router.post('/amazon-order-reports', upload.single('file'), amazonOrderReportsHandler);
 
 // ═════════════════════════════════════════════════════════════════════════════
 // 2) POST /amazon-order-summary  — PRIMARY SALE SOURCE
@@ -1455,7 +1474,7 @@ router.post('/amazon-order-summary', upload.single('file'), async (req, res) => 
 //    time, not a stored composite key.
 //    fulfilment_type is hardcoded 'FBA'.
 // ═════════════════════════════════════════════════════════════════════════════
-router.post('/amazon-fba-returns', upload.single('file'), async (req, res) => {
+export async function amazonFbaReturnsHandler(req, res) {
   if (!(await isDbConfigured())) return res.status(503).json({ error: 'Database not configured' });
   if (!req.file) return res.status(400).json({ error: 'No file provided' });
 
@@ -1540,7 +1559,9 @@ router.post('/amazon-fba-returns', upload.single('file'), async (req, res) => {
                           inserted, updated, skipped, 'error', e.message); } catch {}
     res.status(e.status || 500).json({ error: e.message });
   }
-});
+}
+
+router.post('/amazon-fba-returns', upload.single('file'), amazonFbaReturnsHandler);
 
 // ═════════════════════════════════════════════════════════════════════════════
 // 4) POST /amazon-flex-returns

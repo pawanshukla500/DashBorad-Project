@@ -78,7 +78,7 @@ must use the importer for its own source layout.
 | Selection | Buttons shown, in upload order |
 |---|---|
 | **Flipkart** | Sales / Orders → Returns → FK Settlement Report |
-| **Amazon** | Sale Orders → FBA Returns → Flex Returns → Settlement (Payment) |
+| **Amazon** | Weekly SP-API sync ([`docs/AMAZON_SPAPI_SYNC.md`](docs/AMAZON_SPAPI_SYNC.md)); manual: Sale Orders → FBA Returns → Flex Returns → Settlement (Payment) |
 | **Myntra (EJ)** | Sales / Orders → Returns → Invoice / Payment |
 | **Myntra (VB)** | Sales / Orders → Returns → Invoice / Payment |
 | **Meesho** | Sales / Orders → Returns → Settlement (Payment) |
