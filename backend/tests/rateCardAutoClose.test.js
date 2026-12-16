@@ -271,7 +271,10 @@ describe('dayBefore', () => {
 describe('fee lookups on overlapping periods', () => {
   it('loads rate rows latest-period-first, the same rule as the SQL report paths', () => {
     const source = fs.readFileSync(new URL('../services/rateCard.js', import.meta.url), 'utf8');
-    expect(source).toContain('start_date DESC NULLS LAST, id DESC');
+    // Table-qualified: a bare start_date is ambiguous next to `SELECT *, ... AS start_date`
+    // (behaviour on real PostgreSQL: rateCardLoaderColumnsPostgres.test.js).
+    expect(source).toContain('${table}.start_date DESC NULLS LAST, ${table}.id DESC');
+    expect(source).not.toMatch(/[^.]\bstart_date DESC NULLS LAST, id DESC/);
   });
 
   it('reverse shipping uses only the latest effective period even if an older one has a smaller slab', () => {

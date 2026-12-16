@@ -6,10 +6,18 @@
         "repo": "DietrichGebert/ponytail",
         "ref": "96608e078b2d5ea607c5c3b8b5a54d1c1fba6846"
       }
+    },
+    "taste-skill": {
+      "source": {
+        "source": "github",
+        "repo": "Leonxlnx/taste-skill",
+        "ref": "952435f63acece7d2fcb4b4d3c1786c1c43603e0"
+      }
     }
   },
   "enabledPlugins": {
-    "ponytail@ponytail": true
+    "ponytail@ponytail": true,
+    "taste-skill@taste-skill": true
   },
   "hooks": {
     "SessionStart": [
