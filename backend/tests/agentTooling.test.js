@@ -5,6 +5,8 @@ import { compareVersions, MIN_GRAPHIFY_VERSION, MISSING_EXTRA_WARNING, PONYTAIL_
 
 // The audited upstream commit: pinned in .claude/settings.json and named in AGENTS.md 0.3.
 const PONYTAIL_COMMIT = '96608e078b2d5ea607c5c3b8b5a54d1c1fba6846';
+// Audited in docs/AGENT_TOOLING.md section 10; only the settings.json route installs this commit.
+const TASTE_SKILL_COMMIT = '952435f63acece7d2fcb4b4d3c1786c1c43603e0';
 const root = path.resolve('..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
 const section0 = text => text.slice(text.indexOf('## 0. Mandatory Agent Bootstrap'), text.search(/\n## (TaskFlow Pro Integration|Mandatory Workflow: TaskFlow Pro Integration)/));
@@ -39,6 +41,13 @@ describe('agent tooling bootstrap (graphify + ponytail)', () => {
     const guarded = mode => `command -v graphify >/dev/null 2>&1 || exit 0; graphify hook-guard ${mode}`;
     expect(guards).toEqual(expect.arrayContaining([guarded('search'), guarded('read')]));
     expect(sessionCommands).toContain(guarded('compact'));
+  });
+
+  it('pins the taste-skill plugin to its audited commit', () => {
+    const settings = JSON.parse(read('.claude/settings.json'));
+    expect(settings.extraKnownMarketplaces['taste-skill'].source).toEqual({ source: 'github', repo: 'Leonxlnx/taste-skill', ref: TASTE_SKILL_COMMIT });
+    expect(settings.enabledPlugins['taste-skill@taste-skill']).toBe(true);
+    expect(read('docs/AGENT_TOOLING.md')).toContain(TASTE_SKILL_COMMIT);
   });
 
   it('keeps committed agent config portable (no machine-specific executable paths)', () => {

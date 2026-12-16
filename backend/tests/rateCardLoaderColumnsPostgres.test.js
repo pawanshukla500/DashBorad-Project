@@ -4,11 +4,21 @@
 // of failing the whole card ("The flipkart rate card could not be loaded").
 // Runs only against the loopback ratecard_fixture database
 // (RATECARD_TEST_DATABASE_URL), in an isolated schema; unit twin is
-// rateCardLoaderColumns.test.js.
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+// rateCardLoaderColumns.test.js. The last case runs the real loadFromDb:
+// its `SELECT *, TO_CHAR(start_date) AS start_date` queries once made a bare
+// ORDER BY start_date ambiguous, which the trimmed selects here never caught.
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Pool } from 'pg';
 import { randomUUID } from 'node:crypto';
-import { ensureRateCardLoaderColumns } from '../db/initDb.js';
+
+const db = vi.hoisted(() => ({ client: null }));
+vi.mock('../db/index.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getPool: () => db.client,
+}));
+
+const { ensureRateCardLoaderColumns } = await import('../db/initDb.js');
+const { loadFromDb } = await import('../services/rateCard.js');
 
 const url = process.env.RATECARD_TEST_DATABASE_URL;
 
@@ -45,6 +55,7 @@ describe.skipIf(!url)('rc loader columns heal old-shape tables (PostgreSQL)', ()
     schema = `rcloader_${randomUUID().replaceAll('-', '')}`;
     await pool.query(`CREATE SCHEMA ${schema}`);
     client = await pool.connect();
+    db.client = client;
     await client.query(`SET search_path TO ${schema}`);
     await client.query(`CREATE TABLE schema_version (id SERIAL PRIMARY KEY, version TEXT NOT NULL UNIQUE, applied_at TIMESTAMPTZ DEFAULT NOW())`);
     for (const ddl of OLD_TABLES) await client.query(ddl);
@@ -81,5 +92,24 @@ describe.skipIf(!url)('rc loader columns heal old-shape tables (PostgreSQL)', ()
     await ensureRateCardLoaderColumns(client);
     const { rows } = await client.query(`SELECT version FROM schema_version WHERE version = '2026.12.rc-loader-columns-1'`);
     expect(rows).toHaveLength(1);
+  });
+
+  it('the real loadFromDb reads every table, later period first', async () => {
+    await ensureRateCardLoaderColumns(client); // no-op after the cases above; lets this case run alone
+    const tables = ['rc_commission', 'rc_fixed_fee', 'rc_collection_fee', 'rc_pick_pack', 'rc_reverse_shipping', 'rc_franchise_fee'];
+    for (const table of tables) {
+      // Two overlapping periods of one category; the later start must come first.
+      await client.query(
+        `INSERT INTO ${table} (category, start_date, marketplace, seller_account) VALUES
+           ('kurta', DATE '2026-01-01', 'myntra', 'myntra_ej'), ('kurta', DATE '2026-06-01', 'myntra', 'myntra_ej')`,
+      );
+    }
+    const card = await loadFromDb('myntra', 'myntra_ej');
+    expect(card).not.toBeNull();
+    for (const key of ['commission', 'fixedFee', 'collectionFee', 'pickAndPack', 'reverseShipping', 'franchiseFee']) {
+      expect(card[key].map(r => r.startDate)).toEqual(['2026-06-01', '2026-01-01']);
+    }
+    const flipkart = await loadFromDb('flipkart', 'default');
+    expect(flipkart.pickAndPack).toEqual([]);
   });
 });

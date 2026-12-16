@@ -27,6 +27,9 @@ cookies.json
 **/cookies.json
 .runtime/
 **/.runtime/
+# taste-skill finish-gate output (rendered page DOM, screenshots)
+.taste-skill/
+**/.taste-skill/
 
 # OS / IDE
 .DS_Store
