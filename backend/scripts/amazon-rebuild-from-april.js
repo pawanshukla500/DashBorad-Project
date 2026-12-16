@@ -24,7 +24,7 @@ const { writeScopedBackup, restoreScopedBackup, restoreOrderEnrichment } = await
 const { refreshOrderSettlementTotals } = await import('../services/orderSettlementTotals.js');
 const { invalidateReportCache } = await import('../services/reportCache.js');
 
-const args = Object.fromEntries(process.argv.slice(2).map(a => { const [k, v = 'true'] = a.replace(/^--/, '').split('='); return [k, v]; }));
+const args = Object.fromEntries(process.argv.slice(2).map(a => { const [k, ...rest] = a.replace(/^--/, '').split('='); return [k, rest.length ? rest.join('=') : 'true']; })); // a path may contain '='
 
 try {
   if (args.restore) {

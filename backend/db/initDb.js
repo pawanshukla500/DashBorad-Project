@@ -3683,6 +3683,7 @@ export async function ensureMarketplaceCredentialsSchema(db) {
 export async function ensureAmazonSpApiSchema(pool) {
   const result = await runAmazonSpApiMigration(pool, runVersionedMigration);
   if (result === false) console.error('[db] 2026.12.amazon-spapi-1 is pending; the Amazon SP-API sync stays unavailable until it applies on a later start.');
+  setFeatureReadiness('amazon-sync', result !== false, 'Amazon SP-API sync tables are being prepared; try again after the next start.');
   return result !== false;
 }
 

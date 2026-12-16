@@ -4,8 +4,10 @@ import { runInBackground } from '../utils/backgroundJobs.js';
 import { getAmazonSyncEngine } from '../services/amazonSpApi/index.js';
 import { ALL_STREAMS, DEFAULT_STREAM_ORDER } from '../services/amazonSpApi/sync.js';
 import { publicApiError } from '../utils/apiError.js';
+import { requireFeatureReady } from '../services/featureReadiness.js';
 
 const router = express.Router();
+router.use(requireFeatureReady('amazon-sync')); // 503 while the migration is pending, never a query against missing tables
 
 // Any signed-in role may read; POST is operator/admin through protectMutations('/api/amazon-sync').
 router.get('/status', async (req, res) => {

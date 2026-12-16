@@ -1,5 +1,6 @@
 import { forEachDbBatch } from '../../utils/dbBatch.js';
 import { raiseSyncAlerts } from './alerts.js';
+import { featureUnavailable } from '../featureReadiness.js';
 import { collectPages } from './client.js';
 import { applyShipmentCentres, parseShipmentCentres } from './shipments.js';
 import { buildSettlementRows, mergeEventPages, toV2Tsv } from './financesToV2.js';
@@ -442,6 +443,7 @@ export function startAmazonSyncScheduler({ pool, engine, runInBackground, env = 
   if (!/^(1|true|yes)$/i.test(String(env.AMAZON_SYNC_ENABLED || ''))) return null;
   const slotOf = now => lastScheduledAt(now, Number(env.AMAZON_SYNC_WEEKDAY ?? 1), Number(env.AMAZON_SYNC_HOUR_IST ?? 3));
   const tick = () => {
+    if (featureUnavailable('amazon-sync')) return;
     syncIsDue(pool, new Date(), env)
       .then(async due => {
         if (due) return runInBackground('amazon-sync', () => engine.run({ trigger: 'schedule' }));
