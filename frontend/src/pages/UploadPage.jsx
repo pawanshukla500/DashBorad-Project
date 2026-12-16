@@ -4,7 +4,10 @@ import { Link, useSearchParams } from 'react-router-dom';
 import DataHealthPanel from '../components/DataHealthPanel';
 import { fetchUploadStatus, fetchUploadHistory, downloadTemplate, uploadDataFile, uploadFkSettlement, pollFkProgress, saveUploadRemark, clearUploadData, fetchSkippedRows, pushSettlementReport, uploadAmazonSettlement, pollAmazonSettlementProgress, uploadMeeshoSettlement, fetchLinkageHealth, downloadMpInvoiceTemplate, uploadMpInvoices, downloadMyntraTemplate, uploadMyntraData, invalidateApiReadCache } from '../api/client';
 import { DATA_TYPE_KEYS_BY_MARKETPLACE } from '../utils/uploadLinks';
+import { pollJob } from '../utils/pollJob';
 import { formatUploadTime, num } from '../utils/format';
+
+const SETTLEMENT_TIMEOUT_MESSAGE = 'Settlement upload timed out — check upload status board and retry if needed';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 const DATA_TYPES = [
@@ -233,18 +236,13 @@ export default function UploadPage() {
         if (sheetKey) fd.append('sheetKey', sheetKey);
         // Returns jobId immediately — then poll until done
         const { jobId } = await uploadFkSettlement(fd);
-        let poll;
-        let attempts = 0;
-        const MAX_ATTEMPTS = 180; // ~6 min at 2s
-        do {
-          await new Promise(r => setTimeout(r, 2000));
-          poll = await pollFkProgress(jobId);
-          if (!isCurrentRun()) return;
-          setProgress(poll);
-          if (poll.status === 'error') throw new Error(poll.error || 'Upload failed');
-          attempts += 1;
-          if (attempts >= MAX_ATTEMPTS) throw new Error('Settlement upload timed out — check upload status board and retry if needed');
-        } while (poll.status !== 'done');
+        const poll = await pollJob(() => pollFkProgress(jobId), {
+          maxAttempts: 180, // ~6 min at 2s
+          isCurrent: isCurrentRun,
+          onProgress: setProgress,
+          timeoutMessage: SETTLEMENT_TIMEOUT_MESSAGE,
+        });
+        if (!poll) return;
         res = poll;
       } else {
         const uploadFd = new FormData();
@@ -254,18 +252,13 @@ export default function UploadPage() {
         if (uploadContext.dataType === 'amazon-settlement') {
           const startRes = await uploadAmazonSettlement(uploadFd);
           if (startRes.jobId) {
-            let poll;
-            let attempts = 0;
-            const MAX_ATTEMPTS = 600; // ~20 min for large multi-sheet workbooks
-            do {
-              await new Promise(r => setTimeout(r, 2000));
-              poll = await pollAmazonSettlementProgress(startRes.jobId);
-              if (!isCurrentRun()) return;
-              setProgress(poll);
-              if (poll.status === 'error') throw new Error(poll.error || 'Upload failed');
-              attempts += 1;
-              if (attempts >= MAX_ATTEMPTS) throw new Error('Settlement upload timed out — check upload status board and retry if needed');
-            } while (poll.status !== 'done');
+            const poll = await pollJob(() => pollAmazonSettlementProgress(startRes.jobId), {
+              maxAttempts: 600, // ~20 min for large multi-sheet workbooks
+              isCurrent: isCurrentRun,
+              onProgress: setProgress,
+              timeoutMessage: SETTLEMENT_TIMEOUT_MESSAGE,
+            });
+            if (!poll) return;
             res = poll.result || poll;
           } else {
             res = startRes;
