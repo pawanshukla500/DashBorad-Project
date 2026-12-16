@@ -193,7 +193,7 @@ describe('Deactivate and restore', () => {
 // Regression: closing the form or removing the clicked button dropped focus to
 // <body>, and the result showed only in a banner nothing announced.
 describe('focus and announcements', () => {
-  const heading = () => screen.getByRole('heading', { name: 'Marketplace Accounts & Credentials' });
+  const heading = () => screen.getByRole('heading', { name: 'Marketplace accounts & credentials' });
 
   it('Add account moves focus into the form and back to its button on close', async () => {
     renderAt('/admin-center');
@@ -251,20 +251,20 @@ describe('focus and announcements', () => {
 describe('Admin tabs follow ?tab=', () => {
   it('opens the tab the URL names', async () => {
     renderAt('/admin-center?tab=user');
-    expect(await screen.findByRole('heading', { name: 'Team Members' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Team members' })).toBeTruthy();
   });
 
   it('falls back to Marketplace Accounts for an unknown tab', async () => {
     renderAt('/admin-center?tab=bogus');
-    expect(await screen.findByRole('heading', { name: 'Marketplace Accounts & Credentials' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Marketplace Accounts' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Marketplace accounts & credentials' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Marketplace accounts' })).toBeTruthy();
   });
 
   it('writes the clicked tab into the URL', async () => {
     renderAt('/admin-center');
-    await screen.findByRole('heading', { name: 'Marketplace Accounts & Credentials' });
-    fireEvent.click(screen.getByRole('button', { name: 'User Management' }));
+    await screen.findByRole('heading', { name: 'Marketplace accounts & credentials' });
+    fireEvent.click(screen.getByRole('button', { name: 'User management' }));
     expect(new URLSearchParams(location.search).get('tab')).toBe('user');
-    expect(await screen.findByRole('heading', { name: 'Team Members' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Team members' })).toBeTruthy();
   });
 });

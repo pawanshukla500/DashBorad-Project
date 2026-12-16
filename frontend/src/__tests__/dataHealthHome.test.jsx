@@ -138,7 +138,7 @@ describe('Uploads: current data coverage', () => {
     expect(screen.queryByText('1,234 rows in database')).toBeNull();
     // The All upload history filter lists every type; the coverage panel must not.
     const panel = screen.getByRole('heading', { name: 'Current data coverage' }).closest('section');
-    expect(within(panel).queryByText('FK Settlement Report')).toBeNull();
+    expect(within(panel).queryByText('FK settlement report')).toBeNull();
   });
 
   it('shows AJIO invoice coverage on the AJIO source', async () => {
@@ -170,7 +170,7 @@ describe('Uploads: status board and checklist', () => {
     const card = (await screen.findByRole('heading', { name: 'Flipkart recon health' })).parentElement.parentElement;
     const steps = within(card).getAllByRole('listitem');
     await waitFor(() => expect(steps[0].textContent).toContain('✓'));
-    expect(steps[1].textContent).toContain('REQ');
+    expect(steps[1].textContent).toContain('Req');
     expect(steps[2].textContent).toContain('✓');
   });
 
@@ -197,8 +197,8 @@ describe('Uploads: status board and checklist', () => {
   });
 
   it.each([
-    ['/upload?marketplace=meesho&dataset=meesho-settlement', 'meesho', 'meesho_settlements', 'Meesho Settlement (Payment)', 'DB: 8 rows'],
-    ['/upload?marketplace=ajio', 'ajio', 'ajio_invoices', 'AJIO Invoices', 'DB: 9 rows'],
+    ['/upload?marketplace=meesho&dataset=meesho-settlement', 'meesho', 'meesho_settlements', 'Meesho settlement (payment)', 'DB: 8 rows'],
+    ['/upload?marketplace=ajio', 'ajio', 'ajio_invoices', 'AJIO invoices', 'DB: 9 rows'],
   ])('shows %s its Status Board card and clears that marketplace', async (url, marketplace, dataType, label, chip) => {
     spies.fetchUploadStatus.mockResolvedValue(status({ logs: [{ ...ordersLog(4, marketplace), data_type: dataType }] }));
     vi.spyOn(window, 'prompt').mockReturnValue('Corrected file');
@@ -216,7 +216,7 @@ describe('Uploads: status board and checklist', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     vi.spyOn(window, 'alert').mockImplementation(() => {});
     renderAt('/upload');
-    fireEvent.click(await screen.findByRole('button', { name: 'Clear Sales / Orders data for meesho' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear Sales / orders data for meesho' }));
     await waitFor(() => expect(spies.clearUploadData).toHaveBeenCalledWith('orders', 'meesho', 'Wrong Meesho file'));
     expect(confirm.mock.calls[0][0]).toContain('for meesho');
     expect(spies.clearUploadData).toHaveBeenCalledTimes(1);
@@ -237,7 +237,7 @@ describe('Admin Center leaves data health to Uploads', () => {
 
   it('points Security & Audit at Uploads for data health', async () => {
     renderAt('/admin-center', <AdminCenterPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Security & Audit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Security & audit' }));
     const link = screen.getByRole('link', { name: 'Data & Setup → Uploads' });
     expect(link.getAttribute('href')).toBe('/upload');
     // An inline link needs a cue besides colour (WCAG 1.4.1): it sits in gray text.

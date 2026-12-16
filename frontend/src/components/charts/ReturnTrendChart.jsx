@@ -8,7 +8,7 @@ export default function ReturnTrendChart({ data = [] }) {
     <MultiSeriesTrendChart
       data={data}
       series={['customerReturns', 'courierReturns', 'returnRate']}
-      title="Return Trend"
+      title="Return trend"
       subtitle="Customer vs courier returns with return rate %"
       showHeaderStats={false}
     />

@@ -7,20 +7,20 @@ import { PROFIT_FEE_COMPONENTS } from '../utils/exportXlsx';
 const P_AND_L_FEE_LABELS = PROFIT_FEE_COMPONENTS.map(component => component.label).join(', ');
 
 const CATEGORY_META = {
-  marketplace_fee: { label: 'Marketplace Fees',    color: 'indigo' },
+  marketplace_fee: { label: 'Marketplace fees',    color: 'indigo' },
   logistics:       { label: 'Logistics',            color: 'sky'    },
-  tax:             { label: 'Taxes & Government',   color: 'purple' },
+  tax:             { label: 'Taxes & government',   color: 'purple' },
   ads:             { label: 'Advertising',          color: 'orange' },
   storage:         { label: 'Storage',              color: 'amber'  },
-  custom:          { label: 'Custom Charges',       color: 'emerald'},
+  custom:          { label: 'Custom charges',       color: 'emerald'},
 };
 
 const CATEGORY_ORDER = ['marketplace_fee','logistics','tax','ads','storage','custom'];
 
 const CUSTOM_TYPE_LABELS = {
-  per_order:      'Per Order (₹)',
-  pct_revenue:    '% of Revenue',
-  fixed_monthly:  'Fixed Monthly (₹)',
+  per_order:      'Per order (₹)',
+  pct_revenue:    '% of revenue',
+  fixed_monthly:  'Fixed monthly (₹)',
 };
 
 export default function ChargesConfigPage() {
@@ -40,10 +40,10 @@ export default function ChargesConfigPage() {
     <div className="space-y-6 max-w-4xl">
       <div>
         <h1 className="font-display text-headline-lg font-semibold text-ink">Charges Configuration</h1>
-        <p className="text-sm text-outline mt-0.5">
+        <p className="text-sm text-secondary mt-0.5">
           Control which fees and deductions adjust Analytics › Profit &amp; Loss. Toggle off charges you want to exclude from calculations.
         </p>
-        <p className="text-xs text-outline mt-1">
+        <p className="text-xs text-secondary mt-1">
           Only enabled custom charges and these settlement fees change the P&amp;L: {P_AND_L_FEE_LABELS}. Other settings have no settlement column, so toggling them changes nothing there.
         </p>
       </div>
@@ -92,7 +92,7 @@ function CategorySection({ cat, charges, onRefresh }) {
       <div className={`px-5 py-3 border-b border-border flex items-center gap-2 ${colorMap.bg}`}>
         <div className={`w-2 h-2 rounded-full ${colorMap.dot}`} />
         <h3 className={`text-sm font-semibold ${colorMap.text}`}>{meta.label}</h3>
-        <span className="ml-auto text-xs text-outline">
+        <span className="ml-auto text-xs text-secondary tabular-nums">
           {charges.filter(c => c.enabled).length}/{charges.length} enabled
         </span>
       </div>
@@ -166,7 +166,7 @@ function ChargeRow({ charge, onRefresh }) {
         ) : (
           <p className="text-sm font-medium text-ink truncate">{charge.label}</p>
         )}
-        <p className="text-2xs text-outline font-mono">{charge.key}</p>
+        <p className="text-2xs text-secondary font-mono">{charge.key}</p>
       </div>
 
       {/* Custom charge fields */}
@@ -217,8 +217,8 @@ function ChargeRow({ charge, onRefresh }) {
 
       {/* Source tag for data charges */}
       {!isCustom && (
-        <span className="text-2xs text-outline bg-surface-container px-2 py-0.5 rounded-full shrink-0">
-          from data
+        <span className="text-2xs text-secondary bg-surface-container px-2 py-0.5 rounded-full shrink-0">
+          From data
         </span>
       )}
     </div>
@@ -263,37 +263,37 @@ function AddCustomChargeForm({ onAdded }) {
         className="flex items-center gap-2 px-4 py-2.5 border-2 border-dashed border-border rounded-xl text-sm text-secondary hover:border-primary hover:text-primary w-full transition-colors"
       >
         <PlusIcon />
-        Add Custom Charge (e.g. packaging, labour, storage)
+        Add custom charge (e.g. packaging, labour, storage)
       </button>
     );
   }
 
   return (
     <div className="bg-surface rounded-xl border border-border p-5 space-y-4">
-      <h3 className="text-sm font-semibold text-ink">New Custom Charge</h3>
+      <h3 className="text-sm font-semibold text-ink">New custom charge</h3>
       <form onSubmit={submit} className="grid grid-cols-2 gap-3">
         <div>
-          <label className="text-2xs text-secondary font-medium uppercase tracking-wide" htmlFor="new-charge-label">Label *</label>
+          <label className="text-2xs text-secondary font-medium" htmlFor="new-charge-label">Label *</label>
           <input
             id="new-charge-label"
             value={label}
             onChange={e => { setLabel(e.target.value); setKey(e.target.value.toLowerCase().replace(/[^a-z0-9]/g,'_')); }}
-            placeholder="e.g. Packaging Materials"
+            placeholder="e.g. Packaging materials"
             className="mt-1 w-full border border-border rounded-lg px-3 py-2 text-sm text-ink focus:outline-none focus:border-primary"
           />
         </div>
         <div>
-          <label className="text-2xs text-secondary font-medium uppercase tracking-wide" htmlFor="new-charge-key">Key (auto)</label>
+          <label className="text-2xs text-secondary font-medium" htmlFor="new-charge-key">Key (auto)</label>
           <input
             id="new-charge-key"
             value={key}
             onChange={e => setKey(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g,''))}
             placeholder="packaging_materials"
-            className="mt-1 w-full border border-border rounded-lg px-3 py-2 text-sm text-outline bg-surface-container-low focus:outline-none focus:border-primary"
+            className="mt-1 w-full border border-border rounded-lg px-3 py-2 text-sm text-secondary bg-surface-container-low focus:outline-none focus:border-primary"
           />
         </div>
         <div>
-          <label className="text-2xs text-secondary font-medium uppercase tracking-wide" htmlFor="new-charge-type">Calculation Type</label>
+          <label className="text-2xs text-secondary font-medium" htmlFor="new-charge-type">Calculation type</label>
           <select
             id="new-charge-type"
             value={customType}
@@ -306,7 +306,7 @@ function AddCustomChargeForm({ onAdded }) {
           </select>
         </div>
         <div>
-          <label className="text-2xs text-secondary font-medium uppercase tracking-wide" htmlFor="new-charge-value">
+          <label className="text-2xs text-secondary font-medium" htmlFor="new-charge-value">
             {customType === 'pct_revenue' ? 'Rate (%)' : 'Amount (₹)'}
           </label>
           <input
@@ -328,7 +328,7 @@ function AddCustomChargeForm({ onAdded }) {
             disabled={saving}
             className="px-4 py-2 bg-primary text-white text-sm rounded-lg hover:bg-primary disabled:opacity-50"
           >
-            {saving ? 'Saving…' : 'Add Charge'}
+            {saving ? 'Saving…' : 'Add charge'}
           </button>
         </div>
       </form>

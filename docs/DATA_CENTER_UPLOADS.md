@@ -8,27 +8,27 @@ being shown under another marketplace.
 
 | UI selection | Dataset key | Visible label | Importer boundary |
 |---|---|---|---|
-| Flipkart | `orders` | Sales / Orders | Generic Flipkart order importer |
+| Flipkart | `orders` | Sales / orders | Generic Flipkart order importer |
 | Flipkart | `returns` | Returns | Generic Flipkart return importer |
-| Flipkart | `fk-settlement` | FK Settlement Report | Multi-sheet Flipkart settlement importer |
-| Amazon | `amazon-sale-orders` | Sale Orders | Amazon sale-order importer |
-| Amazon | `amazon-fba-returns` | FBA Returns | Amazon FBA-return importer |
-| Amazon | `amazon-flex-returns` | Flex Returns | Amazon Flex-return importer |
-| Amazon | `amazon-settlement` | Settlement (Payment) | Amazon Flat-File V2 settlement importer |
-| Myntra (EJ) | `myntra-orders` | Sales / Orders | Myntra Order Layout importer, EJ scope |
+| Flipkart | `fk-settlement` | FK settlement report | Multi-sheet Flipkart settlement importer |
+| Amazon | `amazon-sale-orders` | Sale orders | Amazon sale-order importer |
+| Amazon | `amazon-fba-returns` | FBA returns | Amazon FBA-return importer |
+| Amazon | `amazon-flex-returns` | Flex returns | Amazon Flex-return importer |
+| Amazon | `amazon-settlement` | Settlement (payment) | Amazon Flat-File V2 settlement importer |
+| Myntra (EJ) | `myntra-orders` | Sales / orders | Myntra Order Layout importer, EJ scope |
 | Myntra (EJ) | `myntra-returns` | Returns | Myntra Return Layout importer, EJ scope |
-| Myntra (EJ) | `myntra-invoices` | Invoice / Payment | Account-scoped Myntra invoice importer, EJ scope |
-| Myntra (VB) | `myntra-orders` | Sales / Orders | Myntra Order Layout importer, VB scope |
+| Myntra (EJ) | `myntra-invoices` | Invoice / payment | Account-scoped Myntra invoice importer, EJ scope |
+| Myntra (VB) | `myntra-orders` | Sales / orders | Myntra Order Layout importer, VB scope |
 | Myntra (VB) | `myntra-returns` | Returns | Myntra Return Layout importer, VB scope |
-| Myntra (VB) | `myntra-invoices` | Invoice / Payment | Account-scoped Myntra invoice importer, VB scope |
-| Meesho | `orders` | Sales / Orders | Generic order importer, `marketplace=meesho` |
+| Myntra (VB) | `myntra-invoices` | Invoice / payment | Account-scoped Myntra invoice importer, VB scope |
+| Meesho | `orders` | Sales / orders | Generic order importer, `marketplace=meesho` |
 | Meesho | `returns` | Returns | Generic return importer, `marketplace=meesho` |
-| Meesho | `meesho-settlement` | Settlement (Payment) | Meesho Payments importer (`POST /api/upload/meesho-settlement`) |
-| AJIO | `mp-invoices` | AJIO Invoices | AJIO `mp_invoices` importer, account `ajio_main`; every upload refreshes the SOR ledger (Reliance Retail Ltd (AJIO)) |
+| Meesho | `meesho-settlement` | Settlement (payment) | Meesho Payments importer (`POST /api/upload/meesho-settlement`) |
+| AJIO | `mp-invoices` | AJIO invoices | AJIO `mp_invoices` importer, account `ajio_main`; every upload refreshes the SOR ledger (Reliance Retail Ltd (AJIO)) |
 
 Myntra has the same three-stage business flow as Flipkart (orders, returns,
 payment), but its payment file is **not** a Flipkart Settlement Report and must
-remain labelled **Invoice / Payment**.
+remain labelled **Invoice / payment**.
 
 ## Implementation boundary
 
@@ -81,9 +81,9 @@ themselves.
   instead (`useCanOpenUploads()`, the same gate). `uploadHref` treats inherited
   object names such as `constructor` as unknown marketplaces.
 - **Pages that link in:** Payment Check (invoice marketplaces' no-data and
-  setup panels; the Meesho panel's **Upload Payment File** with
+  setup panels; the Meesho panel's **Upload payment file** with
   `dataset=meesho-settlement`; the Myntra panel's empty states with
-  `dataset=myntra-invoices`, one link per account under *All Accounts*), SOR
+  `dataset=myntra-invoices`, one link per account under *All accounts*), SOR
   Level Payment Reco → Reliance Retail Ltd (AJIO) (the Invoice card's **Upload
   in Uploads**, `dataset=mp-invoices`; it keeps its template download for every
   role), and `EmptyState` when its `actionTo` is left at the default `/upload`
@@ -108,7 +108,7 @@ themselves.
   and Cocoblu) through `uploadSorFile`, Marketplace Analysis
   (`importMpAnalysisReport`), Return Tracking returns-received
   (`uploadReturnsReceived`), the Statements PDF (`uploadStatement`) and COGS &
-  Weight Slabs (`uploadSkuMasterFile`).
+  weight slabs (`uploadSkuMasterFile`).
 
 After an AJIO upload the result card reports the SOR ledger refresh. When the
 refresh failed (`sor.failed`) or some invoices could not be refreshed
@@ -130,8 +130,8 @@ row before writing and PostgreSQL repeats the protection with constraints. See
 
 ## Upload remarks
 
-The post-upload result card, the Upload Status Board, and the full Upload
-History all save remarks through:
+The post-upload result card, the Upload status board, and the full upload
+history all save remarks through:
 
 ```text
 POST /api/upload/log/:id/remark
@@ -163,12 +163,12 @@ record with:
 - `clear_reason` — the supplied explanation;
 - `cleared_row_counts` — the number of rows removed from each physical table.
 
-The Upload Status Board lists cards from every marketplace, so its trash
+The Upload status board lists cards from every marketplace, so its trash
 button clears the **card's** marketplace (`clearUploadData(type,
 <card marketplace>, reason)`), never the source selected on the page; the
 confirmation names that marketplace. Clearing a Meesho `orders` card while the
 Flipkart source is open deletes Meesho orders only. The Meesho *Settlement
-(Payment)* tab lists `meesho_settlements` cards and the AJIO tab lists
+(payment)* tab lists `meesho_settlements` cards and the AJIO tab lists
 `ajio_invoices` cards. Clearing `meesho_settlements` deletes
 `meesho_settlement_items` and rebuilds the order settlement totals in the same
 transaction; clearing `ajio_invoices` deletes only AJIO `mp_invoices` rows
@@ -177,7 +177,7 @@ transaction; clearing `ajio_invoices` deletes only AJIO `mp_invoices` rows
 `DELETE /api/mp-settlement/invoices?marketplace=ajio` does.
 
 The original filename, upload time, processed/updated/skipped counts, skipped
-row details, and upload remark remain unchanged. The **Upload Status Board**
+row details, and upload remark remain unchanged. The **Upload status board**
 only uses active (not-cleared) records; **All upload history** includes them and
 has a **Cleared data** status filter. Search also matches the clear reason and
 the clearing user's email.
@@ -186,7 +186,7 @@ the clearing user's email.
 
 Uploads is the only page that shows data health: stored row counts, the stored
 business-date range and the last successful upload. No other page computes
-them. Admin Center → Security & Audit links here (**Data & Setup → Uploads**),
+them. Admin Center → Security & audit links here (**Data & Setup → Uploads**),
 and each Admin Center marketplace card's **Uploads** button opens its own
 source through `uploadHref` (Myntra VB / EJ with their account). Cocoblu's
 button is **SOR uploads** (`/sor/cocoblu`, where its files and Last upload KPI
@@ -231,7 +231,7 @@ that writes it (a key of `DATA_TYPE_KEYS_BY_MARKETPLACE` for that marketplace;
 
 `ajio_ledger` is not a log type of `ajio_invoices`: the ledger import
 (`POST /api/mp-settlement/ledger/upload`) writes `mp_ledger_entries`, not
-`mp_invoices`, so it must not date the AJIO Invoices tile.
+`mp_invoices`, so it must not date the AJIO invoices tile.
 
 When an importer starts writing a new `upload_log.data_type`, add it to the
 matching `logTypes` here; when a new source gets a tile, add a key, a coverage
@@ -273,10 +273,10 @@ settled state.
 ### What reads `dataCoverage`
 
 - **Current data coverage** shows the tiles of the selected source: Flipkart
-  Orders, Returns and FK Settlement Report; Amazon Sale Orders, FBA Returns,
-  Flex Returns and Settlement; the selected Myntra EJ or VB account's Orders,
-  Returns and Invoice / Payment; Meesho Orders, Returns and Settlement; AJIO
-  Invoices. Any other source says *Coverage is not tracked for this source*;
+  Orders, Returns and FK settlement report; Amazon Sale orders, FBA returns,
+  Flex returns and Settlement; the selected Myntra EJ or VB account's Orders,
+  Returns and Invoice / payment; Meesho Orders, Returns and Settlement; AJIO
+  invoices. Any other source says *Coverage is not tracked for this source*;
   it never falls back to the Flipkart tiles. Each tile shows the date range,
   *`<rows>` rows in database* and *Last successful upload dd Mon yyyy, hh:mm
   (x h ago)* (`formatUploadTime` in `frontend/src/utils/format.js`), or *No
@@ -285,7 +285,7 @@ settled state.
   *Database not configured: coverage is unavailable*. A failed refresh shows
   the alert *Could not load data coverage: `<message>`* beside **Refresh
   dates** and keeps the last good tiles.
-- **Upload Status Board**: a card's *DB: `<rows>` rows* chip is the coverage
+- **Upload status board**: a card's *DB: `<rows>` rows* chip is the coverage
   entry whose marketplace and `logTypes` match the card. The five tables
   without a tile use `counts`; any other card shows no chip.
 - **Refreshes**: `refreshStatus` numbers each request and drops an answer that a newer request
@@ -330,7 +330,7 @@ the Meesho and AJIO branches and the `/status` cache predicate, and fail if
 *Database Health*. A mocked-pool `GET /status` test checks the response shape,
 the aux (including `fk_google_ads`) and legacy `counts`, and a cached repeat
 read. Further cases check that every source's `dataset` is allowed for its
-marketplace, that an `ajio_ledger` upload never dates AJIO Invoices, the
+marketplace, that an `ajio_ledger` upload never dates AJIO invoices, the
 Exception Inbox failed-upload link (Uploads source and importer, and the SOR,
 Statements, Return Tracking and Profit Analysis importers), and mocked-pool
 clears of `meesho_settlements` (totals rebuilt before commit) and

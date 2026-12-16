@@ -241,7 +241,7 @@ Whenever modifying, extending, or debugging data ingestion, orders, returns, set
    - Master Catalog Management in `vb_sku_master`: COGS price and Weight Slabs are configured against the master `vb_export_sku` and cascade automatically to `sku_master` and `orders`.
    - Unmerged Listings Trigger: Any marketplace listing in `orders.sku` lacking a mapping to a `vb_export_sku` automatically triggers an alert banner and appears in the Unmerged Listings review queue with a 1-click merge workflow.
    - Master Catalog Upload Template: Downloadable template format strictly has columns: `Marketplace SKU`, `VB EXPORT SKU's`, `VB Export Product Category`, `Weight Slab (kg)`, `COGS (₹)`, `Marketplace`.
-   - UI Layout & Anti-Clutter Rule: Strictly maintain 6 clean top-level tabs on Analytics → Profit & Loss (`/profit-analysis`, `ProfitAnalysisPage.jsx`: `Overview`, `By Category`, `By SKU`, `By Account`, `By Zone`, `COGS & Weight Slabs`). Do NOT create redundant top-level tabs; use in-tab toggles or sub-tabs instead.
+   - UI Layout & Anti-Clutter Rule: Strictly maintain 6 clean top-level tabs on Analytics → Profit & Loss (`/profit-analysis`, `ProfitAnalysisPage.jsx`: `Overview`, `By category`, `By SKU`, `By account`, `By zone`, `COGS & weight slabs`). Do NOT create redundant top-level tabs; use in-tab toggles or sub-tabs instead.
 
 6. **Shopsy Rate Channel**: a Shopsy order (marketplace `shopsy`, or a `shopsy_` category under `flipkart`) is priced from the `shopsy` rate rows with its `shopsy_` category, in every order-to-rate join. Use `backend/services/orderRateChannel.js` (`ORDER_RATE_MARKETPLACE_SQL`, `ORDER_RATE_CATEGORY_SQL`, `APPLICABLE_FIXED_FEE_ORDER_SQL`). Never write `COALESCE(o.marketplace,'flipkart')` or a stripped `shopsy_` category into a rate join; `backend/tests/orderRateChannel.test.js` fails on it. Legacy Shopsy rows under `flipkart` moved to `shopsy` once (`2026.12.shopsy-channel-1`). The seller's applicable fixed fee is Gold (or NON_FBF/FBF, or All). Details: [`docs/RATE_CARD_FEE_MONITORING.md`](docs/RATE_CARD_FEE_MONITORING.md).
 
@@ -453,8 +453,8 @@ failed until a user opened the page). Each rule closes a whole class of bug.
    `text-[8px]`–`text-[11px]` or other arbitrary sizes below it. Page titles
    use `PageHeader` (or the identical `font-display text-headline-lg
    font-semibold text-ink`). Tables and `[data-numeric]` use tabular numerals.
-   Pages restyled with taste-skill (`design-taste-frontend`, first:
-   Outstanding Payments) use sentence-case labels without tracked caps,
+   Every page follows the taste-skill (`design-taste-frontend`) type rules
+   (2026-12-16): sentence-case labels and table heads without tracked caps,
    weights 400/500/600 only, `font-mono` only for identifiers (order,
    invoice and seller ids), `text-secondary` or darker for 12-13px text, and
    `whitespace-nowrap` so a number never splits from its unit ([`docs/AGENT_TOOLING.md` §10](docs/AGENT_TOOLING.md)).
@@ -489,15 +489,15 @@ bullet here.
   are not marketplace importers and keep their own upload: SOR streams
   (`uploadSorFile`), Marketplace Analysis (`importMpAnalysisReport`), Return
   Tracking (`uploadReturnsReceived`), the Statements PDF (`uploadStatement`)
-  and COGS & Weight Slabs (`uploadSkuMasterFile`).
+  and COGS & weight slabs (`uploadSkuMasterFile`).
 - **Single data-health home.** Stored row counts, business-date coverage and
   the last successful upload live only on Uploads. `GET /api/upload/status`
   computes them once: `buildDataCoverage()` over the frozen
   `COVERAGE_SOURCES` in `backend/routes/upload.js` (the only alias table
   between data tables and `upload_log` types, scoped per marketplace and Myntra
   account) returns `dataCoverage[key] = { marketplace, logTypes, rows,
-  periodStart, periodEnd, lastUploadedAt }`, and the coverage tiles, Status
-  Board chips and recon checklist all read it. No other page re-implements
+  periodStart, periodEnd, lastUploadedAt }`, and the coverage tiles, status
+  board chips and recon checklist all read it. No other page re-implements
   counts, coverage or last upload: Admin Center links to Uploads
   (`backend/tests/dataCoverage.test.js` fails if it calls `fetchUploadStatus`),
   and connection state stays in `ServiceStatusBanner`. A new importer
@@ -506,9 +506,9 @@ bullet here.
   opens. `counts` keeps only `settlements`, `fk_spf_claims`,
   `fk_storage_recall`, `fk_ads` and `fk_google_ads`; its legacy
   keys are a one-release shortcut to remove after the 2026-12 release. The
-  Status Board clear acts on the card's marketplace, never the selected source.
+  The status board clear acts on the card's marketplace, never the selected source.
   Full contract: [`docs/DATA_CENTER_UPLOADS.md`](docs/DATA_CENTER_UPLOADS.md).
-- **Single seller-account registry.** Administration → Marketplace Accounts
+- **Single seller-account registry.** Administration → Marketplace accounts
   (`/admin-center?tab=marketplace`, `frontend/src/pages/AdminCenterPage.jsx`,
   admin only) is the only page that adds, deactivates or restores
   `marketplace_accounts` rows, and `/api/marketplace-accounts`
@@ -566,7 +566,7 @@ bullet here.
   (`res.locals.reportCacheSkip`). Unsettled amounts and ageing live only in
   Outstanding Payments, linked with `outstandingHref()`
   (`frontend/src/utils/outstandingLinks.js`); every P&L return rate (the Refund
-  Debited KPI and each table's Return % cell) takes its severity from
+  debited KPI and each table's Return % cell) takes its severity from
   `returnRiskBand()` (`frontend/src/utils/returnRisk.js`, 8 / 15 / 25 %).
   `backend/tests/profitAnalysisReport.test.js` pins the Net Bank rule
   (Flipkart `net_bank` 1000 with refund 200 gives 1000, Myntra gives 800, in
@@ -574,7 +574,7 @@ bullet here.
   [`docs/ARCHITECTURE.md` § Profit & Loss](docs/ARCHITECTURE.md#profit--loss).
 - **Single sales-report home.** Sales → Sales Analysis (`/sales`,
   `frontend/src/pages/SalesPage.jsx`) owns the sales reports: the KPI cards,
-  Sales Trend, Top Products, Brand Performance, the Top 25 SKUs, the Orders
+  Sales trend, Top products, Brand performance, the Top 25 SKUs, the Orders
   table and export, and the order drawer. Its KPIs show `SkeletonKpiCard`s
   while `/api/summary` loads, and again after a filter change until the new
   selection answers (`useFetch` `stale`), and `ReportError`
@@ -585,11 +585,11 @@ bullet here.
   (`frontend/src/utils/marketplaceLabels.js`). The Dashboard (`/`, h1
   "Dashboard") stays the
   Control Center landing page and calls only `fetchSummary` and `searchOrder`:
-  the header order search, a values-only "Sales snapshot" (Total Orders, Gross
-  Revenue, Bank Received as `KPICard compact`, the same `/api/summary` report,
+  the header order search, a values-only "Sales snapshot" (Total orders, Gross
+  revenue, Bank received as `KPICard compact`, the same `/api/summary` report,
   formatters and skeleton rules as Sales, with an "Open Sales Analysis" link to
   `/sales`), a
-  "Returns health" card (Return Rate and Recovery Rate; Return Rate is kept out
+  "Returns health" card (Return rate and Recovery rate; Return rate is kept out
   of the snapshot so it is not shown twice), a "Money flow" card (Gross
   revenue, Bank received, Refunds and Marketplace fees from the same
   `/summary`, each scaled by gross revenue; no time series, which stays on
@@ -602,7 +602,7 @@ bullet here.
   has no Group By (`ROUTE_FILTERS['/'].groupBy` is false). Its "Fees Paid" card
   is gone: marketplace fees live in Analytics → Profit & Loss
   (`SUM(SETT_FEE_SQL)`, commission and franchise included). Category revenue
-  lives in Profit & Loss › By Category (local tab state, so no deep link) and
+  lives in Profit & Loss › By category (local tab state, so no deep link) and
   return reasons in Returns. Deleted, now 404, and not to be re-added:
   `GET /api/category-breakdown` (its "net" deducted fees twice), the `data.js`
   `GET /api/marketplace-summary` (`/api/insights/marketplace-summary` stays for
@@ -613,7 +613,7 @@ bullet here.
   `backend/tests/salesReportSingleSource.test.js` fails if a removed route,
   cache path or helper returns; `frontend/src/__tests__/dashboardSalesHome.test.jsx`
   pins the snapshot strings to the Sales KPIs and the removed client calls.
-  Brand Performance, Top 25 SKUs by Brand, the `/filters` brand list and the
+  Brand performance, Top 25 SKUs by brand, the `/filters` brand list and the
   `brand` filter group/compare by canonical brand key
   (`backend/services/brandSql.js`: trimmed, whitespace-collapsed, upper-cased
   `brand_name`, blank as `Unknown`), displaying the most frequent stored
@@ -657,7 +657,7 @@ bullet here.
   Shopsy channel marketplace and the `COALESCE(brand, brand_name)` brand
   resolved exactly as `toAuditOrder` resolves them, so an order never prices
   three different ways across Sales, the drawer and Payment Check) plus an
-  "Audit fees" link; the Sale Statement shows
+  "Audit fees" link; the Sale statement shows
   `totalMpFees` (paid-row fees; reverse shipping over all settlement rows) and a per-row "Fee audit" link from its SQL `monthKey`.
   `order_settlement_totals` carries `settled_sale_amount` (MAX of paid-row
   `sale_amount`, so a re-settlement never doubles it) and `settled_quantity`
@@ -729,7 +729,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
    - Enforced contrast compliance: `text-on-primary-container` on light pink containers; `text-on-primary` on dark burgundy surfaces.
 9. **Marketplace Accounts Center & Desktop Scraper**:
    - Added AES-256-GCM encrypted credential storage for marketplace portals in `backend/routes/marketplaceAccounts.js`.
-   - Administration → Marketplace Accounts is the single seller-account registry (see "One home per report"): accounts are never hard-deleted, only an admin `DELETE` deactivates one, `POST` / `PUT` cannot change `is_active`, `default` and Myntra `myntra_vb` / `myntra_ej` cannot be deactivated, Myntra accepts only VB / EJ, and `GET /api/marketplace-accounts` is analyst+.
+   - Administration → Marketplace accounts is the single seller-account registry (see "One home per report"): accounts are never hard-deleted, only an admin `DELETE` deactivates one, `POST` / `PUT` cannot change `is_active`, `default` and Myntra `myntra_vb` / `myntra_ej` cannot be deactivated, Myntra accepts only VB / EJ, and `GET /api/marketplace-accounts` is analyst+.
    - Integrated official SVG brand logos via Brandfetch MCP (Amazon, Cocoblu, Myntra, Flipkart, Reliance Retail / AJIO, Meesho, Shopify).
    - Built standalone Windows installer in `released/ReconCentral-RateCard-Worker-Setup.exe` (and portable build `ReconCentral-RateCard-Worker-Portable.exe`) with secure session management, role verification, and zero hardcoded database credentials.
 10. **Cloudflare-Aligned API Security & Resilience Suite**:

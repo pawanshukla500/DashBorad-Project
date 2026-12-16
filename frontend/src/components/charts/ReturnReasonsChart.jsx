@@ -30,7 +30,7 @@ export default function ReturnReasonsChart({ data = [] }) {
 
     const rows = [
       ...top.map(r => ({ ...r, label: formatLabel(r.reason) })),
-      ...(otherCount > 0 ? [{ reason: 'Other', count: otherCount, label: 'Other / Misc' }] : []),
+      ...(otherCount > 0 ? [{ reason: 'Other', count: otherCount, label: 'Other / misc' }] : []),
     ];
 
     const sum = rows.reduce((s, r) => s + r.count, 0);
@@ -39,7 +39,7 @@ export default function ReturnReasonsChart({ data = [] }) {
 
   if (!data?.length) {
     return (
-      <ChartCard title="Return Reasons" subtitle="Top reasons customers return orders">
+      <ChartCard title="Return reasons" subtitle="Top reasons customers return orders">
         <ChartEmpty message="No return data" icon="pie" />
       </ChartCard>
     );
@@ -47,7 +47,7 @@ export default function ReturnReasonsChart({ data = [] }) {
 
   return (
     <ChartCard
-      title="Return Reasons"
+      title="Return reasons"
       subtitle={`${num(total)} total returns across ${chartData.length} categories`}
       className="h-full"
     >
@@ -77,7 +77,7 @@ export default function ReturnReasonsChart({ data = [] }) {
                 return [`${num(value)} (${pct}%)`, props.payload.label];
               }}
             />
-            <text x="50%" y="48%" textAnchor="middle" className="fill-slate-800 text-lg font-bold">
+            <text x="50%" y="48%" textAnchor="middle" className="fill-slate-800 text-lg font-semibold tabular-nums">
               {total >= 1000 ? `${(total / 1000).toFixed(1)}k` : total}
             </text>
             <text x="50%" y="58%" textAnchor="middle" className="fill-slate-400 text-2xs">
@@ -102,7 +102,7 @@ export default function ReturnReasonsChart({ data = [] }) {
                       {r.label}
                     </span>
                   </div>
-                  <span className="text-2xs font-bold text-secondary shrink-0 tabular-nums">
+                  <span className="text-2xs font-medium text-secondary shrink-0 tabular-nums">
                     {pct.toFixed(1)}%
                   </span>
                 </div>

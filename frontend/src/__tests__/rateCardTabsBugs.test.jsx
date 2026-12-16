@@ -81,7 +81,7 @@ describe('Rate Card tabs', () => {
 
   it('keeps a typed multi-brand as a chip instead of dropping it', async () => {
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Add Rate Period' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add rate period' }));
     const input = await screen.findByPlaceholderText('All brands (generic rate)');
     fireEvent.change(input, { target: { value: 'Zudio' } });
     fireEvent.keyDown(input, { key: 'Enter' });
@@ -90,7 +90,7 @@ describe('Rate Card tabs', () => {
 
   it('does not add the partial search text after selecting a listed brand', async () => {
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Add Rate Period' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add rate period' }));
     const input = await screen.findByPlaceholderText('All brands (generic rate)');
     fireEvent.change(input, { target: { value: 'Eth' } });
     fireEvent.focus(input);
@@ -106,16 +106,16 @@ describe('Rate Card tabs', () => {
     const { container } = renderPage();
     await screen.findByText('14%');
     const tabs = container.querySelector('#fee-type-tabs');
-    const automation = screen.getByText(/Flipkart Live Rate Card Automation/);
+    const automation = screen.getByText(/Flipkart live rate card automation/);
     // DOCUMENT_POSITION_FOLLOWING (4): automation panel renders after the tabs.
     expect(tabs.compareDocumentPosition(automation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getAllByText('Account:')).toHaveLength(1);
     // Exercise the Flipkart inspection result (reverse-shipping card) too.
-    fireEvent.change(await screen.findByPlaceholderText(/Check ANY category/), { target: { value: 'gown' } });
-    fireEvent.click(await screen.findByRole('button', { name: /Inspect Rates/ }));
-    expect(await screen.findByText(/Reverse Shipping Slabs/)).toBeTruthy();
+    fireEvent.change(await screen.findByPlaceholderText(/Check any category/), { target: { value: 'gown' } });
+    fireEvent.click(await screen.findByRole('button', { name: /Inspect rates/ }));
+    expect(await screen.findByText(/Reverse shipping slabs/)).toBeTruthy();
     // Open the drawer too: its header and screenshot section must stay emoji-free.
-    fireEvent.click(await screen.findByRole('button', { name: 'Add Rate Period' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add rate period' }));
     expect(container.textContent).not.toMatch(/🛒|🛍️|👗|💰|🏷️|💳|📦|🏢|💡|✨|💾|🔍|⚡|🚚/);
   });
 
@@ -139,16 +139,16 @@ describe('Rate Card tabs', () => {
 
   it('describes franchise fee as optional in the coverage panel', async () => {
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: /Franchise Fee/ }));
-    expect(await screen.findByText(/Franchise Fee is optional — add rows only/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: /Franchise fee/ }));
+    expect(await screen.findByText(/Franchise fee is optional — add rows only/)).toBeTruthy();
     expect(screen.queryByText(/Missing franchise fee defaults to zero/)).toBeNull();
   });
 
   it('previews before saving and only saves on confirm', async () => {
     hoisted.savePeriodCalls = 0;
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: /New Rate Period/ }));
-    fireEvent.click(await screen.findByRole('button', { name: /Save Rate Period/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /New rate period/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Save rate period/ }));
     expect(await screen.findByText('Preview before saving')).toBeTruthy();
     expect(screen.getByText(/Auto-close on: the previous open rate ends/)).toBeTruthy();
     expect(hoisted.savePeriodCalls).toBe(0);
@@ -158,8 +158,8 @@ describe('Rate Card tabs', () => {
 
   it('keeps the typed brand visible when the brand field is focused again', async () => {
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: /Franchise Fee/ }));
-    fireEvent.click(await screen.findByRole('button', { name: /Add First Rate Period/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Franchise fee/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Add first rate period/ }));
     const input = await screen.findByPlaceholderText('Pick or type brand…');
     fireEvent.change(input, { target: { value: 'Ethnic' } });
     fireEvent.mouseDown(document.body);

@@ -90,7 +90,7 @@ describe('Statements', () => {
     renderPage(<StatementPage />);
     expect(await screen.findByRole('heading', { level: 1, name: 'Statements' })).toBeTruthy();
     expect(screen.queryByRole('tab', { name: 'Reconciliation' })).toBeNull();
-    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Sale Statement', 'Monthly Summary']);
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Sale statement', 'Monthly summary']);
   });
 
   it('links a Flipkart month to the fee audit for that month', async () => {
@@ -166,6 +166,6 @@ describe('Order drawer', () => {
       bankReceived: 0, refundAmount: 0, settlementStatus: 'Pending', rcAudit: { status: 'no_rule', configured: false, lines: [] },
     });
     renderPage(<OrderDetailDrawer orderItemId="OI-TEST-2" onClose={() => {}} />);
-    expect(await screen.findByText('Rate Card not configured')).toBeTruthy();
+    expect(await screen.findByText('Rate card not configured')).toBeTruthy();
   });
 });

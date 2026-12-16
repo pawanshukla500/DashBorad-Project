@@ -404,7 +404,7 @@ export default function OutstandingPaymentsPage() {
             onClick={handleExportFull}
             disabled={!data || loading}
             className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3.5 py-2 text-[13px] font-medium text-secondary hover:text-ink hover:bg-surface-container-low transition-colors shadow-2xs disabled:opacity-50"
-            title="Download Consolidated Excel Report"
+            title="Download consolidated Excel report"
           >
             <span className="material-symbols-outlined text-[16px] text-emerald-600">table_view</span>
             Export Excel
@@ -415,7 +415,7 @@ export default function OutstandingPaymentsPage() {
             onClick={() => loadSummary(true)}
             disabled={loading || isRefreshing}
             className="inline-flex items-center justify-center h-8 w-8 rounded-lg border border-border bg-surface text-secondary hover:text-ink hover:bg-surface-container-low transition-colors shadow-2xs disabled:opacity-50"
-            title="Refresh Ledger"
+            title="Refresh ledger"
           >
             <span className={`material-symbols-outlined text-[16px] ${isRefreshing ? 'animate-spin text-primary' : ''}`}>
               refresh
@@ -1217,8 +1217,8 @@ export default function OutstandingPaymentsPage() {
                     <option value="">All return statuses</option>
                     <option value="Cancelled">Cancelled</option>
                     <option value="RTO">RTO</option>
-                    <option value="Return Initiated">Return Initiated</option>
-                    <option value="Return Orders">Return Orders</option>
+                    <option value="Return Initiated">Return initiated</option>
+                    <option value="Return Orders">Return orders</option>
                   </select>
                 ) : (
                   <select

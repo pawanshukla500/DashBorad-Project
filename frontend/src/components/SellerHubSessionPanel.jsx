@@ -49,8 +49,8 @@ export default function SellerHubSessionPanel() {
         return (
           <article key={worker.id} className="px-5 py-4 border-b border-border/60 last:border-b-0">
             <h3 className="text-sm font-semibold text-ink">{worker.name || worker.id}</h3>
-            <p className="text-xs text-secondary">{worker.status === 'online' ? 'Online' : 'Offline'} · last heartbeat {stamp(worker.last_heartbeat)}</p>
-            <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-xs sm:grid-cols-4">
+            <p className="text-xs text-secondary tabular-nums">{worker.status === 'online' ? 'Online' : 'Offline'} · last heartbeat {stamp(worker.last_heartbeat)}</p>
+            <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-xs tabular-nums sm:grid-cols-4">
               <div><dt className="text-secondary">Session</dt><dd className="font-medium text-ink">{STATE_LABEL[report.profileState] || 'Unknown'}</dd></div>
               <div><dt className="text-secondary">Checked</dt><dd className="font-medium text-ink">{stamp(report.checkedAt)}</dd></div>
               <div><dt className="text-secondary">Cookies</dt><dd className="font-medium text-ink">{report.cookieCount ?? cookies.length}</dd></div>

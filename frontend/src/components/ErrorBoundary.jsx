@@ -62,12 +62,12 @@ export default class ErrorBoundary extends Component {
     if (staleRelease) {
       return (
         <div className="m-6 rounded-xl border border-primary/20 bg-primary-container p-6" role="status">
-          <p className="font-semibold text-on-primary-container">A new version of ReconCentral is available</p>
+          <p className="font-medium text-on-primary-container">A new version of ReconCentral is available</p>
           <p className="mt-1 text-sm text-on-primary-container/80">Reloading to load the latest release…</p>
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="mt-3 rounded-lg bg-primary px-3 py-1.5 text-sm font-semibold text-on-primary hover:bg-primary/90"
+            className="mt-3 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90"
           >
             Reload now
           </button>
@@ -80,14 +80,14 @@ export default class ErrorBoundary extends Component {
         <div className="flex items-start gap-3">
           <span className="material-symbols-outlined mt-0.5 shrink-0 text-[20px] text-rose-500" aria-hidden="true">error</span>
           <div>
-            <p className="font-semibold text-rose-700">This page hit an error</p>
+            <p className="font-medium text-rose-700">This page hit an error</p>
             <p className="mt-1 font-mono text-sm text-rose-600">{error}</p>
             <p className="mt-2 text-xs text-rose-700/80">Other pages still work. Pick one from the sidebar, or try this page again.</p>
             <div className="mt-3 flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 onClick={this.retry}
-                className="rounded-lg bg-rose-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-rose-700 focus-visible:ring-2 focus-visible:ring-rose-400"
+                className="rounded-lg bg-rose-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-rose-700 focus-visible:ring-2 focus-visible:ring-rose-400"
               >
                 Try again
               </button>

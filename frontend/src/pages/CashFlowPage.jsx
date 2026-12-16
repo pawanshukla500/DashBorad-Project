@@ -50,11 +50,11 @@ function KpiCard({ label, value, sub, color = 'slate', icon, alert }) {
     <div className={`rounded-xl border px-5 py-4 shadow-sm ${colorMap[color]} relative`}>
       {alert && <span className="absolute top-3 right-3 h-2 w-2 rounded-full bg-red-400 animate-ping" />}
       <div className="flex items-start justify-between mb-1.5">
-        <p className="text-2xs font-semibold uppercase tracking-widest text-outline">{label}</p>
+        <p className="text-2xs font-medium text-secondary">{label}</p>
         {Icon && <Icon className="w-5 h-5 opacity-50" aria-hidden="true" />}
       </div>
-      <p className={`text-financial-lg font-semibold leading-tight tabular-nums ${valColor[color]}`}>{animatedValue}</p>
-      {sub && <p className="text-xs text-outline mt-0.5">{sub}</p>}
+      <p className={`text-financial-lg leading-tight tabular-nums ${valColor[color]}`}>{animatedValue}</p>
+      {sub && <p className="text-xs text-secondary mt-0.5">{sub}</p>}
     </div>
   );
 }
@@ -64,8 +64,8 @@ function SectionCard({ title, sub, children, className = '' }) {
     <div className={`bg-surface rounded-xl border border-border shadow-sm p-5 ${className}`}>
       {title && (
         <div className="mb-4">
-          <h3 className="text-sm font-bold text-ink">{title}</h3>
-          {sub && <p className="text-xs text-outline mt-0.5">{sub}</p>}
+          <h3 className="text-sm font-semibold text-ink">{title}</h3>
+          {sub && <p className="text-xs text-secondary mt-0.5">{sub}</p>}
         </div>
       )}
       {children}
@@ -76,8 +76,8 @@ function SectionCard({ title, sub, children, className = '' }) {
 function Empty({ msg = 'No data yet', sub }) {
   return (
     <div className="py-10 text-center">
-      <p className="text-outline text-sm">{msg}</p>
-      {sub && <p className="text-surface text-xs mt-1">{sub}</p>}
+      <p className="text-secondary text-sm">{msg}</p>
+      {sub && <p className="text-secondary text-xs mt-1">{sub}</p>}
     </div>
   );
 }
@@ -131,13 +131,13 @@ function SettlementTimeline({ history, mp }) {
 
   return (
     <SectionCard
-      title="Settlement Timeline"
+      title="Settlement timeline"
       sub={`Cash received in last 120 days — ₹${(total30/100000).toFixed(1)}L in last 30 days`}
     >
       <div className="flex items-center gap-2 mb-4">
         {['daily', 'weekly'].map(v => (
           <button key={v} onClick={() => setView(v)}
-            className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${view === v ? 'bg-primary text-white' : 'bg-surface-container text-secondary hover:bg-surface-container-high'}`}>
+            className={`px-3 py-1 rounded-lg text-xs font-medium transition ${view === v ? 'bg-primary text-white' : 'bg-surface-container text-secondary hover:bg-surface-container-high'}`}>
             {v.charAt(0).toUpperCase() + v.slice(1)}
           </button>
         ))}
@@ -168,27 +168,27 @@ function matchesMp(rowMp, targetMp) {
 }
 
 function formatSpfReason(r) {
-  if (!r) return 'Other Claims';
+  if (!r) return 'Other claims';
   const str = String(r).trim();
   const map = {
-    'REVERSAL_REIMBURSEMENT': 'Reversal Reimbursement (Amazon)',
-    'Reimbursement for Lost packages': 'Lost Packages Reimbursement (Amazon)',
-    'SAFE-T Reimbursement': 'SAFE-T Claim Reimbursement (Amazon)',
-    'TDS Reimbursement': 'TDS Reimbursement (Amazon)',
-    'FREE_REPLACEMENT_REFUND_ITEMS': 'Free Replacement Refund (Amazon)',
-    'WAREHOUSE_DAMAGE': 'Warehouse Damage Claim (Amazon)',
-    'PAYMENT_RETRACTION_ITEMS': 'Payment Retraction Adjustment',
-    'ForwardAutoSPF': 'Forward Auto-SPF Protection (Myntra)',
-    'spf_rbnr': 'Return SPF Claim - RBNR (Myntra)',
-    'MainProduct_WareHouseLost': 'Warehouse Lost (Flipkart)',
-    'MainProduct_WrongProductReceived': 'Wrong Product Received (Flipkart)',
-    'MainProduct_Damaged': 'Damaged Product (Flipkart)',
-    'Order Protection Fund': 'Order Protection Fund',
-    'Settlement Claim': 'Settlement Claim',
-    'Meesho Claim': 'Settlement Claim (Meesho)',
+    'REVERSAL_REIMBURSEMENT': 'Reversal reimbursement (Amazon)',
+    'Reimbursement for Lost packages': 'Lost packages reimbursement (Amazon)',
+    'SAFE-T Reimbursement': 'SAFE-T claim reimbursement (Amazon)',
+    'TDS Reimbursement': 'TDS reimbursement (Amazon)',
+    'FREE_REPLACEMENT_REFUND_ITEMS': 'Free replacement refund (Amazon)',
+    'WAREHOUSE_DAMAGE': 'Warehouse damage claim (Amazon)',
+    'PAYMENT_RETRACTION_ITEMS': 'Payment retraction adjustment',
+    'ForwardAutoSPF': 'Forward auto-SPF protection (Myntra)',
+    'spf_rbnr': 'Return SPF claim - RBNR (Myntra)',
+    'MainProduct_WareHouseLost': 'Warehouse lost (Flipkart)',
+    'MainProduct_WrongProductReceived': 'Wrong product received (Flipkart)',
+    'MainProduct_Damaged': 'Damaged product (Flipkart)',
+    'Order Protection Fund': 'Order protection fund',
+    'Settlement Claim': 'Settlement claim',
+    'Meesho Claim': 'Settlement claim (Meesho)',
   };
   if (map[str]) return map[str];
-  if (str.startsWith('PPMP') || str.startsWith('SJIT')) return `Settlement SPF Adjustment (${str})`;
+  if (str.startsWith('PPMP') || str.startsWith('SJIT')) return `Settlement SPF adjustment (${str})`;
   return str.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 }
 
@@ -197,13 +197,13 @@ function SpfRecovery({ spfTotals, spfReasons, orderSpfSummary, orderSpfDetail, m
   const [tab, setTab] = useState('order'); // 'order' | 'nonorder'
 
   const spfSubtitle = useMemo(() => {
-    if (mp === 'amazon') return 'Amazon SAFE-T Claims & FBA Inventory Reimbursements (Reversals, Lost, Damaged)';
-    if (mp === 'myntra_vb') return 'Myntra (VB - 10708) Forward Auto-SPF & Dispute Claims (RBNR)';
-    if (mp === 'myntra_ej') return 'Myntra (EJ - 45833) Forward Auto-SPF & Dispute Claims (RBNR)';
-    if (mp === 'myntra') return 'Myntra Forward Auto-SPF & Dispute Claims (RBNR)';
-    if (mp === 'flipkart') return 'Flipkart Seller Protection Fund (SPF) & Settlement Protection';
-    if (mp === 'meesho') return 'Meesho Order Claims & Return Compensations';
-    return 'Consolidated Claims & Reimbursements across Flipkart, Amazon, Myntra & Meesho';
+    if (mp === 'amazon') return 'Amazon SAFE-T claims & FBA inventory reimbursements (reversals, lost, damaged)';
+    if (mp === 'myntra_vb') return 'Myntra (VB - 10708) forward auto-SPF & dispute claims (RBNR)';
+    if (mp === 'myntra_ej') return 'Myntra (EJ - 45833) forward auto-SPF & dispute claims (RBNR)';
+    if (mp === 'myntra') return 'Myntra forward auto-SPF & dispute claims (RBNR)';
+    if (mp === 'flipkart') return 'Flipkart seller protection fund (SPF) & settlement protection';
+    if (mp === 'meesho') return 'Meesho order claims & return compensations';
+    return 'Consolidated claims & reimbursements across Flipkart, Amazon, Myntra & Meesho';
   }, [mp]);
 
   const nonOrderSourceSub = useMemo(() => {
@@ -264,22 +264,22 @@ function SpfRecovery({ spfTotals, spfReasons, orderSpfSummary, orderSpfDetail, m
 
   return (
     <SectionCard
-      title={mp === 'amazon' ? 'Amazon Reimbursements & SAFE-T Recovery' : 'SPF & Reimbursements Recovery'}
+      title={mp === 'amazon' ? 'Amazon reimbursements & SAFE-T recovery' : 'SPF & reimbursements recovery'}
       sub={spfSubtitle}
     >
       {/* Tabs */}
       <div className="flex gap-1 mb-5 p-1 bg-surface-container rounded-xl w-fit">
         <button
           onClick={() => setTab('order')}
-          className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition ${tab === 'order' ? 'bg-primary text-white shadow-sm' : 'text-secondary hover:text-ink hover:bg-white'}`}
+          className={`px-4 py-1.5 rounded-lg text-xs font-medium transition ${tab === 'order' ? 'bg-primary text-white shadow-sm' : 'text-secondary hover:text-ink hover:bg-white'}`}
         >
-          {mp === 'amazon' ? 'Order Reimbursements' : mp?.startsWith('myntra') ? 'Order Auto-SPF' : 'Order Claims / SPF'}
+          {mp === 'amazon' ? 'Order reimbursements' : mp?.startsWith('myntra') ? 'Order auto-SPF' : 'Order claims / SPF'}
         </button>
         <button
           onClick={() => setTab('nonorder')}
-          className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition ${tab === 'nonorder' ? 'bg-emerald-600 text-white shadow-sm' : 'text-secondary hover:text-ink hover:bg-white'}`}
+          className={`px-4 py-1.5 rounded-lg text-xs font-medium transition ${tab === 'nonorder' ? 'bg-emerald-600 text-white shadow-sm' : 'text-secondary hover:text-ink hover:bg-white'}`}
         >
-          {mp === 'amazon' ? 'FBA & Standalone Claims' : mp?.startsWith('myntra') ? 'Dispute Claims (RBNR)' : 'Non-Order / Standalone Claims'}
+          {mp === 'amazon' ? 'FBA & standalone claims' : mp?.startsWith('myntra') ? 'Dispute claims (RBNR)' : 'Non-order / standalone claims'}
         </button>
       </div>
 
@@ -288,31 +288,31 @@ function SpfRecovery({ spfTotals, spfReasons, orderSpfSummary, orderSpfDetail, m
         <>
           <div className="grid grid-cols-2 gap-4 mb-5">
             <div className="rounded-xl bg-primary-container border border-primary p-4">
-              <p className="text-2xs font-semibold text-primary uppercase tracking-wider mb-1">
-                {mp === 'amazon' ? 'Total Order Reimbursements' : 'Total Recovered (Order SPF)'}
+              <p className="text-2xs font-medium text-primary mb-1">
+                {mp === 'amazon' ? 'Total order reimbursements' : 'Total recovered (order SPF)'}
               </p>
-              <p className="text-financial-lg font-semibold text-primary tabular-nums">{fmtK(orderSpfTotals.recovered)}</p>
-              <p className="text-xs text-primary/70 mt-0.5">from {fmt(orderSpfTotals.orders)} orders / items</p>
+              <p className="text-financial-lg text-primary tabular-nums">{fmtK(orderSpfTotals.recovered)}</p>
+              <p className="text-xs text-primary/70 mt-0.5 tabular-nums">from {fmt(orderSpfTotals.orders)} orders / items</p>
             </div>
             <div className="rounded-xl bg-surface-container-low border border-border p-4">
-              <p className="text-2xs font-semibold text-outline uppercase tracking-wider mb-1">Avg Per Order</p>
-              <p className="text-financial-lg font-semibold text-ink tabular-nums">
+              <p className="text-2xs font-medium text-secondary mb-1">Avg per order</p>
+              <p className="text-financial-lg text-ink tabular-nums">
                 {orderSpfTotals.orders ? fmtK(orderSpfTotals.recovered / orderSpfTotals.orders) : '—'}
               </p>
-              <p className="text-xs text-outline mt-0.5">{orderSourceSub}</p>
+              <p className="text-xs text-secondary mt-0.5">{orderSourceSub}</p>
             </div>
           </div>
-          <p className="text-xs font-semibold text-secondary mb-2">Top Items by Recovery Amount</p>
+          <p className="text-xs font-medium text-secondary mb-2">Top items by recovery amount</p>
           {orderSpfRows.length === 0 ? (
             <Empty msg="No order-level recoveries found" sub="Appears when order reimbursements or protection fund are credited" />
           ) : (
             <div className="overflow-auto max-h-64">
               <table className="finance-table">
                 <thead className="sticky top-0 bg-surface">
-                  <tr className="text-outline border-b border-border">
-                    <th className="text-left py-2 font-medium">Order Item ID</th>
+                  <tr className="border-b border-border">
+                    <th className="text-left py-2 font-medium">Order item ID</th>
                     {mp === 'all' && <th className="text-left py-2 font-medium">Portal</th>}
-                    <th className="text-left py-2 font-medium">Claim Type / Reason</th>
+                    <th className="text-left py-2 font-medium">Claim type / reason</th>
                     <th className="text-left py-2 font-medium">SKU</th>
                     <th className="text-left py-2 font-medium">Category</th>
                     <th className="text-left py-2 font-medium">State</th>
@@ -328,7 +328,7 @@ function SpfRecovery({ spfTotals, spfReasons, orderSpfSummary, orderSpfDetail, m
                         {r.order_item_id || r.order_id}
                       </td>
                       {mp === 'all' && (
-                        <td className="py-2 text-2xs uppercase font-semibold text-outline">
+                        <td className="py-2 text-2xs uppercase font-medium text-secondary">
                           {r.marketplace?.replace('_', ' ')}
                         </td>
                       )}
@@ -337,10 +337,10 @@ function SpfRecovery({ spfTotals, spfReasons, orderSpfSummary, orderSpfDetail, m
                       </td>
                       <td className="py-2 text-secondary max-w-[90px] truncate" title={r.sku}>{r.sku || '—'}</td>
                       <td className="py-2 text-secondary max-w-[90px] truncate" title={r.category}>{r.category || '—'}</td>
-                      <td className="py-2 text-outline whitespace-nowrap">{r.delivery_state || '—'}</td>
-                      <td className="py-2 text-outline whitespace-nowrap">{r.payment_date || '—'}</td>
-                      <td className="py-2 text-right text-secondary">{fmtK(r.final_invoice_amount)}</td>
-                      <td className="py-2 text-right font-bold text-primary">{fmtK(r.spf_amount)}</td>
+                      <td className="py-2 text-secondary whitespace-nowrap">{r.delivery_state || '—'}</td>
+                      <td className="py-2 text-secondary whitespace-nowrap tabular-nums">{r.payment_date || '—'}</td>
+                      <td className="py-2 text-right text-secondary tabular-nums">{fmtK(r.final_invoice_amount)}</td>
+                      <td className="py-2 text-right font-semibold text-primary tabular-nums">{fmtK(r.spf_amount)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -353,25 +353,25 @@ function SpfRecovery({ spfTotals, spfReasons, orderSpfSummary, orderSpfDetail, m
         <>
           <div className="grid grid-cols-2 gap-4 mb-5">
             <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4">
-              <p className="text-2xs font-semibold text-emerald-500 uppercase tracking-wider mb-1">
-                {mp === 'amazon' ? 'Total FBA & Standalone Reimbursements' : 'Total Recovered (Non-Order / Standalone)'}
+              <p className="text-2xs font-medium text-emerald-500 mb-1">
+                {mp === 'amazon' ? 'Total FBA & standalone reimbursements' : 'Total recovered (non-order / standalone)'}
               </p>
-              <p className="text-2xl font-bold text-emerald-700">{fmtK(nonOrderTotals.recovered)}</p>
-              <p className="text-xs text-emerald-500 mt-0.5">{fmt(nonOrderTotals.claims)} claims & reimbursements</p>
+              <p className="text-2xl font-semibold text-emerald-700 tabular-nums">{fmtK(nonOrderTotals.recovered)}</p>
+              <p className="text-xs text-emerald-500 mt-0.5 tabular-nums">{fmt(nonOrderTotals.claims)} claims & reimbursements</p>
             </div>
             <div className="rounded-xl bg-surface-container-low border border-border p-4">
-              <p className="text-2xs font-semibold text-outline uppercase tracking-wider mb-1">Avg Per Claim</p>
-              <p className="text-financial-lg font-semibold text-ink tabular-nums">
+              <p className="text-2xs font-medium text-secondary mb-1">Avg per claim</p>
+              <p className="text-financial-lg text-ink tabular-nums">
                 {nonOrderTotals.claims ? fmtK(nonOrderTotals.recovered / nonOrderTotals.claims) : '—'}
               </p>
-              <p className="text-xs text-outline mt-0.5">{nonOrderSourceSub}</p>
+              <p className="text-xs text-secondary mt-0.5">{nonOrderSourceSub}</p>
             </div>
           </div>
           {nonOrderReasons.length === 0 ? (
             <Empty msg="No claims or reimbursements found" sub="Reports appear when claims and dispute adjustments are uploaded" />
           ) : (
             <>
-              <p className="text-xs font-semibold text-secondary mb-3">Breakdown by Claim Type / Reason</p>
+              <p className="text-xs font-medium text-secondary mb-3">Breakdown by claim type / reason</p>
               <div className="space-y-2">
                 {nonOrderReasons.map((r, i) => (
                   <div key={i} className="flex items-center gap-3">
@@ -379,13 +379,13 @@ function SpfRecovery({ spfTotals, spfReasons, orderSpfSummary, orderSpfDetail, m
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between mb-0.5">
                         <span className="text-xs text-ink truncate font-medium">{r.label}</span>
-                        <span className="text-xs font-bold text-emerald-700 ml-2 shrink-0">{fmtK(r.value)}</span>
+                        <span className="text-xs font-medium text-emerald-700 ml-2 shrink-0 tabular-nums">{fmtK(r.value)}</span>
                       </div>
                       <div className="h-1.5 bg-surface-container rounded-full overflow-hidden">
                         <div className="h-full rounded-full" style={{ width: `${(r.value / (nonOrderReasons[0]?.value || 1)) * 100}%`, background: REASON_COLORS[i % REASON_COLORS.length] }} />
                       </div>
                     </div>
-                    <span className="text-2xs text-outline shrink-0">{fmt(r.count)} claims</span>
+                    <span className="text-2xs text-secondary shrink-0 tabular-nums">{fmt(r.count)} claims</span>
                   </div>
                 ))}
               </div>
@@ -410,7 +410,7 @@ function UnsettledOrders({ unsettled, mp }) {
 
   return (
     <SectionCard
-      title="Unsettled Orders"
+      title="Unsettled orders"
       sub="Orders shipped but not yet reflected in any settlement report"
     >
       {rows.length === 0 ? (
@@ -419,11 +419,11 @@ function UnsettledOrders({ unsettled, mp }) {
         <>
           <div className="grid grid-cols-2 gap-3 mb-4">
             <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-center">
-              <p className="text-2xs font-semibold text-amber-500 uppercase tracking-wider mb-1">Pending Value</p>
-              <p className="text-xl font-bold text-amber-700">{fmtK(totalVal)}</p>
+              <p className="text-2xs font-medium text-amber-500 mb-1">Pending value</p>
+              <p className="text-xl font-semibold text-amber-700 tabular-nums">{fmtK(totalVal)}</p>
             </div>
             <div className="rounded-xl bg-surface-container-low border border-border p-3 text-center">
-              <p className="text-2xs font-semibold text-outline uppercase tracking-wider mb-1">Order Count</p>
+              <p className="text-2xs font-medium text-secondary mb-1">Order count</p>
               <p className="text-financial-md font-semibold text-ink tabular-nums">{fmt(totalCnt)}</p>
             </div>
           </div>
@@ -436,11 +436,11 @@ function UnsettledOrders({ unsettled, mp }) {
                   <span className="h-3 w-3 rounded-full shrink-0" style={{ background: dot }} />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between">
-                      <span className="text-sm font-semibold text-ink capitalize">{r.marketplace}</span>
-                      <span className="text-sm font-bold text-amber-700">{fmtK(r.value)}</span>
+                      <span className="text-sm font-medium text-ink capitalize">{r.marketplace}</span>
+                      <span className="text-sm font-semibold text-amber-700 tabular-nums">{fmtK(r.value)}</span>
                     </div>
-                    <p className="text-xs text-outline">{fmt(r.count)} orders · oldest: {fmtDateFull(r.oldest)}</p>
-                    <p className="text-2xs text-primary mt-0.5">
+                    <p className="text-xs text-secondary tabular-nums">{fmt(r.count)} orders · oldest: {fmtDateFull(r.oldest)}</p>
+                    <p className="text-2xs text-primary mt-0.5 tabular-nums">
                       Expected settlement cycle: {cycledays} days
                     </p>
                   </div>
@@ -492,7 +492,7 @@ function CashFlowForecast({ history, mp }) {
   }, [history, mp]);
 
   return (
-    <SectionCard title="Cash Flow Forecast" sub="Last 8 weeks actual + 4-week forward projection based on weekly avg">
+    <SectionCard title="Cash flow forecast" sub="Last 8 weeks actual + 4-week forward projection based on weekly avg">
       {forecast.length === 0 ? (
         <Empty msg="Not enough data for forecast" sub="Need at least 2 weeks of settlement data" />
       ) : (
@@ -511,7 +511,7 @@ function CashFlowForecast({ history, mp }) {
               <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#94a3b8' }} />
               <YAxis tickFormatter={v => `₹${(v/1000).toFixed(0)}K`} tick={{ fontSize: 10, fill: '#94a3b8' }} />
               <Tooltip
-                formatter={(v, n) => [fmtK(v), n === 'actual' ? 'Actual Inflow' : 'Forecast']}
+                formatter={(v, n) => [fmtK(v), n === 'actual' ? 'Actual inflow' : 'Forecast']}
                 contentStyle={{ borderRadius: 8, fontSize: 12 }}
               />
               <Bar dataKey="actual"   name="actual"   fill="#902A4A" radius={[3, 3, 0, 0]} />
@@ -533,12 +533,12 @@ function RecentNefts({ nefts, mp }) {
   }, [nefts, mp]);
 
   return (
-    <SectionCard title="Recent Settlement Cycles (NEFTs)" sub="Last 30 days — each row = one bank transfer">
+    <SectionCard title="Recent settlement cycles (NEFTs)" sub="Last 30 days — each row = one bank transfer">
       {rows.length === 0 ? <Empty msg="No settlement data" /> : (
         <div className="overflow-auto max-h-72">
           <table className="finance-table">
             <thead className="sticky top-0 bg-surface">
-              <tr className="text-outline border-b border-border">
+              <tr className="border-b border-border">
                 <th className="text-left py-2 font-medium">NEFT ID</th>
                 <th className="text-left py-2 font-medium">Date</th>
                 {mp === 'all' && <th className="text-left py-2 font-medium">Platform</th>}
@@ -551,11 +551,11 @@ function RecentNefts({ nefts, mp }) {
               {rows.map((r, i) => (
                 <tr key={i} className="hover:bg-surface-container-low">
                   <td className="py-2 font-mono text-2xs text-secondary max-w-[100px] truncate">{r.neft_id}</td>
-                  <td className="py-2 text-secondary whitespace-nowrap">{fmtDateFull(r.date)}</td>
-                  {mp === 'all' && <td className="py-2 text-outline capitalize">{r.marketplace}</td>}
-                  <td className="py-2 text-right text-secondary">{fmt(r.items)}</td>
-                  <td className="py-2 text-right text-emerald-600 font-medium">{fmtK(r.inflow)}</td>
-                  <td className="py-2 text-right font-bold" style={{ color: +r.net >= 0 ? 'var(--positive)' : 'var(--negative)' }}>{fmtK(r.net)}</td>
+                  <td className="py-2 text-secondary whitespace-nowrap tabular-nums">{fmtDateFull(r.date)}</td>
+                  {mp === 'all' && <td className="py-2 text-secondary capitalize">{r.marketplace}</td>}
+                  <td className="py-2 text-right text-secondary tabular-nums">{fmt(r.items)}</td>
+                  <td className="py-2 text-right text-emerald-600 font-medium tabular-nums">{fmtK(r.inflow)}</td>
+                  <td className="py-2 text-right font-semibold tabular-nums" style={{ color: +r.net >= 0 ? 'var(--positive)' : 'var(--negative)' }}>{fmtK(r.net)}</td>
                 </tr>
               ))}
             </tbody>
@@ -615,25 +615,25 @@ export default function CashFlowPage() {
 
       {/* KPI row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiCard label="Settled (30 Days)"   value={fmtK(settled30)}    sub="cash received"          color="emerald" icon={Check} />
-        <KpiCard label="Unsettled Value"      value={fmtK(unsettledVal)} sub={`${fmt(unsettledCount)} orders pending`} color={unsettledCount > 0 ? 'amber' : 'slate'} icon={Clock} alert={unsettledCount > 100} />
+        <KpiCard label="Settled (30 days)"   value={fmtK(settled30)}    sub="cash received"          color="emerald" icon={Check} />
+        <KpiCard label="Unsettled value"      value={fmtK(unsettledVal)} sub={`${fmt(unsettledCount)} orders pending`} color={unsettledCount > 0 ? 'amber' : 'slate'} icon={Clock} alert={unsettledCount > 100} />
         <KpiCard
-          label={mp === 'amazon' ? 'Reimbursements' : 'SPF Recovered'}
+          label={mp === 'amazon' ? 'Reimbursements' : 'SPF recovered'}
           value={fmtK(spfTotal)}
           sub={
-            mp === 'amazon' ? 'safe-t & fba reimbursements' :
-            mp?.startsWith('myntra') ? 'auto-spf & dispute claims' :
+            mp === 'amazon' ? 'SAFE-T & FBA reimbursements' :
+            mp?.startsWith('myntra') ? 'auto-SPF & dispute claims' :
             mp === 'flipkart' ? 'seller protection fund' :
             'cross-portal claims & reimbursements'
           }
           color="violet"
           icon={Shield}
         />
-        <KpiCard label="Settlement Cycle"     value={`${MP_CYCLE[mp] ?? 10}d`} sub={`expected for ${mp === 'all' ? 'all platforms' : mp}`} color="indigo" icon={RefreshCw} />
+        <KpiCard label="Settlement cycle"     value={`${MP_CYCLE[mp] ?? 10}d`} sub={`expected for ${mp === 'all' ? 'all platforms' : mp}`} color="indigo" icon={RefreshCw} />
       </div>
 
       {loading && (
-        <div className="py-12 text-center text-outline text-sm animate-pulse">Loading cash flow data…</div>
+        <div className="py-12 text-center text-secondary text-sm animate-pulse">Loading cash flow data…</div>
       )}
 
       {!loading && (

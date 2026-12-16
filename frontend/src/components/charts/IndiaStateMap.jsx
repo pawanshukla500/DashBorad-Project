@@ -122,8 +122,8 @@ export default function IndiaStateMap({ data = [], title, sub }) {
     <div className="relative w-full select-none">
       {(title || sub) && (
         <div className="mb-3">
-          {title && <h3 className="text-sm font-bold text-ink">{title}</h3>}
-          {sub   && <p  className="text-xs text-outline mt-0.5">{sub}</p>}
+          {title && <h3 className="text-sm font-semibold text-ink">{title}</h3>}
+          {sub   && <p  className="text-xs text-secondary mt-0.5">{sub}</p>}
         </div>
       )}
 
@@ -167,22 +167,22 @@ export default function IndiaStateMap({ data = [], title, sub }) {
           style={{ left: tooltipPos.x + 14, top: tooltipPos.y - 52 }}
         >
           <div className="bg-primary/95 backdrop-blur-sm text-white text-xs px-3.5 py-2.5 rounded-xl shadow-2xl border border-primary/60 min-w-[160px]">
-            <p className="font-bold text-sm text-white mb-1.5 leading-tight">{hoveredName}</p>
+            <p className="font-semibold text-sm text-white mb-1.5 leading-tight">{hoveredName}</p>
             {hoveredRow ? (
               <div className="space-y-0.5">
                 <div className="flex justify-between gap-4">
-                  <span className="text-outline">Return Rate</span>
-                  <span className={`font-bold ${+hoveredRow.return_rate >= 20 ? 'text-red-400' : +hoveredRow.return_rate >= 10 ? 'text-amber-400' : 'text-green-400'}`}>
+                  <span className="text-outline">Return rate</span>
+                  <span className={`font-medium tabular-nums ${+hoveredRow.return_rate >= 20 ? 'text-red-400' : +hoveredRow.return_rate >= 10 ? 'text-amber-400' : 'text-green-400'}`}>
                     {(+hoveredRow.return_rate).toFixed(1)}%
                   </span>
                 </div>
                 <div className="flex justify-between gap-4">
                   <span className="text-outline">Returns</span>
-                  <span className="text-white font-medium">{(+hoveredRow.returns).toLocaleString('en-IN')}</span>
+                  <span className="text-white font-medium tabular-nums">{(+hoveredRow.returns).toLocaleString('en-IN')}</span>
                 </div>
                 <div className="flex justify-between gap-4">
                   <span className="text-outline">Orders</span>
-                  <span className="text-white font-medium">{(+hoveredRow.orders).toLocaleString('en-IN')}</span>
+                  <span className="text-white font-medium tabular-nums">{(+hoveredRow.orders).toLocaleString('en-IN')}</span>
                 </div>
               </div>
             ) : (
@@ -202,13 +202,13 @@ export default function IndiaStateMap({ data = [], title, sub }) {
               className="h-3.5 w-3.5 rounded-sm shrink-0 border border-border/60"
               style={{ background: fill }}
             />
-            <span className="text-2xs text-secondary">{label}</span>
+            <span className="text-2xs text-secondary tabular-nums">{label}</span>
           </div>
         ))}
       </div>
 
       {/* Territory note */}
-      <p className="text-2xs text-outline text-center mt-2.5 italic">
+      <p className="text-2xs text-secondary text-center mt-2.5 italic">
         Map shows India's official territorial claim including Jammu & Kashmir (with POK), Ladakh (with Aksai Chin)
       </p>
     </div>

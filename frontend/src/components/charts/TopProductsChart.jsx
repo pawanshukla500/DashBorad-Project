@@ -18,7 +18,7 @@ export default function TopProductsChart({ data = [] }) {
   );
 
   return (
-    <ChartCard title="Top Products" subtitle="By gross revenue · top 8 SKUs">
+    <ChartCard title="Top products" subtitle="By gross revenue · top 8 SKUs">
       {display.length === 0 ? <ChartEmpty message="No product data" icon="pie" /> : (
         <ResponsiveContainer width="100%" height={300}>
           <BarChart data={display} layout="vertical" margin={{ top: 4, right: 20, bottom: 4, left: 4 }}>
@@ -49,13 +49,13 @@ export default function TopProductsChart({ data = [] }) {
               width={112}
             />
             <Tooltip
-              formatter={(v, name) => [currency(v), name === 'revenue' ? 'Gross Revenue' : 'My Share']}
+              formatter={(v, name) => [currency(v), name === 'revenue' ? 'Gross revenue' : 'My share']}
               contentStyle={TOOLTIP_STYLE}
               labelStyle={{ color: 'var(--color-surface)', fontWeight: 600, marginBottom: 6 }}
               itemStyle={{ color: 'var(--chart-muted)' }}
               cursor={{ fill: 'rgba(241, 245, 249, 0.4)' }}
             />
-            <Legend wrapperStyle={LEGEND_STYLE} formatter={v => (v === 'revenue' ? 'Gross Revenue' : 'My Share')} />
+            <Legend wrapperStyle={LEGEND_STYLE} formatter={v => (v === 'revenue' ? 'Gross revenue' : 'My share')} />
             <Bar dataKey="revenue" name="revenue" fill="url(#prodRevenue)" radius={[0, 5, 5, 0]} maxBarSize={14} />
             <Bar dataKey="myShare" name="myShare" fill="url(#prodMyShare)" radius={[0, 5, 5, 0]} maxBarSize={14} />
           </BarChart>

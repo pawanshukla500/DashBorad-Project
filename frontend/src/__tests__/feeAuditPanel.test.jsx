@@ -248,11 +248,11 @@ describe('FeeAuditPanel', () => {
   it('enables the Detailed Monthly Report once a month chip is selected', async () => {
     session.role = 'analyst';
     renderPanel('monthly');
-    const report = await screen.findByRole('button', { name: 'Detailed Monthly Report' });
+    const report = await screen.findByRole('button', { name: 'Detailed monthly report' });
     expect(report.disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Oct 2026' }));
     expect(screen.getByRole('button', { name: 'Oct 2026', pressed: true })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Detailed Monthly Report' }).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Detailed monthly report' }).disabled).toBe(false);
   });
 
   it('says a deep-linked month outside the selected dates has no orders instead of showing every month', async () => {
@@ -262,9 +262,9 @@ describe('FeeAuditPanel', () => {
     expect(screen.queryByRole('group', { name: 'Net settled' })).toBeNull();
     expect(screen.getByRole('button', { name: 'All months', pressed: false })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Export month' }).disabled).toBe(true);
-    expect(screen.getByRole('button', { name: 'Detailed Monthly Report' }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Detailed monthly report' }).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Oct 2026' }));
-    expect(screen.getByRole('button', { name: 'Detailed Monthly Report' }).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Detailed monthly report' }).disabled).toBe(false);
   });
 
   it('sends SPF to Cash Flow and storage and ads to Statements', async () => {
@@ -286,7 +286,7 @@ describe('FeeAuditPanel', () => {
     session.role = 'viewer';
     renderPanel('monthly');
     await screen.findByTestId('monthly-total-deducted');
-    expect(screen.queryByRole('button', { name: 'Detailed Monthly Report' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Detailed monthly report' })).toBeNull();
   });
 
   it('keeps the old indigo out of the chart palette', () => {

@@ -51,7 +51,7 @@ Zepto, Reliance Retail / AJIO, and Cocoblu Retails.
 | Analytics (`/profit-analysis`) | Margins & cash | Profit & Loss, Marketplace Analysis, Cash Flow, Fee Calculator |
 | Data & Setup (`/upload`) | Uploads and rate cards | Uploads, Rate Cards (account picker only, with a "Manage accounts" link) |
 | **SOR Level Payment Reco** (`/sor`) *(new)* | Invoice-level reco | Myntra Jabong India Pvt Ltd, Zepto Limited, Reliance Retail Ltd (AJIO), Cocoblu Retails |
-| Administration (`/admin-center`, admin only) | Users, marketplace accounts and financial settings | Users & System (its Marketplace Accounts tab is the only seller-account registry), Charges, Amazon FCs, Audit History |
+| Administration (`/admin-center`, admin only) | Users, marketplace accounts and financial settings | Users & System (its Marketplace accounts tab is the only seller-account registry), Charges, Amazon FCs, Audit History |
 
 ---
 

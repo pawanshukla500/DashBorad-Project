@@ -7,12 +7,12 @@ dashboard presentation.
 ## Daily finance workflow
 
 1. Upload each marketplace source only through its dedicated Data Center flow.
-   - Flipkart: Sales / Orders → Returns → FK Settlement Report.
-   - Amazon: Sale Orders → FBA/Flex Returns → Settlement (Payment).
+   - Flipkart: Sales / orders → Returns → FK settlement report.
+   - Amazon: Sale orders → FBA/Flex returns → Settlement (payment).
    - Myntra: select the correct EJ or VB account, then upload Orders → Returns
-     → Invoice / Payment.
+     → Invoice / payment.
 2. Inspect the import result. Any skipped row has a stored row number, reason,
-   and source snapshot in Upload History. Correct the source file and re-upload
+   and source snapshot in upload history. Correct the source file and re-upload
    rather than manually changing a financial total.
 3. Check Upload Health / Exception Inbox for missing settlements, unlinked
    returns, missing rate cards, and data-date gaps.

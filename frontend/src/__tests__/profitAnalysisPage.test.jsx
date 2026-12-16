@@ -97,7 +97,7 @@ describe('Profit & Loss page layout', () => {
     await settlementKpis();
     const tablist = screen.getByRole('tablist', { name: 'Profit & Loss views' });
     expect(within(tablist).getAllByRole('tab').map(tab => tab.textContent)).toEqual([
-      'Overview', 'By Category', 'By SKU', 'By Account', 'By Zone', 'COGS & Weight Slabs',
+      'Overview', 'By category', 'By SKU', 'By account', 'By zone', 'COGS & weight slabs',
     ]);
     expect(screen.getByRole('heading', { name: 'Profit & Loss' })).toBeTruthy();
   });
@@ -119,13 +119,13 @@ describe('Profit & Loss page layout', () => {
 
     tab('Overview').focus();
     fireEvent.keyDown(tab('Overview'), { key: 'ArrowRight' });
-    expectSelected('By Category');
+    expectSelected('By category');
     fireEvent.keyDown(document.activeElement, { key: 'End' });
-    expectSelected('COGS & Weight Slabs');
+    expectSelected('COGS & weight slabs');
     fireEvent.keyDown(document.activeElement, { key: 'ArrowRight' });
     expectSelected('Overview');
     fireEvent.keyDown(document.activeElement, { key: 'ArrowLeft' });
-    expectSelected('COGS & Weight Slabs');
+    expectSelected('COGS & weight slabs');
     fireEvent.keyDown(document.activeElement, { key: 'Home' });
     expectSelected('Overview');
   });
@@ -136,8 +136,8 @@ describe('Profit & Loss page layout', () => {
     const profit = screen.getByRole('region', { name: 'Profit KPIs' });
     expect(settlement.children).toHaveLength(4);
     expect(profit.children).toHaveLength(3);
-    expect(within(settlement).getByText('Refund Debited')).toBeTruthy();
-    expect(within(settlement).getByText('Net Bank Receipt')).toBeTruthy();
+    expect(within(settlement).getByText('Refund debited')).toBeTruthy();
+    expect(within(settlement).getByText('Net bank receipt')).toBeTruthy();
     expect(within(settlement).getByText('₹90.0K')).toBeTruthy();
     expect(within(settlement).getByText(/Myntra refunds are deducted separately/)).toBeTruthy();
     expect(within(settlement).getByText('20.0% return rate · High')).toBeTruthy();
@@ -149,8 +149,8 @@ describe('Profit & Loss page layout', () => {
     await settlementKpis();
     expect(screen.getByText('− Myntra refunds')).toBeTruthy();
     expect(screen.getByText('−₹10,000')).toBeTruthy();
-    expect(screen.getByText('= Net Bank Receipt')).toBeTruthy();
-    expect(screen.queryByText('− Refund Debited')).toBeNull();
+    expect(screen.getByText('= Net bank receipt')).toBeTruthy();
+    expect(screen.queryByText('− Refund debited')).toBeNull();
   });
 });
 
@@ -196,14 +196,14 @@ describe('Role gates', () => {
   it('shows Configure Charges to admins only', async () => {
     renderPage();
     await settlementKpis();
-    expect(screen.getByRole('link', { name: 'Configure Charges' }).getAttribute('href')).toBe('/charges');
+    expect(screen.getByRole('link', { name: 'Configure charges' }).getAttribute('href')).toBe('/charges');
     cleanup();
 
     session.role = 'analyst';
     spies.fetchProfitAnalysis.mockResolvedValue(report(ADJUSTMENT));
     renderPage();
     await settlementKpis();
-    expect(screen.queryByRole('link', { name: 'Configure Charges' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Configure charges' })).toBeNull();
     expect(screen.queryByRole('link', { name: /hidden · Configure/ })).toBeNull();
     expect(screen.getByText('1 fee type hidden')).toBeTruthy();
   });
@@ -250,7 +250,7 @@ describe('Overview links and trend', () => {
     expect(settlementButton.getAttribute('aria-pressed')).toBe('true');
     expect(series('bar')).toEqual(['revenue', 'bankReceived', 'refunds']);
     expect(series('line')).toEqual(['netBank']);
-    expect(screen.getByText('Trend — Revenue / Bank Received / Refunds / Net Bank')).toBeTruthy();
+    expect(screen.getByText('Trend — Revenue / bank received / refunds / net bank')).toBeTruthy();
   });
 });
 
@@ -258,8 +258,8 @@ describe('Tables', () => {
   it('shows refunds, net bank and net margin by category with a total row', async () => {
     renderPage();
     await settlementKpis();
-    fireEvent.click(screen.getByRole('tab', { name: 'By Category' }));
-    for (const header of ['Refunds', 'Net Bank', 'Net %', 'Return %', 'Gross Profit']) {
+    fireEvent.click(screen.getByRole('tab', { name: 'By category' }));
+    for (const header of ['Refunds', 'Net bank', 'Net %', 'Return %', 'Gross profit']) {
       expect(screen.getByRole('columnheader', { name: header })).toBeTruthy();
     }
     const total = screen.getByText('Total').closest('tr');
@@ -275,16 +275,16 @@ describe('Tables', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'By SKU' }));
     expect(screen.getByText('EJ1201-16001')).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Refunds' })).toBeTruthy();
-    expect(screen.getByRole('columnheader', { name: 'Net Bank' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Net bank' })).toBeTruthy();
   });
 
   it('sorts VB EXPORT SKU columns with header buttons and announces the sort', async () => {
     renderPage();
     await settlementKpis();
     fireEvent.click(screen.getByRole('tab', { name: 'By SKU' }));
-    const header = screen.getByRole('columnheader', { name: 'Net Bank' });
+    const header = screen.getByRole('columnheader', { name: 'Net bank' });
     expect(header.hasAttribute('aria-sort')).toBe(false);
-    const sortButton = within(header).getByRole('button', { name: 'Net Bank' });
+    const sortButton = within(header).getByRole('button', { name: 'Net bank' });
     expect(sortButton.getAttribute('type')).toBe('button');
     fireEvent.click(sortButton);
     expect(header.getAttribute('aria-sort')).toBe('descending');
@@ -295,7 +295,7 @@ describe('Tables', () => {
   it('colours margins with 700 shades that keep 4.5:1 contrast', async () => {
     renderPage();
     await settlementKpis();
-    fireEvent.click(screen.getByRole('tab', { name: 'By Category' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'By category' }));
     const total = screen.getByText('Total').closest('tr');
     const netPct = within(total).getByText('60.0%');
     expect(netPct.className).toContain('text-emerald-700');
@@ -312,11 +312,11 @@ describe('Return risk', () => {
       const cell = within(screen.getByText(rowText).closest('tr')).getByText('20.0%');
       return [cell.getAttribute('title'), cell.className];
     };
-    const category = band('By Category', 'Kurtas');
+    const category = band('By category', 'Kurtas');
     expect(category).toEqual(['High', expect.stringContaining('bg-orange-100 text-orange-800')]);
     expect(band('By SKU', 'EJ1201-16001')).toEqual(category);
-    expect(band('By Account', 'default')).toEqual(category);
-    expect(band('By Zone', 'Local')).toEqual(category);
+    expect(band('By account', 'default')).toEqual(category);
+    expect(band('By zone', 'Local')).toEqual(category);
   });
 });
 

@@ -8,32 +8,32 @@ import { formatUploadTime, num } from '../utils/format';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 const DATA_TYPES = [
-  { key: 'orders',        label: 'Sales / Orders',       uniqueKey: 'Order Item ID' },
+  { key: 'orders',        label: 'Sales / orders',       uniqueKey: 'Order Item ID' },
   { key: 'returns',       label: 'Returns',              uniqueKey: 'return_id' },
-  { key: 'fk-settlement', label: 'FK Settlement Report', uniqueKey: 'Multi-sheet', multiSheet: true },
-  { key: 'amazon-sale-orders', label: 'Sale Orders', uniqueKey: '(Amazon Order Id, Merchant SKU)',
+  { key: 'fk-settlement', label: 'FK settlement report', uniqueKey: 'Multi-sheet', multiSheet: true },
+  { key: 'amazon-sale-orders', label: 'Sale orders', uniqueKey: '(Amazon Order Id, Merchant SKU)',
     blurb: 'Amazon Sale Order export — the 14-column template with shipment, FC, product, shipping and gift amounts.',
     checklistStep: 1 },
-  { key: 'amazon-fba-returns',   label: 'FBA Returns',          uniqueKey: 'license-plate-number',
+  { key: 'amazon-fba-returns',   label: 'FBA returns',          uniqueKey: 'license-plate-number',
     blurb: 'Amazon-fulfilled returns — keyed by LPN; links to orders via (order_id, sku)',
     checklistStep: 3 },
-  { key: 'amazon-flex-returns',  label: 'Flex Returns',         uniqueKey: 'RMA ID',
+  { key: 'amazon-flex-returns',  label: 'Flex returns',         uniqueKey: 'RMA ID',
     blurb: 'Seller-fulfilled (Flex) returns — keyed by RMA ID; links via (order_id, mSKU)',
     checklistStep: 3 },
-  { key: 'amazon-settlement',    label: 'Settlement (Payment)', uniqueKey: 'settlement-id',
+  { key: 'amazon-settlement',    label: 'Settlement (payment)', uniqueKey: 'settlement-id',
     blurb: 'Flat-File V2 — long-format. Fulfillment-Fee-Refund rows link via order_id (no sku/item-id needed).',
     checklistStep: 4 },
-  { key: 'meesho-settlement', label: 'Settlement (Payment)', uniqueKey: 'Transaction ID',
+  { key: 'meesho-settlement', label: 'Settlement (payment)', uniqueKey: 'Transaction ID',
     blurb: 'Meesho Payments Excel file containing Order Payments, Ads Cost, Referral Payments, and Compensation.' },
-  { key: 'myntra-orders', label: 'Sales / Orders', uniqueKey: 'Order Line ID',
+  { key: 'myntra-orders', label: 'Sales / orders', uniqueKey: 'Order Line ID',
     blurb: 'Myntra Order Layout only. Order Release ID is stored as the order ID and Order Line ID as the order item ID. PPMP is treated as Non-FBM; other PO types are FBM.' },
   { key: 'myntra-returns', label: 'Returns', uniqueKey: 'Order Line ID',
     blurb: 'Myntra Return Layout only. Return Order ID and Order Line ID link to the uploaded order for the same selected Myntra account.' },
-  { key: 'myntra-invoices', label: 'Invoice / Payment', uniqueKey: 'Invoice Number',
+  { key: 'myntra-invoices', label: 'Invoice / payment', uniqueKey: 'Invoice Number',
     blurb: 'Myntra invoice/payment file. The selected Data Center account is stored on every row and can never mix with the other Myntra account. This is the only place Myntra payment files are uploaded; Payment Check → Myntra reads them.' },
-  { key: 'mp-invoices', label: 'AJIO Invoices', uniqueKey: 'Invoice Number',
+  { key: 'mp-invoices', label: 'AJIO invoices', uniqueKey: 'Invoice Number',
     blurb: 'This is the only place AJIO invoices are uploaded. Every upload refreshes the SOR ledger under SOR Level Payment Reco → Reliance Retail Ltd (AJIO), where its payment advices, payments, returns and deductions are uploaded.' },
-  { key: 'settlements', label: 'Settlement (Payment)', uniqueKey: 'settlement_id',
+  { key: 'settlements', label: 'Settlement (payment)', uniqueKey: 'settlement_id',
     blurb: 'Generic settlement / payment file upload.' },
 ];
 
@@ -49,7 +49,7 @@ const dataTypesForMarketplace = marketplace => {
 };
 const firstDataTypeKey = marketplace => dataTypesForMarketplace(marketplace)[0]?.key || 'orders';
 
-// The marketplace / account buttons of the "Select Dataset Type" card.
+// The marketplace / account buttons of the "Select dataset type" card.
 const UPLOAD_SOURCES = [
   { marketplace: 'flipkart', sellerAccount: '', label: 'Flipkart', active: 'bg-blue-50 border-blue-200 text-blue-700' },
   { marketplace: 'amazon', sellerAccount: '', label: 'Amazon', active: 'bg-orange-50 border-orange-200 text-orange-700' },
@@ -243,7 +243,7 @@ export default function UploadPage() {
           setProgress(poll);
           if (poll.status === 'error') throw new Error(poll.error || 'Upload failed');
           attempts += 1;
-          if (attempts >= MAX_ATTEMPTS) throw new Error('Settlement upload timed out — check Upload Status Board and retry if needed');
+          if (attempts >= MAX_ATTEMPTS) throw new Error('Settlement upload timed out — check upload status board and retry if needed');
         } while (poll.status !== 'done');
         res = poll;
       } else {
@@ -264,7 +264,7 @@ export default function UploadPage() {
               setProgress(poll);
               if (poll.status === 'error') throw new Error(poll.error || 'Upload failed');
               attempts += 1;
-              if (attempts >= MAX_ATTEMPTS) throw new Error('Settlement upload timed out — check Upload Status Board and retry if needed');
+              if (attempts >= MAX_ATTEMPTS) throw new Error('Settlement upload timed out — check upload status board and retry if needed');
             } while (poll.status !== 'done');
             res = poll.result || poll;
           } else {
@@ -341,7 +341,7 @@ export default function UploadPage() {
         {marketplace === 'flipkart' && (
           <Link
             to={sopHref}
-            className="inline-flex items-center gap-1.5 min-h-10 px-3 py-1.5 rounded-lg border border-border bg-surface text-xs font-semibold text-secondary hover:text-ink transition-colors"
+            className="inline-flex items-center gap-1.5 min-h-10 px-3 py-1.5 rounded-lg border border-border bg-surface text-xs font-medium text-secondary hover:text-ink transition-colors"
           >
             How to upload — SOP
           </Link>
@@ -355,10 +355,10 @@ export default function UploadPage() {
             <h2 className="text-sm font-semibold text-ink">
               {marketplace === 'amazon' ? 'Amazon' : 'Flipkart'} recon health
             </h2>
-            <div className="flex gap-3 text-2xs text-secondary flex-wrap">
-              <span><b className="text-ink">{(linkage.orders || 0).toLocaleString()}</b> orders</span>
-              <span><b className="text-emerald-700">{linkage.settledPct ?? 0}%</b> settled</span>
-              <span><b className="text-ink">{linkage.returnsMatchedPct ?? 0}%</b> returns matched</span>
+            <div className="flex gap-3 text-2xs text-secondary flex-wrap tabular-nums">
+              <span className="whitespace-nowrap"><b className="font-medium text-ink">{(linkage.orders || 0).toLocaleString()}</b> orders</span>
+              <span className="whitespace-nowrap"><b className="font-medium text-emerald-700">{linkage.settledPct ?? 0}%</b> settled</span>
+              <span className="whitespace-nowrap"><b className="font-medium text-ink">{linkage.returnsMatchedPct ?? 0}%</b> returns matched</span>
             </div>
           </div>
           <ol className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2">
@@ -369,11 +369,11 @@ export default function UploadPage() {
                 <li key={step.key}
                   className={`rounded-lg border px-3 py-2 text-xs ${done ? 'border-emerald-200 bg-emerald-50' : 'border-slate-150 bg-surface-container-low'}`}>
                   <div className="flex items-center gap-2">
-                    <span className={`w-5 h-5 rounded-full flex items-center justify-center text-2xs font-bold ${done ? 'bg-emerald-600 text-white' : 'bg-surface-container-high text-secondary'}`}>
+                    <span className={`w-5 h-5 rounded-full flex items-center justify-center text-2xs font-medium tabular-nums ${done ? 'bg-emerald-600 text-white' : 'bg-surface-container-high text-secondary'}`}>
                       {done ? '✓' : i + 1}
                     </span>
-                    <span className="font-semibold text-ink">{step.label}</span>
-                    {step.required && !done && <span className="text-2xs text-amber-600 font-bold ml-auto">REQ</span>}
+                    <span className="font-medium text-ink">{step.label}</span>
+                    {step.required && !done && <span className="text-2xs text-amber-600 font-medium ml-auto">Req</span>}
                   </div>
                 </li>
               );
@@ -391,7 +391,7 @@ export default function UploadPage() {
         <div className="bg-surface rounded-xl border border-border p-5 shadow-sm">
           <h2 className="text-sm font-semibold text-ink mb-4 flex items-center gap-2">
             <span className="w-5 h-5 rounded-full bg-surface-container text-secondary flex items-center justify-center text-2xs">1</span>
-            Select Dataset Type
+            Select dataset type
           </h2>
           <div className="flex flex-wrap gap-2">
             {UPLOAD_SOURCES.map(source => (
@@ -400,7 +400,7 @@ export default function UploadPage() {
                 selectSource(source);
               }}
                 disabled={uploading}
-                className={`px-4 py-2 rounded-lg text-sm font-semibold transition border disabled:cursor-not-allowed disabled:opacity-50 ${
+                className={`px-4 py-2 rounded-lg text-sm font-medium transition border disabled:cursor-not-allowed disabled:opacity-50 ${
                   marketplace === source.marketplace && sellerAccount === source.sellerAccount
                     ? source.active
                     : 'bg-surface border-border text-secondary hover:bg-surface-container-low hover:border-border'
@@ -413,7 +413,7 @@ export default function UploadPage() {
           <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2">
             {dataTypesForMarketplace(marketplace).map(dt => (
               <button key={dt.key} onClick={() => handleDataTypeChange(dt.key)} disabled={uploading}
-                className={`px-3 py-2.5 rounded-lg text-xs font-semibold text-left transition border disabled:cursor-not-allowed disabled:opacity-50 ${
+                className={`px-3 py-2.5 rounded-lg text-xs font-medium text-left transition border disabled:cursor-not-allowed disabled:opacity-50 ${
                   dataType === dt.key 
                     ? 'bg-primary text-white border-primary shadow-md' 
                     : 'bg-surface border-border text-secondary hover:border-border hover:bg-surface-container-low'
@@ -432,7 +432,7 @@ export default function UploadPage() {
             if (!dt?.blurb) return null;
             return (
               <p className="mt-3 text-xs text-secondary bg-surface-container-low border border-border rounded-lg px-3 py-2">
-                <span className="font-semibold text-ink">{dt.label}:</span> {dt.blurb}
+                <span className="font-medium text-ink">{dt.label}:</span> {dt.blurb}
               </p>
             );
           })()}
@@ -466,7 +466,7 @@ export default function UploadPage() {
                   alert('Template download failed: ' + (e?.response?.data?.error || e.message));
                 }
               }}
-              className="mt-4 w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg text-xs font-semibold border border-dashed border-primary text-primary bg-primary-container/40 hover:bg-primary-container/70 hover:border-primary transition-colors"
+              className="mt-4 w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg text-xs font-medium border border-dashed border-primary text-primary bg-primary-container/40 hover:bg-primary-container/70 hover:border-primary transition-colors"
             >
               <svg aria-hidden="true" className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
@@ -548,8 +548,8 @@ export default function UploadPage() {
 function SectionLabel({ n, label }) {
   return (
     <div className="flex items-center gap-3">
-      <div className="w-6 h-6 rounded-full bg-primary-container text-primary flex items-center justify-center text-xs font-bold shrink-0">{n}</div>
-      <h3 className="text-sm font-bold text-ink">{label}</h3>
+      <div className="w-6 h-6 rounded-full bg-primary-container text-primary flex items-center justify-center text-xs font-medium shrink-0">{n}</div>
+      <h3 className="text-sm font-semibold text-ink">{label}</h3>
     </div>
   );
 }
@@ -559,8 +559,8 @@ function ColumnMapper({ file, uploading, progress, error, onUpload, onReset }) {
   return (
     <div className="px-6 py-5">
       <div className="flex items-center justify-between mb-4">
-        <SectionLabel n={3} label="Uploading & AI Mapping" />
-        <div className="flex items-center gap-3 text-xs text-outline">
+        <SectionLabel n={3} label="Uploading & AI mapping" />
+        <div className="flex items-center gap-3 text-xs text-secondary">
           <span className="font-medium text-secondary">{file?.name}</span>
         </div>
       </div>
@@ -569,7 +569,7 @@ function ColumnMapper({ file, uploading, progress, error, onUpload, onReset }) {
         {!error ? (
           <>
             <div className="w-10 h-10 border-4 border-primary border-t-indigo-600 rounded-full animate-spin mb-4"></div>
-            <h3 className="text-sm font-bold text-ink mb-1">Processing file</h3>
+            <h3 className="text-sm font-semibold text-ink mb-1">Processing file</h3>
             <p className="text-xs text-secondary max-w-md">
               The file has been sent to the backend. Any missing columns will be automatically mapped by NVIDIA AI before ingestion.
             </p>
@@ -577,7 +577,7 @@ function ColumnMapper({ file, uploading, progress, error, onUpload, onReset }) {
         ) : (
           <>
             <XCircle className="w-12 h-12 mx-auto text-rose-500 mb-3" aria-hidden="true" />
-            <h3 className="text-sm font-bold text-rose-800 mb-1">Upload failed</h3>
+            <h3 className="text-sm font-semibold text-rose-800 mb-1">Upload failed</h3>
           </>
         )}
       </div>
@@ -586,10 +586,10 @@ function ColumnMapper({ file, uploading, progress, error, onUpload, onReset }) {
       {uploading && progress && (
         <div className="px-4 py-3 bg-primary-container border border-primary rounded-xl mb-4">
           <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-semibold text-primary">
+            <span className="text-xs font-medium text-primary">
               {progress.msg || 'Ingesting data...'}
             </span>
-            <span className="text-xs text-primary font-bold">
+            <span className="text-xs text-primary font-medium tabular-nums">
               {progress.percent != null ? `${progress.percent}%` : 'Working…'}
             </span>
           </div>
@@ -610,7 +610,7 @@ function ColumnMapper({ file, uploading, progress, error, onUpload, onReset }) {
 
       {error && (
         <div className="flex items-center gap-3">
-          <button onClick={onReset} className="px-4 py-2 bg-surface border border-border text-ink hover:bg-surface-container-low text-sm font-semibold rounded-lg transition-colors shadow-sm">
+          <button onClick={onReset} className="px-4 py-2 bg-surface border border-border text-ink hover:bg-surface-container-low text-sm font-medium rounded-lg transition-colors shadow-sm">
             Try again
           </button>
         </div>
@@ -630,7 +630,7 @@ function DropZone({ onFile, error, lastUpload }) {
         onDrop={e => { e.preventDefault(); if (e.dataTransfer.files[0]) onFile(e.dataTransfer.files[0]); }}
       >
         <FolderOpen className="w-12 h-12 mx-auto text-outline mb-3" aria-hidden="true" />
-        <h3 className="text-sm font-bold text-ink">Drag & Drop your file here</h3>
+        <h3 className="text-sm font-semibold text-ink">Drag & drop your file here</h3>
         <p className="text-xs text-secondary mt-1">or click to browse from your computer</p>
         <input 
           type="file" 
@@ -650,11 +650,11 @@ function AmazonOrdersGuide() {
   return (
     <div className="px-6 pb-5">
       <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mt-2">
-        <h4 className="text-sm font-bold text-amber-800 flex items-center gap-2">
-           Amazon Order Upload Guide
+        <h4 className="text-sm font-medium text-amber-800 flex items-center gap-2">
+           Amazon order upload guide
         </h4>
         <p className="text-xs text-amber-700 mt-2">
-          Upload the <strong>Amazon Sale Order</strong> file with the 14 columns from the renewed template.
+          Upload the <strong className="font-medium">Amazon Sale Order</strong> file with the 14 columns from the renewed template.
           Order Reports are no longer required; settlement and return linkage uses Amazon Order Id + Merchant SKU.
         </p>
       </div>
@@ -669,8 +669,8 @@ function UploadProgressBar({ progress, className = '' }) {
   return (
     <div className={`px-4 py-3 bg-primary-container border border-primary/30 rounded-xl ${className}`} role="status" aria-live="polite">
       <div className="flex items-center justify-between mb-1.5">
-        <span className="text-xs font-semibold text-on-primary-container">{progress?.msg || 'Ingesting data…'}</span>
-        <span className="text-xs text-on-primary-container font-bold tabular-nums">{pct != null ? `${pct}%` : 'Working…'}</span>
+        <span className="text-xs font-medium text-on-primary-container">{progress?.msg || 'Ingesting data…'}</span>
+        <span className="text-xs text-on-primary-container font-medium tabular-nums">{pct != null ? `${pct}%` : 'Working…'}</span>
       </div>
       <div className="w-full h-2 bg-surface rounded-full overflow-hidden">
         <div className="h-2 bg-primary rounded-full transition-[width] duration-300" style={{ width: pct != null ? `${pct}%` : '15%' }} />
@@ -695,17 +695,17 @@ function UploadProgress({ label, progress, error }) {
 }
 
 function MeeshoSettlementReady({ file, uploading, progress, error, onUpload, onReset }) {
-  if (uploading) return <UploadProgress label="Importing Meesho Settlement" progress={progress} error={error} />;
+  if (uploading) return <UploadProgress label="Importing Meesho settlement" progress={progress} error={error} />;
   return (
     <div className="px-6 py-5">
       <div className="flex items-center justify-between mb-4">
-        <SectionLabel n={3} label="Uploading & AI Mapping" />
-        <div className="flex items-center gap-3 text-xs text-outline">
+        <SectionLabel n={3} label="Uploading & AI mapping" />
+        <div className="flex items-center gap-3 text-xs text-secondary">
           <span className="font-medium text-secondary">{file?.name}</span>
         </div>
       </div>
       <div className="mt-6 mb-8 text-center bg-surface-container-low rounded-xl p-8 border border-border">
-        <h3 className="text-sm font-bold text-ink">Meesho Payments File</h3>
+        <h3 className="text-sm font-semibold text-ink">Meesho payments file</h3>
         <p className="text-xs text-secondary max-w-md mx-auto mt-1">
           This file will be parsed and loaded directly. The backend automatically extracts Order Payments, Ads Cost, and Referrals. No manual column mapping required.
         </p>
@@ -719,7 +719,7 @@ function MeeshoSettlementReady({ file, uploading, progress, error, onUpload, onR
       <div className="flex items-center justify-between mt-6 pt-5 border-t border-border">
         <button onClick={onReset} disabled={uploading} className="px-4 py-2 text-sm font-medium text-secondary hover:text-ink transition-colors disabled:opacity-40">Back</button>
         <button onClick={() => onUpload('')} className="px-5 py-2 text-sm font-medium text-on-primary bg-primary rounded-lg hover:bg-indigo-dark transition-colors shadow-sm">
-          {error ? 'Retry Payment File' : 'Process Payment File'}
+          {error ? 'Retry payment file' : 'Process payment file'}
         </button>
       </div>
     </div>
@@ -730,15 +730,15 @@ function AmazonSettlementReady({ file, uploading, progress, error, onUpload, onR
   return (
     <div className="px-6 py-5">
       <div className="flex items-center justify-between mb-4">
-        <SectionLabel n={3} label="Upload Settlement" />
-        <div className="flex items-center gap-3 text-xs text-outline">
+        <SectionLabel n={3} label="Upload settlement" />
+        <div className="flex items-center gap-3 text-xs text-secondary">
           <span className="font-medium text-secondary">{file?.name}</span>
         </div>
       </div>
       
       <div className="rounded-xl border border-border p-6 bg-surface-container-low text-center">
         <BarChart3 className="w-10 h-10 mx-auto text-outline mb-2" aria-hidden="true" />
-        <h3 className="text-sm font-bold text-ink">Amazon Flat File V2</h3>
+        <h3 className="text-sm font-semibold text-ink">Amazon Flat File V2</h3>
         <p className="text-xs text-secondary max-w-md mx-auto mt-1">
           This file will be parsed and loaded directly. Amazon settlements do not require manual column mapping.
         </p>
@@ -753,10 +753,10 @@ function AmazonSettlementReady({ file, uploading, progress, error, onUpload, onR
       )}
 
       <div className="mt-4 flex items-center gap-3">
-        <button onClick={onUpload} disabled={uploading} className="px-5 py-2.5 bg-primary hover:bg-primary disabled:opacity-60 text-white text-sm font-semibold rounded-xl">
-          {uploading ? 'Uploading...' : 'Upload Data'}
+        <button onClick={onUpload} disabled={uploading} className="px-5 py-2.5 bg-primary hover:bg-primary disabled:opacity-60 text-white text-sm font-medium rounded-xl">
+          {uploading ? 'Uploading...' : 'Upload data'}
         </button>
-        <button onClick={onReset} disabled={uploading} title={uploading ? 'The import is running on the server; wait for it to finish.' : undefined} className="text-sm text-outline hover:text-secondary font-medium px-2 disabled:opacity-40">Cancel</button>
+        <button onClick={onReset} disabled={uploading} title={uploading ? 'The import is running on the server; wait for it to finish.' : undefined} className="text-sm text-secondary hover:text-ink font-medium px-2 disabled:opacity-40">Cancel</button>
       </div>
     </div>
   );
@@ -773,12 +773,12 @@ function LastUploadBanner({ log }) {
     }`}>
       {isErr ? <TriangleAlert className="w-5 h-5 shrink-0 text-rose-600" aria-hidden="true" /> : <ClipboardList className="w-5 h-5 shrink-0 text-amber-600" aria-hidden="true" />}
       <div className="flex-1 min-w-0">
-        <p className={`font-semibold ${isErr ? 'text-rose-700' : 'text-amber-800'}`}>
+        <p className={`font-medium tabular-nums ${isErr ? 'text-rose-700' : 'text-amber-800'}`}>
           {isErr ? 'Last upload failed' : 'Already uploaded'} — {dateStr}
         </p>
         <p className="text-secondary mt-0.5">
           File: <span className="font-medium text-ink">{log.filename}</span>
-          {!isErr && <> · <span className="text-emerald-700 font-semibold">{(log.rows_inserted || 0).toLocaleString()} rows</span></>}
+          {!isErr && <> · <span className="text-emerald-700 font-medium tabular-nums whitespace-nowrap">{(log.rows_inserted || 0).toLocaleString()} rows</span></>}
           {isErr && <> · <span className="text-rose-600">{log.error_msg}</span></>}
         </p>
         {log.remark && (
@@ -787,7 +787,7 @@ function LastUploadBanner({ log }) {
           </p>
         )}
         {!isErr && (
-          <p className={`mt-1 font-semibold ${isErr ? 'text-rose-700' : 'text-amber-700'}`}>
+          <p className={`mt-1 font-medium ${isErr ? 'text-rose-700' : 'text-amber-700'}`}>
             Make sure this is a new/different data file to avoid duplicate records.
           </p>
         )}
@@ -819,29 +819,29 @@ function FkSettlementReady({ file, uploading, progress, error, onUpload, onReset
 
   const isUploading = uploading;
   const currentLabel = activeSheet === 'all'
-    ? 'All Sheets'
+    ? 'All sheets'
     : SHEETS.find(s => s.key === activeSheet)?.label ?? '';
 
   return (
     <div className="px-6 py-5">
       <div className="flex items-center justify-between mb-4">
-        <SectionLabel n={3} label="Ready to Upload" />
-        <div className="flex items-center gap-3 text-xs text-outline">
+        <SectionLabel n={3} label="Ready to upload" />
+        <div className="flex items-center gap-3 text-xs text-secondary">
           <span className="font-medium text-secondary">{file?.name}</span>
           <button onClick={onReset} disabled={isUploading} className="text-primary hover:text-primary underline font-medium disabled:opacity-40">Change file</button>
         </div>
       </div>
       {lastUpload && <LastUploadBanner log={lastUpload} />}
       <div className="bg-primary-container border border-primary rounded-xl px-4 py-3 text-sm text-primary font-medium mb-4">
-        Upload all sheets at once, or click <strong>Upload</strong> next to any individual sheet to push only that one.
+        Upload all sheets at once, or click <strong className="font-medium">Upload</strong> next to any individual sheet to push only that one.
       </div>
 
       {/* Sheet table */}
       <div className="rounded-xl border border-border overflow-hidden mb-4">
         <div className="bg-surface-container-low border-b border-border px-4 py-2.5 grid grid-cols-[1fr_1fr_auto]">
-          <p className="text-2xs font-semibold text-secondary uppercase tracking-wide">Sheet</p>
-          <p className="text-2xs font-semibold text-secondary uppercase tracking-wide">What gets saved</p>
-          <p className="text-2xs font-semibold text-secondary uppercase tracking-wide w-16 text-right">Action</p>
+          <p className="text-2xs font-medium text-secondary">Sheet</p>
+          <p className="text-2xs font-medium text-secondary">What gets saved</p>
+          <p className="text-2xs font-medium text-secondary w-16 text-right">Action</p>
         </div>
         <div className="divide-y divide-border">
           {SHEETS.map(s => {
@@ -853,13 +853,13 @@ function FkSettlementReady({ file, uploading, progress, error, onUpload, onReset
                     ? <svg aria-hidden="true" className="w-3 h-3 animate-spin text-primary shrink-0" viewBox="0 0 24 24" fill="none"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4l3-3-3-3v4a8 8 0 00-8 8"/></svg>
                     : <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
                   }
-                  <span className="text-xs font-semibold text-ink">{s.label}</span>
+                  <span className="text-xs font-medium text-ink">{s.label}</span>
                 </div>
                 <span className="text-xs text-secondary">{s.desc}</span>
                 <button
                   onClick={() => handleSheet(s.key)}
                   disabled={isUploading}
-                  className="w-16 text-right text-2xs font-semibold text-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="w-16 text-right text-2xs font-medium text-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   {isThisUploading ? 'Uploading…' : 'Upload'}
                 </button>
@@ -883,11 +883,11 @@ function FkSettlementReady({ file, uploading, progress, error, onUpload, onReset
       {isUploading && progress && (
         <div className="mb-4 px-4 py-3 bg-primary-container border border-primary rounded-xl">
           <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-semibold text-primary">
+            <span className="text-xs font-medium text-primary">
               {currentLabel && <span className="text-primary/70 mr-1">[{currentLabel}]</span>}
               {progress.sheet}
             </span>
-            <span className="text-xs text-primary">
+            <span className="text-xs text-primary tabular-nums whitespace-nowrap">
               {progress.sheetTotal > 0
                 ? `${progress.sheetDone.toLocaleString()} / ${progress.sheetTotal.toLocaleString()} rows`
                 : 'Working…'}
@@ -910,7 +910,7 @@ function FkSettlementReady({ file, uploading, progress, error, onUpload, onReset
       {/* Upload All button */}
       <div className="flex items-center gap-3">
         <button onClick={handleAll} disabled={isUploading}
-          className="flex items-center gap-2 px-5 py-2.5 bg-primary hover:bg-primary disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl transition-colors shadow-sm">
+          className="flex items-center gap-2 px-5 py-2.5 bg-primary hover:bg-primary disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-medium rounded-xl transition-colors shadow-sm">
           {isUploading && activeSheet === 'all' ? (
             <><svg aria-hidden="true" className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
               <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
@@ -919,10 +919,10 @@ function FkSettlementReady({ file, uploading, progress, error, onUpload, onReset
           ) : (
             <><svg aria-hidden="true" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
-            </svg> Upload All Sheets</>
+            </svg> Upload all sheets</>
           )}
         </button>
-        <p className="text-xs text-outline">Runs in background — no timeout</p>
+        <p className="text-xs text-secondary">Runs in background — no timeout</p>
       </div>
     </div>
   );
@@ -959,8 +959,8 @@ function RemarkBox({ logId, onSaved }) {
 
   return (
     <div className="w-full max-w-lg space-y-2">
-      <p className="text-xs font-semibold text-secondary">Add a remark for this upload (optional)</p>
-      <p className="text-2xs text-outline">e.g. "March 2026 orders batch" — shown in history until next upload of same type</p>
+      <p className="text-xs font-medium text-secondary">Add a remark for this upload (optional)</p>
+      <p className="text-2xs text-secondary">e.g. "March 2026 orders batch" — shown in history until next upload of same type</p>
       <div className="flex gap-2">
         <input
           type="text"
@@ -972,7 +972,7 @@ function RemarkBox({ logId, onSaved }) {
           className="flex-1 text-sm border border-border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
         />
         <button onClick={handleSave} disabled={saving || !text.trim()}
-          className="px-4 py-2 bg-primary hover:bg-primary disabled:opacity-50 text-white text-sm font-semibold rounded-lg transition-colors">
+          className="px-4 py-2 bg-primary hover:bg-primary disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors">
           {saving ? '…' : 'Save'}
         </button>
       </div>
@@ -1002,8 +1002,8 @@ function ResultPanel({ result, dataType, marketplace, sellerAccount, onReset, on
             </svg>
           </div>
           <div>
-            <p className="text-base font-bold text-ink">Settlement report uploaded!</p>
-            <p className="text-sm text-secondary">{totalInserted?.toLocaleString()} rows saved across all sheets</p>
+            <p className="text-base font-semibold text-ink">Settlement report uploaded!</p>
+            <p className="text-sm text-secondary tabular-nums">{totalInserted?.toLocaleString()} rows saved across all sheets</p>
           </div>
         </div>
         <div className="rounded-xl border border-border overflow-hidden">
@@ -1014,8 +1014,8 @@ function ResultPanel({ result, dataType, marketplace, sellerAccount, onReset, on
               <div key={key} className="flex items-center justify-between px-4 py-2.5 border-b border-border last:border-0">
                 <span className="text-sm font-medium text-ink">{label}</span>
                 <div className="flex gap-4 text-xs">
-                  <span className="text-emerald-700 font-semibold">{(r.inserted||0).toLocaleString()} saved</span>
-                  {r.skipped > 0 && <span className="text-outline">{r.skipped} skipped</span>}
+                  <span className="text-emerald-700 font-medium tabular-nums whitespace-nowrap">{(r.inserted||0).toLocaleString()} saved</span>
+                  {r.skipped > 0 && <span className="text-secondary tabular-nums whitespace-nowrap">{r.skipped} skipped</span>}
                 </div>
               </div>
             );
@@ -1023,7 +1023,7 @@ function ResultPanel({ result, dataType, marketplace, sellerAccount, onReset, on
         </div>
         {newColumnsFound?.length > 0 && (
           <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
-            <p className="text-sm font-semibold text-amber-800 mb-1">New columns detected</p>
+            <p className="text-sm font-medium text-amber-800 mb-1">New columns detected</p>
             <div className="flex flex-wrap gap-1 mt-1">
               {newColumnsFound.map(c => (
                 <span key={c} className="text-2xs font-mono bg-amber-100 text-amber-800 px-2 py-0.5 rounded">{c}</span>
@@ -1032,7 +1032,7 @@ function ResultPanel({ result, dataType, marketplace, sellerAccount, onReset, on
           </div>
         )}
         {logId && <RemarkBox logId={logId} onSaved={onRemarkSaved} />}
-        <button onClick={onReset} className="text-sm text-primary hover:text-primary font-semibold underline">
+        <button onClick={onReset} className="text-sm text-primary hover:text-primary font-medium underline">
           Upload another file
         </button>
       </div>
@@ -1055,22 +1055,22 @@ function ResultPanel({ result, dataType, marketplace, sellerAccount, onReset, on
         </svg>
       </div>
       <div className="text-center">
-        <p className="text-base font-bold text-ink">Upload complete!</p>
+        <p className="text-base font-semibold text-ink">Upload complete!</p>
         <p className="text-sm text-secondary mt-0.5">{marketplaceLabel}{datasetLabel} data saved to database</p>
       </div>
       <div className="flex gap-8">
         <ResultStat label="New" value={result.inserted} color="text-emerald-600" />
         {result.updated != null && <ResultStat label="Updated" value={result.updated} color="text-primary" />}
-        <ResultStat label="Skipped" value={result.skipped} color="text-outline" />
+        <ResultStat label="Skipped" value={result.skipped} color="text-secondary" />
         <ResultStat label="Total" value={result.total} color="text-ink" />
       </div>
       {result.newFCs?.length > 0 && (
         <div className="mt-4 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-left w-full max-w-lg">
-          <p className="text-sm font-semibold text-amber-800 flex items-center gap-2">
-            <TriangleAlert className="w-4 h-4 shrink-0" aria-hidden="true" /> New Fulfillment Centers Detected
+          <p className="text-sm font-medium text-amber-800 flex items-center gap-2">
+            <TriangleAlert className="w-4 h-4 shrink-0" aria-hidden="true" /> New fulfillment centers detected
           </p>
           <p className="text-xs text-amber-700 mt-1">
-            The following Amazon FCs are missing from the master list and were automatically defaulted to <strong>FBA</strong>. If they are actually Flex warehouses, please let me know.
+            The following Amazon FCs are missing from the master list and were automatically defaulted to <strong className="font-medium">FBA</strong>. If they are actually Flex warehouses, please let me know.
           </p>
           <div className="flex flex-wrap gap-1 mt-2">
             {result.newFCs.map(c => (
@@ -1093,18 +1093,18 @@ function ResultPanel({ result, dataType, marketplace, sellerAccount, onReset, on
                   : `SOR ledger refreshed for ${result.sor.mirrored} invoice(s).`}
             </p>
           )}
-          <Link to="/sor/reliance-ajio" className="rounded-lg bg-primary px-4 py-2.5 text-xs font-bold text-on-primary hover:bg-indigo-dark">
+          <Link to="/sor/reliance-ajio" className="rounded-lg bg-primary px-4 py-2.5 text-xs font-medium text-on-primary hover:bg-indigo-dark">
             View the AJIO SOR ledger
           </Link>
         </div>
       )}
       {dataType === 'amazon-settlement' && (
-        <Link to="/payments?mp=amazon" className="rounded-lg bg-amber-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-amber-800">
+        <Link to="/payments?mp=amazon" className="rounded-lg bg-amber-700 px-4 py-2.5 text-xs font-medium text-white hover:bg-amber-800">
           Review Amazon payment parameters
         </Link>
       )}
       <button onClick={onReset}
-        className="text-sm text-primary hover:text-primary font-semibold underline">
+        className="text-sm text-primary hover:text-primary font-medium underline">
         Upload another file
       </button>
     </div>
@@ -1159,16 +1159,16 @@ function SkippedRowsPanel({ logId, total, compact = false }) {
     <div className={`rounded-xl border border-amber-200 bg-amber-50 overflow-hidden ${compact ? '' : 'w-full max-w-3xl'}`}>
       <div className="flex items-center justify-between px-4 py-2.5">
         <div className="flex items-center gap-2">
-          <span className="text-amber-600 text-xs font-semibold">{total.toLocaleString()} rows skipped</span>
+          <span className="text-amber-600 text-xs font-medium tabular-nums whitespace-nowrap">{total.toLocaleString()} rows skipped</span>
           {!compact && <span className="text-amber-500 text-xs">— missing required ID field</span>}
         </div>
         <div className="flex items-center gap-2">
           <button onClick={downloadAll}
-            className="text-2xs font-semibold text-primary hover:text-primary border border-primary bg-surface px-2.5 py-1 rounded-lg">
+            className="text-2xs font-medium text-primary hover:text-primary border border-primary bg-surface px-2.5 py-1 rounded-lg">
             Download
           </button>
           <button onClick={toggle}
-            className="text-2xs font-semibold text-amber-700 border border-amber-200 bg-surface px-2.5 py-1 rounded-lg">
+            className="text-2xs font-medium text-amber-700 border border-amber-200 bg-surface px-2.5 py-1 rounded-lg">
             {open ? 'Hide' : 'View'}
           </button>
         </div>
@@ -1176,17 +1176,17 @@ function SkippedRowsPanel({ logId, total, compact = false }) {
 
       {open && (
         <div className="border-t border-amber-200 bg-surface">
-          {loading && <p className="text-xs text-outline px-4 py-3">Loading…</p>}
-          {!loading && rows.length === 0 && <p className="text-xs text-outline px-4 py-3">No rows found.</p>}
+          {loading && <p className="text-xs text-secondary px-4 py-3">Loading…</p>}
+          {!loading && rows.length === 0 && <p className="text-xs text-secondary px-4 py-3">No rows found.</p>}
           {!loading && rows.length > 0 && (
             <>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="bg-amber-50 text-left">
-                      <th className="px-3 py-2 font-semibold text-secondary whitespace-nowrap">Row #</th>
-                      <th className="px-3 py-2 font-semibold text-secondary whitespace-nowrap">Reason</th>
-                      {cols.map(c => <th key={c} className="px-3 py-2 font-semibold text-secondary whitespace-nowrap">{c}</th>)}
+                      <th className="px-3 py-2 font-medium text-secondary whitespace-nowrap">Row #</th>
+                      <th className="px-3 py-2 font-medium text-secondary whitespace-nowrap">Reason</th>
+                      {cols.map(c => <th key={c} className="px-3 py-2 font-medium text-secondary whitespace-nowrap">{c}</th>)}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -1201,7 +1201,7 @@ function SkippedRowsPanel({ logId, total, compact = false }) {
                 </table>
               </div>
               <div className="flex items-center justify-between px-4 py-2 border-t border-amber-100">
-                <span className="text-xs text-outline">Showing {(page-1)*100+1}—{Math.min(page*100, data.total)} of {data.total}</span>
+                <span className="text-xs text-secondary tabular-nums">Showing {(page-1)*100+1}—{Math.min(page*100, data.total)} of {data.total}</span>
                 <div className="flex gap-2">
                   <button disabled={page <= 1} onClick={() => load(page-1)}
                     className="text-xs px-2 py-1 border rounded disabled:opacity-40">Prev</button>
@@ -1222,12 +1222,12 @@ function DateFormatSummary({ formats }) {
   if (!rows.length) return null;
   return (
     <div className="w-full max-w-xl rounded-xl border border-border bg-surface-container-low px-4 py-3">
-      <p className="text-xs font-semibold text-ink mb-2">Date conversion checked for SQL</p>
+      <p className="text-xs font-medium text-ink mb-2">Date conversion checked for SQL</p>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         {rows.map(([field, info]) => (
           <div key={field} className="bg-surface border border-border rounded-lg px-3 py-2">
-            <p className="text-2xs font-semibold text-secondary">{field}</p>
-            <p className="text-2xs text-outline mt-0.5">
+            <p className="text-2xs font-medium text-secondary">{field}</p>
+            <p className="text-2xs text-secondary mt-0.5">
               {info.format || 'Auto'} from "{String(info.sample)}" ({info.source})
             </p>
           </div>
@@ -1240,8 +1240,8 @@ function DateFormatSummary({ formats }) {
 function ResultStat({ label, value, color }) {
   return (
     <div className="text-center">
-      <p className={`text-2xl font-bold ${color}`}>{(value || 0).toLocaleString()}</p>
-      <p className="text-xs text-outline font-medium mt-0.5">{label}</p>
+      <p className={`text-2xl font-semibold tabular-nums ${color}`}>{(value || 0).toLocaleString()}</p>
+      <p className="text-xs text-secondary font-medium mt-0.5">{label}</p>
     </div>
   );
 }
@@ -1270,14 +1270,14 @@ function DbUtilities() {
     <div className="bg-surface rounded-2xl border border-border divide-y divide-border">
       <div className="px-6 py-4 flex items-center gap-2">
         <span className="w-5 h-5 rounded-full bg-primary text-white flex items-center justify-center shrink-0"><Settings className="w-3 h-3" aria-hidden="true" /></span>
-        <span className="text-xs font-semibold text-secondary uppercase tracking-widest">DB Utilities</span>
+        <span className="text-xs font-medium text-secondary">DB utilities</span>
       </div>
       <div className="px-6 py-5 flex flex-wrap items-center gap-5">
         {/* Save Settlement Snapshot */}
         <div className="flex items-start gap-4">
           <div>
-            <p className="text-sm font-semibold text-ink">Save Settlement SQL Snapshot</p>
-            <p className="text-xs text-outline mt-0.5 max-w-sm">
+            <p className="text-sm font-medium text-ink">Save settlement SQL snapshot</p>
+            <p className="text-xs text-secondary mt-0.5 max-w-sm">
               Pre-compute and save the settlement reconciliation report to a SQL table for faster Statement page loads.
             </p>
             {pushMsg && (
@@ -1306,7 +1306,7 @@ function DbUtilities() {
             ) : (
               <svg aria-hidden="true" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" /></svg>
             )}
-            {pushState === 'loading' ? 'Saving…' : pushState === 'success' ? 'Saved!' : pushState === 'error' ? 'Failed' : 'Save Snapshot'}
+            {pushState === 'loading' ? 'Saving…' : pushState === 'success' ? 'Saved!' : pushState === 'error' ? 'Failed' : 'Save snapshot'}
           </button>
         </div>
       </div>
@@ -1329,29 +1329,29 @@ const MP_BORDER = {
   meesho:   'border-l-purple-400',
 };
 const TYPE_LABEL = {
-  orders:               'Sales / Orders',
+  orders:               'Sales / orders',
   returns:              'Returns',
-  settlements:          'Settlement (Generic)',
-  fk_settlement_orders: 'FK Settlement Report',
-  fk_settlement:        'FK Settlement Report',
-  fk_spf_claims:        'FK SPF Claims',
+  settlements:          'Settlement (generic)',
+  fk_settlement_orders: 'FK settlement report',
+  fk_settlement:        'FK settlement report',
+  fk_spf_claims:        'FK SPF claims',
   fk_storage_recall:    'FK Storage & Recall',
   fk_ads:               'FK Ads',
   fk_google_ads:        'FK Google Ads',
-  amazon_order_summary: 'Amazon Sale Orders',
+  amazon_order_summary: 'Amazon sale orders',
   amazon_order_reports: 'Legacy Amazon Order Reports',
-  amazon_sale_orders:   'Amazon Sale Orders',
-  amazon_fba_returns:   'Amazon FBA Returns',
-  amazon_flex_returns:  'Amazon Flex Returns',
-  amazon_settlement:    'Amazon Settlement',
-  myntra_ej_orders:     'Myntra (EJ) Sales / Orders',
-  myntra_ej_returns:    'Myntra (EJ) Returns',
-  myntra_ej_invoices:   'Myntra (EJ) Invoice / Payment',
-  myntra_vb_orders:     'Myntra (VB) Sales / Orders',
-  myntra_vb_returns:    'Myntra (VB) Returns',
-  myntra_vb_invoices:   'Myntra (VB) Invoice / Payment',
-  meesho_settlements:   'Meesho Settlement (Payment)',
-  ajio_invoices:        'AJIO Invoices',
+  amazon_sale_orders:   'Amazon sale orders',
+  amazon_fba_returns:   'Amazon FBA returns',
+  amazon_flex_returns:  'Amazon Flex returns',
+  amazon_settlement:    'Amazon settlement',
+  myntra_ej_orders:     'Myntra (EJ) sales / orders',
+  myntra_ej_returns:    'Myntra (EJ) returns',
+  myntra_ej_invoices:   'Myntra (EJ) invoice / payment',
+  myntra_vb_orders:     'Myntra (VB) sales / orders',
+  myntra_vb_returns:    'Myntra (VB) returns',
+  myntra_vb_invoices:   'Myntra (VB) invoice / payment',
+  meesho_settlements:   'Meesho settlement (payment)',
+  ajio_invoices:        'AJIO invoices',
 };
 
 // upload_log types whose table has no coverage source; /upload/status counts
@@ -1426,7 +1426,7 @@ function UploadHistory({ logs, counts = {}, dataCoverage = {}, onRemarkSaved, ac
   // marketplaces' cards, so the page's selected source must never be used.
   const handleClear = async (type, label, mpId) => {
     const reason = window.prompt(
-      `Why are you clearing "${label}" data?\n\nThe original filename, upload counts, your remark, this reason, and the deletion time will remain in Upload History.`,
+      `Why are you clearing "${label}" data?\n\nThe original filename, upload counts, your remark, this reason, and the deletion time will remain in upload history.`,
       `Replacing ${label} with a corrected file`,
     );
     if (reason === null) return;
@@ -1449,10 +1449,10 @@ function UploadHistory({ logs, counts = {}, dataCoverage = {}, onRemarkSaved, ac
     <div className="bg-surface rounded-xl border border-border overflow-hidden">
       <div className="px-5 py-4 border-b border-border flex items-center justify-between">
         <div>
-          <h3 className="text-sm font-semibold text-ink">Upload Status Board</h3>
-          <p className="text-2xs text-outline mt-0.5">Latest upload per data type — click the trash icon to clear and re-upload</p>
+          <h3 className="text-sm font-semibold text-ink">Upload status board</h3>
+          <p className="text-2xs text-secondary mt-0.5">Latest upload per data type — click the trash icon to clear and re-upload</p>
         </div>
-        <span className="text-2xs text-outline">{cards.length} active {cards.length === 1 ? 'dataset' : 'datasets'}</span>
+        <span className="text-2xs text-secondary tabular-nums">{cards.length} active {cards.length === 1 ? 'dataset' : 'datasets'}</span>
       </div>
       <div className="divide-y divide-border">
         {cards.map(log => {
@@ -1469,24 +1469,24 @@ function UploadHistory({ logs, counts = {}, dataCoverage = {}, onRemarkSaved, ac
               {/* Left: type + meta */}
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className={`text-2xs font-bold px-2 py-0.5 rounded-full capitalize ${MP_BADGE[mpId] || 'bg-surface-container text-secondary'}`}>{mpId}</span>
-                  <span className="text-sm font-semibold text-ink">{typeLabel}</span>
-                  <span className={`text-2xs font-bold px-2 py-0.5 rounded-full ${isOk ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
+                  <span className={`text-2xs font-medium px-2 py-0.5 rounded-full capitalize ${MP_BADGE[mpId] || 'bg-surface-container text-secondary'}`}>{mpId}</span>
+                  <span className="text-sm font-medium text-ink">{typeLabel}</span>
+                  <span className={`text-2xs font-medium px-2 py-0.5 rounded-full ${isOk ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
                     {isOk ? '✅ OK' : '❌ Error'}
                   </span>
                   {liveCount != null && (
-                    <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-surface-container text-secondary tabular-nums" title="Live row count in database">
+                    <span className="text-2xs font-medium px-2 py-0.5 rounded-full bg-surface-container text-secondary tabular-nums" title="Live row count in database">
                       {`DB: ${num(liveCount)} rows`}
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-3 mt-1 text-2xs text-secondary flex-wrap">
+                <div className="flex items-center gap-3 mt-1 text-2xs text-secondary flex-wrap tabular-nums">
                   <span>{dtStr}</span>
                   <span>·</span>
                   <span title={log.filename} className="max-w-[200px] truncate">
                     {log.filename} {log._fileCount > 1 && <span className="text-primary font-medium">(+{log._fileCount - 1} more)</span>}
                   </span>
-                  {isOk && <><span>·</span><span className="text-emerald-700 font-semibold">{(log.rows_inserted || 0).toLocaleString()} rows in last upload</span></>}
+                  {isOk && <><span>·</span><span className="text-emerald-700 font-medium whitespace-nowrap">{(log.rows_inserted || 0).toLocaleString()} rows in last upload</span></>}
                   {!isOk && <><span>·</span><span className="text-rose-600 max-w-[200px] truncate">{log.error_msg}</span></>}
                 </div>
 
@@ -1513,10 +1513,10 @@ function UploadHistory({ logs, counts = {}, dataCoverage = {}, onRemarkSaved, ac
                           className="flex-1 text-xs border border-primary rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-primary"
                         />
                         <button onClick={() => handleSave(log.id)} disabled={saving}
-                          className="text-xs px-3 py-1.5 bg-primary hover:bg-primary disabled:opacity-50 text-white font-semibold rounded-lg">
+                          className="text-xs px-3 py-1.5 bg-primary hover:bg-primary disabled:opacity-50 text-white font-medium rounded-lg">
                           {saving ? '…' : 'Save'}
                         </button>
-                        <button onClick={cancelEdit} className="text-xs text-outline hover:text-secondary px-2">Cancel</button>
+                        <button onClick={cancelEdit} className="text-xs text-secondary hover:text-ink px-2">Cancel</button>
                       </div>
                       {saveError && <p className="text-xs text-rose-600" role="alert">{saveError}</p>}
                     </div>
@@ -1524,10 +1524,10 @@ function UploadHistory({ logs, counts = {}, dataCoverage = {}, onRemarkSaved, ac
                     <div className="flex items-center gap-2">
                       {log.remark
                         ? <span className="text-xs text-secondary italic">"{log.remark}"</span>
-                        : <span className="text-2xs text-outline">No remark — add one to track this batch</span>
+                        : <span className="text-2xs text-secondary">No remark — add one to track this batch</span>
                       }
                       <button onClick={() => startEdit(log)}
-                        className="flex items-center gap-1 text-2xs text-primary hover:text-primary font-semibold px-1.5 py-0.5 rounded hover:bg-primary-container/40 transition-colors">
+                        className="flex items-center gap-1 text-2xs text-primary hover:text-primary font-medium px-1.5 py-0.5 rounded hover:bg-primary-container/40 transition-colors">
                         <svg aria-hidden="true" className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                           <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
                         </svg>
@@ -1542,9 +1542,9 @@ function UploadHistory({ logs, counts = {}, dataCoverage = {}, onRemarkSaved, ac
               <div className="flex items-center gap-4 shrink-0">
                 {isOk && (
                   <div className="flex gap-4 text-center">
-                    <div><p className="text-base font-bold text-emerald-700">{(log.rows_inserted||0).toLocaleString()}</p><p className="text-2xs text-outline">Processed</p></div>
-                    <div><p className="text-base font-bold text-primary">{(log.rows_updated||0).toLocaleString()}</p><p className="text-2xs text-outline">Updated</p></div>
-                    <div><p className="text-base font-bold text-outline">{(log.rows_skipped||0).toLocaleString()}</p><p className="text-2xs text-outline">Skipped</p></div>
+                    <div><p className="text-base font-semibold text-emerald-700 tabular-nums">{(log.rows_inserted||0).toLocaleString()}</p><p className="text-2xs text-secondary">Processed</p></div>
+                    <div><p className="text-base font-semibold text-primary tabular-nums">{(log.rows_updated||0).toLocaleString()}</p><p className="text-2xs text-secondary">Updated</p></div>
+                    <div><p className="text-base font-semibold text-secondary tabular-nums">{(log.rows_skipped||0).toLocaleString()}</p><p className="text-2xs text-secondary">Skipped</p></div>
                   </div>
                 )}
                 <button
@@ -1581,31 +1581,31 @@ function UploadHistory({ logs, counts = {}, dataCoverage = {}, onRemarkSaved, ac
 // Tiles per upload source; each key is a backend COVERAGE_SOURCES key.
 const COVERAGE_TILES = {
   flipkart: [
-    ['orders', 'Sales / Orders'],
+    ['orders', 'Sales / orders'],
     ['returns', 'Returns'],
-    ['fk_settlement_orders', 'FK Settlement Report'],
+    ['fk_settlement_orders', 'FK settlement report'],
   ],
   amazon: [
-    ['amazon_sale_orders', 'Sale Orders'],
-    ['amazon_fba_returns', 'FBA Returns'],
-    ['amazon_flex_returns', 'Flex Returns'],
-    ['amazon_settlement', 'Settlement (Payment)'],
+    ['amazon_sale_orders', 'Sale orders'],
+    ['amazon_fba_returns', 'FBA returns'],
+    ['amazon_flex_returns', 'Flex returns'],
+    ['amazon_settlement', 'Settlement (payment)'],
   ],
   meesho: [
-    ['meesho_orders', 'Sales / Orders'],
+    ['meesho_orders', 'Sales / orders'],
     ['meesho_returns', 'Returns'],
-    ['meesho_settlement', 'Settlement (Payment)'],
+    ['meesho_settlement', 'Settlement (payment)'],
   ],
-  ajio: [['ajio_invoices', 'AJIO Invoices']],
+  ajio: [['ajio_invoices', 'AJIO invoices']],
 };
 
 function coverageTiles(marketplace, account) {
   if (marketplace !== 'myntra') return COVERAGE_TILES[marketplace] || [];
   // Myntra EJ and VB are separate ledgers; without an account there is nothing to show.
   return account ? [
-    [`${account}_orders`, 'Sales / Orders'],
+    [`${account}_orders`, 'Sales / orders'],
     [`${account}_returns`, 'Returns'],
-    [`${account}_invoices`, 'Invoice / Payment'],
+    [`${account}_invoices`, 'Invoice / payment'],
   ] : [];
 }
 
@@ -1630,13 +1630,13 @@ function DataCoveragePanel({ coverage = {}, loading, error, configured, marketpl
           const start = fmtDate(entry?.periodStart);
           return (
             <div key={key} className="rounded-lg border border-sky-100 bg-surface px-3 py-2.5">
-              <p className="text-2xs font-semibold uppercase tracking-wide text-secondary">{label}</p>
+              <p className="text-2xs font-medium text-secondary">{label}</p>
               {through ? <>
-                <p className="mt-1 text-sm font-bold text-ink">Updated through {through}</p>
-                <p className="mt-0.5 text-2xs text-secondary">Range: {start || through} → {through}</p>
-              </> : <p className="mt-1 text-xs text-outline">No business date has been imported yet</p>}
+                <p className="mt-1 text-sm font-semibold text-ink tabular-nums">Updated through {through}</p>
+                <p className="mt-0.5 text-2xs text-secondary tabular-nums">Range: {start || through} → {through}</p>
+              </> : <p className="mt-1 text-xs text-secondary">No business date has been imported yet</p>}
               <p className="mt-0.5 text-2xs text-secondary tabular-nums" data-numeric>{`${num(entry?.rows)} rows in database`}</p>
-              <p className="mt-0.5 text-2xs text-secondary">
+              <p className="mt-0.5 text-2xs text-secondary tabular-nums">
                 {entry?.lastUploadedAt
                   ? `Last successful upload ${formatUploadTime(entry.lastUploadedAt)}`
                   : 'No active successful upload (cleared uploads excluded)'}
@@ -1660,7 +1660,7 @@ function DataCoveragePanel({ coverage = {}, loading, error, configured, marketpl
           <button
             type="button"
             onClick={onRefresh}
-            className="rounded-lg border border-sky-300 bg-surface px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-100"
+            className="rounded-lg border border-sky-300 bg-surface px-3 py-1.5 text-xs font-medium text-sky-800 hover:bg-sky-100"
           >
             ↻ Refresh dates
           </button>
@@ -1754,7 +1754,7 @@ function UploadLog({ refreshToken, onRefresh }) {
         >
         <div>
           <h3 className="text-sm font-semibold text-ink">All upload history</h3>
-          <p className="text-2xs text-outline mt-0.5">Every file attempt, including cleared datasets, across all marketplaces — {pageInfo.total.toLocaleString()} records</p>
+          <p className="text-2xs text-secondary mt-0.5 tabular-nums">Every file attempt, including cleared datasets, across all marketplaces — {pageInfo.total.toLocaleString()} records</p>
         </div>
         <svg aria-hidden="true" className={`w-4 h-4 text-outline transition-transform ${open ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
@@ -1764,7 +1764,7 @@ function UploadLog({ refreshToken, onRefresh }) {
           type="button"
           onClick={onRefresh}
           title="Fetch the latest upload history"
-          className="shrink-0 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-secondary hover:bg-surface-container-low"
+          className="shrink-0 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-secondary hover:bg-surface-container-low"
         >
           ↻ Refresh
         </button>
@@ -1801,21 +1801,21 @@ function UploadLog({ refreshToken, onRefresh }) {
             <table className="w-full text-xs">
             <thead>
               <tr className="bg-surface-container-low border-b border-border">
-                <th className="text-left px-4 py-2.5 text-2xs font-semibold text-secondary uppercase tracking-wide">Uploaded at</th>
-                <th className="text-left px-4 py-2.5 text-2xs font-semibold text-secondary uppercase tracking-wide">Marketplace</th>
-                <th className="text-left px-4 py-2.5 text-2xs font-semibold text-secondary uppercase tracking-wide">Type</th>
-                <th className="text-left px-4 py-2.5 text-2xs font-semibold text-secondary uppercase tracking-wide">Status</th>
-                <th className="text-right px-4 py-2.5 text-2xs font-semibold text-secondary uppercase tracking-wide">Processed</th>
-                <th className="text-right px-4 py-2.5 text-2xs font-semibold text-secondary uppercase tracking-wide">Updated</th>
-                <th className="text-right px-4 py-2.5 text-2xs font-semibold text-secondary uppercase tracking-wide">Skipped</th>
-                <th className="text-left px-4 py-2.5 text-2xs font-semibold text-secondary uppercase tracking-wide">File</th>
-                <th className="text-left px-4 py-2.5 text-2xs font-semibold text-secondary uppercase tracking-wide">Error / Remark</th>
+                <th className="text-left px-4 py-2.5 text-2xs font-medium text-secondary">Uploaded at</th>
+                <th className="text-left px-4 py-2.5 text-2xs font-medium text-secondary">Marketplace</th>
+                <th className="text-left px-4 py-2.5 text-2xs font-medium text-secondary">Type</th>
+                <th className="text-left px-4 py-2.5 text-2xs font-medium text-secondary">Status</th>
+                <th className="text-right px-4 py-2.5 text-2xs font-medium text-secondary">Processed</th>
+                <th className="text-right px-4 py-2.5 text-2xs font-medium text-secondary">Updated</th>
+                <th className="text-right px-4 py-2.5 text-2xs font-medium text-secondary">Skipped</th>
+                <th className="text-left px-4 py-2.5 text-2xs font-medium text-secondary">File</th>
+                <th className="text-left px-4 py-2.5 text-2xs font-medium text-secondary">Error / remark</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {historyLoading && <tr><td colSpan={9} className="px-4 py-8 text-center text-outline">Loading upload history…</td></tr>}
+              {historyLoading && <tr><td colSpan={9} className="px-4 py-8 text-center text-secondary">Loading upload history…</td></tr>}
               {!historyLoading && historyError && <tr><td colSpan={9} className="px-4 py-8 text-center text-rose-600">{historyError}</td></tr>}
-              {!historyLoading && !historyError && sorted.length === 0 && <tr><td colSpan={9} className="px-4 py-8 text-center text-outline">No upload records match these filters.</td></tr>}
+              {!historyLoading && !historyError && sorted.length === 0 && <tr><td colSpan={9} className="px-4 py-8 text-center text-secondary">No upload records match these filters.</td></tr>}
               {!historyLoading && !historyError && sorted.map(log => {
                 const isOk  = log.status === 'ok';
                 const isCleared = Boolean(log.data_cleared_at);
@@ -1834,31 +1834,31 @@ function UploadLog({ refreshToken, onRefresh }) {
                   <tr key={log.id} className={`hover:bg-surface-container-low/40 ${isCleared ? 'bg-amber-50/40' : !isOk ? 'bg-rose-50/30' : ''}`}>
                     <td className="px-4 py-2.5 text-secondary whitespace-nowrap">{dtStr}</td>
                     <td className="px-4 py-2.5">
-                      <span className={`text-2xs font-bold px-2 py-0.5 rounded-full capitalize ${MP_BADGE[mpId] || 'bg-surface-container text-secondary'}`}>{mpId}</span>
+                      <span className={`text-2xs font-medium px-2 py-0.5 rounded-full capitalize ${MP_BADGE[mpId] || 'bg-surface-container text-secondary'}`}>{mpId}</span>
                     </td>
                     <td className="px-4 py-2.5 text-secondary font-medium whitespace-nowrap">{TYPE_LABEL[log.data_type] || log.data_type}</td>
                     <td className="px-4 py-2.5">
-                      <span className={`text-2xs font-bold px-2 py-0.5 rounded-full ${isCleared ? 'bg-amber-100 text-amber-800' : isOk ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
+                      <span className={`text-2xs font-medium px-2 py-0.5 rounded-full ${isCleared ? 'bg-amber-100 text-amber-800' : isOk ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
                         {isCleared ? '🗑 Cleared' : isOk ? '✅ OK' : '❌ Error'}
                       </span>
                     </td>
                     <td className="px-4 py-2.5 text-right text-ink font-semibold">
                       {isOk ? (log.rows_inserted || 0).toLocaleString() : '—'}
                     </td>
-                    <td className="px-4 py-2.5 text-right text-primary font-semibold">{isOk ? (log.rows_updated || 0).toLocaleString() : '—'}</td>
-                    <td className="px-4 py-2.5 text-right text-amber-600 font-semibold">{isOk ? (log.rows_skipped || 0).toLocaleString() : '—'}</td>
-                    <td className="px-4 py-2.5 text-outline max-w-[180px]">
+                    <td className="px-4 py-2.5 text-right text-primary font-medium">{isOk ? (log.rows_updated || 0).toLocaleString() : '—'}</td>
+                    <td className="px-4 py-2.5 text-right text-amber-600 font-medium">{isOk ? (log.rows_skipped || 0).toLocaleString() : '—'}</td>
+                    <td className="px-4 py-2.5 text-secondary max-w-[180px]">
                       <span className="truncate block" title={log.filename}>
                         {log.filename}
                       </span>
                     </td>
                     <td className="px-4 py-2.5 max-w-[240px]">
                       {!isOk && log.error_msg && (
-                        <span className="text-rose-600 truncate block font-mono" title={log.error_msg}>{log.error_msg}</span>
+                        <span className="text-rose-600 truncate block" title={log.error_msg}>{log.error_msg}</span>
                       )}
                       {isCleared && (
-                        <div className="mb-1.5 rounded border border-amber-200 bg-amber-50 px-2 py-1.5 text-2xs leading-4 text-amber-900">
-                          <p className="font-semibold">Data cleared {clearedAt}{log.cleared_by_email ? ` by ${log.cleared_by_email}` : ''}</p>
+                        <div className="mb-1.5 rounded border border-amber-200 bg-amber-50 px-2 py-1.5 text-2xs leading-4 text-amber-900 tabular-nums">
+                          <p className="font-medium">Data cleared {clearedAt}{log.cleared_by_email ? ` by ${log.cleared_by_email}` : ''}</p>
                           {log.clear_reason && <p>Reason: {log.clear_reason}</p>}
                           {clearedCounts.length > 0 && <p>Removed: {clearedCounts.map(([table, count]) => `${Number(count).toLocaleString()} ${table}`).join(', ')}</p>}
                         </div>
@@ -1878,10 +1878,10 @@ function UploadLog({ refreshToken, onRefresh }) {
                                   maxLength={500}
                                   className="flex-1 min-w-0 text-xs border border-primary rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-primary"
                                 />
-                                <button onClick={() => handleSave(log.id)} disabled={saving} className="text-2xs px-2 py-1 bg-primary hover:bg-primary text-white font-semibold rounded shrink-0">
+                                <button onClick={() => handleSave(log.id)} disabled={saving} className="text-2xs px-2 py-1 bg-primary hover:bg-primary text-white font-medium rounded shrink-0">
                                   {saving ? '…' : 'Save'}
                                 </button>
-                                <button onClick={cancelEdit} className="text-2xs text-outline hover:text-secondary px-1 shrink-0">Cancel</button>
+                                <button onClick={cancelEdit} className="text-2xs text-secondary hover:text-ink px-1 shrink-0">Cancel</button>
                               </div>
                               {saveError && <p className="text-2xs text-rose-600" role="alert">{saveError}</p>}
                             </div>
@@ -1889,7 +1889,7 @@ function UploadLog({ refreshToken, onRefresh }) {
                             <div className="flex items-center gap-1.5 w-full group">
                               {log.remark 
                                 ? <span className="text-secondary italic text-xs truncate" title={log.remark}>"{log.remark}"</span>
-                                : <span className="text-2xs text-outline italic group-hover:text-secondary transition-colors">Add remark</span>
+                                : <span className="text-2xs text-secondary italic group-hover:text-ink transition-colors">Add remark</span>
                               }
                               <button onClick={() => startEdit(log)} className="text-2xs text-primary hover:text-primary opacity-0 group-hover:opacity-100 transition-opacity p-0.5 rounded hover:bg-primary-container/40 shrink-0">
                                 Edit
@@ -1906,7 +1906,7 @@ function UploadLog({ refreshToken, onRefresh }) {
             </tbody>
             </table>
           </div>
-          <div className="flex flex-col gap-2 border-t border-border px-4 py-3 text-xs text-secondary sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-2 border-t border-border px-4 py-3 text-xs text-secondary tabular-nums sm:flex-row sm:items-center sm:justify-between">
             <span>{pageStart.toLocaleString()}–{pageEnd.toLocaleString()} of {pageInfo.total.toLocaleString()} records</span>
             <div className="flex items-center gap-2">
               <button type="button" onClick={() => setPage(value => Math.max(1, value - 1))} disabled={page <= 1 || historyLoading} className="rounded-lg border border-border px-3 py-1.5 font-medium text-secondary hover:bg-surface-container-low disabled:cursor-not-allowed disabled:opacity-40">Previous</button>

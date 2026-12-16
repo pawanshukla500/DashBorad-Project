@@ -40,13 +40,13 @@ const MP_COLORS = { flipkart: '#f59e0b', amazon: '#f97316', myntra: '#ec4899', m
 // ── Risk heat color ───────────────────────────────────────────────────────────
 function heatBg(rate) {
   const r = +rate || 0;
-  if (r >= 35) return 'bg-red-600 text-white font-bold';
-  if (r >= 25) return 'bg-red-400 text-white font-semibold';
+  if (r >= 35) return 'bg-red-600 text-white font-medium';
+  if (r >= 25) return 'bg-red-400 text-white font-medium';
   if (r >= 15) return 'bg-orange-400 text-white';
   if (r >= 10) return 'bg-amber-300 text-amber-900';
   if (r >= 5)  return 'bg-yellow-100 text-yellow-800';
   if (r > 0)   return 'bg-emerald-100 text-emerald-700';
-  return 'text-outline';
+  return 'text-secondary';
 }
 function riskBadge(rate) {
   const r = +rate || 0;
@@ -74,11 +74,11 @@ function KpiCard({ label, value, sub, color = 'slate', icon }) {
   return (
     <div className={`rounded-2xl border px-5 py-4 shadow-sm ${colorMap[color]}`}>
       <div className="flex items-start justify-between mb-1.5">
-        <p className="text-2xs font-semibold uppercase tracking-widest text-outline">{label}</p>
+        <p className="text-2xs font-medium text-secondary">{label}</p>
         {Icon && <Icon className="w-5 h-5 opacity-50" aria-hidden="true" />}
       </div>
-      <p className={`text-2xl font-bold leading-tight tabular-nums ${valColor[color]}`}>{animatedValue}</p>
-      {sub && <p className="text-xs text-outline mt-0.5">{sub}</p>}
+      <p className={`text-2xl font-semibold leading-tight tabular-nums ${valColor[color]}`}>{animatedValue}</p>
+      {sub && <p className="text-xs text-secondary mt-0.5 tabular-nums">{sub}</p>}
     </div>
   );
 }
@@ -88,8 +88,8 @@ function SectionCard({ title, sub, children, className = '' }) {
     <div className={`bg-surface rounded-2xl border border-border shadow-sm p-5 ${className}`}>
       {title && (
         <div className="mb-4">
-          <h3 className="text-sm font-bold text-ink">{title}</h3>
-          {sub && <p className="text-xs text-outline mt-0.5">{sub}</p>}
+          <h3 className="text-sm font-semibold text-ink">{title}</h3>
+          {sub && <p className="text-xs text-secondary mt-0.5">{sub}</p>}
         </div>
       )}
       {children}
@@ -98,7 +98,7 @@ function SectionCard({ title, sub, children, className = '' }) {
 }
 
 function Empty({ msg = 'No data yet' }) {
-  return <div className="py-12 text-center text-outline text-sm">{msg}</div>;
+  return <div className="py-12 text-center text-secondary text-sm">{msg}</div>;
 }
 
 // ── Marketplace filter bar ────────────────────────────────────────────────────
@@ -109,7 +109,7 @@ function MpFilter({ value, onChange }) {
         <button
           key={mp.id}
           onClick={() => onChange(mp.id)}
-          className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+          className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
             value === mp.id ? mp.pill + ' shadow-sm' : 'text-secondary hover:text-ink hover:bg-white'
           }`}
         >
@@ -188,16 +188,16 @@ function ReturnIntelligence({ mp, filters }) {
 
   const chartData = byCategory.slice(0, 12).map(r => ({ name: r.category, rate: +r.return_rate, returns: +r.returns }));
 
-  if (loading) return <div className="py-16 text-center text-outline text-sm animate-pulse">Loading data…</div>;
+  if (loading) return <div className="py-16 text-center text-secondary text-sm animate-pulse">Loading data…</div>;
 
   return (
     <div className="space-y-5">
       {/* KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiCard label="Total Returns"     value={fmt(totalReturns)} sub={`of ${fmt(totalOrders)} orders`} color="rose"    icon={Undo2} />
-        <KpiCard label="Avg Return Rate"   value={pct(avgRate)}      sub="across all categories"          color="amber"   icon={Percent} />
-        <KpiCard label="Worst Category"    value={worstCat?.category || '—'} sub={worstCat ? `${pct(worstCat.return_rate)} return rate` : '—'} color="orange" icon={TriangleAlert} />
-        <KpiCard label="Worst State"       value={worstState?.state || '—'} sub={worstState ? `${pct(worstState.return_rate)} return rate` : '—'} color="violet" icon={MapPin} />
+        <KpiCard label="Total returns"     value={fmt(totalReturns)} sub={`of ${fmt(totalOrders)} orders`} color="rose"    icon={Undo2} />
+        <KpiCard label="Avg return rate"   value={pct(avgRate)}      sub="across all categories"          color="amber"   icon={Percent} />
+        <KpiCard label="Worst category"    value={worstCat?.category || '—'} sub={worstCat ? `${pct(worstCat.return_rate)} return rate` : '—'} color="orange" icon={TriangleAlert} />
+        <KpiCard label="Worst state"       value={worstState?.state || '—'} sub={worstState ? `${pct(worstState.return_rate)} return rate` : '—'} color="violet" icon={MapPin} />
       </div>
 
       {/* India Map + Category chart side by side */}
@@ -206,19 +206,19 @@ function ReturnIntelligence({ mp, filters }) {
         <div className="bg-surface rounded-2xl border border-border shadow-sm p-5">
           <IndiaStateMap
             data={byState}
-            title="Return Rate by State — India Map"
+            title="Return rate by state — India map"
             sub="Hover a state to see details · J&K includes Ladakh, POK & Aksai Chin"
           />
         </div>
 
-        <SectionCard title="Return Rate by Category" sub="Sorted by return rate — higher is riskier">
+        <SectionCard title="Return rate by category" sub="Sorted by return rate — higher is riskier">
           {chartData.length === 0 ? <Empty /> : (
             <ResponsiveContainer width="100%" height={chartData.length * 38 + 20}>
               <BarChart data={chartData} layout="vertical" margin={{ left: 0, right: 60 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
                 <XAxis type="number" tick={{ fontSize: 10, fill: '#94a3b8' }} tickFormatter={v => `${v}%`} />
                 <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 11, fill: '#475569' }} />
-                <Tooltip formatter={(v) => [`${v}%`, 'Return Rate']} contentStyle={{ borderRadius: 8, fontSize: 12 }} />
+                <Tooltip formatter={(v) => [`${v}%`, 'Return rate']} contentStyle={{ borderRadius: 8, fontSize: 12 }} />
                 <Bar dataKey="rate" radius={[0, 4, 4, 0]}
                   label={{ position: 'right', fontSize: 10, formatter: v => `${v}%`, fill: '#64748b' }}>
                   {chartData.map((r, i) => (
@@ -232,12 +232,12 @@ function ReturnIntelligence({ mp, filters }) {
       </div>
 
       {/* State table (compact, below map) */}
-      <SectionCard title="Top States by Return Rate" sub="Ranked — tap any row for detail">
+      <SectionCard title="Top states by return rate" sub="Ranked — tap any row for detail">
         {byState.length === 0 ? <Empty /> : (
           <div className="overflow-auto">
-            <table className="w-full text-xs">
+            <table className="w-full text-xs tabular-nums">
               <thead>
-                <tr className="text-outline border-b border-border">
+                <tr className="text-secondary border-b border-border">
                   <th className="text-left py-2 font-medium">#</th>
                   <th className="text-left py-2 font-medium">State</th>
                   <th className="text-right py-2 font-medium">Orders</th>
@@ -249,12 +249,12 @@ function ReturnIntelligence({ mp, filters }) {
               <tbody className="divide-y divide-border">
                 {byState.map((r, i) => (
                   <tr key={i} className="hover:bg-surface-container-low">
-                    <td className="py-2 text-outline text-2xs w-6">{i + 1}</td>
+                    <td className="py-2 text-secondary text-2xs w-6">{i + 1}</td>
                     <td className="py-2 text-ink font-medium">{r.state}</td>
                     <td className="py-2 text-right text-secondary">{fmt(r.orders)}</td>
                     <td className="py-2 text-right text-secondary">{fmt(r.returns)}</td>
                     <td className="py-2 text-right">
-                      <span className={`inline-block px-2 py-0.5 rounded-full text-2xs font-bold ${heatBg(r.return_rate)}`}>
+                      <span className={`inline-block px-2 py-0.5 rounded-full text-2xs font-medium ${heatBg(r.return_rate)}`}>
                         {pct(r.return_rate)}
                       </span>
                     </td>
@@ -278,13 +278,13 @@ function ReturnIntelligence({ mp, filters }) {
       </SectionCard>
 
       {/* Category × State heatmap */}
-      <SectionCard title="Category × State Heatmap" sub="Return rate at intersection — red = critical, green = healthy">
+      <SectionCard title="Category × state heatmap" sub="Return rate at intersection — red = critical, green = healthy">
         {cats.length === 0 ? <Empty /> : (
           <div className="overflow-x-auto">
-            <table className="text-2xs border-collapse w-full">
+            <table className="text-2xs border-collapse w-full tabular-nums">
               <thead>
                 <tr>
-                  <th className="text-left px-2 py-1.5 text-outline font-medium border border-border bg-surface-container-low min-w-[90px]">Category ↓ / State →</th>
+                  <th className="text-left px-2 py-1.5 text-secondary font-medium border border-border bg-surface-container-low min-w-[90px]">Category ↓ / State →</th>
                   {states.map(s => (
                     <th key={s} className="px-2 py-1.5 text-secondary font-medium border border-border bg-surface-container-low whitespace-nowrap">{s}</th>
                   ))}
@@ -345,20 +345,20 @@ function RtoRisk({ mp, filters }) {
     return byState.sort((a, b) => b.return_rate - a.return_rate).slice(0, 10);
   }, [data, mp]);
 
-  if (loading) return <div className="py-16 text-center text-outline text-sm animate-pulse">Loading data…</div>;
+  if (loading) return <div className="py-16 text-center text-secondary text-sm animate-pulse">Loading data…</div>;
 
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard label="Critical SKUs"   value={fmt(critical)}  sub="≥ 25% return rate"  color="rose"    icon={OctagonAlert} />
-        <KpiCard label="High-Risk SKUs"  value={fmt(highRisk)}  sub="≥ 15% return rate"  color="orange"  icon={CircleAlert} />
-        <KpiCard label="Revenue at Risk" value={fmtK(totalLost)} sub="value returned"    color="amber"   icon={IndianRupee} />
-        <KpiCard label="SKUs Tracked"    value={fmt(skus.length)} sub="with ≥ 3 orders"  color="slate"   icon={ClipboardList} />
+        <KpiCard label="High-risk SKUs"  value={fmt(highRisk)}  sub="≥ 15% return rate"  color="orange"  icon={CircleAlert} />
+        <KpiCard label="Revenue at risk" value={fmtK(totalLost)} sub="value returned"    color="amber"   icon={IndianRupee} />
+        <KpiCard label="SKUs tracked"    value={fmt(skus.length)} sub="with ≥ 3 orders"  color="slate"   icon={ClipboardList} />
       </div>
 
       <div className="grid lg:grid-cols-3 gap-5">
         <div className="lg:col-span-2">
-          <SectionCard title="SKU Risk Table" sub="Ranked by return rate — only SKUs with 3+ orders shown">
+          <SectionCard title="SKU risk table" sub="Ranked by return rate — only SKUs with 3+ orders shown">
             <div className="mb-3">
               <input
                 value={search} onChange={e => setSearch(e.target.value)}
@@ -368,9 +368,9 @@ function RtoRisk({ mp, filters }) {
             </div>
             {skus.length === 0 ? <Empty /> : (
               <div className="overflow-auto max-h-80">
-                <table className="w-full text-xs">
+                <table className="w-full text-xs tabular-nums">
                   <thead className="sticky top-0 bg-surface z-10">
-                    <tr className="text-outline border-b border-border">
+                    <tr className="text-secondary border-b border-border">
                       <th className="text-left py-2 font-medium">SKU</th>
                       <th className="text-left py-2 font-medium">Category</th>
                       <th className="text-right py-2 font-medium">Orders</th>
@@ -390,11 +390,11 @@ function RtoRisk({ mp, filters }) {
                           <td className="py-2 text-right text-secondary">{fmt(r.orders)}</td>
                           <td className="py-2 text-right text-rose-600 font-medium">{fmt(r.returns)}</td>
                           <td className="py-2 text-right">
-                            <span className={`inline-block px-1.5 py-0.5 rounded text-2xs font-bold ${heatBg(r.return_rate)}`}>{pct(r.return_rate)}</span>
+                            <span className={`inline-block px-1.5 py-0.5 rounded text-2xs font-medium ${heatBg(r.return_rate)}`}>{pct(r.return_rate)}</span>
                           </td>
                           <td className="py-2 text-right text-secondary">{fmtK(r.return_value)}</td>
                           <td className="py-2 text-center">
-                            <span className={`inline-block px-2 py-0.5 rounded-full text-2xs font-semibold border ${rb.cls}`}>{rb.label}</span>
+                            <span className={`inline-block px-2 py-0.5 rounded-full text-2xs font-medium border ${rb.cls}`}>{rb.label}</span>
                           </td>
                         </tr>
                       );
@@ -406,16 +406,16 @@ function RtoRisk({ mp, filters }) {
           </SectionCard>
         </div>
 
-        <SectionCard title="Top Risk States" sub="States with highest return rates">
+        <SectionCard title="Top risk states" sub="States with highest return rates">
           {stateData.length === 0 ? <Empty /> : (
             <div className="space-y-2">
               {stateData.map((r, i) => (
                 <div key={i} className="flex items-center gap-2">
-                  <span className="text-xs text-secondary w-4 text-right shrink-0">{i + 1}</span>
+                  <span className="text-xs text-secondary w-4 text-right shrink-0 tabular-nums">{i + 1}</span>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between mb-0.5">
                       <span className="text-xs font-medium text-ink truncate">{r.state}</span>
-                      <span className={`text-2xs font-bold ml-2 shrink-0 ${+r.return_rate >= 25 ? 'text-red-600' : +r.return_rate >= 15 ? 'text-orange-500' : 'text-amber-600'}`}>{pct(r.return_rate)}</span>
+                      <span className={`text-2xs font-medium tabular-nums ml-2 shrink-0 ${+r.return_rate >= 25 ? 'text-red-600' : +r.return_rate >= 15 ? 'text-orange-500' : 'text-amber-600'}`}>{pct(r.return_rate)}</span>
                     </div>
                     <div className="h-1.5 bg-surface-container rounded-full overflow-hidden">
                       <div
@@ -479,7 +479,7 @@ function FulfilmentPL({ mp, filters }) {
 
   const FT_COLORS = { FBF: '#902A4A', FBA: '#f97316', Flex: '#10b981', 'Easy Ship': '#06b6d4', 'Self-Ship': '#8b5cf6', Unknown: '#94a3b8' };
 
-  if (loading) return <div className="py-16 text-center text-outline text-sm animate-pulse">Loading data…</div>;
+  if (loading) return <div className="py-16 text-center text-secondary text-sm animate-pulse">Loading data…</div>;
 
   return (
     <div className="space-y-5">
@@ -489,17 +489,17 @@ function FulfilmentPL({ mp, filters }) {
           <div key={r.ft} className="bg-surface rounded-2xl border border-border shadow-sm p-4">
             <div className="flex items-center gap-2 mb-3">
               <span className="h-3 w-3 rounded-full shrink-0" style={{ background: FT_COLORS[r.ft] || 'var(--chart-muted)' }} />
-              <span className="text-xs font-bold text-ink">{r.ft}</span>
-              {mp === 'all' && <span className="ml-auto text-2xs text-outline">{r.marketplace}</span>}
+              <span className="text-xs font-semibold text-ink">{r.ft}</span>
+              {mp === 'all' && <span className="ml-auto text-2xs text-secondary">{r.marketplace}</span>}
             </div>
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-xs"><span className="text-outline">Revenue</span><span className="font-semibold text-ink">{fmtK(r.revenue)}</span></div>
-              <div className="flex justify-between text-xs"><span className="text-outline">Total Fees</span><span className="font-semibold text-orange-600">{fmtK(r.total_fees)}</span></div>
-              <div className="flex justify-between text-xs"><span className="text-outline">Net to You</span><span className="font-bold text-emerald-700">{fmtK(r.net)}</span></div>
-              <div className="flex justify-between text-xs"><span className="text-outline">Fee %</span><span className={`font-semibold ${r.fee_rate > 30 ? 'text-red-600' : r.fee_rate > 20 ? 'text-amber-600' : 'text-emerald-600'}`}>{pct(r.fee_rate)}</span></div>
-              <div className="flex justify-between text-xs"><span className="text-outline">Return Rate</span><span className={`font-semibold ${+r.return_rate > 20 ? 'text-red-600' : 'text-secondary'}`}>{pct(r.return_rate)}</span></div>
+            <div className="space-y-1.5 tabular-nums">
+              <div className="flex justify-between text-xs"><span className="text-secondary">Revenue</span><span className="font-medium text-ink">{fmtK(r.revenue)}</span></div>
+              <div className="flex justify-between text-xs"><span className="text-secondary">Total fees</span><span className="font-medium text-orange-600">{fmtK(r.total_fees)}</span></div>
+              <div className="flex justify-between text-xs"><span className="text-secondary">Net to you</span><span className="font-semibold text-emerald-700">{fmtK(r.net)}</span></div>
+              <div className="flex justify-between text-xs"><span className="text-secondary">Fee %</span><span className={`font-medium ${r.fee_rate > 30 ? 'text-red-600' : r.fee_rate > 20 ? 'text-amber-600' : 'text-emerald-600'}`}>{pct(r.fee_rate)}</span></div>
+              <div className="flex justify-between text-xs"><span className="text-secondary">Return rate</span><span className={`font-medium ${+r.return_rate > 20 ? 'text-red-600' : 'text-secondary'}`}>{pct(r.return_rate)}</span></div>
               <div className="mt-2 pt-2 border-t border-border flex justify-between text-xs">
-                <span className="text-outline">Orders</span>
+                <span className="text-secondary">Orders</span>
                 <span className="font-medium text-secondary">{fmt(r.orders)}</span>
               </div>
             </div>
@@ -508,7 +508,7 @@ function FulfilmentPL({ mp, filters }) {
       </div>
 
       {/* Chart */}
-      <SectionCard title="Revenue vs Fees by Fulfilment Type" sub="Compare earnings efficiency across channels">
+      <SectionCard title="Revenue vs fees by fulfilment type" sub="Compare earnings efficiency across channels">
         {chartData.length === 0 ? <Empty /> : (
           <ResponsiveContainer width="100%" height={240}>
             <BarChart data={chartData} barGap={4}>
@@ -526,12 +526,12 @@ function FulfilmentPL({ mp, filters }) {
       </SectionCard>
 
       {/* Category × Fulfilment table */}
-      <SectionCard title="Category × Fulfilment Breakdown" sub="Revenue per category per fulfilment channel">
+      <SectionCard title="Category × fulfilment breakdown" sub="Revenue per category per fulfilment channel">
         {catData.length === 0 ? <Empty /> : (
           <div className="overflow-auto">
-            <table className="w-full text-xs">
+            <table className="w-full text-xs tabular-nums">
               <thead>
-                <tr className="text-outline border-b border-border">
+                <tr className="text-secondary border-b border-border">
                   <th className="text-left py-2 font-medium">Category</th>
                   <th className="text-left py-2 font-medium">Fulfilment</th>
                   {mp === 'all' && <th className="text-left py-2 font-medium">Platform</th>}
@@ -551,7 +551,7 @@ function FulfilmentPL({ mp, filters }) {
                         <span className="text-secondary">{r.ft}</span>
                       </span>
                     </td>
-                    {mp === 'all' && <td className="py-2 text-outline">{r.marketplace}</td>}
+                    {mp === 'all' && <td className="py-2 text-secondary">{r.marketplace}</td>}
                     <td className="py-2 text-right text-secondary">{fmt(r.orders)}</td>
                     <td className="py-2 text-right text-ink font-medium">{fmtK(r.revenue)}</td>
                     <td className="py-2 text-right text-emerald-600">{fmtK(r.settlement)}</td>
@@ -587,13 +587,13 @@ function MarketplaceOverview({ filters }) {
             <div className="p-4">
               <div className="flex items-center gap-2 mb-3">
                 <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: color }} />
-                <span className="text-sm font-bold text-ink capitalize">{r.marketplace}</span>
+                <span className="text-sm font-semibold text-ink capitalize">{r.marketplace}</span>
               </div>
-              <div className="space-y-1.5">
-                <div className="flex justify-between text-xs"><span className="text-outline">Revenue</span><span className="font-bold text-ink">{fmtK(r.revenue)}</span></div>
-                <div className="flex justify-between text-xs"><span className="text-outline">Orders</span><span className="font-medium text-secondary">{fmt(r.orders)}</span></div>
-                <div className="flex justify-between text-xs"><span className="text-outline">Return Rate</span><span className={`font-semibold ${+r.return_rate > 20 ? 'text-red-600' : 'text-secondary'}`}>{pct(r.return_rate)}</span></div>
-                <div className="flex justify-between text-xs"><span className="text-outline">Fee %</span><span className={`font-semibold ${feeRate > 30 ? 'text-orange-600' : 'text-secondary'}`}>{pct(feeRate)}</span></div>
+              <div className="space-y-1.5 tabular-nums">
+                <div className="flex justify-between text-xs"><span className="text-secondary">Revenue</span><span className="font-semibold text-ink">{fmtK(r.revenue)}</span></div>
+                <div className="flex justify-between text-xs"><span className="text-secondary">Orders</span><span className="font-medium text-secondary">{fmt(r.orders)}</span></div>
+                <div className="flex justify-between text-xs"><span className="text-secondary">Return rate</span><span className={`font-medium ${+r.return_rate > 20 ? 'text-red-600' : 'text-secondary'}`}>{pct(r.return_rate)}</span></div>
+                <div className="flex justify-between text-xs"><span className="text-secondary">Fee %</span><span className={`font-medium ${feeRate > 30 ? 'text-orange-600' : 'text-secondary'}`}>{pct(feeRate)}</span></div>
               </div>
             </div>
           </div>
@@ -605,8 +605,8 @@ function MarketplaceOverview({ filters }) {
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 const TABS = [
-  { id: 'return',     label: 'Return Intelligence', icon: <Undo2 className="w-3.5 h-3.5" aria-hidden="true" /> },
-  { id: 'rto',        label: 'RTO Risk',            icon: <TriangleAlert className="w-3.5 h-3.5" aria-hidden="true" /> },
+  { id: 'return',     label: 'Return intelligence', icon: <Undo2 className="w-3.5 h-3.5" aria-hidden="true" /> },
+  { id: 'rto',        label: 'RTO risk',            icon: <TriangleAlert className="w-3.5 h-3.5" aria-hidden="true" /> },
   { id: 'fulfilment', label: 'Fulfilment P&L',      icon: <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" /> },
 ];
 
@@ -624,7 +624,7 @@ export default function InsightsPage() {
       >
         <Link
           to="/calculator"
-          className="text-xs font-semibold text-primary border border-primary/25 px-3 py-1.5 rounded-lg hover:bg-primary/5"
+          className="text-xs font-medium text-primary border border-primary/25 px-3 py-1.5 rounded-lg hover:bg-primary/5"
         >
           Fee Calculator
         </Link>

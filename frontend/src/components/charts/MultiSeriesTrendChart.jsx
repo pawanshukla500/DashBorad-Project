@@ -17,13 +17,13 @@ import { compactCurrency, normalizeTrendRows } from './chartTheme';
  * Better than stacked pillars when comparing trajectories over time.
  */
 const SERIES = {
-  revenue: { key: 'revenue', label: 'Gross Sales', color: '#902A4A', format: 'money' },
-  bank: { key: 'myShare', label: 'Bank Received', color: '#3B82F6', format: 'money' },
+  revenue: { key: 'revenue', label: 'Gross sales', color: '#902A4A', format: 'money' },
+  bank: { key: 'myShare', label: 'Bank received', color: '#3B82F6', format: 'money' },
   returns: { key: 'returns', label: 'Returns', color: '#EF4444', format: 'count', yAxis: 'right' },
   orders: { key: 'orders', label: 'Orders', color: '#10B981', format: 'count', yAxis: 'right' },
-  customerReturns: { key: 'customerReturns', label: 'Customer Returns', color: '#F59E0B', format: 'count' },
+  customerReturns: { key: 'customerReturns', label: 'Customer returns', color: '#F59E0B', format: 'count' },
   courierReturns: { key: 'courierReturns', label: 'Courier / RTO', color: '#64748B', format: 'count' },
-  returnRate: { key: 'returnRate', label: 'Return Rate %', color: '#EF4444', format: 'pct', yAxis: 'right' },
+  returnRate: { key: 'returnRate', label: 'Return rate %', color: '#EF4444', format: 'pct', yAxis: 'right' },
 };
 
 function buildConfig(seriesKeys) {
@@ -39,7 +39,7 @@ function ReconTooltip({ active, payload, label, seriesKeys }) {
   if (!active || !payload?.length) return null;
   return (
     <div className="bg-popover border border-border rounded-lg p-3 shadow-lg min-w-[10rem]">
-      <div className="text-sm font-semibold text-foreground mb-2">{label}</div>
+      <div className="text-sm font-medium text-foreground mb-2 tabular-nums">{label}</div>
       <div className="space-y-1.5">
         {payload.map((item) => {
           const meta = Object.values(SERIES).find((s) => s.key === item.dataKey);
@@ -53,7 +53,7 @@ function ReconTooltip({ active, payload, label, seriesKeys }) {
                 <span className="w-2 h-2 rounded-full shrink-0" style={{ background: item.color || meta?.color }} />
                 {meta?.label || item.name}
               </span>
-              <span className="font-semibold tabular-nums text-foreground">{display}</span>
+              <span className="font-medium tabular-nums text-foreground">{display}</span>
             </div>
           );
         })}
@@ -73,7 +73,7 @@ function ReconTooltip({ active, payload, label, seriesKeys }) {
 export default function MultiSeriesTrendChart({
   data = [],
   series = ['revenue', 'bank', 'orders'],
-  title = 'Performance Trend',
+  title = 'Performance trend',
   subtitle,
   showHeaderStats = true,
   heightClass = 'h-80',
@@ -119,13 +119,13 @@ export default function MultiSeriesTrendChart({
           <div>
             <h3 className="text-sm text-muted-foreground font-medium mb-1">{title}</h3>
             <div className="flex flex-wrap items-baseline gap-2 sm:gap-3">
-              <span className="text-2xl sm:text-3xl font-bold text-foreground tabular-nums">
+              <span className="text-2xl sm:text-3xl font-semibold text-foreground tabular-nums">
                 {SERIES[seriesKeys[0]]?.format === 'money' ? currency(lastVal) : num(lastVal)}
               </span>
               {rows.length >= 2 && (
                 <div className={`flex items-center gap-1 text-sm ${up ? 'text-emerald-600' : 'text-rose-600'}`}>
                   {up ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
-                  <span className="font-medium">{up ? '+' : ''}{deltaPct.toFixed(1)}%</span>
+                  <span className="font-medium tabular-nums">{up ? '+' : ''}{deltaPct.toFixed(1)}%</span>
                   <span className="text-muted-foreground font-normal">vs prior period</span>
                 </div>
               )}

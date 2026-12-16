@@ -11,7 +11,7 @@ const MARKETPLACES = [
   { id: 'myntra_vb', label: 'Myntra (VB)' },
   { id: 'myntra_ej', label: 'Myntra (EJ)' },
   { id: 'meesho',    label: 'Meesho' },
-  { id: 'ajio',      label: 'Ajio' },
+  { id: 'ajio',      label: 'AJIO' },
 ];
 
 const MP_ACTIVE = {
@@ -85,7 +85,7 @@ export default function FilterBar() {
                   type="button"
                   onClick={() => { updateFilter('marketplace', mp.id); if (mp.id === 'meesho') updateFilter('brand', ''); }}
                   aria-pressed={isActive}
-                  className={`rounded-full border px-3 py-1 font-sans text-label-md uppercase transition focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                  className={`rounded-full border px-3 py-1 font-sans text-label-md transition focus-visible:ring-2 focus-visible:ring-primary/40 ${
                     isActive
                       ? (MP_ACTIVE[mp.id] || MP_ACTIVE[''])
                       : 'bg-surface text-ink border-border hover:bg-surface-container-low hover:border-outline'
@@ -109,11 +109,11 @@ export default function FilterBar() {
             </div>
             <input type="date" value={filters.startDate} onChange={e => updateFilter('startDate', e.target.value)}
               aria-label="Start date"
-              className="w-[118px] bg-transparent px-1.5 py-1.5 text-xs text-ink focus:outline-none" />
+              className="w-[118px] bg-transparent px-1.5 py-1.5 text-xs text-ink tabular-nums focus:outline-none" />
             <span className="material-symbols-outlined text-[14px] text-outline" aria-hidden="true">arrow_forward</span>
             <input type="date" value={filters.endDate} onChange={e => updateFilter('endDate', e.target.value)}
               aria-label="End date"
-              className="w-[118px] bg-transparent px-1.5 py-1.5 text-xs text-ink focus:outline-none" />
+              className="w-[118px] bg-transparent px-1.5 py-1.5 text-xs text-ink tabular-nums focus:outline-none" />
           </div>
         )}
 
@@ -134,7 +134,7 @@ export default function FilterBar() {
                   setSelectedView(e.target.value);
                   if (e.target.value) applyView(e.target.value);
                 }}
-                className="hidden max-w-[150px] rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-semibold text-secondary outline-none hover:border-border focus:ring-2 focus:ring-primary/40 lg:block"
+                className="hidden max-w-[150px] rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-secondary outline-none hover:border-border focus:ring-2 focus:ring-primary/40 lg:block"
                 aria-label="Saved filter view"
               >
                 <option value="">Saved views</option>
@@ -145,7 +145,7 @@ export default function FilterBar() {
                 onClick={() => setShowMore(v => !v)}
                 aria-expanded={showMore || hasAdvancedFilters}
                 aria-controls={advancedId}
-                className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${
                   showMore || hasAdvancedFilters
                     ? 'border-primary bg-primary-container text-primary'
                     : 'border-border text-secondary hover:bg-surface-container-low'
@@ -156,7 +156,7 @@ export default function FilterBar() {
               </button>
             </>
           )}
-          <button type="button" onClick={resetFilters} className="rounded-lg px-2 py-1.5 text-xs text-outline transition-colors hover:bg-surface-container-low hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">Reset</button>
+          <button type="button" onClick={resetFilters} className="rounded-lg px-2 py-1.5 text-xs text-secondary transition-colors hover:bg-surface-container-low hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">Reset</button>
           <button
             type="button"
             onClick={handleRefresh}
@@ -171,7 +171,7 @@ export default function FilterBar() {
             <span className={`material-symbols-outlined text-[16px] ${spinning ? 'animate-spin' : ''}`} aria-hidden="true">refresh</span>
           </button>
           {lastSynced && (
-            <span className="text-2xs text-outline whitespace-nowrap hidden md:inline">
+            <span className="text-2xs text-secondary tabular-nums whitespace-nowrap hidden md:inline">
               {spinning ? 'Syncing…' : fmtTime(lastSynced)}
             </span>
           )}
@@ -181,20 +181,20 @@ export default function FilterBar() {
       {contract.advanced && (showMore || hasAdvancedFilters) && (
         <div id={advancedId} className="flex flex-wrap items-center gap-2 border-t border-border px-4 pb-2.5 pt-2 sm:px-6">
           <select value={filters.category} onChange={e => updateFilter('category', e.target.value)} className={sel} aria-label="Category filter">
-            <option value="">All Categories</option>
+            <option value="">All categories</option>
             {opts.categories.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
           <select value={filters.region} onChange={e => updateFilter('region', e.target.value)} className={sel} aria-label="State filter">
-            <option value="">All States</option>
+            <option value="">All states</option>
             {opts.regions.map(r => <option key={r} value={r}>{r}</option>)}
           </select>
           <select value={filters.status} onChange={e => updateFilter('status', e.target.value)} className={sel} aria-label="Status filter">
-            <option value="">All Statuses</option>
+            <option value="">All statuses</option>
             {opts.statuses.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
           {filters.marketplace !== 'meesho' && opts.brands.length > 0 && (
             <select value={filters.brand} onChange={e => updateFilter('brand', e.target.value)} className={sel} aria-label="Brand filter">
-              <option value="">All Brands</option>
+              <option value="">All brands</option>
               {opts.brands.map(b => <option key={b} value={b}>{b}</option>)}
             </select>
           )}
@@ -216,7 +216,7 @@ export default function FilterBar() {
               }
             }}
             disabled={!viewName.trim()}
-            className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
+            className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-on-primary disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
           >
             Save view
           </button>
@@ -227,7 +227,7 @@ export default function FilterBar() {
                 deleteView(selectedView);
                 setSelectedView('');
               }}
-              className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 focus-visible:ring-2 focus-visible:ring-rose-400"
+              className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50 focus-visible:ring-2 focus-visible:ring-rose-400"
             >
               Delete view
             </button>

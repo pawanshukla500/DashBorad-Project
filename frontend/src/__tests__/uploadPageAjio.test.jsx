@@ -49,12 +49,12 @@ describe('Uploads page: AJIO invoices', () => {
 
   it('preselects the dataset a link names', () => {
     renderAt('/upload?marketplace=myntra&account=myntra_ej&dataset=myntra-invoices');
-    expect(screen.getByRole('button', { name: 'Invoice / Payment ✓' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Invoice / payment ✓' })).toBeTruthy();
     expect(screen.getByText(/This is the only place Myntra payment files are uploaded/)).toBeTruthy();
   });
 
   it('ignores a dataset that belongs to another marketplace', () => {
     renderAt('/upload?marketplace=ajio&dataset=myntra-invoices');
-    expect(screen.getByRole('button', { name: 'AJIO Invoices ✓' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'AJIO invoices ✓' })).toBeTruthy();
   });
 });

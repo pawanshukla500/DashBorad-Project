@@ -32,7 +32,7 @@ export default function OrderDetailDrawer({ orderItemId, onClose }) {
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-surface-container-low shrink-0">
           <div>
-            <p id="order-detail-title" className="text-xs text-secondary font-medium uppercase tracking-wider">Order Detail</p>
+            <p id="order-detail-title" className="text-xs text-secondary font-medium">Order detail</p>
             <p className="text-sm font-mono text-ink mt-0.5 select-all">{orderItemId}</p>
           </div>
           <button type="button" aria-label="Close order detail drawer" onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-lg text-outline transition-colors hover:bg-surface-container-high hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
@@ -52,12 +52,12 @@ export default function OrderDetailDrawer({ orderItemId, onClose }) {
 
 // ─── Clickable order item ID cell ────────────────────────────────────────────
 export function OrderIdCell({ id, onOpen }) {
-  if (!id) return <span className="text-outline">—</span>;
+  if (!id) return <span className="text-secondary">—</span>;
   return (
     <button
       type="button"
       onClick={() => onOpen(id)}
-      className="group inline-flex items-center gap-1 rounded text-left font-mono text-2xs font-medium text-primary hover:text-indigo-dark hover:underline focus-visible:ring-2 focus-visible:ring-primary/40"
+      className="group inline-flex items-center gap-1 rounded text-left font-mono text-xs font-medium text-primary hover:text-indigo-dark hover:underline focus-visible:ring-2 focus-visible:ring-primary/40"
       title="Click to view full detail"
     >
       <span>{id}</span>
@@ -75,22 +75,22 @@ function DetailContent({ data }) {
       {/* Status Banner */}
       <div className={`px-6 py-3 flex items-center gap-2 ${STATUS_BG[settlementStatus] || 'bg-surface-container-low'}`}>
         <div className={`w-2 h-2 rounded-full ${STATUS_DOT[settlementStatus] || 'bg-surface-container-highest'}`} />
-        <span className={`text-sm font-semibold ${STATUS_TEXT[settlementStatus] || 'text-secondary'}`}>
+        <span className={`text-sm font-medium ${STATUS_TEXT[settlementStatus] || 'text-secondary'}`}>
           {settlementStatus}
         </span>
         {bankReceived !== 0 && (
-          <span className="ml-auto text-sm font-bold text-ink">
+          <span className="ml-auto text-sm font-semibold text-ink tabular-nums">
             Net: {bankReceived >= 0 ? '+' : ''}{currencyFull(bankReceived)}
           </span>
         )}
       </div>
 
       {/* Order Information */}
-      <Section icon="inventory_2" title="Order Information">
+      <Section icon="inventory_2" title="Order information">
         {order ? (
           <>
             <Grid2>
-              <Field label="Order Date"    value={order.orderDate} />
+              <Field label="Order date"    value={order.orderDate} />
               <Field label="Order ID"      value={order.orderId} mono />
               <Field label="Category"      value={<Tag color="indigo">{order.category}</Tag>} />
               <Field label="Fulfilment"    value={<Tag color="sky">{order.fulfilmentType}</Tag>} />
@@ -100,22 +100,22 @@ function DetailContent({ data }) {
               <Field label="City"          value={order.deliveryCity} />
               <Field label="Pincode"       value={order.deliveryPincode} />
               <Field label="Quantity"      value={order.qty} />
-              <Field label="Weight Slab"   value={order.weightSlab} />
-              <Field label="Shipping Zone" value={order.shippingZone} />
+              <Field label="Weight slab"   value={order.weightSlab} />
+              <Field label="Shipping zone" value={order.shippingZone} />
               <Field label="SKU"           value={order.sku} mono />
               <Field label="Marketplace"   value={order.marketplace} />
             </Grid2>
             <div className="mt-4 grid grid-cols-3 gap-3">
-              <AmountBox label="Sale Amount"     amount={+(order.finalInvoiceAmount || 0)} color="indigo" />
-              <AmountBox label="My Share"        amount={+(order.myShare || 0)}            color="sky" />
-              <AmountBox label="Settlement Recv" amount={bankReceived}                     color={bankReceived >= 0 ? 'emerald' : 'rose'} />
+              <AmountBox label="Sale amount"     amount={+(order.finalInvoiceAmount || 0)} color="indigo" />
+              <AmountBox label="My share"        amount={+(order.myShare || 0)}            color="sky" />
+              <AmountBox label="Settlement recv" amount={bankReceived}                     color={bankReceived >= 0 ? 'emerald' : 'rose'} />
             </div>
           </>
         ) : (
           <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-700">
             Order not found in orders table — this order may have been settled directly via FK settlement sheet.
             <div className="mt-2">
-              <AmountBox label="Settlement Recv" amount={bankReceived} color={bankReceived >= 0 ? 'emerald' : 'rose'} />
+              <AmountBox label="Settlement recv" amount={bankReceived} color={bankReceived >= 0 ? 'emerald' : 'rose'} />
             </div>
           </div>
         )}
@@ -123,32 +123,32 @@ function DetailContent({ data }) {
 
       {/* NEFT Cycle Breakdown — FK-portal style */}
       {settlementRows.length > 0 && (
-        <Section icon="account_balance" title="Settlement by NEFT Cycle">
+        <Section icon="account_balance" title="Settlement by NEFT cycle">
           <NeftCycleTable rows={settlementRows} />
         </Section>
       )}
 
       {/* Return Details */}
       {returnInfo && (
-        <Section icon="assignment_return" title="Return Details">
+        <Section icon="assignment_return" title="Return details">
           <Grid2>
             <Field label="Return ID"      value={returnInfo.returnId} mono />
-            <Field label="Return Type"    value={<Tag color={returnInfo.returnType?.includes('customer') ? 'orange' : 'purple'}>{(returnInfo.returnType || '').replace(/_/g, ' ')}</Tag>} />
-            <Field label="Return Status"  value={<Tag color={returnInfo.returnStatus === 'completed' ? 'emerald' : returnInfo.returnStatus === 'cancelled' ? 'rose' : 'amber'}>{returnInfo.returnStatus}</Tag>} />
+            <Field label="Return type"    value={<Tag color={returnInfo.returnType?.includes('customer') ? 'orange' : 'purple'}>{(returnInfo.returnType || '').replace(/_/g, ' ')}</Tag>} />
+            <Field label="Return status"  value={<Tag color={returnInfo.returnStatus === 'completed' ? 'emerald' : returnInfo.returnStatus === 'cancelled' ? 'rose' : 'amber'}>{returnInfo.returnStatus}</Tag>} />
             <Field label="Result"         value={<Tag color={resultColor(returnInfo.returnResult)}>{returnInfo.returnResult}</Tag>} />
-            <Field label="Return Reason"  value={(returnInfo.returnReason || '').replace(/_/g, ' ')} />
-            <Field label="Sub-Reason"     value={(returnInfo.returnSubReason || '').replace(/_/g, ' ')} />
+            <Field label="Return reason"  value={(returnInfo.returnReason || '').replace(/_/g, ' ')} />
+            <Field label="Sub-reason"     value={(returnInfo.returnSubReason || '').replace(/_/g, ' ')} />
             <Field label="Requested"      value={returnInfo.returnRequestedDate} />
             <Field label="Approved"       value={returnInfo.returnApprovalDate} />
             <Field label="Completion"     value={(returnInfo.returnCompletionType || '').replace(/_/g, ' ')} />
             <Field label="Expectation"    value={(returnInfo.returnExpectation || '').replace(/_/g, ' ')} />
-            <Field label="Qty Returned"   value={returnInfo.quantity} />
+            <Field label="Qty returned"   value={returnInfo.quantity} />
             {returnInfo.finalCondition && <Field label="Condition" value={returnInfo.finalCondition} />}
-            {returnInfo.primaryPvOutput && <Field label="PV Output" value={returnInfo.primaryPvOutput} />}
+            {returnInfo.primaryPvOutput && <Field label="PV output" value={returnInfo.primaryPvOutput} />}
           </Grid2>
           {refundAmount > 0 && (
             <div className="mt-3">
-              <AmountBox label="Refund Debited from Account" amount={refundAmount} color="rose" />
+              <AmountBox label="Refund debited from account" amount={refundAmount} color="rose" />
             </div>
           )}
         </Section>
@@ -165,7 +165,7 @@ function DetailContent({ data }) {
       {settlementRows.length === 0 && (
         <Section icon="hourglass_empty" title="Settlement">
           <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-center">
-            <p className="text-amber-700 font-semibold text-sm">No settlement found for this order</p>
+            <p className="text-amber-700 font-medium text-sm">No settlement found for this order</p>
             <p className="text-amber-600 text-xs mt-1">This order has not yet been processed in any NEFT payment cycle by Flipkart.</p>
           </div>
         </Section>
@@ -192,8 +192,8 @@ function RcFeeComparison({ rcAudit, order }) {
   if (!rcAudit.configured) {
     return (
       <div className="bg-surface-container-low border border-border rounded-xl p-4 text-center">
-        <p className="text-secondary text-sm font-medium">Rate Card not configured</p>
-        <p className="text-outline text-xs mt-1">Set up your Rate Card to see fee comparison.</p>
+        <p className="text-secondary text-sm font-medium">Rate card not configured</p>
+        <p className="text-secondary text-xs mt-1">Set up your rate card to see fee comparison.</p>
       </div>
     );
   }
@@ -206,23 +206,23 @@ function RcFeeComparison({ rcAudit, order }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-secondary bg-surface-container-low rounded-lg px-3 py-2">
-        <span>Sale price (fee base): <strong className="tabular-nums text-ink">{money(rcAudit.feeBase)}</strong></span>
-        <span>Invoice amount: <strong className="tabular-nums text-ink">{money(rcAudit.invoiceAmount)}</strong></span>
-        <span>Quantity: <strong className="tabular-nums text-ink">{rcAudit.quantity ?? order?.qty ?? '—'}</strong></span>
-        <span>Rate card: <strong className="text-ink">{rcAudit.rateCategoryKey || '—'}</strong></span>
+        <span>Sale price (fee base): <strong className="font-medium tabular-nums text-ink">{money(rcAudit.feeBase)}</strong></span>
+        <span>Invoice amount: <strong className="font-medium tabular-nums text-ink">{money(rcAudit.invoiceAmount)}</strong></span>
+        <span>Quantity: <strong className="font-medium tabular-nums text-ink">{rcAudit.quantity ?? order?.qty ?? '—'}</strong></span>
+        <span>Rate card: <strong className="font-medium text-ink">{rcAudit.rateCategoryKey || '—'}</strong></span>
       </div>
 
-      <div className={`rounded-xl border px-4 py-3 text-xs font-semibold ${banner.cls}`}>{banner.text(audit)}</div>
+      <div className={`rounded-xl border px-4 py-3 text-xs font-medium ${banner.cls}`}>{banner.text(audit)}</div>
 
       {lines.length > 0 && (
         <div className="rounded-xl border border-border overflow-hidden">
           <table className="w-full text-xs tabular-nums">
             <thead>
               <tr className="bg-surface-container-low border-b border-border">
-                <th className="text-left px-4 py-2.5 text-secondary font-semibold">Fee line</th>
-                <th className="text-right px-4 py-2.5 text-secondary font-semibold">Charged</th>
-                <th className="text-right px-4 py-2.5 text-primary font-semibold">Expected</th>
-                <th className="text-right px-4 py-2.5 text-secondary font-semibold">Variance</th>
+                <th className="text-left px-4 py-2.5 text-secondary font-medium">Fee line</th>
+                <th className="text-right px-4 py-2.5 text-secondary font-medium">Charged</th>
+                <th className="text-right px-4 py-2.5 text-primary font-medium">Expected</th>
+                <th className="text-right px-4 py-2.5 text-secondary font-medium">Variance</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -231,8 +231,8 @@ function RcFeeComparison({ rcAudit, order }) {
                 return (
                   <tr key={line.key} className={issue ? (line.diff > 0 ? 'bg-rose-50/60' : 'bg-sky-50/60') : ''}>
                     <td className="px-4 py-2.5 text-secondary">{line.fee}</td>
-                    <td className="px-4 py-2.5 text-right font-mono text-ink">{money(line.actual)}</td>
-                    <td className="px-4 py-2.5 text-right font-mono text-primary">{money(line.expected)}</td>
+                    <td className="px-4 py-2.5 text-right text-ink">{money(line.actual)}</td>
+                    <td className="px-4 py-2.5 text-right text-primary">{money(line.expected)}</td>
                     <td className={`px-4 py-2.5 text-right font-semibold ${!issue ? 'text-emerald-700' : line.diff > 0 ? 'text-rose-700' : 'text-sky-700'}`}>
                       {!issue ? `within ±₹${tolerance}` : `${line.diff > 0 ? '+' : '−'}${money(Math.abs(line.diff))}`}
                     </td>
@@ -243,7 +243,7 @@ function RcFeeComparison({ rcAudit, order }) {
           </table>
         </div>
       )}
-      <p className="text-2xs text-outline">Taxes (GST on fees, TCS, TDS) and shipping are shown in the NEFT cycles above, not compared.</p>
+      <p className="text-2xs text-secondary">Taxes (GST on fees, TCS, TDS) and shipping are shown in the NEFT cycles above, not compared.</p>
     </div>
   );
 }
@@ -258,20 +258,20 @@ function NeftCycleTable({ rows }) {
   // Fee lines use raw sign from DB: Forward = negative (deduction), Reverse = positive (credit back)
   const feeLines = [
     { key: 'commission',            label: 'Commission',      rateKey: 'commissionRate' },
-    { key: 'fixedFee',              label: 'Fixed Fee' },
-    { key: 'collectionFee',         label: 'Collection Fee' },
-    { key: 'pickPackFee',           label: 'Pick & Pack Fee' },
-    { key: 'shippingFee',           label: 'Shipping Fee' },
-    { key: 'reverseShipping',       label: 'Reverse Shipping' },
-    { key: 'noCostEmiFee',          label: 'No Cost EMI Fee' },
-    { key: 'customerAddonRecovery', label: 'Customer Addon Recovery' },
-    { key: 'franchiseFee',          label: 'Franchise Fee' },
-    { key: 'shopsyMarketingFee',    label: 'Shopsy Marketing' },
-    { key: 'cancellationFee',       label: 'Cancellation Fee' },
+    { key: 'fixedFee',              label: 'Fixed fee' },
+    { key: 'collectionFee',         label: 'Collection fee' },
+    { key: 'pickPackFee',           label: 'Pick & pack fee' },
+    { key: 'shippingFee',           label: 'Shipping fee' },
+    { key: 'reverseShipping',       label: 'Reverse shipping' },
+    { key: 'noCostEmiFee',          label: 'No cost EMI fee' },
+    { key: 'customerAddonRecovery', label: 'Customer addon recovery' },
+    { key: 'franchiseFee',          label: 'Franchise fee' },
+    { key: 'shopsyMarketingFee',    label: 'Shopsy marketing' },
+    { key: 'cancellationFee',       label: 'Cancellation fee' },
   ].filter(l => any(l.key));
 
   const taxLines = [
-    { key: 'gstOnMpFees', label: 'GST on MP Fees' },
+    { key: 'gstOnMpFees', label: 'GST on MP fees' },
     { key: 'tcs',         label: 'TCS' },
     { key: 'tds',         label: 'TDS' },
   ].filter(l => any(l.key));
@@ -284,7 +284,7 @@ function NeftCycleTable({ rows }) {
   // fmt: show "—" only when value is zero AND no cycle contributed to this row
   // fmtTotal: always show a value if any cycle was non-zero (shows ₹0.00 for nets)
   const fmtV = (v, inactive) => {
-    if (Math.abs(v) < 0.005) return <span className={inactive ? 'text-surface' : 'text-outline'}>—</span>;
+    if (Math.abs(v) < 0.005) return <span className={inactive ? 'text-surface' : 'text-secondary'}>—</span>;
     const cls = v >= 0 ? 'text-emerald-700' : 'text-rose-600';
     return <span className={cls}>{v >= 0 ? '+' : '−'}₹{Math.abs(v).toFixed(2)}</span>;
   };
@@ -297,53 +297,53 @@ function NeftCycleTable({ rows }) {
     return <span className={cls}>{total >= 0 ? '+' : '−'}₹{Math.abs(total).toFixed(2)}</span>;
   };
   const fmtCredit = v => {
-    if (Math.abs(v) < 0.005) return <span className="text-outline">—</span>;
+    if (Math.abs(v) < 0.005) return <span className="text-secondary">—</span>;
     return <span className="text-secondary text-2xs">{v >= 0 ? '' : '−'}₹{Math.abs(v).toFixed(3)}</span>;
   };
 
   return (
     <div className="overflow-x-auto rounded-xl border border-border">
-      <table className="w-full text-xs border-collapse" style={{ minWidth: `${200 + n * 175}px` }}>
+      <table className="w-full text-xs tabular-nums border-collapse" style={{ minWidth: `${200 + n * 175}px` }}>
         <thead>
           <tr className="bg-primary text-white">
-            <th className="text-left px-4 py-3 font-semibold min-w-[200px] border-r border-primary">Line Item</th>
+            <th className="text-left px-4 py-3 font-medium min-w-[200px] border-r border-primary">Line item</th>
             {rows.map((r, i) => (
-              <th key={i} className="text-right px-3 py-2 font-semibold min-w-[160px] border-l border-primary">
+              <th key={i} className="text-right px-3 py-2 font-medium min-w-[160px] border-l border-primary">
                 <div className="flex flex-col items-end gap-1">
-                  <span className={`text-2xs px-1.5 py-0.5 rounded font-bold uppercase tracking-wide ${
+                  <span className={`text-2xs px-1.5 py-0.5 rounded font-medium uppercase ${
                     (r.neftType || '').toLowerCase().includes('reverse') || (r.neftType || '').toLowerCase().includes('return')
                       ? 'bg-rose-500 text-white' : 'bg-emerald-600 text-white'
                   }`}>{r.neftType || 'Forward'}</span>
                   <span className="font-mono text-2xs text-primary-fixed-dim break-all">{r.neftId}</span>
-                  <span className="text-2xs text-outline">{r.paymentDate}</span>
+                  <span className="text-2xs text-primary-fixed-dim tabular-nums">{r.paymentDate}</span>
                 </div>
               </th>
             ))}
             {n > 1 && (
-              <th className="text-right px-3 py-2 font-bold min-w-[130px] border-l border-primary bg-primary">
-                Till Date
+              <th className="text-right px-3 py-2 font-medium min-w-[130px] border-l border-primary bg-primary">
+                Till date
               </th>
             )}
           </tr>
         </thead>
         <tbody>
           {/* ── Seller Price ── */}
-          <GroupRow label="Seller Price" icon="arrow_upward"
+          <GroupRow label="Seller price" icon="arrow_upward"
             values={rows.map(sellerPrice)} total={sum('saleAmount') + sum('totalOfferAmount') + sum('myShare')}
             n={n} green fmtV={fmtV} fmtTotal={fmtTotal}
           />
-          <DataRow label="Sale Amount" indent
+          <DataRow label="Sale amount" indent
             values={rows.map(r => val(r, 'saleAmount'))} total={sum('saleAmount')}
             n={n} green fmtV={fmtV} fmtTotal={fmtTotal}
           />
           {any('totalOfferAmount') && (
-            <DataRow label="Total Offer" indent
+            <DataRow label="Total offer" indent
               values={rows.map(r => val(r, 'totalOfferAmount'))} total={sum('totalOfferAmount')}
               n={n} green fmtV={fmtV} fmtTotal={fmtTotal}
             />
           )}
           {any('myShare') && (
-            <DataRow label="My Share (Discount)" indent
+            <DataRow label="My share (discount)" indent
               values={rows.map(r => val(r, 'myShare'))} total={sum('myShare')}
               n={n} fmtV={fmtV} fmtTotal={fmtTotal}
             />
@@ -351,7 +351,7 @@ function NeftCycleTable({ rows }) {
 
           {/* ── Customer Add-ons ── */}
           {any('customerAddons') && (
-            <DataRow label="Customer Add-ons Amount"
+            <DataRow label="Customer add-ons amount"
               values={rows.map(r => val(r, 'customerAddons'))} total={sum('customerAddons')}
               n={n} fmtV={fmtV} fmtTotal={fmtTotal}
             />
@@ -359,7 +359,7 @@ function NeftCycleTable({ rows }) {
 
           {/* ── Refund Amount ── */}
           {any('refund') && (
-            <DataRow label="Refund Amount"
+            <DataRow label="Refund amount"
               values={rows.map(r => val(r, 'refund'))} total={sum('refund')}
               n={n} fmtV={fmtV} fmtTotal={fmtTotal}
             />
@@ -367,7 +367,7 @@ function NeftCycleTable({ rows }) {
 
           {/* ── Marketplace Fees ── */}
           {feeLines.length > 0 && <>
-            <GroupRow label="Marketplace Fees" icon="arrow_downward"
+            <GroupRow label="Marketplace fees" icon="arrow_downward"
               values={rows.map(mpFeeSum)} total={feeLines.reduce((s, f) => s + sum(f.key), 0)}
               n={n} fmtV={fmtV} fmtTotal={fmtTotal}
             />
@@ -398,8 +398,8 @@ function NeftCycleTable({ rows }) {
           </>}
 
           {/* ── Bank Settlement — always show value, even ₹0.00 ── */}
-          <tr className="bg-primary text-white font-bold text-xs">
-            <td className="px-4 py-3 border-r border-primary">Bank Settlement</td>
+          <tr className="bg-primary text-white font-semibold text-xs">
+            <td className="px-4 py-3 border-r border-primary">Bank settlement</td>
             {rows.map((r, i) => {
               const v = val(r, 'bankSettlement');
               return (
@@ -426,7 +426,7 @@ function NeftCycleTable({ rows }) {
           {any('inputGstTcs') && (
             <tr className="bg-surface-container-low border-t border-border">
               <td className="px-4 py-2.5 text-secondary border-r border-border">
-                Input GST Credits <span className="text-outline">(GST + TCS)</span>
+                Input GST credits <span className="text-secondary">(GST + TCS)</span>
               </td>
               {rows.map((r, i) => (
                 <td key={i} className="px-3 py-2.5 text-right border-l border-border">
@@ -443,7 +443,7 @@ function NeftCycleTable({ rows }) {
           {any('incomeTaxCredits') && (
             <tr className="bg-surface-container-low">
               <td className="px-4 py-2.5 text-secondary border-r border-border">
-                Input Tax Credits <span className="text-outline">(TDS)</span>
+                Input tax credits <span className="text-secondary">(TDS)</span>
               </td>
               {rows.map((r, i) => (
                 <td key={i} className="px-3 py-2.5 text-right border-l border-border">
@@ -467,17 +467,17 @@ function GroupRow({ label, icon, values, total, n, green, fmtV, fmtTotal }) {
   const active = values.some(v => Math.abs(v) > 0.005);
   return (
     <tr className="bg-surface-container border-t-2 border-border">
-      <td className="px-4 py-2.5 font-bold text-ink border-r border-border">
+      <td className="px-4 py-2.5 font-medium text-ink border-r border-border">
         <span className={`material-symbols-outlined mr-1.5 align-middle text-[14px] ${green ? 'text-emerald-600' : 'text-rose-500'}`} aria-hidden="true">{icon}</span>
         {label}
       </td>
       {values.map((v, i) => (
-        <td key={i} className="px-3 py-2.5 text-right border-l border-border font-semibold">
+        <td key={i} className="px-3 py-2.5 text-right border-l border-border font-medium">
           {fmtV(v, false)}
         </td>
       ))}
       {n > 1 && (
-        <td className="px-3 py-2.5 text-right border-l border-border bg-surface-container-high font-bold">
+        <td className="px-3 py-2.5 text-right border-l border-border bg-surface-container-high font-medium">
           {fmtTotal(total, active)}
         </td>
       )}
@@ -512,7 +512,7 @@ function Section({ icon, title, children }) {
     <div className="px-6 py-5">
       <div className="flex items-center gap-2 mb-4">
         <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">{icon}</span>
-        <h3 className="text-sm font-bold text-ink uppercase tracking-wide">{title}</h3>
+        <h3 className="text-sm font-semibold text-ink">{title}</h3>
       </div>
       {children}
     </div>
@@ -526,9 +526,9 @@ function Grid2({ children }) {
 function Field({ label, value, mono }) {
   return (
     <div>
-      <p className="text-2xs text-outline uppercase tracking-wide font-medium mb-0.5">{label}</p>
-      <div className={`text-xs text-ink font-medium ${mono ? 'font-mono break-all' : ''}`}>
-        {value != null && value !== '' ? value : <span className="text-outline">—</span>}
+      <p className="text-2xs text-secondary font-medium mb-0.5">{label}</p>
+      <div className={`text-xs text-ink tabular-nums ${mono ? 'font-mono break-all' : ''}`}>
+        {value != null && value !== '' ? value : <span className="text-secondary">—</span>}
       </div>
     </div>
   );
@@ -545,8 +545,8 @@ function AmountBox({ label, amount, color }) {
   }[color] || { bg: 'bg-surface-container-low', text: 'text-secondary', val: 'text-ink' };
   return (
     <div className={`${cols.bg} rounded-xl p-3`}>
-      <p className={`text-2xs font-medium uppercase tracking-wide ${cols.text}`}>{label}</p>
-      <p className={`text-base font-bold mt-1 ${cols.val}`}>{currencyFull(amount)}</p>
+      <p className={`text-2xs font-medium ${cols.text}`}>{label}</p>
+      <p className={`text-base font-semibold mt-1 tabular-nums ${cols.val}`}>{currencyFull(amount)}</p>
     </div>
   );
 }
@@ -562,7 +562,7 @@ function Tag({ color, children }) {
     orange:  'bg-orange-100 text-orange-700',
     purple:  'bg-purple-100 text-purple-700',
   }[color] || 'bg-surface-container text-secondary';
-  return <span className={`inline-block px-2 py-0.5 rounded-full text-2xs font-semibold ${cls}`}>{children}</span>;
+  return <span className={`inline-block px-2 py-0.5 rounded-full text-2xs font-medium ${cls}`}>{children}</span>;
 }
 
 function resultColor(r) {
@@ -590,8 +590,8 @@ function LoadingState() {
 function ErrorState({ msg }) {
   return (
     <div className="m-6 bg-rose-50 border border-rose-200 rounded-xl p-5" role="alert">
-      <p className="text-rose-700 font-semibold">Could not load order detail</p>
-      <p className="text-rose-600 text-xs font-mono mt-1">{msg}</p>
+      <p className="text-rose-700 font-medium">Could not load order detail</p>
+      <p className="text-rose-600 text-xs mt-1">{msg}</p>
     </div>
   );
 }

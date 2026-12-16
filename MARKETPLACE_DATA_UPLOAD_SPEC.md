@@ -193,7 +193,7 @@ The business operates two distinct Myntra seller accounts:
 
 ### 3.4 Myntra Payments / Invoices (SOR Settlement) & NOD
 - **Route**: `POST /api/mp-settlement/invoices/upload?marketplace=myntra&seller_account=myntra_ej|myntra_vb`
-- **UI entry**: Data & Setup → Uploads → Myntra (EJ|VB) → Invoice / Payment (`/upload?marketplace=myntra&account=myntra_ej|myntra_vb&dataset=myntra-invoices`). This is the only UI that uploads the file; Payment Check → Myntra links there.
+- **UI entry**: Data & Setup → Uploads → Myntra (EJ|VB) → Invoice / payment (`/upload?marketplace=myntra&account=myntra_ej|myntra_vb&dataset=myntra-invoices`). This is the only UI that uploads the file; Payment Check → Myntra links there.
 - **Layout Nuances**:
   - **Date Format**: Myntra payment exports output dates in `M/D/YY` format (e.g., `4/2/26` for April 2, 2026). Parser tests MDY first to avoid swapping day and month.
   - **Apostrophe Stripping**: Excel prepends leading apostrophes to large IDs (`'132509375680735653501`). `stripIdApostrophe` sanitizes all IDs.
@@ -568,7 +568,7 @@ $$\text{Total Orders} - \text{Returns} - \text{Marketplace Fees} - \text{Payment
 ### 9.5 Adding a New Portal: Step-by-Step Guide
 To introduce a new marketplace (e.g. `ajio` or `meesho`):
 1. **Step 1 (Optional Configuration)**:
-   Add the seller account in **Administration → Marketplace Accounts**
+   Add the seller account in **Administration → Marketplace accounts**
    (`/admin-center?tab=marketplace`, "Add account"), the single seller-account
    registry; never insert into `marketplace_accounts` by hand (contract in
    §11.5). A reconciliation-type row, if the portal needs one, goes into
@@ -650,17 +650,17 @@ Ingestion of this template:
 ### 10.4 Unmerged Listings Trigger & Workflow
 Any order row where `orders.vb_export_sku` is NULL or `orders.sku` does not have a matching entry in `sku_master` triggers an alert banner in the UI:
 - Visual notification with count of unmerged SKUs, affected orders, and gross revenue.
-- 1-click navigation into the Unmerged Listings queue inside the `COGS & Weight Slabs` tab.
+- 1-click navigation into the Unmerged Listings queue inside the `COGS & weight slabs` tab.
 - Inline modal with auto-suggested VB EXPORT SKU based on prefix/suffix stripping to merge the listing SKU into the master catalog in 1 click.
 
 ### 10.5 UI Layout & Anti-Clutter Invariant
 Analytics → Profit & Loss (`/profit-analysis`, the only P&L page; `/profit-loss` redirects to it) strictly maintains 6 top-level tabs:
 1. `Overview`: profit flow (Net Bank Receipt deducts only Myntra refunds), trend with an in-tab Profit / Settlement toggle, marketplace fee breakdown (hidden fees dropped, custom charges added), and a link to Outstanding Payments for unsettled orders and ageing.
-2. `By Category`: Breakdown grouped by the master category (`backend/services/categorySql.js`), with Refunds, Net Bank, Net %, a return-risk Return % and a totals row; Gross Profit = Net Bank Receipt (`NET_CASH_SQL`) − COGS, as in every other grouping.
+2. `By category`: Breakdown grouped by the master category (`backend/services/categorySql.js`), with Refunds, Net bank, Net %, a return-risk Return % and a totals row; Gross Profit = Net Bank Receipt (`NET_CASH_SQL`) − COGS, as in every other grouping.
 3. `By SKU`: Master product profitability with in-tab toggle between `⭐ Master SKU (VB EXPORT)` and `Marketplace Listing SKU`.
-4. `By Account`: Brand and seller account comparison (e.g. Myntra VB vs Myntra EJ).
-5. `By Zone`: Shipping zone profitability.
-6. `COGS & Weight Slabs`: Master Catalog configuration, Listing Mappings, and Unmerged Listings trigger.
+4. `By account`: Brand and seller account comparison (e.g. Myntra VB vs Myntra EJ).
+5. `By zone`: Shipping zone profitability.
+6. `COGS & weight slabs`: Master Catalog configuration, Listing Mappings, and Unmerged Listings trigger.
 
 ### 10.6 Unified Order Items Summary View
 
@@ -768,7 +768,7 @@ The ReconCentral desktop rate card worker communicates directly with the local e
 
 ### 11.5 Seller-Account Registry API (`/api/marketplace-accounts`)
 
-**Administration → Marketplace Accounts** (`/admin-center?tab=marketplace`,
+**Administration → Marketplace accounts** (`/admin-center?tab=marketplace`,
 admin only) is the single seller-account registry, and
 `backend/routes/marketplaceAccounts.js` is the only code that writes
 `marketplace_accounts`. Rate Cards only reads the picker projection and links

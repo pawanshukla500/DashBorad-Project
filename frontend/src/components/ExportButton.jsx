@@ -52,7 +52,7 @@ export default function ExportButton({ buildExport, label = 'Export XLSX', disab
       title={state === 'error' ? errorMessage : undefined}
       aria-busy={state === 'loading'}
       aria-live="polite"
-      className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition duration-150 select-none focus-visible:ring-2 focus-visible:ring-primary/40 ${cfg.bg} ${disabled ? 'cursor-not-allowed opacity-40' : ''}`}
+      className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition duration-150 select-none focus-visible:ring-2 focus-visible:ring-primary/40 ${cfg.bg} ${disabled ? 'cursor-not-allowed opacity-40' : ''}`}
     >
       <span className={`material-symbols-outlined text-[16px] ${state === 'loading' ? 'animate-spin' : ''}`} aria-hidden="true">
         {cfg.icon}

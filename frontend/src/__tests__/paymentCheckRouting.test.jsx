@@ -137,15 +137,15 @@ describe('Payment Check routing', () => {
     api.fetchAllMpInvoices.mockResolvedValue([]);
     renderAt('/payments?mp=cocoblue');
 
-    expect(await screen.findByRole('button', { name: 'Payment Exceptions (8)', pressed: true })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Rate Discrepancies (30)' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'All Invoices (650)' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Payment exceptions (8)', pressed: true })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Rate discrepancies (30)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'All invoices (650)' })).toBeTruthy();
     expect(screen.getByText(/20 invoices have commission overcharges/)).toBeTruthy();
     // Overview (the only request that asks for the rate check) and the unpaid list, 50 rows a page.
     expect(api.fetchMpInvoices).toHaveBeenCalledWith('cocoblue', '', 1, 1, '', undefined, { includeRateAudit: true });
     expect(api.fetchMpInvoices).toHaveBeenCalledWith('cocoblue', 'Pending,Partial,Disputed', 1, 50, '', undefined, { rateStatus: '' });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Rate Discrepancies (30)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rate discrepancies (30)' }));
     await waitFor(() => expect(api.fetchMpInvoices).toHaveBeenCalledWith('cocoblue', '', 1, 50, '', undefined, { rateStatus: 'discrepancy' }));
     fireEvent.click(screen.getByRole('button', { name: 'Download exception file' }));
     await waitFor(() => expect(api.fetchAllMpInvoices).toHaveBeenCalledWith('cocoblue', { status: '', rateStatus: 'discrepancy' }));

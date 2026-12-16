@@ -21,12 +21,12 @@ export default function EmptyState({
   const mp = (marketplace || '').toLowerCase();
   const hint = uploadHint || (
     mp === 'amazon'
-      ? 'Upload Amazon Sale Orders → Returns → Settlement in Data Hub.'
+      ? 'Upload Amazon sale orders → returns → settlement in Data Hub.'
       : mp === 'flipkart'
-        ? 'Upload Flipkart Sales/Orders → Returns → FK Settlement Report in Data Hub.'
+        ? 'Upload Flipkart sales/orders → returns → FK settlement report in Data Hub.'
         : 'Upload marketplace order and settlement files in Data Hub to populate this view.'
   );
-  const actionClass = 'mt-4 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-bold text-on-primary transition-colors hover:bg-indigo-dark focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2';
+  const actionClass = 'mt-4 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-medium text-on-primary transition-colors hover:bg-indigo-dark focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2';
   const actionContent = (
     <>
       {actionLabel}

@@ -201,14 +201,14 @@ export default function SorPageShell({
         subtitle={
           <>
             Invoice-level reconciliation for{' '}
-            <span className="font-semibold text-ink">{legalName}</span>
+            <span className="font-medium text-ink">{legalName}</span>
             {portalAccount ? <> · account <span className="font-mono text-ink">{portalAccount}</span></> : null}
             {description ? <> · {description}</> : null}
           </>
         }
       >
         {statusBadge && (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs font-semibold text-on-primary-container">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs font-medium text-on-primary-container">
             <span className="material-symbols-outlined text-[14px]" aria-hidden="true">{statusBadge.icon || 'flag'}</span>
             {statusBadge.label}
           </span>
@@ -254,7 +254,7 @@ export default function SorPageShell({
       {portalHasInvoices && (
         <section aria-label="Ledger breakdown" className="grid gap-4 lg:grid-cols-2">
           <div className="rounded-xl border border-border bg-surface p-4">
-            <h2 className="font-sans text-xs font-semibold uppercase tracking-wide text-outline">How outstanding is built</h2>
+            <h2 className="font-sans text-xs font-semibold text-secondary">How outstanding is built</h2>
             <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm tabular-nums sm:grid-cols-[1fr_auto]">
               <BreakdownRow label="Sale" value={kpis.totalSale} />
               <BreakdownRow label="− Payment" value={kpis.totalPayment} />
@@ -264,7 +264,7 @@ export default function SorPageShell({
             </dl>
           </div>
           <div className="rounded-xl border border-border bg-surface p-4">
-            <h2 className="font-sans text-xs font-semibold uppercase tracking-wide text-outline">Open outstanding by age</h2>
+            <h2 className="font-sans text-xs font-semibold text-secondary">Open outstanding by age</h2>
             <AgingBars
               buckets={[
                 ['0–30 days', kpis.aging0to30],
@@ -281,7 +281,7 @@ export default function SorPageShell({
       <section aria-labelledby={`${portalId}-uploads`} className="space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id={`${portalId}-uploads`} className="font-sans text-sm font-semibold text-ink">Upload data</h2>
-          <p className="text-xs text-outline">
+          <p className="text-xs text-secondary">
             {!canUpload
               ? 'Uploads are done by operators. Templates show the expected columns.'
               : invoiceHomeLabel
@@ -317,7 +317,7 @@ export default function SorPageShell({
           <div className="flex flex-wrap items-center gap-3">
             <div>
               <h2 className="font-sans text-sm font-semibold text-ink">Ledger</h2>
-              <p className="text-xs text-outline">
+              <p className="text-xs text-secondary">
                 {ledgerView === 'invoices' ? 'Per invoice: sale − payment − return − deduction' : 'Dated entries with running balance'}
               </p>
             </div>
@@ -328,7 +328,7 @@ export default function SorPageShell({
                   type="button"
                   aria-pressed={ledgerView === key}
                   onClick={() => setLedgerView(key)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
                     ledgerView === key ? 'bg-primary text-on-primary' : 'text-secondary hover:bg-surface-container-low'
                   }`}
                 >
@@ -340,7 +340,7 @@ export default function SorPageShell({
               type="button"
               onClick={handleReport}
               disabled={reportState.busy}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-semibold text-primary hover:bg-surface-container-low disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-medium text-primary hover:bg-surface-container-low disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
             >
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">download</span>
               {reportState.busy ? 'Preparing report…' : 'Download ledger report'}
@@ -356,7 +356,7 @@ export default function SorPageShell({
                   type="button"
                   aria-pressed={status === option.key}
                   onClick={() => setStatus(option.key)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
                     status === option.key ? 'bg-primary text-on-primary' : 'text-secondary hover:bg-surface-container-low'
                   }`}
                 >
@@ -389,7 +389,7 @@ export default function SorPageShell({
         ) : loading ? (
           <div className="px-4 py-12 text-center" role="status">
             <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-primary/20 border-t-primary" aria-hidden="true" />
-            <p className="mt-2 text-sm text-outline">Loading outstanding ledger…</p>
+            <p className="mt-2 text-sm text-secondary">Loading outstanding ledger…</p>
           </div>
         ) : error && !data ? (
           <div className="px-4 py-12 text-center" role="alert">
@@ -398,7 +398,7 @@ export default function SorPageShell({
             <button
               type="button"
               onClick={refetch}
-              className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-primary hover:bg-surface-container-low"
+              className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-primary hover:bg-surface-container-low"
             >
               Retry
             </button>
@@ -414,7 +414,7 @@ export default function SorPageShell({
                   <button
                     type="button"
                     onClick={clearFilters}
-                    className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-primary hover:bg-surface-container-low"
+                    className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-primary hover:bg-surface-container-low"
                   >
                     Clear search and status
                   </button>
@@ -439,7 +439,7 @@ export default function SorPageShell({
               <table className="min-w-full text-sm">
                 <caption className="sr-only">Outstanding ledger for {legalName}</caption>
                 <thead className="bg-surface-container-low/60">
-                  <tr className="text-left font-sans text-xs font-semibold uppercase tracking-wide text-outline">
+                  <tr className="text-left font-sans text-xs text-secondary [&>th]:font-medium">
                     <SortableHeader label="Invoice" sortKey="invoice_no" sort={sort} onSort={toggleSort} />
                     <SortableHeader label="Date" sortKey="invoice_date" sort={sort} onSort={toggleSort} />
                     <SortableHeader label="Sale ₹" sortKey="sale_total" sort={sort} onSort={toggleSort} align="right" />
@@ -460,7 +460,7 @@ export default function SorPageShell({
                     return (
                       <tr key={row.invoice_id} className="hover:bg-surface-container-low/40">
                         <td className="px-3 py-2 font-mono text-xs text-ink">{row.invoice_no}</td>
-                        <td className="whitespace-nowrap px-3 py-2 text-outline">{formatLedgerDate(row.invoice_date)}</td>
+                        <td className="whitespace-nowrap px-3 py-2 text-secondary">{formatLedgerDate(row.invoice_date)}</td>
                         <td className="px-3 py-2 text-right">{formatSignedINR(row.sale_total)}</td>
                         <td className="px-3 py-2 text-right">{formatSignedINR(row.payment_total)}</td>
                         <td className="px-3 py-2 text-right">{formatSignedINR(row.return_total)}</td>
@@ -468,19 +468,19 @@ export default function SorPageShell({
                         <td className={`px-3 py-2 text-right font-semibold ${row.ledger_status === 'open' ? 'text-primary' : 'text-ink'}`}>
                           {formatSignedINR(row.outstanding)}
                         </td>
-                        <td className="px-3 py-2 text-right text-outline">{row.age_days == null ? '—' : `${row.age_days}d`}</td>
-                        <td className={`px-3 py-2 text-right ${hasVariance ? 'font-semibold text-amber-800' : 'text-outline'}`}>
+                        <td className="px-3 py-2 text-right text-secondary">{row.age_days == null ? '—' : `${row.age_days}d`}</td>
+                        <td className={`px-3 py-2 text-right ${hasVariance ? 'font-medium text-amber-800' : 'text-secondary'}`}>
                           {row.variance == null ? '—' : formatSignedINR(row.variance)}
                         </td>
                         <td className="px-3 py-2">
-                          <span className={`inline-flex rounded-full px-2 py-0.5 text-2xs font-semibold ${badge.className}`}>{badge.label}</span>
+                          <span className={`inline-flex rounded-full px-2 py-0.5 text-2xs font-medium ${badge.className}`}>{badge.label}</span>
                         </td>
                         <td className="px-3 py-2 text-right">
                           <button
                             type="button"
                             onClick={() => openDrawer(row)}
                             aria-label={`Open invoice ${row.invoice_no}`}
-                            className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-xs font-semibold text-primary hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                            className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-xs font-medium text-primary hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                           >
                             <span className="material-symbols-outlined text-[14px]" aria-hidden="true">open_in_new</span>
                             Open
@@ -492,7 +492,7 @@ export default function SorPageShell({
                 </tbody>
               </table>
             </div>
-            <div className="flex items-center justify-between border-t border-border bg-surface-container-low px-4 py-2.5 text-xs text-secondary">
+            <div className="flex items-center justify-between border-t border-border bg-surface-container-low px-4 py-2.5 text-xs text-secondary tabular-nums">
               <span>
                 {formatCount(total)} invoice{total === 1 ? '' : 's'}
                 {error ? <span className="ml-2 text-primary" role="alert">· {error}</span> : null}
@@ -507,7 +507,7 @@ export default function SorPageShell({
                   >
                     Previous
                   </button>
-                  <span className="px-2 font-semibold text-ink" aria-live="polite">{page} / {pages}</span>
+                  <span className="px-2 font-medium text-ink" aria-live="polite">{page} / {pages}</span>
                   <button
                     type="button"
                     disabled={page >= pages || refreshing}
@@ -557,11 +557,11 @@ function useDebouncedValue(value, delayMs) {
 function KpiTile({ label, value, sub, tone = 'neutral', loading, className = '' }) {
   return (
     <div className={`rounded-xl border border-border bg-surface p-4 ${className}`}>
-      <p className="font-sans text-xs font-medium uppercase tracking-wide text-outline">{label}</p>
-      <p className={`mt-2 font-display text-headline-md font-semibold tabular-nums ${tone === 'warn' ? 'text-primary' : 'text-ink'}`}>
+      <p className="font-sans text-xs font-medium text-secondary">{label}</p>
+      <p className={`mt-2 font-display text-headline-md tabular-nums ${tone === 'warn' ? 'text-primary' : 'text-ink'}`}>
         {loading ? '…' : value}
       </p>
-      {sub && !loading && <p className="mt-1 text-2xs text-outline">{sub}</p>}
+      {sub && !loading && <p className="mt-1 text-2xs text-secondary tabular-nums">{sub}</p>}
     </div>
   );
 }
@@ -569,7 +569,7 @@ function KpiTile({ label, value, sub, tone = 'neutral', loading, className = '' 
 function BreakdownRow({ label, value, strong = false }) {
   return (
     <>
-      <dt className={strong ? 'border-t border-border pt-1.5 font-semibold text-ink' : 'text-secondary'}>{label}</dt>
+      <dt className={strong ? 'border-t border-border pt-1.5 font-medium text-ink' : 'text-secondary'}>{label}</dt>
       <dd className={`text-right ${strong ? 'border-t border-border pt-1.5 font-semibold text-ink' : 'text-ink'}`}>{formatSignedINR(value)}</dd>
     </>
   );
@@ -584,7 +584,7 @@ function AgingBars({ buckets }) {
         const width = amount > 0 && max > 0 ? Math.max(2, Math.round((amount / max) * 100)) : 0;
         return (
           <li key={label} className="grid grid-cols-[88px_1fr_auto] items-center gap-3 text-sm">
-            <span className="text-secondary">{label}</span>
+            <span className="text-secondary tabular-nums">{label}</span>
             <span className="h-2 overflow-hidden rounded-full bg-surface-container-low" aria-hidden="true">
               <span className="block h-full rounded-full bg-primary" style={{ width: `${width}%` }} />
             </span>
@@ -607,7 +607,7 @@ function UploadStream({ stream, canUpload, busy, disabled, onUpload, onTemplate 
         </span>
         <div className="min-w-0">
           <p className="font-sans text-sm font-semibold text-ink">{stream.label}</p>
-          <p className="text-2xs text-outline">{stream.note}</p>
+          <p className="text-2xs text-secondary">{stream.note}</p>
         </div>
       </div>
       <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
@@ -617,7 +617,7 @@ function UploadStream({ stream, canUpload, busy, disabled, onUpload, onTemplate 
             dataset={stream.uploadDataset}
             aria-disabled={disabled ? 'true' : undefined}
             onClick={disabled ? event => event.preventDefault() : undefined}
-            className={`inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-on-primary hover:bg-indigo-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40${disabled ? ' pointer-events-none opacity-60' : ''}`}
+            className={`inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-on-primary hover:bg-indigo-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40${disabled ? ' pointer-events-none opacity-60' : ''}`}
           >
             Upload in Uploads<span className="sr-only"> — {stream.label} file</span>
             <span className="material-symbols-outlined text-[14px]" aria-hidden="true">arrow_forward</span>
@@ -643,7 +643,7 @@ function UploadStream({ stream, canUpload, busy, disabled, onUpload, onTemplate 
               onClick={() => inputRef.current?.click()}
               disabled={disabled}
               aria-label={`Upload ${stream.label} file`}
-              className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-on-primary hover:bg-indigo-dark disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-on-primary hover:bg-indigo-dark disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
             >
               <span className="material-symbols-outlined text-[14px]" aria-hidden="true">{busy ? 'hourglass_top' : 'upload'}</span>
               {busy ? 'Uploading…' : 'Upload file'}
@@ -654,7 +654,7 @@ function UploadStream({ stream, canUpload, busy, disabled, onUpload, onTemplate 
           type="button"
           onClick={onTemplate}
           aria-label={`Download ${stream.label} template`}
-          className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2.5 py-1 text-xs font-semibold text-primary hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+          className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2.5 py-1 text-xs font-medium text-primary hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
         >
           <span className="material-symbols-outlined text-[14px]" aria-hidden="true">description</span>
           Template
@@ -679,13 +679,13 @@ function UploadResult({ result, onClose }) {
     >
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="font-semibold text-ink">
+          <p className="font-medium text-ink">
             {result.stream.label}{result.filename ? ` · ${result.filename}` : ''}
           </p>
           {result.error ? (
             <p className="mt-0.5 text-secondary">{result.error}</p>
           ) : (
-            <p className="mt-0.5 text-secondary">
+            <p className="mt-0.5 text-secondary tabular-nums">
               {saved} line{saved === 1 ? '' : 's'} saved ({formatCount(result.inserted)} new, {formatCount(result.updated)} updated
               {Number(result.removed) > 0 ? `, ${formatCount(result.removed)} removed` : ''})
               {result.invoices != null ? ` across ${formatCount(result.invoices)} invoice${Number(result.invoices) === 1 ? '' : 's'}` : ''}
@@ -701,10 +701,10 @@ function UploadResult({ result, onClose }) {
         <div className="mt-2">
           <ul className="max-h-40 space-y-0.5 overflow-y-auto text-xs text-secondary">
             {skippedRows.slice(0, 20).map(row => (
-              <li key={`${row.rowNum}-${row.reason}`}><span className="font-mono text-ink">Row {row.rowNum}</span> — {row.reason}</li>
+              <li key={`${row.rowNum}-${row.reason}`}><span className="text-ink tabular-nums">Row {row.rowNum}</span> — {row.reason}</li>
             ))}
           </ul>
-          <button type="button" onClick={downloadSkipped} className="mt-2 text-xs font-semibold text-primary hover:underline">
+          <button type="button" onClick={downloadSkipped} className="mt-2 text-xs font-medium text-primary hover:underline">
             Download skipped rows ({skippedRows.length}{Number(result.skipped) > skippedRows.length ? ` of ${result.skipped}` : ''})
           </button>
         </div>
@@ -735,13 +735,13 @@ function StatementView({ portalId, portalAccount, from, to, refreshKey, version,
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   if (loading) {
-    return <p className="px-4 py-12 text-center text-sm text-outline" role="status">Loading statement…</p>;
+    return <p className="px-4 py-12 text-center text-sm text-secondary" role="status">Loading statement…</p>;
   }
   if (error && !data) {
     return (
       <div className="px-4 py-12 text-center" role="alert">
         <p className="text-sm text-secondary">{error}</p>
-        <button type="button" onClick={refetch} className="mt-3 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-primary">Retry</button>
+        <button type="button" onClick={refetch} className="mt-3 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-primary">Retry</button>
       </div>
     );
   }
@@ -760,7 +760,7 @@ function StatementView({ portalId, portalAccount, from, to, refreshKey, version,
           <table className="min-w-full text-sm">
             <caption className="sr-only">Ledger statement for {legalName}</caption>
             <thead className="bg-surface-container-low/60">
-              <tr className="text-left font-sans text-xs font-semibold uppercase tracking-wide text-outline">
+              <tr className="text-left font-sans text-xs text-secondary [&>th]:font-medium">
                 <th scope="col" className="px-3 py-2">Date</th>
                 <th scope="col" className="px-3 py-2">Type</th>
                 <th scope="col" className="px-3 py-2">Invoice</th>
@@ -774,7 +774,7 @@ function StatementView({ portalId, portalAccount, from, to, refreshKey, version,
             <tbody className="divide-y divide-border tabular-nums">
               {rows.map(row => (
                 <tr key={row.seq} className="hover:bg-surface-container-low/40">
-                  <td className="whitespace-nowrap px-3 py-2 text-outline">{formatLedgerDate(row.entry_date)}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-secondary">{formatLedgerDate(row.entry_date)}</td>
                   <td className="px-3 py-2">{ENTRY_TYPES[row.line_type] || row.line_type}</td>
                   <td className="px-3 py-2 font-mono text-xs text-ink">{row.invoice_no}</td>
                   <td className="px-3 py-2 font-mono text-xs text-secondary">{row.reference_no || '—'}</td>
@@ -788,12 +788,12 @@ function StatementView({ portalId, portalAccount, from, to, refreshKey, version,
           </table>
         </div>
       )}
-      <div className="flex items-center justify-between border-t border-border bg-surface-container-low px-4 py-2.5 text-xs text-secondary">
+      <div className="flex items-center justify-between border-t border-border bg-surface-container-low px-4 py-2.5 text-xs text-secondary tabular-nums">
         <span>{formatCount(total)} entr{total === 1 ? 'y' : 'ies'}</span>
         {pages > 1 && (
           <div className="flex items-center gap-1">
             <button type="button" disabled={page <= 1} onClick={() => setPage(p => Math.max(1, p - 1))} className="rounded px-2.5 py-1 hover:bg-surface-container disabled:opacity-40">Previous</button>
-            <span className="px-2 font-semibold text-ink" aria-live="polite">{page} / {pages}</span>
+            <span className="px-2 font-medium text-ink" aria-live="polite">{page} / {pages}</span>
             <button type="button" disabled={page >= pages} onClick={() => setPage(p => Math.min(pages, p + 1))} className="rounded px-2.5 py-1 hover:bg-surface-container disabled:opacity-40">Next</button>
           </div>
         )}
@@ -833,7 +833,7 @@ function SortableHeader({ label, sortKey, sort, onSort, align = 'left' }) {
       <button
         type="button"
         onClick={() => onSort(sortKey)}
-        className={`inline-flex items-center gap-0.5 uppercase tracking-wide hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded ${active ? 'text-ink' : ''}`}
+        className={`inline-flex items-center gap-0.5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded ${active ? 'text-ink' : ''}`}
       >
         {label}
         <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
@@ -856,7 +856,7 @@ function InvoiceDrawer({ drawer, onClose }) {
       description={drawer?.row ? `${formatLedgerDate(drawer.row.invoice_date)} · account ${drawer.row.portal_account}` : undefined}
     >
       {drawer?.loading ? (
-        <p className="py-8 text-center text-sm text-outline" role="status">Loading invoice…</p>
+        <p className="py-8 text-center text-sm text-secondary" role="status">Loading invoice…</p>
       ) : drawer?.error ? (
         <p className="py-4 text-sm text-primary" role="alert">{drawer.error}</p>
       ) : invoice ? (
@@ -876,18 +876,18 @@ function InvoiceDrawer({ drawer, onClose }) {
             if (type === 'other' && items.length === 0) return null;
             return (
               <section key={type}>
-                <h3 className="mb-2 font-sans text-xs font-semibold uppercase tracking-wide text-outline">
+                <h3 className="mb-2 font-sans text-xs font-semibold text-secondary tabular-nums">
                   {title} ({items.length})
                 </h3>
                 {items.length === 0 ? (
-                  <p className="text-xs text-outline">None recorded.</p>
+                  <p className="text-xs text-secondary">None recorded.</p>
                 ) : (
                   <ul className="space-y-1 text-xs">
                     {items.map(line => (
                       <li key={line.id} className="flex justify-between gap-3 rounded-md bg-surface-container-low/60 px-2 py-1.5">
                         <span className="min-w-0 truncate">
                           <span className="font-mono text-ink">{lineLabel(line)}</span>
-                          {lineDetail(line) && <span className="ml-2 text-outline">{lineDetail(line)}</span>}
+                          {lineDetail(line) && <span className="ml-2 text-secondary">{lineDetail(line)}</span>}
                         </span>
                         <span className="shrink-0 tabular-nums text-ink">{formatSignedINR(line.gross_amount)}</span>
                       </li>
@@ -906,7 +906,7 @@ function InvoiceDrawer({ drawer, onClose }) {
 function SummaryItem({ label, value, strong = false }) {
   return (
     <div>
-      <dt className="text-outline">{label}</dt>
+      <dt className="text-secondary">{label}</dt>
       <dd className={`mt-0.5 tabular-nums ${strong ? 'font-semibold text-ink' : 'text-ink'}`}>{value}</dd>
     </div>
   );

@@ -135,7 +135,7 @@ function ImportPanel({ meta, onImported, onStoredAfterClose, onOpenExisting, onC
   }
 
   const field = 'mt-1 block w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20';
-  const label = 'text-label-md font-medium uppercase tracking-wide text-outline';
+  const label = 'text-label-md font-medium text-secondary';
 
   return (
     <form onSubmit={submit} className="rounded-xl border border-primary/20 bg-surface p-4 md:p-5 shadow-sm" aria-labelledby="mpa-import-title">
@@ -170,17 +170,17 @@ function ImportPanel({ meta, onImported, onStoredAfterClose, onOpenExisting, onC
           </select>
         </label>
         <label className="block">
-          <span className={label}>Account <span className="normal-case tracking-normal text-outline/80">(optional)</span></span>
+          <span className={label}>Account <span className="font-normal text-secondary">(optional)</span></span>
           <input className={field} value={sellerAccount} onChange={e => setSellerAccount(e.target.value)} placeholder="default" maxLength={64} />
         </label>
         <label className="block">
-          <span className={label}>Title <span className="normal-case tracking-normal text-outline/80">(optional)</span></span>
+          <span className={label}>Title <span className="font-normal text-secondary">(optional)</span></span>
           <input className={field} value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. March 2026 sales" maxLength={160} />
         </label>
       </div>
 
       <label className="mt-4 block">
-        <span className={label}>Notes <span className="normal-case tracking-normal text-outline/80">(optional, searchable)</span></span>
+        <span className={label}>Notes <span className="font-normal text-secondary">(optional, searchable)</span></span>
         <input className={field} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Context for this report, e.g. Big Billion Days" maxLength={1000} />
       </label>
 
@@ -197,7 +197,7 @@ function ImportPanel({ meta, onImported, onStoredAfterClose, onOpenExisting, onC
       >
         <span className="material-symbols-outlined text-[28px] text-outline" aria-hidden="true">upload_file</span>
         <p className="mt-1 text-sm font-medium text-ink">{file ? file.name : 'Drop a CSV / XLSX here or click to browse'}</p>
-        <p className="text-body-sm text-outline">{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB` : 'Sales, returns, settlement, ads, inventory or traffic reports'}</p>
+        <p className="text-body-sm text-secondary tabular-nums">{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB` : 'Sales, returns, settlement, ads, inventory or traffic reports'}</p>
         <input ref={inputRef} type="file" className="hidden" accept=".csv,.xlsx,.xls" onChange={e => { if (e.target.files[0]) setFile(e.target.files[0]); e.target.value = ''; }} />
       </div>
 
@@ -205,14 +205,14 @@ function ImportPanel({ meta, onImported, onStoredAfterClose, onOpenExisting, onC
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700" role="alert">
           <span>{error}</span>
           {duplicateId && (
-            <button type="button" onClick={() => onOpenExisting(duplicateId)} className="text-xs font-semibold underline hover:no-underline">Open the existing report</button>
+            <button type="button" onClick={() => onOpenExisting(duplicateId)} className="text-xs font-medium underline hover:no-underline">Open the existing report</button>
           )}
         </div>
       )}
 
       <div className="mt-4 flex items-center justify-end gap-2">
         <button type="button" onClick={close} className="rounded-lg px-4 py-2 text-sm font-medium text-secondary hover:text-ink">Cancel</button>
-        <button type="submit" disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-on-primary shadow-sm transition-colors hover:bg-indigo-dark disabled:opacity-60">
+        <button type="submit" disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary shadow-sm transition-colors hover:bg-indigo-dark disabled:opacity-60">
           {busy && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-on-primary/40 border-t-on-primary" aria-hidden="true" />}
           {busy ? 'Importing and analysing…' : 'Import and analyse'}
         </button>
@@ -292,11 +292,11 @@ function Library({ meta, selectedId, onSelect, query, setQuery, marketplace, set
             {(meta?.reportTypes || []).map(t => <option key={t.key} value={t.key}>{t.label}</option>)}
           </select>
           <label className="block">
-            <span className="text-2xs font-medium uppercase tracking-wide text-outline">Period from</span>
+            <span className="text-2xs font-medium text-secondary">Period from</span>
             <input type="date" value={from} max={to || undefined} onChange={e => setFrom(e.target.value)} className="mt-0.5 w-full rounded-lg border border-border bg-surface px-2 py-1 text-xs text-ink" />
           </label>
           <label className="block">
-            <span className="text-2xs font-medium uppercase tracking-wide text-outline">Period to</span>
+            <span className="text-2xs font-medium text-secondary">Period to</span>
             <input type="date" value={to} min={from || undefined} onChange={e => setTo(e.target.value)} className="mt-0.5 w-full rounded-lg border border-border bg-surface px-2 py-1 text-xs text-ink" />
           </label>
         </div>
@@ -319,7 +319,7 @@ function Library({ meta, selectedId, onSelect, query, setQuery, marketplace, set
           <div className="p-6 text-center">
             <p className="text-sm text-secondary">{emptyText}</p>
             {hasFilters && (
-              <button type="button" onClick={onClearFilters} className="mt-2 text-xs font-semibold text-primary hover:underline">Clear filters</button>
+              <button type="button" onClick={onClearFilters} className="mt-2 text-xs font-medium text-primary hover:underline">Clear filters</button>
             )}
           </div>
         )}
@@ -335,17 +335,17 @@ function Library({ meta, selectedId, onSelect, query, setQuery, marketplace, set
                   className={`w-full px-3 py-2.5 text-left transition-colors ${active ? 'bg-primary-container/60' : 'hover:bg-surface-container-low'}`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <p className={`min-w-0 truncate text-sm font-semibold ${active ? 'text-on-primary-container' : 'text-ink'}`}>{r.title}</p>
+                    <p className={`min-w-0 truncate text-sm font-medium ${active ? 'text-on-primary-container' : 'text-ink'}`}>{r.title}</p>
                     {(r.critical_count > 0 || r.warning_count > 0) && (
-                      <span className={`shrink-0 rounded-full border px-1.5 py-px text-label-md font-semibold ${r.critical_count > 0 ? SEVERITY.critical.chip : SEVERITY.warning.chip}`}>
+                      <span className={`shrink-0 rounded-full border px-1.5 py-px text-label-md font-medium tabular-nums ${r.critical_count > 0 ? SEVERITY.critical.chip : SEVERITY.warning.chip}`}>
                         {r.critical_count > 0 ? `${r.critical_count} critical` : `${r.warning_count} to review`}
                       </span>
                     )}
                   </div>
-                  <p className="mt-0.5 text-body-sm text-secondary">
+                  <p className="mt-0.5 text-body-sm text-secondary tabular-nums">
                     {titleCase(r.marketplace)} · {meta?.reportTypes?.find(t => t.key === r.report_type)?.label || r.report_type} · {numText(r.row_count)} rows
                   </p>
-                  <p className="text-body-sm text-outline">
+                  <p className="text-body-sm text-secondary tabular-nums">
                     {r.period_start ? `${formatDateFull(r.period_start)} – ${formatDateFull(r.period_end)}` : 'No date column'} · imported {formatDateFull(r.uploaded_at)}
                   </p>
                 </button>
@@ -373,12 +373,12 @@ function InsightCard({ insight }) {
     <article className="relative overflow-hidden rounded-xl border border-border bg-surface p-4 pl-5">
       <span className={`absolute inset-y-0 left-0 w-1 ${tone.bar}`} aria-hidden="true" />
       <div className="flex flex-wrap items-center gap-2">
-        <span className={`rounded-full border px-2 py-px text-label-md font-semibold ${tone.chip}`}>{tone.label}</span>
+        <span className={`rounded-full border px-2 py-px text-label-md font-medium ${tone.chip}`}>{tone.label}</span>
         <h3 className="min-w-0 font-display text-sm font-semibold text-ink [text-wrap:balance]">{insight.title}</h3>
       </div>
       {insight.detail && <p className="mt-1.5 text-body-sm text-secondary [text-wrap:pretty]">{insight.detail}</p>}
       {insight.recommendation && (
-        <p className="mt-2 text-sm text-ink [text-wrap:pretty]"><span className="font-semibold">Recommendation: </span>{insight.recommendation}</p>
+        <p className="mt-2 text-sm text-ink [text-wrap:pretty]"><span className="font-medium">Recommendation: </span>{insight.recommendation}</p>
       )}
     </article>
   );
@@ -404,7 +404,7 @@ function ActionPlan({ plan, storageId }) {
         <section key={h.key} className="rounded-xl border border-border bg-surface p-4" aria-label={h.label}>
           <div className="flex items-baseline justify-between">
             <h3 className="font-display text-sm font-semibold text-ink">{h.label}</h3>
-            <span className="text-label-md text-outline">{h.hint}</span>
+            <span className="text-label-md text-secondary">{h.hint}</span>
           </div>
           <ul className="mt-3 space-y-2">
             {(plan?.[h.key] || []).map((a, i) => {
@@ -427,7 +427,7 @@ function ActionPlan({ plan, storageId }) {
                 </li>
               );
             })}
-            {!(plan?.[h.key] || []).length && <li className="text-body-sm text-outline">Nothing for this window.</li>}
+            {!(plan?.[h.key] || []).length && <li className="text-body-sm text-secondary">Nothing for this window.</li>}
           </ul>
         </section>
       ))}
@@ -464,7 +464,7 @@ function ReportRows({ id, headers }) {
           <input id="mpa-row-search" value={draft} onChange={e => setDraft(e.target.value)} placeholder="Find rows: SKU, order ID, state…" className="min-w-0 flex-1 rounded-lg border border-border bg-surface-container-low px-3 py-1.5 text-sm focus:border-primary focus:bg-surface focus:outline-none" />
           <button type="submit" className="rounded-lg border border-border px-3 py-1.5 text-sm font-medium text-ink hover:bg-surface-container-low">Find</button>
         </form>
-        <span className="text-body-sm text-outline tabular-nums">{numText(data?.total)} rows{q ? ` matching "${q}"` : ''} · {columns.length} columns</span>
+        <span className="text-body-sm text-secondary tabular-nums">{numText(data?.total)} rows{q ? ` matching "${q}"` : ''} · {columns.length} columns</span>
       </div>
       {error && <p className="p-4 text-sm text-rose-700" role="alert">{errorText(error)}</p>}
       {loading ? <div className="p-3"><SkeletonTable rows={6} /></div> : (
@@ -479,7 +479,7 @@ function ReportRows({ id, headers }) {
             <tbody>
               {rows.map(r => (
                 <tr key={r.row_no}>
-                  <td className="cell-id">{r.row_no}</td>
+                  <td className="text-[12px] text-secondary tabular-nums">{r.row_no}</td>
                   {columns.map(h => <td key={h} className="max-w-[16rem] truncate whitespace-nowrap" title={r.data?.[h]}>{r.data?.[h]}</td>)}
                 </tr>
               ))}
@@ -551,7 +551,7 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
     return (
       <div className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700" role="alert">
         {errorText(error) || 'Report not found.'}
-        <button type="button" onClick={onBack} className="ml-3 font-semibold underline">Back to overview</button>
+        <button type="button" onClick={onBack} className="ml-3 font-medium underline">Back to overview</button>
       </div>
     );
   }
@@ -632,7 +632,7 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
       {error && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900" role="status">
           <span>Could not refresh this report ({errorText(error)}). Showing the last loaded version.</span>
-          <button type="button" onClick={refetch} className="text-xs font-semibold underline hover:no-underline">Retry</button>
+          <button type="button" onClick={refetch} className="text-xs font-medium underline hover:no-underline">Retry</button>
         </div>
       )}
       <div className="rounded-xl border border-border bg-surface p-4">
@@ -642,17 +642,17 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_back</span>All marketplaces
             </button>
             <h2 className="font-display text-headline-lg text-ink [text-wrap:balance]">{report.title}</h2>
-            <p className="mt-1 text-body-sm text-secondary">
+            <p className="mt-1 text-body-sm text-secondary tabular-nums">
               {titleCase(report.marketplace)}{report.seller_account !== 'default' ? ` (${report.seller_account})` : ''} · {typeLabel} · {numText(report.row_count)} rows
               {s.periodStart ? ` · ${formatDateFull(s.periodStart)} – ${formatDateFull(s.periodEnd)}` : ''}
             </p>
-            <p className="text-body-sm text-outline">
+            <p className="text-body-sm text-secondary tabular-nums">
               Imported {formatDateFull(report.uploaded_at)}{report.uploaded_by ? ` by ${report.uploaded_by}` : ''}{report.source_filename ? ` · ${report.source_filename}` : ''}
             </p>
             {report.notes && <p className="mt-1 text-body-sm text-secondary">Notes: {report.notes}</p>}
           </div>
           {canDelete && (
-            <button type="button" onClick={() => { setDeleteError(null); setConfirmDelete(true); }} className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50">Delete report</button>
+            <button type="button" onClick={() => { setDeleteError(null); setConfirmDelete(true); }} className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50">Delete report</button>
           )}
         </div>
       </div>
@@ -664,7 +664,7 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
       )}
 
       <section>
-        <SectionTitle aside={<span className="text-body-sm text-outline">{(report.insights || []).length} found</span>}>Key insights</SectionTitle>
+        <SectionTitle aside={<span className="text-body-sm text-secondary tabular-nums">{(report.insights || []).length} found</span>}>Key insights</SectionTitle>
         {(report.insights || []).length ? (
           <div className="grid gap-3 lg:grid-cols-2">{report.insights.map(i => <InsightCard key={i.id} insight={i} />)}</div>
         ) : (
@@ -673,13 +673,13 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
       </section>
 
       <section>
-        <SectionTitle aside={<span className="text-body-sm text-outline">Tick items off as you go (saved in this browser)</span>}>Action plan</SectionTitle>
+        <SectionTitle aside={<span className="text-body-sm text-secondary">Tick items off as you go (saved in this browser)</span>}>Action plan</SectionTitle>
         <ActionPlan plan={report.action_plan} storageId={report.id} />
       </section>
 
       {showTrend && (
         <section className="rounded-xl border border-border bg-surface p-4">
-          <SectionTitle aside={<span className="text-body-sm text-outline">By {s.granularity === 'day' ? 'day' : 'month'}</span>}>Trend</SectionTitle>
+          <SectionTitle aside={<span className="text-body-sm text-secondary">By {s.granularity === 'day' ? 'day' : 'month'}</span>}>Trend</SectionTitle>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={s.trend} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
@@ -717,14 +717,14 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
                     <tr key={k.sku}>
                       <td className="max-w-[16rem]">
                         <p className="truncate font-medium text-ink" title={k.sku}>{k.sku}</p>
-                        {k.product && <p className="truncate text-body-sm text-outline" title={k.product}>{k.product}</p>}
+                        {k.product && <p className="truncate text-body-sm text-secondary" title={k.product}>{k.product}</p>}
                       </td>
                       {mapped.revenue && <td className="cell-amount">{currencyCompact(k.revenue)}</td>}
                       {mapped.revenue && <td className="cell-amount text-secondary">{pctText(k.share)}</td>}
                       {showUnits && <td className="cell-amount">{numText(k.quantity)}</td>}
                       {returnsBasis && <td className="cell-amount">{numText(k.returns)}</td>}
                       {skuReturnPct && (
-                        <td className={`cell-amount ${k.returnRate >= (meta?.thresholds?.skuReturnRate ?? 0.35) ? 'font-semibold text-rose-700' : ''}`}>{pctText(k.returnRate)}</td>
+                        <td className={`cell-amount ${k.returnRate >= (meta?.thresholds?.skuReturnRate ?? 0.35) ? 'font-medium text-rose-700' : ''}`}>{pctText(k.returnRate)}</td>
                       )}
                     </tr>
                   ))}
@@ -774,7 +774,7 @@ function ReportDetail({ id, meta, canDelete, onDeleted, onBack }) {
               ))}
             </dl>
             {unmapped.length > 0 && (
-              <p className="mt-2 text-body-sm text-outline">Stored but not analysed: {unmapped.slice(0, 12).join(', ')}{unmapped.length > 12 ? ` +${unmapped.length - 12} more` : ''}</p>
+              <p className="mt-2 text-body-sm text-secondary">Stored but not analysed: {unmapped.slice(0, 12).join(', ')}{unmapped.length > 12 ? ` +${unmapped.length - 12} more` : ''}</p>
             )}
           </section>
         </div>
@@ -820,7 +820,7 @@ function Overview({ marketplace, onImport, onClearFilters, canImport, meta }) {
         <span className="material-symbols-outlined text-[32px] text-outline" aria-hidden="true">filter_alt_off</span>
         <h2 className="mt-2 font-display text-headline-md text-ink">No reports match these filters.</h2>
         <p className="mx-auto mt-1 max-w-xl text-sm text-secondary">No stored report is from {titleCase(marketplace)}.</p>
-        <button type="button" onClick={onClearFilters} className="mt-5 rounded-lg border border-border px-4 py-2 text-sm font-semibold text-ink hover:bg-surface-container-low">Clear filters</button>
+        <button type="button" onClick={onClearFilters} className="mt-5 rounded-lg border border-border px-4 py-2 text-sm font-medium text-ink hover:bg-surface-container-low">Clear filters</button>
       </div>
     );
   }
@@ -837,9 +837,9 @@ function Overview({ marketplace, onImport, onClearFilters, canImport, meta }) {
           {(meta?.reportTypes || []).map(t => <li key={t.key} className="rounded-full border border-border px-2.5 py-0.5 text-xs text-secondary">{t.label}</li>)}
         </ul>
         {canImport ? (
-          <button type="button" onClick={onImport} className="mt-5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-on-primary hover:bg-indigo-dark">Import the first report</button>
+          <button type="button" onClick={onImport} className="mt-5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-indigo-dark">Import the first report</button>
         ) : (
-          <p className="mt-4 text-body-sm text-outline">Ask an operator or admin to import reports.</p>
+          <p className="mt-4 text-body-sm text-secondary">Ask an operator or admin to import reports.</p>
         )}
       </div>
     );
@@ -855,7 +855,7 @@ function Overview({ marketplace, onImport, onClearFilters, canImport, meta }) {
       </div>
 
       <section className="rounded-xl border border-border bg-surface">
-        <div className="p-4 pb-0"><SectionTitle aside={<span className="text-body-sm text-outline">Latest report of each type</span>}>Marketplace comparison</SectionTitle></div>
+        <div className="p-4 pb-0"><SectionTitle aside={<span className="text-body-sm text-secondary">Latest report of each type</span>}>Marketplace comparison</SectionTitle></div>
         <div className="overflow-x-auto">
           <table className="finance-table">
             <thead>
@@ -872,12 +872,12 @@ function Overview({ marketplace, onImport, onClearFilters, canImport, meta }) {
             <tbody>
               {data.marketplaces.map(m => (
                 <tr key={m.marketplace}>
-                  <td className="font-medium text-ink">{titleCase(m.marketplace)} <span className="text-body-sm text-outline">· {m.reports} report{m.reports > 1 ? 's' : ''}</span></td>
+                  <td className="font-medium text-ink">{titleCase(m.marketplace)} <span className="text-body-sm text-secondary tabular-nums">· {m.reports} report{m.reports > 1 ? 's' : ''}</span></td>
                   <td className="cell-amount">{m.revenue ? currencyCompact(m.revenue) : '—'}</td>
                   <td className="cell-amount">{pctText(m.returnRate)}</td>
                   <td className="cell-amount">{pctText(m.feeRate)}</td>
                   <td className="cell-amount">{pctText(m.acos)}</td>
-                  <td className={`cell-amount ${m.criticalInsights ? 'font-semibold text-rose-700' : ''}`}>{m.criticalInsights}</td>
+                  <td className={`cell-amount ${m.criticalInsights ? 'font-medium text-rose-700' : ''}`}>{m.criticalInsights}</td>
                   <td className="cell-amount text-secondary">{formatDateFull(m.latestUpload)}</td>
                 </tr>
               ))}
@@ -894,7 +894,7 @@ function Overview({ marketplace, onImport, onClearFilters, canImport, meta }) {
       )}
 
       <section>
-        <SectionTitle aside={<span className="text-body-sm text-outline">Most severe first, across every latest report</span>}>Action plan</SectionTitle>
+        <SectionTitle aside={<span className="text-body-sm text-secondary">Most severe first, across every latest report</span>}>Action plan</SectionTitle>
         <ActionPlan plan={data.actionPlan} />
       </section>
     </div>
@@ -968,7 +968,7 @@ export default function MarketplaceAnalysisPage() {
         subtitle="Import reports from any marketplace, keep them searchable, and turn each one into insights and an action plan."
       >
         {canImport && !showImport && (
-          <button type="button" onClick={() => setShowImport(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-on-primary shadow-sm hover:bg-indigo-dark">
+          <button type="button" onClick={() => setShowImport(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary shadow-sm hover:bg-indigo-dark">
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">upload</span>
             Import report
           </button>

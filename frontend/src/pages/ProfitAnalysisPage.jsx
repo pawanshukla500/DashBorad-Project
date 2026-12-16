@@ -79,21 +79,21 @@ function KpiCard({ label, value, sub, adjusted, color = 'slate', icon, trend }) 
     amber:   'bg-amber-50 border-amber-200 text-amber-700',
     violet:  'bg-violet-50 border-violet-200 text-violet-700',
   };
-  const trendColor = trend > 0 ? 'text-emerald-600' : trend < 0 ? 'text-rose-500' : 'text-outline';
+  const trendColor = trend > 0 ? 'text-emerald-600' : trend < 0 ? 'text-rose-500' : 'text-secondary';
   const animatedValue = useAnimatedDisplayValue(value);
   const Icon = icon;
 
   return (
     <div className={`rounded-xl border px-5 py-4 shadow-sm ${colors[color]}`}>
       <div className="flex items-start justify-between mb-2">
-        <p className="text-2xs font-semibold uppercase tracking-widest text-secondary">{label}</p>
+        <p className="text-2xs font-medium text-secondary">{label}</p>
         {Icon && <Icon className="w-5 h-5 opacity-60" aria-hidden="true" />}
       </div>
-      <p className={`text-financial-lg font-semibold leading-tight tabular-nums ${color !== 'slate' ? '' : 'text-ink'}`}>{animatedValue}</p>
-      {sub && <p className="text-xs text-outline mt-0.5">{sub}</p>}
-      {adjusted && <p className="text-xs font-semibold text-amber-800 mt-0.5">{adjusted}</p>}
+      <p className={`text-financial-lg leading-tight tabular-nums ${color !== 'slate' ? '' : 'text-ink'}`}>{animatedValue}</p>
+      {sub && <p className="text-xs text-secondary mt-0.5 tabular-nums">{sub}</p>}
+      {adjusted && <p className="text-xs font-medium text-amber-800 mt-0.5 tabular-nums">{adjusted}</p>}
       {trend != null && (
-        <p className={`text-xs font-medium mt-1 ${trendColor}`}>
+        <p className={`text-xs font-medium mt-1 tabular-nums ${trendColor}`}>
           {trend > 0 ? '▲' : trend < 0 ? '▼' : '●'} {Math.abs(+trend).toFixed(1)}% margin
         </p>
       )}
@@ -109,14 +109,14 @@ function ProfitFlow({ s, adjustment }) {
   if (!s) return null;
   const revenue = +s.grossRevenue || 0;
   const rows = [
-    { label: 'Gross Revenue', value: +s.grossRevenue || 0, color: 'bg-primary' },
-    { label: 'Marketplace Fees', value: +s.fkTotalFees || 0, color: 'bg-amber-400', info: 'info · already deducted from bank received' },
-    { label: 'Bank Received', value: +s.bankReceived || 0, color: 'bg-sky-500' },
-    { label: 'Refund Debited', value: +s.totalRefunds || 0, color: 'bg-rose-300', info: 'info · Flipkart / Amazon refunds already in bank received' },
+    { label: 'Gross revenue', value: +s.grossRevenue || 0, color: 'bg-primary' },
+    { label: 'Marketplace fees', value: +s.fkTotalFees || 0, color: 'bg-amber-400', info: 'info · already deducted from bank received' },
+    { label: 'Bank received', value: +s.bankReceived || 0, color: 'bg-sky-500' },
+    { label: 'Refund debited', value: +s.totalRefunds || 0, color: 'bg-rose-300', info: 'info · Flipkart / Amazon refunds already in bank received' },
     { label: '− Myntra refunds', value: -((+s.bankReceived || 0) - (+s.netBank || 0)), color: 'bg-rose-500' },
-    { label: '= Net Bank Receipt', value: +s.netBank || 0, color: 'bg-emerald-500', total: true },
+    { label: '= Net bank receipt', value: +s.netBank || 0, color: 'bg-emerald-500', total: true },
     { label: '− COGS', value: -(+s.totalCogs || 0), color: 'bg-orange-400' },
-    { label: '= Gross Profit', value: +s.grossProfit || 0, color: s.grossProfit >= 0 ? 'bg-emerald-600' : 'bg-rose-600', total: true },
+    { label: '= Gross profit', value: +s.grossProfit || 0, color: s.grossProfit >= 0 ? 'bg-emerald-600' : 'bg-rose-600', total: true },
   ];
   if (adjustment?.applied) {
     rows.push(
@@ -133,8 +133,8 @@ function ProfitFlow({ s, adjustment }) {
         <div key={it.label} className="flex items-center gap-3">
           {/* Narrower columns below sm and the % on its own line keep the flow inside a 375px viewport. */}
           <div className="w-28 sm:w-40 shrink-0 text-right">
-            <p className={`text-xs ${it.total ? 'font-semibold text-ink' : 'text-secondary'}`}>{it.label}</p>
-            {it.info && <p className="text-2xs text-outline">{it.info}</p>}
+            <p className={`text-xs ${it.total ? 'font-medium text-ink' : 'text-secondary'}`}>{it.label}</p>
+            {it.info && <p className="text-2xs text-secondary">{it.info}</p>}
           </div>
           <div className="flex-1 min-w-0 relative h-6 bg-surface-container rounded overflow-hidden">
             <div
@@ -142,15 +142,15 @@ function ProfitFlow({ s, adjustment }) {
               style={{ width: `${max > 0 ? (Math.abs(it.value) / max) * 100 : 0}%` }}
             />
           </div>
-          <div className="w-24 sm:w-32 text-xs font-semibold text-right shrink-0 tabular-nums">
-            <span className={it.info ? 'text-outline' : it.value < 0 ? 'text-rose-700' : 'text-ink'}>
+          <div className="w-24 sm:w-32 text-xs font-medium text-right shrink-0 tabular-nums">
+            <span className={it.info ? 'text-secondary' : it.value < 0 ? 'text-rose-700' : 'text-ink'}>
               {it.value < 0 ? '−' : ''}₹{fmt(Math.abs(it.value), 0)}
             </span>
-            <span className="block text-outline sm:inline sm:ml-1">({revenue > 0 ? Math.abs((it.value / revenue) * 100).toFixed(1) : '0.0'}%)</span>
+            <span className="block text-secondary sm:inline sm:ml-1">({revenue > 0 ? Math.abs((it.value / revenue) * 100).toFixed(1) : '0.0'}%)</span>
           </div>
         </div>
       ))}
-      <p className="pt-1 text-2xs text-outline">
+      <p className="pt-1 text-2xs text-secondary">
         Revenue minus fees differs from bank received because of unsettled, cancelled and returned orders. {NET_BANK_NOTE}
       </p>
     </div>
@@ -162,12 +162,12 @@ function ChartTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
   return (
     <div className="bg-surface border border-border shadow-lg rounded-xl px-4 py-3 text-xs">
-      <p className="font-semibold text-ink mb-2">{label}</p>
+      <p className="font-medium text-ink mb-2">{label}</p>
       {payload.map(p => (
         <div key={p.dataKey} className="flex items-center gap-2 mb-0.5">
           <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: p.color }} />
           <span className="text-secondary">{p.name}:</span>
-          <span className="font-semibold text-ink">₹{fmt(p.value, 0)}</span>
+          <span className="font-medium text-ink tabular-nums">₹{fmt(p.value, 0)}</span>
         </div>
       ))}
     </div>
@@ -192,7 +192,7 @@ function Tab({ id, panelId, label, active, onClick, badge }) {
     >
       <span>{label}</span>
       {badge > 0 && (
-        <span className={`px-1.5 py-0.2 rounded-full text-2xs font-bold ${
+        <span className={`px-1.5 py-0.2 rounded-full text-2xs font-medium tabular-nums ${
           active ? 'bg-white text-primary' : 'bg-amber-700 text-white'
         }`}>
           {badge}
@@ -206,23 +206,23 @@ function Tab({ id, panelId, label, active, onClick, badge }) {
 const TREND_MODES = {
   profit: {
     label: 'Profit',
-    title: 'Revenue / Fees / COGS / Gross Profit',
+    title: 'Revenue / fees / COGS / gross profit',
     bars: [
       { dataKey: 'revenue', name: 'Revenue', fill: '#902A4A' },
       { dataKey: 'fkTotalFees', name: 'Fees', fill: '#fbbf24' },
       { dataKey: 'cogs', name: 'COGS', fill: '#fb923c' },
     ],
-    line: { dataKey: 'grossProfit', name: 'Gross Profit' },
+    line: { dataKey: 'grossProfit', name: 'Gross profit' },
   },
   settlement: {
     label: 'Settlement',
-    title: 'Revenue / Bank Received / Refunds / Net Bank',
+    title: 'Revenue / bank received / refunds / net bank',
     bars: [
       { dataKey: 'revenue', name: 'Revenue', fill: '#902A4A' },
-      { dataKey: 'bankReceived', name: 'Bank Received', fill: '#0ea5e9' },
+      { dataKey: 'bankReceived', name: 'Bank received', fill: '#0ea5e9' },
       { dataKey: 'refunds', name: 'Refunds', fill: '#f59e0b' },
     ],
-    line: { dataKey: 'netBank', name: 'Net Bank' },
+    line: { dataKey: 'netBank', name: 'Net bank' },
   },
 };
 
@@ -241,7 +241,7 @@ function TrendChart({ data }) {
               type="button"
               aria-pressed={mode === key}
               onClick={() => setMode(key)}
-              className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${
+              className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
                 mode === key ? 'bg-surface text-ink shadow-sm' : 'text-secondary hover:text-ink'
               }`}
             >
@@ -251,7 +251,7 @@ function TrendChart({ data }) {
         </div>
       </div>
       {!data?.length ? (
-        <div className="text-center text-outline py-12 text-sm">No data for selected filters</div>
+        <div className="text-center text-secondary py-12 text-sm">No data for selected filters</div>
       ) : (
         <ResponsiveContainer width="100%" height={320}>
           <ComposedChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 8 }}>
@@ -297,17 +297,17 @@ function FeeBreakdown({ fees, adjustment, isAdmin }) {
   return (
     <div>
       <div className="flex items-start justify-between gap-3 mb-4">
-        <p className="text-sm font-semibold text-ink">Marketplace Fee Breakdown</p>
+        <p className="text-sm font-semibold text-ink">Marketplace fee breakdown</p>
         {hidden.size > 0 && (isAdmin ? (
-          <Link to="/charges" className="text-2xs text-outline transition-colors hover:text-primary">
+          <Link to="/charges" className="text-2xs text-secondary transition-colors hover:text-primary">
             {hidden.size} hidden · Configure
           </Link>
         ) : (
-          <span className="text-2xs text-outline">{hidden.size} fee type{hidden.size > 1 ? 's' : ''} hidden</span>
+          <span className="text-2xs text-secondary tabular-nums">{hidden.size} fee type{hidden.size > 1 ? 's' : ''} hidden</span>
         ))}
       </div>
       {items.length === 0 ? (
-        <p className="py-8 text-center text-sm text-outline">No fee data in settlement rows</p>
+        <p className="py-8 text-center text-sm text-secondary">No fee data in settlement rows</p>
       ) : (
         <div className="flex flex-col sm:flex-row items-center gap-6">
           <div aria-hidden="true" className="shrink-0">
@@ -323,9 +323,9 @@ function FeeBreakdown({ fees, adjustment, isAdmin }) {
               <li key={item.key} className="flex items-center gap-2 text-2xs">
                 <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: CHART_PALETTE[i % CHART_PALETTE.length] }} aria-hidden="true" />
                 <span className="truncate text-secondary">{item.name}</span>
-                {item.isCustom && <span className="shrink-0 rounded bg-emerald-100 px-1 font-medium text-emerald-700">custom</span>}
-                <span className="ml-auto font-semibold text-ink tabular-nums">₹{fmt(item.value, 0)}</span>
-                <span className="w-24 shrink-0 text-right text-outline tabular-nums">
+                {item.isCustom && <span className="shrink-0 rounded bg-emerald-100 px-1 font-medium text-emerald-700">Custom</span>}
+                <span className="ml-auto font-medium text-ink tabular-nums">₹{fmt(item.value, 0)}</span>
+                <span className="w-24 shrink-0 text-right text-secondary tabular-nums">
                   {total > 0 ? ((item.value / total) * 100).toFixed(1) : '0.0'}% of deductions
                 </span>
               </li>
@@ -342,7 +342,7 @@ function Th({ children, right = false, onClick = null, sorted = false, sortDir =
   const label = (
     <>
       <span>{children}</span>
-      {sorted && <span aria-hidden="true" className="text-primary font-bold">{sortDir === 'asc' ? '↑' : '↓'}</span>}
+      {sorted && <span aria-hidden="true" className="text-primary">{sortDir === 'asc' ? '↑' : '↓'}</span>}
     </>
   );
   const inner = `inline-flex items-center gap-1 ${right ? 'justify-end' : ''}`;
@@ -350,13 +350,13 @@ function Th({ children, right = false, onClick = null, sorted = false, sortDir =
     <th
       title={title}
       aria-sort={sorted ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}
-      className={`px-3 py-2.5 text-2xs font-semibold uppercase tracking-wide text-outline whitespace-nowrap ${
+      className={`px-3 py-2.5 text-2xs font-medium text-secondary whitespace-nowrap ${
         right ? 'text-right' : 'text-left'
       }`}
     >
       {onClick ? (
         // A button makes the sort reachable and operable from the keyboard.
-        <button type="button" onClick={onClick} className={`${inner} uppercase select-none hover:text-ink transition-colors`}>
+        <button type="button" onClick={onClick} className={`${inner} select-none hover:text-ink transition-colors`}>
           {label}
         </button>
       ) : (
@@ -366,7 +366,7 @@ function Th({ children, right = false, onClick = null, sorted = false, sortDir =
   );
 }
 function Td({ children, right = false, bold = false, color = '', colSpan = 1 }) {
-  return <td colSpan={colSpan} className={`px-3 py-2 text-xs whitespace-nowrap ${right ? 'text-right' : ''} ${bold ? 'font-semibold' : ''} ${color || 'text-ink'}`}>{children}</td>;
+  return <td colSpan={colSpan} className={`px-3 py-2 text-xs whitespace-nowrap tabular-nums ${right ? 'text-right' : ''} ${bold ? 'font-medium' : ''} ${color || 'text-ink'}`}>{children}</td>;
 }
 // GpCell / MarginCell use 700 shades: the 600s fall below 4.5:1 on white at text-xs.
 function GpCell({ value }) {
@@ -427,8 +427,8 @@ function VbSkuEditModal({ skuItem, onClose, onSaved }) {
       <div className="bg-surface border border-border rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4">
         <div className="flex items-center justify-between border-b border-border pb-3">
           <div>
-            <h3 className="text-base font-bold text-ink">Configure VB EXPORT SKU</h3>
-            <p className="font-mono text-xs text-primary font-semibold mt-0.5">{skuItem.vbExportSku}</p>
+            <h3 className="text-base font-semibold text-ink">Configure VB EXPORT SKU</h3>
+            <p className="font-mono text-xs text-primary font-medium mt-0.5">{skuItem.vbExportSku}</p>
           </div>
           <button onClick={onClose} className="text-secondary hover:text-ink text-xl leading-none">&times;</button>
         </div>
@@ -436,7 +436,7 @@ function VbSkuEditModal({ skuItem, onClose, onSaved }) {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-secondary mb-1">COGS (₹ / Unit)</label>
+              <label className="block text-xs font-medium text-secondary mb-1">COGS (₹ / unit)</label>
               <input
                 type="number"
                 step="0.01"
@@ -444,11 +444,11 @@ function VbSkuEditModal({ skuItem, onClose, onSaved }) {
                 value={form.cogs}
                 onChange={e => setForm(f => ({ ...f, cogs: e.target.value }))}
                 placeholder="0.00"
-                className="w-full text-xs border border-border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary bg-surface font-semibold text-ink"
+                className="w-full text-xs border border-border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary bg-surface font-medium text-ink tabular-nums"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-secondary mb-1">Weight Slab</label>
+              <label className="block text-xs font-medium text-secondary mb-1">Weight slab</label>
               <select
                 value={form.weight_slab}
                 onChange={e => setForm(f => ({ ...f, weight_slab: e.target.value }))}
@@ -463,7 +463,7 @@ function VbSkuEditModal({ skuItem, onClose, onSaved }) {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-secondary mb-1">Product Category</label>
+            <label className="block text-xs font-medium text-secondary mb-1">Product category</label>
             <input
               type="text"
               value={form.category}
@@ -474,7 +474,7 @@ function VbSkuEditModal({ skuItem, onClose, onSaved }) {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-secondary mb-1">Product Name / Title</label>
+            <label className="block text-xs font-medium text-secondary mb-1">Product name / title</label>
             <input
               type="text"
               value={form.product_name}
@@ -486,8 +486,8 @@ function VbSkuEditModal({ skuItem, onClose, onSaved }) {
 
           {error && <p className="text-xs text-rose-600 bg-rose-50 p-2 rounded-lg">✗ {error}</p>}
 
-          <p className="text-2xs text-outline">
-            Updating COGS and Weight Slab cascades to all {skuItem.listingCount || 1} marketplace listing SKUs mapped to this VB EXPORT SKU.
+          <p className="text-2xs text-secondary tabular-nums">
+            Updating COGS and weight slab cascades to all {skuItem.listingCount || 1} marketplace listing SKUs mapped to this VB EXPORT SKU.
           </p>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-border">
@@ -501,9 +501,9 @@ function VbSkuEditModal({ skuItem, onClose, onSaved }) {
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 text-xs font-bold text-white bg-primary hover:bg-primary-hover rounded-lg shadow-sm disabled:opacity-50"
+              className="px-4 py-2 text-xs font-medium text-white bg-primary hover:bg-primary-hover rounded-lg shadow-sm disabled:opacity-50"
             >
-              {saving ? 'Saving…' : 'Save Changes'}
+              {saving ? 'Saving…' : 'Save changes'}
             </button>
           </div>
         </form>
@@ -551,7 +551,7 @@ function MergeSkuModal({ listingItem, onClose, onMerged }) {
       <div className="bg-surface border border-border rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4">
         <div className="flex items-center justify-between border-b border-border pb-3">
           <div>
-            <h3 className="text-base font-bold text-ink">Merge Marketplace Listing SKU</h3>
+            <h3 className="text-base font-semibold text-ink">Merge marketplace listing SKU</h3>
             <p className="text-xs text-secondary mt-0.5">Map to master VB EXPORT SKU to unify COGS and order reporting</p>
           </div>
           <button onClick={onClose} className="text-secondary hover:text-ink text-xl leading-none">&times;</button>
@@ -560,13 +560,13 @@ function MergeSkuModal({ listingItem, onClose, onMerged }) {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="bg-surface-container-low p-3 rounded-xl space-y-1">
             <div className="flex items-center justify-between">
-              <span className="text-2xs text-secondary">Marketplace Listing SKU:</span>
-              <span className="font-mono text-xs font-bold text-ink">{listingItem?.sku}</span>
+              <span className="text-2xs text-secondary">Marketplace listing SKU:</span>
+              <span className="font-mono text-xs font-medium text-ink">{listingItem?.sku}</span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-2xs text-secondary">Marketplace & Orders:</span>
-              <span className="text-xs text-secondary">
-                <span className={`px-2 py-0.5 rounded text-2xs font-bold capitalize mr-2 ${mpCls(listingItem?.marketplace)}`}>
+              <span className="text-2xs text-secondary">Marketplace & orders:</span>
+              <span className="text-xs text-secondary tabular-nums">
+                <span className={`px-2 py-0.5 rounded text-2xs font-medium capitalize mr-2 ${mpCls(listingItem?.marketplace)}`}>
                   {listingItem?.marketplace}
                 </span>
                 {listingItem?.order_count || listingItem?.orders} orders ({fmtK(listingItem?.total_revenue || listingItem?.revenue)})
@@ -576,12 +576,12 @@ function MergeSkuModal({ listingItem, onClose, onMerged }) {
 
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="text-xs font-semibold text-secondary">VB EXPORT SKU (Master SKU) *</label>
+              <label className="text-xs font-medium text-secondary">VB EXPORT SKU (master SKU) *</label>
               {suggested && suggested !== form.master_sku && (
                 <button
                   type="button"
                   onClick={() => setForm(f => ({ ...f, master_sku: suggested }))}
-                  className="text-2xs text-primary hover:underline font-semibold"
+                  className="text-2xs text-primary hover:underline font-medium"
                 >
                   Use suggestion: {suggested}
                 </button>
@@ -593,13 +593,13 @@ function MergeSkuModal({ listingItem, onClose, onMerged }) {
               value={form.master_sku}
               onChange={e => setForm(f => ({ ...f, master_sku: e.target.value }))}
               placeholder="e.g. EJ1201-16001"
-              className="w-full text-xs border border-border rounded-lg px-3 py-2 font-mono focus:outline-none focus:ring-2 focus:ring-primary bg-surface font-semibold text-ink"
+              className="w-full text-xs border border-border rounded-lg px-3 py-2 font-mono focus:outline-none focus:ring-2 focus:ring-primary bg-surface font-medium text-ink"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-secondary mb-1">Category</label>
+              <label className="block text-xs font-medium text-secondary mb-1">Category</label>
               <input
                 type="text"
                 value={form.category}
@@ -609,7 +609,7 @@ function MergeSkuModal({ listingItem, onClose, onMerged }) {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-secondary mb-1">Weight Slab</label>
+              <label className="block text-xs font-medium text-secondary mb-1">Weight slab</label>
               <select
                 value={form.weight_slab}
                 onChange={e => setForm(f => ({ ...f, weight_slab: e.target.value }))}
@@ -625,7 +625,7 @@ function MergeSkuModal({ listingItem, onClose, onMerged }) {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-secondary mb-1">COGS (₹ / Unit)</label>
+              <label className="block text-xs font-medium text-secondary mb-1">COGS (₹ / unit)</label>
               <input
                 type="number"
                 step="0.01"
@@ -637,7 +637,7 @@ function MergeSkuModal({ listingItem, onClose, onMerged }) {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-secondary mb-1">Product Name</label>
+              <label className="block text-xs font-medium text-secondary mb-1">Product name</label>
               <input
                 type="text"
                 value={form.product_name}
@@ -661,9 +661,9 @@ function MergeSkuModal({ listingItem, onClose, onMerged }) {
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 text-xs font-bold text-white bg-primary hover:bg-primary-hover rounded-lg shadow-sm disabled:opacity-50"
+              className="px-4 py-2 text-xs font-medium text-white bg-primary hover:bg-primary-hover rounded-lg shadow-sm disabled:opacity-50"
             >
-              {saving ? 'Merging…' : 'Merge & Backfill Orders'}
+              {saving ? 'Merging…' : 'Merge & backfill orders'}
             </button>
           </div>
         </form>
@@ -730,7 +730,7 @@ function VbSkuTable({ data = [], onEditSku }) {
   };
 
   if (!data?.length) {
-    return <div className="text-center text-outline py-12 text-sm">No VB EXPORT SKU data found for the selected period.</div>;
+    return <div className="text-center text-secondary py-12 text-sm">No VB EXPORT SKU data found for the selected period.</div>;
   }
 
   return (
@@ -742,7 +742,7 @@ function VbSkuTable({ data = [], onEditSku }) {
             type="text"
             value={search}
             onChange={e => setSearch(e.target.value)}
-            placeholder="Search VB EXPORT SKU, Category, Listing SKU…"
+            placeholder="Search VB EXPORT SKU, category, listing SKU…"
             className="w-full text-xs border border-border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary bg-surface font-mono"
           />
           {categories.length > 1 && (
@@ -751,13 +751,13 @@ function VbSkuTable({ data = [], onEditSku }) {
               onChange={e => setCategoryFilter(e.target.value)}
               className="text-xs border border-border rounded-lg px-3 py-2 bg-surface text-secondary focus:outline-none focus:ring-2 focus:ring-primary"
             >
-              <option value="all">All Categories ({categories.length})</option>
+              <option value="all">All categories ({categories.length})</option>
               {categories.map(c => <option key={c} value={c}>{c}</option>)}
             </select>
           )}
         </div>
-        <div className="flex items-center gap-2 text-xs text-secondary self-end">
-          <span className="font-semibold text-ink">{filtered.length.toLocaleString()}</span> VB SKUs
+        <div className="flex items-center gap-2 text-xs text-secondary self-end tabular-nums">
+          <span className="font-medium text-ink">{filtered.length.toLocaleString()}</span> VB SKUs
           {search && <span>(filtered from {data.length.toLocaleString()})</span>}
         </div>
       </div>
@@ -769,19 +769,19 @@ function VbSkuTable({ data = [], onEditSku }) {
             <tr>
               <Th onClick={() => handleSort('vbExportSku')} sorted={sortBy==='vbExportSku'} sortDir={sortDir}>VB EXPORT SKU</Th>
               <Th onClick={() => handleSort('category')} sorted={sortBy==='category'} sortDir={sortDir}>Category</Th>
-              <Th onClick={() => handleSort('weightSlab')} sorted={sortBy==='weightSlab'} sortDir={sortDir}>Weight Slab</Th>
+              <Th onClick={() => handleSort('weightSlab')} sorted={sortBy==='weightSlab'} sortDir={sortDir}>Weight slab</Th>
               <Th onClick={() => handleSort('listingCount')} sorted={sortBy==='listingCount'} sortDir={sortDir} right>Listings</Th>
               <Th onClick={() => handleSort('units')} sorted={sortBy==='units'} sortDir={sortDir} right>Units</Th>
               <Th onClick={() => handleSort('revenue')} sorted={sortBy==='revenue'} sortDir={sortDir} right>Revenue</Th>
-              <Th onClick={() => handleSort('bankReceived')} sorted={sortBy==='bankReceived'} sortDir={sortDir} right>Bank Recv.</Th>
+              <Th onClick={() => handleSort('bankReceived')} sorted={sortBy==='bankReceived'} sortDir={sortDir} right>Bank recv.</Th>
               <Th onClick={() => handleSort('fkTotalFees')} sorted={sortBy==='fkTotalFees'} sortDir={sortDir} right>Fees</Th>
               <Th onClick={() => handleSort('refunds')} sorted={sortBy==='refunds'} sortDir={sortDir} right title={NET_BANK_NOTE}>Refunds</Th>
-              <Th onClick={() => handleSort('netBank')} sorted={sortBy==='netBank'} sortDir={sortDir} right title={NET_BANK_NOTE}>Net Bank</Th>
-              <Th onClick={() => handleSort('cogs')} sorted={sortBy==='cogs'} sortDir={sortDir} right>COGS / Unit</Th>
-              <Th onClick={() => handleSort('grossProfit')} sorted={sortBy==='grossProfit'} sortDir={sortDir} right>Gross Profit</Th>
+              <Th onClick={() => handleSort('netBank')} sorted={sortBy==='netBank'} sortDir={sortDir} right title={NET_BANK_NOTE}>Net bank</Th>
+              <Th onClick={() => handleSort('cogs')} sorted={sortBy==='cogs'} sortDir={sortDir} right>COGS / unit</Th>
+              <Th onClick={() => handleSort('grossProfit')} sorted={sortBy==='grossProfit'} sortDir={sortDir} right>Gross profit</Th>
               <Th onClick={() => handleSort('returnRate')} sorted={sortBy==='returnRate'} sortDir={sortDir} right>Ret. %</Th>
               <Th onClick={() => handleSort('marginPct')} sorted={sortBy==='marginPct'} sortDir={sortDir} right>Margin %</Th>
-              <th className="px-3 py-2.5 text-2xs text-right text-outline uppercase font-semibold">Config</th>
+              <th className="px-3 py-2.5 text-2xs text-right text-secondary font-medium">Config</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
@@ -791,7 +791,7 @@ function VbSkuTable({ data = [], onEditSku }) {
                 <tr key={r.vbExportSku} className="hover:bg-surface-container-low transition-colors group">
                   <Td bold>
                     <div className="flex flex-col">
-                      <span className="font-mono text-xs text-primary font-bold">{r.vbExportSku}</span>
+                      <span className="font-mono text-xs text-primary font-medium">{r.vbExportSku}</span>
                       {r.productName && <span className="text-2xs text-secondary truncate max-w-[180px]">{r.productName}</span>}
                     </div>
                   </Td>
@@ -801,14 +801,14 @@ function VbSkuTable({ data = [], onEditSku }) {
                     </span>
                   </Td>
                   <Td>
-                    <span className="font-mono text-2xs text-secondary">
+                    <span className="text-2xs text-secondary">
                       {fmtWeightSlab(r.weightSlab)}
                     </span>
                   </Td>
                   <Td right>
                     <button
                       onClick={() => setExpandedSku(isExpanded ? null : r.vbExportSku)}
-                      className="px-2 py-0.5 rounded text-2xs font-bold bg-primary-container text-primary hover:bg-primary hover:text-white transition-colors"
+                      className="px-2 py-0.5 rounded text-2xs font-medium bg-primary-container text-primary hover:bg-primary hover:text-white transition-colors"
                       title="Click to view merged marketplace listing SKUs"
                     >
                       {r.listingCount || 1} listings {isExpanded ? '▲' : '▼'}
@@ -822,10 +822,10 @@ function VbSkuTable({ data = [], onEditSku }) {
                   <Td right bold>₹{fmt(r.netBank, 0)}</Td>
                   <Td right>
                     <div className="flex flex-col items-end">
-                      <span className={r.hasCogs ? 'font-semibold text-orange-600' : 'text-amber-500 font-bold'}>
+                      <span className={r.hasCogs ? 'font-medium text-orange-600' : 'text-amber-500 font-medium'}>
                         {r.hasCogs ? `₹${fmt(r.cogsPerUnit, 0)}` : '⚠️ Set COGS'}
                       </span>
-                      {r.hasCogs && <span className="text-2xs text-outline">tot: ₹{fmt(r.cogs, 0)}</span>}
+                      {r.hasCogs && <span className="text-2xs text-secondary">tot: ₹{fmt(r.cogs, 0)}</span>}
                     </div>
                   </Td>
                   <GpCell value={r.grossProfit} />
@@ -835,7 +835,7 @@ function VbSkuTable({ data = [], onEditSku }) {
                     <button
                       onClick={() => onEditSku(r)}
                       className="text-xs px-2.5 py-1 text-primary hover:text-white border border-primary/40 hover:bg-primary rounded-lg transition-colors font-medium"
-                      title="Edit COGS and Weight Slab for this master SKU"
+                      title="Edit COGS and weight slab for this master SKU"
                     >
                       Edit ⚙
                     </button>
@@ -844,7 +844,7 @@ function VbSkuTable({ data = [], onEditSku }) {
               );
             })}
           </tbody>
-          <tfoot className="bg-surface-container font-bold border-t-2 border-border">
+          <tfoot className="bg-surface-container font-medium border-t-2 border-border">
             <tr>
               <Td bold>Total ({filtered.length})</Td>
               <Td>—</Td>
@@ -871,10 +871,10 @@ function VbSkuTable({ data = [], onEditSku }) {
         <div className="bg-primary-container/20 border border-primary/30 rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-primary">Marketplace Listings Merged into Master:</span>
-              <span className="font-mono text-xs font-bold text-ink bg-surface px-2 py-0.5 rounded border border-border">{expandedSku}</span>
+              <span className="text-xs font-medium text-primary">Marketplace listings merged into master:</span>
+              <span className="font-mono text-xs font-medium text-ink bg-surface px-2 py-0.5 rounded border border-border">{expandedSku}</span>
             </div>
-            <button onClick={() => setExpandedSku(null)} className="text-secondary hover:text-ink text-xs font-bold">✕ Close</button>
+            <button onClick={() => setExpandedSku(null)} className="text-secondary hover:text-ink text-xs font-medium">✕ Close</button>
           </div>
           <div className="flex flex-wrap gap-2">
             {(data.find(d => d.vbExportSku === expandedSku)?.listingSkus || []).map(ls => (
@@ -933,11 +933,11 @@ function UnmergedListingsSection({ onMerged }) {
       <div className="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 rounded-2xl p-5 space-y-2">
         <div className="flex items-center gap-2">
           <Zap className="w-5 h-5 text-amber-600" aria-hidden="true" />
-          <h3 className="text-sm font-bold text-amber-950">Marketplace Listing SKU Merge System</h3>
+          <h3 className="text-sm font-semibold text-amber-950">Marketplace listing SKU merge system</h3>
         </div>
         <p className="text-xs text-amber-800 leading-relaxed">
           When orders arrive from Flipkart, Amazon, Myntra, or Meesho, they use marketplace-specific listing SKUs.
-          To track true profitability, COGS, and weight slabs, each marketplace listing must be merged into your master <strong>VB EXPORT SKU</strong>.
+          To track true profitability, COGS, and weight slabs, each marketplace listing must be merged into your master <strong className="font-medium">VB EXPORT SKU</strong>.
           Listings appearing below are in order history but not yet linked to a VB EXPORT SKU.
         </p>
       </div>
@@ -957,14 +957,14 @@ function UnmergedListingsSection({ onMerged }) {
             onChange={e => setMpFilter(e.target.value)}
             className="text-xs border border-border rounded-lg px-3 py-2 bg-surface text-secondary"
           >
-            <option value="all">All Portals</option>
+            <option value="all">All portals</option>
             <option value="flipkart">Flipkart</option>
             <option value="amazon">Amazon</option>
             <option value="myntra">Myntra</option>
             <option value="meesho">Meesho</option>
           </select>
         </div>
-        <div className="text-xs text-secondary font-semibold">
+        <div className="text-xs text-secondary font-medium tabular-nums">
           {filtered.length} unmerged listings found
         </div>
       </div>
@@ -974,23 +974,23 @@ function UnmergedListingsSection({ onMerged }) {
         <div className="py-12 text-center text-secondary text-xs">Scanning orders for unmerged listing SKUs…</div>
       ) : filtered.length === 0 ? (
         <div className="py-14 text-center bg-emerald-50 border border-emerald-200 rounded-2xl space-y-2">
-          <div className="w-10 h-10 rounded-full bg-emerald-200 text-emerald-800 flex items-center justify-center mx-auto text-xl font-bold">✓</div>
-          <h4 className="text-sm font-bold text-emerald-900">All Marketplace Listings are Merged!</h4>
+          <div className="w-10 h-10 rounded-full bg-emerald-200 text-emerald-800 flex items-center justify-center mx-auto text-xl font-medium">✓</div>
+          <h4 className="text-sm font-medium text-emerald-900">All marketplace listings are merged!</h4>
           <p className="text-xs text-emerald-700">100% of order listing SKUs are successfully mapped to VB EXPORT SKUs.</p>
         </div>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-border">
-          <table className="w-full text-left border-collapse text-xs">
+          <table className="w-full text-left border-collapse text-xs tabular-nums">
             <thead className="bg-surface-container-low border-b border-border text-secondary">
               <tr>
-                <Th>Marketplace Listing SKU</Th>
+                <Th>Marketplace listing SKU</Th>
                 <Th>Portal</Th>
-                <Th>Order Category</Th>
+                <Th>Order category</Th>
                 <Th right>Orders</Th>
                 <Th right>Revenue</Th>
                 <Th>Suggested VB SKU</Th>
-                <Th>First / Last Order</Th>
-                <th className="px-4 py-2.5 text-right font-semibold">Action</th>
+                <Th>First / last order</Th>
+                <th className="px-4 py-2.5 text-right font-medium">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -1002,7 +1002,7 @@ function UnmergedListingsSection({ onMerged }) {
                       <span className="font-mono text-xs text-ink">{r.sku}</span>
                     </Td>
                     <Td>
-                      <span className={`px-2 py-0.5 rounded text-2xs font-bold capitalize ${mpCls(r.marketplace)}`}>
+                      <span className={`px-2 py-0.5 rounded text-2xs font-medium capitalize ${mpCls(r.marketplace)}`}>
                         {r.marketplace}
                       </span>
                     </Td>
@@ -1010,21 +1010,21 @@ function UnmergedListingsSection({ onMerged }) {
                     <Td right bold>{fmt(r.order_count)}</Td>
                     <Td right className="text-emerald-700 font-semibold">₹{fmt(r.total_revenue, 0)}</Td>
                     <Td>
-                      <span className="font-mono text-2xs text-primary font-semibold">
+                      <span className="font-mono text-2xs text-primary font-medium">
                         {suggested}
                       </span>
                     </Td>
                     <Td>
-                      <span className="text-2xs text-outline">
+                      <span className="text-2xs text-secondary">
                         {r.first_seen?.slice(0, 10)} → {r.last_seen?.slice(0, 10)}
                       </span>
                     </Td>
                     <Td right>
                       <button
                         onClick={() => setMergeTarget(r)}
-                        className="px-3 py-1 text-xs font-bold text-white bg-primary hover:bg-primary-hover rounded-lg shadow-xs transition-colors"
+                        className="px-3 py-1 text-xs font-medium text-white bg-primary hover:bg-primary-hover rounded-lg shadow-xs transition-colors"
                       >
-                        Merge Now
+                        Merge now
                       </button>
                     </Td>
                   </tr>
@@ -1150,29 +1150,29 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
         <div className="flex items-center gap-2 p-1 bg-surface-container rounded-xl">
           <button
             onClick={() => { setActiveSubTab('vb_catalog'); setPage(1); }}
-            className={`px-4 py-1.5 rounded-lg text-xs font-bold transition ${
+            className={`px-4 py-1.5 rounded-lg text-xs font-medium transition ${
               activeSubTab === 'vb_catalog' ? 'bg-surface text-ink shadow-sm' : 'text-secondary hover:text-ink'
             }`}
           >
-            VB EXPORT SKUs (Master Catalog)
+            VB EXPORT SKUs (master catalog)
           </button>
           <button
             onClick={() => { setActiveSubTab('listings'); setPage(1); }}
-            className={`px-4 py-1.5 rounded-lg text-xs font-bold transition ${
+            className={`px-4 py-1.5 rounded-lg text-xs font-medium transition ${
               activeSubTab === 'listings' ? 'bg-surface text-ink shadow-sm' : 'text-secondary hover:text-ink'
             }`}
           >
-            Marketplace SKU Mappings
+            Marketplace SKU mappings
           </button>
           <button
             onClick={() => { setActiveSubTab('unmerged'); setPage(1); }}
-            className={`px-4 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
+            className={`px-4 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1.5 ${
               activeSubTab === 'unmerged' ? 'bg-surface text-ink shadow-sm' : 'text-secondary hover:text-ink'
             }`}
           >
-            <span>Unmerged Listings (Trigger)</span>
+            <span>Unmerged listings (trigger)</span>
             {unmergedCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full text-2xs font-bold bg-amber-500 text-white">
+              <span className="px-1.5 py-0.5 rounded-full text-2xs font-medium tabular-nums bg-amber-500 text-white">
                 {unmergedCount}
               </span>
             )}
@@ -1181,9 +1181,9 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
 
         <div className="flex items-center gap-2">
           <button onClick={downloadTemplate}
-            className="flex items-center gap-1.5 text-xs text-secondary hover:text-ink border border-border rounded-lg px-3 py-1.5 bg-surface hover:border-border transition-colors">
+            className="flex items-center gap-1.5 text-xs font-medium text-secondary hover:text-ink border border-border rounded-lg px-3 py-1.5 bg-surface hover:border-border transition-colors">
             <svg aria-hidden="true" className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
-            Excel Template
+            Excel template
           </button>
         </div>
       </div>
@@ -1204,22 +1204,22 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
               onChange={e => handleFile(e.target.files[0])} />
             {uploading ? (
               <><svg aria-hidden="true" className="w-6 h-6 text-primary animate-spin" viewBox="0 0 24 24" fill="none"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4l3-3-3-3v4a8 8 0 00-8 8h4z"/></svg>
-              <p className="text-sm font-semibold text-primary">Syncing VB Export Catalog into Database…</p></>
+              <p className="text-sm font-medium text-primary">Syncing VB Export catalog into database…</p></>
             ) : (
               <><svg aria-hidden="true" className="w-6 h-6 text-outline" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" /></svg>
               <div className="text-center">
-                <p className="text-xs text-secondary font-medium">Drop <strong>VB EXPORT Product Category.xlsx</strong> or SKU Master file here, or click to browse</p>
-                <p className="text-2xs text-outline mt-0.5">Auto-detects VB Export catalog columns, updates master catalog, and backfills order history.</p>
+                <p className="text-xs text-secondary font-medium">Drop <strong className="font-medium">VB EXPORT Product Category.xlsx</strong> or SKU master file here, or click to browse</p>
+                <p className="text-2xs text-secondary mt-0.5">Auto-detects VB Export catalog columns, updates master catalog, and backfills order history.</p>
               </div></>
             )}
           </div>
 
           {uploadResult && (
-            <div className="flex items-center gap-4 px-4 py-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs">
+            <div className="flex items-center gap-4 px-4 py-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs tabular-nums">
               <span className="text-emerald-600 text-lg">✓</span>
-              <span><strong className="text-emerald-700">{uploadResult.uniqueVbSkus || uploadResult.inserted}</strong> VB SKUs</span>
-              <span><strong className="text-primary">{uploadResult.uniqueListings || uploadResult.updated}</strong> Listings Synced</span>
-              {uploadResult.ordersBackfilled > 0 && <span><strong className="text-primary">{uploadResult.ordersBackfilled.toLocaleString()}</strong> Orders Backfilled</span>}
+              <span><strong className="font-medium text-emerald-700">{uploadResult.uniqueVbSkus || uploadResult.inserted}</strong> VB SKUs</span>
+              <span><strong className="font-medium text-primary">{uploadResult.uniqueListings || uploadResult.updated}</strong> listings synced</span>
+              {uploadResult.ordersBackfilled > 0 && <span><strong className="font-medium text-primary">{uploadResult.ordersBackfilled.toLocaleString()}</strong> orders backfilled</span>}
             </div>
           )}
           {uploadError && <p className="text-xs text-rose-600 font-medium">✗ {uploadError}</p>}
@@ -1231,7 +1231,7 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
         <div className="rounded-xl border border-border overflow-hidden">
           <div className="flex items-center justify-between px-4 py-3 bg-surface-container-low border-b border-border">
             <div className="flex items-center gap-3">
-              <span className="text-xs font-bold text-ink">{total.toLocaleString()} Master VB SKUs</span>
+              <span className="text-xs font-medium text-ink tabular-nums">{total.toLocaleString()} master VB SKUs</span>
               <input
                 type="text"
                 value={search}
@@ -1242,33 +1242,33 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
             </div>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-xs">
+            <table className="w-full text-xs tabular-nums">
               <thead>
                 <tr className="bg-surface-container-low border-b border-border text-secondary">
-                  <th className="text-left px-4 py-2.5 font-semibold">VB EXPORT SKU</th>
-                  <th className="text-left px-4 py-2.5 font-semibold">Category</th>
-                  <th className="text-left px-4 py-2.5 font-semibold">Weight Slab</th>
-                  <th className="text-left px-4 py-2.5 font-semibold">COGS (₹ / Unit)</th>
-                  <th className="text-left px-4 py-2.5 font-semibold">Product Name</th>
-                  <th className="text-right px-4 py-2.5 font-semibold">Mapped Listings</th>
-                  <th className="px-4 py-2.5 text-right font-semibold">Action</th>
+                  <th className="text-left px-4 py-2.5 font-medium">VB EXPORT SKU</th>
+                  <th className="text-left px-4 py-2.5 font-medium">Category</th>
+                  <th className="text-left px-4 py-2.5 font-medium">Weight slab</th>
+                  <th className="text-left px-4 py-2.5 font-medium">COGS (₹ / unit)</th>
+                  <th className="text-left px-4 py-2.5 font-medium">Product name</th>
+                  <th className="text-right px-4 py-2.5 font-medium">Mapped listings</th>
+                  <th className="px-4 py-2.5 text-right font-medium">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {loadingRows ? (
-                  <tr><td colSpan={7} className="px-4 py-8 text-center text-outline">Loading…</td></tr>
+                  <tr><td colSpan={7} className="px-4 py-8 text-center text-secondary">Loading…</td></tr>
                 ) : rows.length === 0 ? (
-                  <tr><td colSpan={7} className="px-4 py-8 text-center text-outline">No VB EXPORT SKUs found</td></tr>
+                  <tr><td colSpan={7} className="px-4 py-8 text-center text-secondary">No VB EXPORT SKUs found</td></tr>
                 ) : rows.map(r => (
                   <tr key={r.vb_export_sku} className="hover:bg-surface-container-low transition-colors">
-                    <td className="px-4 py-2.5 font-mono font-bold text-primary">{r.vb_export_sku}</td>
+                    <td className="px-4 py-2.5 font-mono font-medium text-primary">{r.vb_export_sku}</td>
                     <td className="px-4 py-2.5 text-secondary">{r.category || '—'}</td>
-                    <td className="px-4 py-2.5 font-mono text-2xs text-secondary">{fmtWeightSlab(r.weight_slab)}</td>
-                    <td className="px-4 py-2.5 font-bold text-orange-600">
+                    <td className="px-4 py-2.5 text-2xs text-secondary">{fmtWeightSlab(r.weight_slab)}</td>
+                    <td className="px-4 py-2.5 font-medium text-orange-600">
                       {+r.cogs > 0 ? `₹${(+r.cogs).toFixed(2)}` : <span className="text-amber-500 font-normal">Not set</span>}
                     </td>
                     <td className="px-4 py-2.5 text-secondary truncate max-w-[200px]">{r.product_name || '—'}</td>
-                    <td className="px-4 py-2.5 text-right font-semibold text-ink">{r.listings_count || 1}</td>
+                    <td className="px-4 py-2.5 text-right font-medium text-ink">{r.listings_count || 1}</td>
                     <td className="px-4 py-2.5 text-right">
                       <button
                         onClick={() => setEditingVbSku({
@@ -1279,7 +1279,7 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
                           productName: r.product_name,
                           listingCount: r.listings_count,
                         })}
-                        className="px-2.5 py-1 text-xs text-primary hover:bg-primary-container rounded-lg font-semibold"
+                        className="px-2.5 py-1 text-xs text-primary hover:bg-primary-container rounded-lg font-medium"
                       >
                         Edit ⚙
                       </button>
@@ -1291,7 +1291,7 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
           </div>
           {totalPages > 1 && (
             <div className="flex items-center justify-between px-4 py-2.5 border-t border-border bg-surface-container-low/40">
-              <span className="text-2xs text-outline">{(page-1)*100+1}–{Math.min(page*100, total)} of {total.toLocaleString()}</span>
+              <span className="text-2xs text-secondary tabular-nums">{(page-1)*100+1}–{Math.min(page*100, total)} of {total.toLocaleString()}</span>
               <div className="flex gap-2">
                 <button disabled={page <= 1} onClick={() => setPage(p => p-1)} className="text-xs px-2.5 py-1 border border-border rounded-lg disabled:opacity-40 hover:bg-surface-container">← Prev</button>
                 <button disabled={page >= totalPages} onClick={() => setPage(p => p+1)} className="text-xs px-2.5 py-1 border border-border rounded-lg disabled:opacity-40 hover:bg-surface-container">Next</button>
@@ -1306,31 +1306,31 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
         <div className="rounded-xl border border-border overflow-hidden">
           <div className="flex items-center justify-between px-4 py-3 bg-surface-container-low border-b border-border">
             <div className="flex items-center gap-3">
-              <span className="text-xs font-bold text-ink">{total.toLocaleString()} mappings</span>
+              <span className="text-xs font-medium text-ink tabular-nums">{total.toLocaleString()} mappings</span>
               <input
                 type="text"
                 value={search}
                 onChange={e => { setSearch(e.target.value); setPage(1); }}
-                placeholder="Search Listing SKU or Master SKU…"
+                placeholder="Search listing SKU or master SKU…"
                 className="text-xs border border-border rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-primary w-52 bg-surface font-mono"
               />
             </div>
             <button onClick={() => { setAdding(true); setAddErr(null); }}
-              className="flex items-center gap-1.5 text-xs font-semibold text-white bg-primary hover:bg-primary rounded-lg px-3 py-1.5 transition-colors">
-              + Add Mapping
+              className="flex items-center gap-1.5 text-xs font-medium text-white bg-primary hover:bg-primary rounded-lg px-3 py-1.5 transition-colors">
+              + Add mapping
             </button>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-xs">
+            <table className="w-full text-xs tabular-nums">
               <thead>
                 <tr className="bg-surface-container-low border-b border-border text-secondary">
-                  <th className="text-left px-4 py-2.5 font-semibold">Listing SKU</th>
-                  <th className="text-left px-4 py-2.5 font-semibold">Master VB SKU</th>
-                  <th className="text-left px-4 py-2.5 font-semibold">Marketplace</th>
-                  <th className="text-left px-4 py-2.5 font-semibold">Category</th>
-                  <th className="text-left px-4 py-2.5 font-semibold">COGS (₹)</th>
-                  <th className="text-left px-4 py-2.5 font-semibold">Weight Slab</th>
-                  <th className="px-4 py-2.5 text-right font-semibold">Action</th>
+                  <th className="text-left px-4 py-2.5 font-medium">Listing SKU</th>
+                  <th className="text-left px-4 py-2.5 font-medium">Master VB SKU</th>
+                  <th className="text-left px-4 py-2.5 font-medium">Marketplace</th>
+                  <th className="text-left px-4 py-2.5 font-medium">Category</th>
+                  <th className="text-left px-4 py-2.5 font-medium">COGS (₹)</th>
+                  <th className="text-left px-4 py-2.5 font-medium">Weight slab</th>
+                  <th className="px-4 py-2.5 text-right font-medium">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -1353,25 +1353,25 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
                     </td>
                     <td className="px-3 py-2 text-right">
                       <div className="flex gap-1.5 justify-end">
-                        <button onClick={handleAdd} className="text-2xs font-bold text-white bg-primary hover:bg-primary px-2.5 py-1 rounded-lg">Save</button>
-                        <button onClick={() => setAdding(false)} className="text-2xs text-outline px-2.5 py-1 rounded-lg border border-border">Cancel</button>
+                        <button onClick={handleAdd} className="text-2xs font-medium text-white bg-primary hover:bg-primary px-2.5 py-1 rounded-lg">Save</button>
+                        <button onClick={() => setAdding(false)} className="text-2xs font-medium text-secondary px-2.5 py-1 rounded-lg border border-border">Cancel</button>
                       </div>
                       {addErr && <p className="text-2xs text-rose-600 mt-0.5">{addErr}</p>}
                     </td>
                   </tr>
                 )}
                 {loadingRows ? (
-                  <tr><td colSpan={7} className="px-4 py-8 text-center text-outline">Loading…</td></tr>
+                  <tr><td colSpan={7} className="px-4 py-8 text-center text-secondary">Loading…</td></tr>
                 ) : rows.length === 0 ? (
-                  <tr><td colSpan={7} className="px-4 py-8 text-center text-outline">No mappings found</td></tr>
+                  <tr><td colSpan={7} className="px-4 py-8 text-center text-secondary">No mappings found</td></tr>
                 ) : rows.map(r => (
                   <tr key={r.id} className="hover:bg-surface-container-low transition-colors">
-                    <td className="px-4 py-2.5 font-mono text-ink font-semibold">{r.listing_sku}</td>
-                    <td className="px-4 py-2.5 font-mono text-primary font-bold">{r.master_sku}</td>
-                    <td className="px-4 py-2.5"><span className={`px-2 py-0.5 rounded text-2xs font-bold capitalize ${mpCls(r.marketplace)}`}>{r.marketplace}</span></td>
+                    <td className="px-4 py-2.5 font-mono text-ink font-medium">{r.listing_sku}</td>
+                    <td className="px-4 py-2.5 font-mono text-primary font-medium">{r.master_sku}</td>
+                    <td className="px-4 py-2.5"><span className={`px-2 py-0.5 rounded text-2xs font-medium capitalize ${mpCls(r.marketplace)}`}>{r.marketplace}</span></td>
                     <td className="px-4 py-2.5 text-secondary">{r.category || '—'}</td>
-                    <td className="px-4 py-2.5 font-bold text-emerald-700">₹{(+r.cogs).toLocaleString('en-IN')}</td>
-                    <td className="px-4 py-2.5 text-secondary font-mono text-2xs">{fmtWeightSlab(r.weight_slab)}</td>
+                    <td className="px-4 py-2.5 font-medium text-emerald-700">₹{(+r.cogs).toLocaleString('en-IN')}</td>
+                    <td className="px-4 py-2.5 text-secondary text-2xs">{fmtWeightSlab(r.weight_slab)}</td>
                     <td className="px-4 py-2.5 text-right">
                       <button onClick={() => handleDelete(r.id)} className="text-outline hover:text-rose-600 p-1">
                         ✕
@@ -1384,7 +1384,7 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
           </div>
           {totalPages > 1 && (
             <div className="flex items-center justify-between px-4 py-2.5 border-t border-border bg-surface-container-low/40">
-              <span className="text-2xs text-outline">{(page-1)*100+1}–{Math.min(page*100, total)} of {total.toLocaleString()}</span>
+              <span className="text-2xs text-secondary tabular-nums">{(page-1)*100+1}–{Math.min(page*100, total)} of {total.toLocaleString()}</span>
               <div className="flex gap-2">
                 <button disabled={page <= 1} onClick={() => setPage(p => p-1)} className="text-xs px-2.5 py-1 border border-border rounded-lg disabled:opacity-40 hover:bg-surface-container">← Prev</button>
                 <button disabled={page >= totalPages} onClick={() => setPage(p => p+1)} className="text-xs px-2.5 py-1 border border-border rounded-lg disabled:opacity-40 hover:bg-surface-container">Next</button>
@@ -1459,11 +1459,11 @@ export default function ProfitAnalysisPage() {
 
   const tabs = [
     { key: 'overview',   label: 'Overview' },
-    { key: 'category',   label: 'By Category' },
+    { key: 'category',   label: 'By category' },
     { key: 'sku',        label: 'By SKU' },
-    { key: 'account',    label: 'By Account' },
-    { key: 'zone',       label: 'By Zone' },
-    { key: 'cogsconfig', label: 'COGS & Weight Slabs', badge: unmergedCount > 0 ? unmergedCount : undefined },
+    { key: 'account',    label: 'By account' },
+    { key: 'zone',       label: 'By zone' },
+    { key: 'cogsconfig', label: 'COGS & weight slabs', badge: unmergedCount > 0 ? unmergedCount : undefined },
   ];
   const tabId = key => `${tabIdPrefix}-${key}`;
   const panelId = `${tabIdPrefix}-panel`;
@@ -1497,7 +1497,7 @@ export default function ProfitAnalysisPage() {
               onChange={e => setSellerAccount(e.target.value)}
               className="border border-border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
             >
-              <option value="all">All Accounts</option>
+              <option value="all">All accounts</option>
               {accounts.map(a => <option key={a} value={a}>{a}</option>)}
             </select>
           </label>
@@ -1505,9 +1505,9 @@ export default function ProfitAnalysisPage() {
         {isAdmin && (
           <Link
             to="/charges"
-            className="rounded-lg border border-primary/25 px-3 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/5"
+            className="rounded-lg border border-primary/25 px-3 py-2 text-xs font-medium text-primary transition-colors hover:bg-primary/5"
           >
-            Configure Charges
+            Configure charges
           </Link>
         )}
         <ExportButton label="Export P&L" buildExport={() => buildProfitAnalysisExport(data)} disabled={!data} />
@@ -1515,7 +1515,7 @@ export default function ProfitAnalysisPage() {
 
       {adjusted && (
         <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
-          <strong>Charges adjustment:</strong>{' '}
+          <strong className="font-medium">Charges adjustment:</strong>{' '}
           {adjusted.hiddenFees.length} hidden fee type{adjusted.hiddenFees.length === 1 ? '' : 's'} ({fmtK(adjusted.hiddenAmount)}) added back
           {' · '}custom charges {fmtK(adjusted.customAmount)} deducted
           {' · '}adjusted net bank {fmtK(adjusted.netBank)}
@@ -1537,11 +1537,11 @@ export default function ProfitAnalysisPage() {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold text-ink">Marketplace Listing SKUs Not Merged with VB EXPORT SKU</h3>
-                <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-amber-200 text-amber-900 animate-pulse">Action Required</span>
+                <h3 className="text-sm font-semibold text-ink">Marketplace listing SKUs not merged with VB EXPORT SKU</h3>
+                <span className="px-2 py-0.5 rounded-full text-2xs font-medium bg-amber-200 text-amber-900 animate-pulse">Action required</span>
               </div>
-              <p className="text-xs text-secondary mt-0.5">
-                <strong className="text-ink font-bold">{unmergedCount}</strong> marketplace listing SKUs ({data.unmergedSummary.unmergedOrderCount?.toLocaleString()} orders, {fmtK(data.unmergedSummary.unmergedRevenue)} revenue) are not yet merged with a VB EXPORT SKU.
+              <p className="text-xs text-secondary mt-0.5 tabular-nums">
+                <strong className="text-ink font-medium">{unmergedCount}</strong> marketplace listing SKUs ({data.unmergedSummary.unmergedOrderCount?.toLocaleString()} orders, {fmtK(data.unmergedSummary.unmergedRevenue)} revenue) are not yet merged with a VB EXPORT SKU.
               </p>
             </div>
           </div>
@@ -1551,9 +1551,9 @@ export default function ProfitAnalysisPage() {
               setCogsSubTab('unmerged');
             }}
             type="button"
-            className="px-4 py-2 text-xs font-bold text-white bg-amber-700 hover:bg-amber-800 rounded-xl shadow-sm transition-colors shrink-0"
+            className="px-4 py-2 text-xs font-medium tabular-nums text-white bg-amber-700 hover:bg-amber-800 rounded-xl shadow-sm transition-colors shrink-0"
           >
-            Review & Merge Listings ({unmergedCount})
+            Review & merge listings ({unmergedCount})
           </button>
         </div>
       )}
@@ -1562,12 +1562,12 @@ export default function ProfitAnalysisPage() {
       {error && (
         <div className="flex items-center justify-between gap-3 bg-rose-50 border border-rose-200 rounded-2xl px-5 py-3 text-rose-700 text-sm">
           <span>{data ? `Showing the last verified profitability report. ${error}` : error}</span>
-          <button onClick={refetch} className="shrink-0 rounded-lg border border-rose-200 bg-surface px-3 py-1.5 text-xs font-bold text-rose-700">Retry</button>
+          <button onClick={refetch} className="shrink-0 rounded-lg border border-rose-200 bg-surface px-3 py-1.5 text-xs font-medium text-rose-700">Retry</button>
         </div>
       )}
 
       {loading && data && (
-        <div className="rounded-xl border border-border bg-surface-container-low px-4 py-2 text-center text-xs font-semibold text-secondary">
+        <div className="rounded-xl border border-border bg-surface-container-low px-4 py-2 text-center text-xs font-medium text-secondary">
           Refreshing profitability report…
         </div>
       )}
@@ -1582,15 +1582,15 @@ export default function ProfitAnalysisPage() {
       ) : s && (
         <div className="space-y-4">
           <section aria-label="Settlement KPIs" className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <KpiCard label="Gross Revenue" value={fmtK(s.grossRevenue)} sub={`${fmt(s.totalOrders)} orders`} color="indigo" icon={Package} />
-            <KpiCard label="Bank Received" value={fmtK(s.bankReceived)} sub="Settled to bank, as each marketplace reports it" color="slate" icon={Landmark} />
+            <KpiCard label="Gross revenue" value={fmtK(s.grossRevenue)} sub={`${fmt(s.totalOrders)} orders`} color="indigo" icon={Package} />
+            <KpiCard label="Bank received" value={fmtK(s.bankReceived)} sub="Settled to bank, as each marketplace reports it" color="slate" icon={Landmark} />
             <KpiCard
-              label="Refund Debited"
+              label="Refund debited"
               value={fmtK(s.totalRefunds)}
               sub={(
                 <>
                   {fmt(s.returnCount)} returns ·{' '}
-                  <span className={`rounded px-1 font-semibold ${returnBand.className}`}>
+                  <span className={`rounded px-1 font-medium ${returnBand.className}`}>
                     {pct(s.returnRate)} return rate · {returnBand.label}
                   </span>
                 </>
@@ -1599,7 +1599,7 @@ export default function ProfitAnalysisPage() {
               icon={Undo2}
             />
             <KpiCard
-              label="Net Bank Receipt"
+              label="Net bank receipt"
               value={fmtK(s.netBank)}
               sub={(
                 <>
@@ -1614,7 +1614,7 @@ export default function ProfitAnalysisPage() {
           </section>
           <section aria-label="Profit KPIs" className="grid grid-cols-2 lg:grid-cols-3 gap-4">
             <KpiCard
-              label="Marketplace Fees"
+              label="Marketplace fees"
               value={fmtK(s.fkTotalFees)}
               sub={`${s.grossRevenue > 0 ? `${((s.fkTotalFees / s.grossRevenue) * 100).toFixed(1)}% of revenue · ` : ''}franchise fee included`}
               adjusted={adjusted && `Adjusted: ${fmtK(adjusted.feeTotal)}`}
@@ -1623,9 +1623,9 @@ export default function ProfitAnalysisPage() {
             />
             <KpiCard label="Total COGS" value={hasCogs ? fmtK(s.totalCogs) : '—'} sub={hasCogs ? (s.grossRevenue > 0 ? `${((s.totalCogs/s.grossRevenue)*100).toFixed(1)}% of revenue` : '') : 'Upload SKU master'} color={hasCogs ? 'slate' : 'amber'} icon={Factory} />
             <KpiCard
-              label="Gross Profit"
+              label="Gross profit"
               value={fmtK(s.grossProfit)}
-              sub="Net Bank Receipt − COGS"
+              sub="Net bank receipt − COGS"
               adjusted={adjusted && `Adjusted: ${fmtK(adjusted.grossProfit)} (${pct(adjusted.profitMarginPct)} margin)`}
               color={s.grossProfit >= 0 ? 'emerald' : 'rose'}
               icon={IndianRupee}
@@ -1670,7 +1670,7 @@ export default function ProfitAnalysisPage() {
 
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
                     <div>
-                      <p className="text-sm font-semibold text-ink mb-4">Profit Flow</p>
+                      <p className="text-sm font-semibold text-ink mb-4">Profit flow</p>
                       <ProfitFlow s={s} adjustment={adjusted} />
                     </div>
                     <FeeBreakdown fees={s?.fees} adjustment={adjustment} isAdmin={isAdmin} />
@@ -1679,11 +1679,11 @@ export default function ProfitAnalysisPage() {
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                     <Link
                       to={outstandingHref(filters, { account: sellerAccount })}
-                      className="inline-flex items-center rounded-full border border-border bg-surface-container-low px-3 py-1.5 font-semibold text-secondary transition-colors hover:text-primary"
+                      className="inline-flex items-center rounded-full border border-border bg-surface-container-low px-3 py-1.5 font-medium text-secondary transition-colors hover:text-primary"
                     >
                       Unsettled orders &amp; ageing → Outstanding Payments
                     </Link>
-                    <span className="text-outline">
+                    <span className="text-secondary">
                       Outstanding Payments does not apply the date range, category, region, status and brand filters.
                     </span>
                   </div>
@@ -1695,11 +1695,11 @@ export default function ProfitAnalysisPage() {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h2 className="text-base font-bold text-ink">Category-wise Profit Breakdown</h2>
+                      <h2 className="text-base font-semibold text-ink">Category-wise profit breakdown</h2>
                       <p className="text-xs text-secondary mt-0.5">
                         Consolidated by VB Export Product Category across all sales channels and marketplaces.
                       </p>
-                      <p className="text-xs text-outline mt-0.5">Net Bank = Bank Recv. − Myntra refunds. {NET_BANK_NOTE}</p>
+                      <p className="text-xs text-secondary mt-0.5">Net bank = bank recv. − Myntra refunds. {NET_BANK_NOTE}</p>
                     </div>
                   </div>
                   <CategoryTable data={data?.byCategory} />
@@ -1711,21 +1711,21 @@ export default function ProfitAnalysisPage() {
                 <div className="space-y-4">
                   <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                     <div>
-                      <h2 className="text-base font-bold text-ink">
-                        {skuViewMode === 'vb_master' ? 'Master Product Profitability (VB EXPORT SKU)' : 'Top 30 Marketplace Listing SKUs by Revenue'}
+                      <h2 className="text-base font-semibold text-ink">
+                        {skuViewMode === 'vb_master' ? 'Master product profitability (VB EXPORT SKU)' : 'Top 30 marketplace listing SKUs by revenue'}
                       </h2>
                       <p className="text-xs text-secondary mt-0.5">
                         {skuViewMode === 'vb_master'
                           ? 'Consolidated revenue, fees, COGS, and gross profit by master VB EXPORT SKU. Click any row to expand merged marketplace listings.'
                           : 'Individual marketplace listing SKUs ranked by revenue with fees and unit economics.'}
                       </p>
-                      <p className="text-xs text-outline mt-0.5">Net Bank = Bank Recv. − Myntra refunds. {NET_BANK_NOTE}</p>
+                      <p className="text-xs text-secondary mt-0.5">Net bank = bank recv. − Myntra refunds. {NET_BANK_NOTE}</p>
                     </div>
 
                     <div className="flex items-center gap-1 p-1 bg-surface-container rounded-xl shrink-0">
                       <button
                         onClick={() => setSkuViewMode('vb_master')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1.5 ${
                           skuViewMode === 'vb_master' ? 'bg-surface text-ink shadow-sm' : 'text-secondary hover:text-ink'
                         }`}
                       >
@@ -1733,7 +1733,7 @@ export default function ProfitAnalysisPage() {
                       </button>
                       <button
                         onClick={() => setSkuViewMode('listing_sku')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1.5 ${
                           skuViewMode === 'listing_sku' ? 'bg-surface text-ink shadow-sm' : 'text-secondary hover:text-ink'
                         }`}
                       >
@@ -1756,7 +1756,7 @@ export default function ProfitAnalysisPage() {
               {/* ── 4. By Account ── */}
               {tab === 'account' && (
                 <div className="space-y-4">
-                  <p className="text-sm font-semibold text-ink">Account / Brand Comparison</p>
+                  <p className="text-sm font-semibold text-ink">Account / brand comparison</p>
                   <AccountTable data={data?.byAccount} />
                 </div>
               )}
@@ -1764,7 +1764,7 @@ export default function ProfitAnalysisPage() {
               {/* ── 5. By Zone ── */}
               {tab === 'zone' && (
                 <div className="space-y-4">
-                  <p className="text-sm font-semibold text-ink">Zone-wise Profit Breakdown</p>
+                  <p className="text-sm font-semibold text-ink">Zone-wise profit breakdown</p>
                   <ZoneTable data={data?.byZone} />
                 </div>
               )}
@@ -1799,13 +1799,13 @@ function ReturnRateCell({ value }) {
   const band = returnRiskBand(value);
   return (
     <Td right>
-      <span className={`rounded px-1.5 py-0.5 font-semibold ${band.className}`} title={band.label}>{pct(value)}</span>
+      <span className={`rounded px-1.5 py-0.5 font-medium ${band.className}`} title={band.label}>{pct(value)}</span>
     </Td>
   );
 }
 
 function CategoryTable({ data }) {
-  if (!data?.length) return <div className="text-center text-outline py-12 text-sm">No data</div>;
+  if (!data?.length) return <div className="text-center text-secondary py-12 text-sm">No data</div>;
   const tot = data.reduce((a, r) => ({
     orders:      a.orders      + (+r.orders      || 0),
     returns:     a.returns     + (+r.returns      || 0),
@@ -1829,13 +1829,13 @@ function CategoryTable({ data }) {
             <Th right>Returns</Th>
             <Th right>Return %</Th>
             <Th right>Revenue</Th>
-            <Th right>Bank Recv.</Th>
+            <Th right>Bank recv.</Th>
             <Th right>Fees</Th>
             <Th right title={NET_BANK_NOTE}>Refunds</Th>
-            <Th right title={NET_BANK_NOTE}>Net Bank</Th>
+            <Th right title={NET_BANK_NOTE}>Net bank</Th>
             <Th right>Net %</Th>
             <Th right>COGS</Th>
-            <Th right>Gross Profit</Th>
+            <Th right>Gross profit</Th>
             <Th right>Margin %</Th>
           </tr>
         </thead>
@@ -1843,7 +1843,7 @@ function CategoryTable({ data }) {
           {data.map(r => (
             <tr key={r.category} className="group hover:bg-primary-container/30 transition-colors">
               <Td bold>
-                <span className={`inline-flex items-center rounded-full border px-2 py-1 text-2xs font-semibold ${categoryTone(r.category)}`}>
+                <span className={`inline-flex items-center rounded-full border px-2 py-1 text-2xs font-medium ${categoryTone(r.category)}`}>
                   {r.category || 'Uncategorized'}
                 </span>
               </Td>
@@ -1886,7 +1886,7 @@ function CategoryTable({ data }) {
 
 function SkuTable({ data }) {
   const [search, setSearch] = useState('');
-  if (!data?.length) return <div className="text-center text-outline py-12 text-sm">No data</div>;
+  if (!data?.length) return <div className="text-center text-secondary py-12 text-sm">No data</div>;
 
   const filtered = search
     ? data.filter(r => (r.sku + r.masterSku + r.category).toLowerCase().includes(search.toLowerCase()))
@@ -1897,7 +1897,7 @@ function SkuTable({ data }) {
       <input
         value={search}
         onChange={e => setSearch(e.target.value)}
-        placeholder="Search SKU / Master SKU / category…"
+        placeholder="Search SKU / master SKU / category…"
         className="w-full max-w-sm border border-border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
       />
       <div className="overflow-x-auto rounded-xl border border-border">
@@ -1909,13 +1909,13 @@ function SkuTable({ data }) {
               <Th>Category</Th>
               <Th right>Units</Th>
               <Th right>Revenue</Th>
-              <Th right>Bank Recv.</Th>
+              <Th right>Bank recv.</Th>
               <Th right>Fees</Th>
               <Th right title={NET_BANK_NOTE}>Refunds</Th>
-              <Th right title={NET_BANK_NOTE}>Net Bank</Th>
-              <Th right>COGS / Unit</Th>
+              <Th right title={NET_BANK_NOTE}>Net bank</Th>
+              <Th right>COGS / unit</Th>
               <Th right>Ret. %</Th>
-              <Th right>Gross Profit</Th>
+              <Th right>Gross profit</Th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
@@ -1927,7 +1927,7 @@ function SkuTable({ data }) {
                     <span title="No COGS data" className="ml-1 inline-flex align-middle text-amber-500 cursor-help"><TriangleAlert className="w-3.5 h-3.5" aria-hidden="true" /></span>
                   )}
                 </Td>
-                <Td><span className="font-mono text-2xs text-primary font-bold">{r.masterSku === r.sku ? '—' : r.masterSku}</span></Td>
+                <Td><span className="font-mono text-2xs text-primary font-medium">{r.masterSku === r.sku ? '—' : r.masterSku}</span></Td>
                 <Td>{r.category}</Td>
                 <Td right>{fmt(r.units)}</Td>
                 <Td right>₹{fmt(r.revenue, 0)}</Td>
@@ -1935,7 +1935,7 @@ function SkuTable({ data }) {
                 <Td right color="text-amber-700">₹{fmt(r.fkTotalFees, 0)}</Td>
                 <Td right color="text-secondary">₹{fmt(r.refunds, 0)}</Td>
                 <Td right bold>₹{fmt(r.netBank, 0)}</Td>
-                <Td right color="text-orange-600">{r.hasCogs ? `₹${fmt(r.cogsPerUnit, 0)}` : <span className="text-outline">—</span>}</Td>
+                <Td right color="text-orange-600">{r.hasCogs ? `₹${fmt(r.cogsPerUnit, 0)}` : <span className="text-secondary">—</span>}</Td>
                 <ReturnRateCell value={r.returnRate} />
                 <GpCell value={r.grossProfit} />
               </tr>
@@ -1948,7 +1948,7 @@ function SkuTable({ data }) {
 }
 
 function AccountTable({ data }) {
-  if (!data?.length) return <div className="text-center text-outline py-12 text-sm">No data</div>;
+  if (!data?.length) return <div className="text-center text-secondary py-12 text-sm">No data</div>;
   const tot = data.reduce((a, r) => ({
     orders:      a.orders      + (+r.orders      || 0),
     returns:     a.returns     + (+r.returns      || 0),
@@ -1964,15 +1964,15 @@ function AccountTable({ data }) {
       <table className="w-full text-left border-collapse">
         <thead className="bg-surface-container-low border-b border-border">
           <tr>
-            <Th>Account / Brand</Th>
+            <Th>Account / brand</Th>
             <Th right>Orders</Th>
             <Th right>Returns</Th>
             <Th right>Return %</Th>
             <Th right>Revenue</Th>
-            <Th right>Bank Recv.</Th>
+            <Th right>Bank recv.</Th>
             <Th right>Fees</Th>
             <Th right>COGS</Th>
-            <Th right>Gross Profit</Th>
+            <Th right>Gross profit</Th>
             <Th right>Margin %</Th>
           </tr>
         </thead>
@@ -2017,7 +2017,7 @@ function AccountTable({ data }) {
 }
 
 function ZoneTable({ data }) {
-  if (!data?.length) return <div className="text-center text-outline py-12 text-sm">No data</div>;
+  if (!data?.length) return <div className="text-center text-secondary py-12 text-sm">No data</div>;
   const tot = data.reduce((a, r) => ({
     orders:      a.orders      + (+r.orders      || 0),
     returns:     a.returns     + (+r.returns      || 0),
@@ -2039,10 +2039,10 @@ function ZoneTable({ data }) {
             <Th right>Returns</Th>
             <Th right>Return %</Th>
             <Th right>Revenue</Th>
-            <Th right>Bank Recv.</Th>
+            <Th right>Bank recv.</Th>
             <Th right>Fees</Th>
             <Th right>COGS</Th>
-            <Th right>Gross Profit</Th>
+            <Th right>Gross profit</Th>
             <Th right>Margin %</Th>
           </tr>
         </thead>
@@ -2065,7 +2065,7 @@ function ZoneTable({ data }) {
             );
           })}
         </tbody>
-        <tfoot className="bg-surface-container-low font-bold border-t border-border">
+        <tfoot className="bg-surface-container-low font-medium border-t border-border">
           <tr>
             <Td>Total</Td>
             <Td right>{fmt(tot.orders)}</Td>
