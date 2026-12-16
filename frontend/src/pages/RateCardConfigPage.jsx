@@ -1376,7 +1376,8 @@ function RatePeriodDrawer({
         : 'Effective from date is required');
       return;
     }
-    if (endDate && endDate <= effectiveFrom) { setErr('End date must be after effective from date'); return; }
+    // A one-day period (end = start) is valid: the API and the DB CHECK allow end_date >= start_date.
+    if (endDate && endDate < effectiveFrom) { setErr('End date cannot be before the effective from date'); return; }
     if (slabs.length === 0)      { setErr('Add at least one slab/row'); return; }
     if (!confirming) { setPreviewKey(formKey); return; }
     setSaving(true); setSaveProgress('');
@@ -1553,10 +1554,11 @@ function RatePeriodDrawer({
           <ModalSection step="2" title="Rate period dates">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-secondary mb-1.5">
+                <label htmlFor="rate-period-from" className="block text-xs font-medium text-secondary mb-1.5">
                   Effective from <span className="text-rose-500">*</span>
                 </label>
                 <input
+                  id="rate-period-from"
                   type="date"
                   value={effectiveFrom}
                   onChange={e => setFrom(e.target.value)}
@@ -1565,10 +1567,11 @@ function RatePeriodDrawer({
                 <p className="text-2xs text-secondary mt-1">When this rate starts</p>
               </div>
               <div>
-                <label className="block text-xs font-medium text-secondary mb-1.5">
+                <label htmlFor="rate-period-end" className="block text-xs font-medium text-secondary mb-1.5">
                   End date <span className="text-secondary font-normal">(optional)</span>
                 </label>
                 <input
+                  id="rate-period-end"
                   type="date"
                   value={endDate}
                   onChange={e => setEndDate(e.target.value)}

@@ -156,6 +156,23 @@ describe('Rate Card tabs', () => {
     await waitFor(() => expect(hoisted.savePeriodCalls).toBe(1));
   });
 
+  it('accepts a one-day rate period and rejects an end date before the start', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /New rate period/ }));
+    const from = await screen.findByLabelText(/Effective from/);
+    const end = screen.getByLabelText(/End date/);
+    fireEvent.change(from, { target: { value: '2026-03-01' } });
+    fireEvent.change(end, { target: { value: '2026-02-28' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save rate period/ }));
+    expect(await screen.findByText('End date cannot be before the effective from date')).toBeTruthy();
+    expect(screen.queryByText('Preview before saving')).toBeNull();
+
+    fireEvent.change(end, { target: { value: '2026-03-01' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save rate period/ }));
+    expect(await screen.findByText('Preview before saving')).toBeTruthy();
+    expect(screen.queryByText('End date cannot be before the effective from date')).toBeNull();
+  });
+
   it('keeps the typed brand visible when the brand field is focused again', async () => {
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: /Franchise fee/ }));

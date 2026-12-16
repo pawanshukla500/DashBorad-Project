@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useCallback, useRef } from 'react';
+﻿import { useState, useEffect, useCallback, useRef, useId } from 'react';
 import { calculateRateCardFees, compareMarketplaceFees, fetchRateCardCategories, refreshRateCard } from '../api/client';
 import { currencyFull, pct } from '../utils/format';
 
@@ -140,24 +140,29 @@ export default function CalculatorPage() {
 
           {/* Category */}
           <Field label="Category">
-            <select value={form.category} onChange={e => set('category', e.target.value)}
-              className="w-full text-sm border border-border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary bg-surface">
-              {categories.length === 0 && <option value="">Loading…</option>}
-              {categories.map(c => <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>)}
-            </select>
+            {id => (
+              <select id={id} value={form.category} onChange={e => set('category', e.target.value)}
+                className="w-full text-sm border border-border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary bg-surface">
+                {categories.length === 0 && <option value="">Loading…</option>}
+                {categories.map(c => <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>)}
+              </select>
+            )}
           </Field>
 
           {/* Price */}
           <Field label="Sale price (₹)">
-            <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-secondary text-sm font-medium">₹</span>
-              <input
-                type="number" min="0" step="1" value={form.price}
-                onChange={e => set('price', e.target.value)}
-                placeholder="Enter sale price"
-                className="w-full pl-7 pr-3 py-2 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
-              />
-            </div>
+            {id => (
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-secondary text-sm font-medium">₹</span>
+                <input
+                  id={id}
+                  type="number" min="0" step="1" value={form.price}
+                  onChange={e => set('price', e.target.value)}
+                  placeholder="Enter sale price"
+                  className="w-full pl-7 pr-3 py-2 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              </div>
+            )}
           </Field>
 
           {/* Fulfilment */}
@@ -210,26 +215,30 @@ export default function CalculatorPage() {
 
           {/* Return toggle + Weight */}
           <Field label="Is return order?">
-            <div className="flex items-center gap-3">
-              <button onClick={() => set('isReturn', !form.isReturn)}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${form.isReturn ? 'bg-primary' : 'bg-surface-container-high'}`}>
-                <span className={`inline-block h-4 w-4 transform rounded-full bg-surface shadow transition-transform ${form.isReturn ? 'translate-x-6' : 'translate-x-1'}`} />
-              </button>
-              {form.isReturn && (
-                <div className="flex-1 flex items-center gap-2">
-                  <span className="text-xs text-secondary">Weight (kg)</span>
-                  <input type="number" min="0" step="0.5" value={form.weight}
-                    onChange={e => set('weight', e.target.value)}
-                    className="w-20 px-2 py-1.5 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary" />
-                </div>
-              )}
-            </div>
+            {id => (
+              <div className="flex items-center gap-3">
+                <button id={id} onClick={() => set('isReturn', !form.isReturn)}
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${form.isReturn ? 'bg-primary' : 'bg-surface-container-high'}`}>
+                  <span className={`inline-block h-4 w-4 transform rounded-full bg-surface shadow transition-transform ${form.isReturn ? 'translate-x-6' : 'translate-x-1'}`} />
+                </button>
+                {form.isReturn && (
+                  <div className="flex-1 flex items-center gap-2">
+                    <label htmlFor={`${id}-weight`} className="text-xs text-secondary">Weight (kg)</label>
+                    <input id={`${id}-weight`} type="number" min="0" step="0.5" value={form.weight}
+                      onChange={e => set('weight', e.target.value)}
+                      className="w-20 px-2 py-1.5 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary" />
+                  </div>
+                )}
+              </div>
+            )}
           </Field>
 
           {/* Date */}
           <Field label="Order date">
-            <input type="date" value={form.orderDate} onChange={e => set('orderDate', e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary" />
+            {id => (
+              <input id={id} type="date" value={form.orderDate} onChange={e => set('orderDate', e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary" />
+            )}
           </Field>
         </div>
 
@@ -511,11 +520,15 @@ function FeeRow({ label, value, price, colorKey, extra, meta }) {
   );
 }
 
+// A function child gets the control id for the label's htmlFor; any other
+// child is a row of option buttons, named by the label as a group.
 function Field({ label, children }) {
+  const id = useId();
+  const single = typeof children === 'function';
   return (
-    <div>
-      <label className="block text-xs font-medium text-secondary mb-1.5">{label}</label>
-      {children}
+    <div role={single ? undefined : 'group'} aria-labelledby={single ? undefined : `${id}-label`}>
+      <label id={`${id}-label`} htmlFor={single ? id : undefined} className="block text-xs font-medium text-secondary mb-1.5">{label}</label>
+      {single ? children(id) : children}
     </div>
   );
 }

@@ -1047,8 +1047,9 @@ export default function AdminCenterPage() {
             <form onSubmit={handleCreateUser} className="p-6 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-secondary mb-1.5">Full name</label>
+                  <label htmlFor="invite-user-name" className="block text-xs font-medium text-secondary mb-1.5">Full name</label>
                   <input
+                    id="invite-user-name"
                     type="text"
                     value={newUsername}
                     onChange={(e) => setNewUsername(e.target.value)}
@@ -1058,8 +1059,9 @@ export default function AdminCenterPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-secondary mb-1.5">Email address</label>
+                  <label htmlFor="invite-user-email" className="block text-xs font-medium text-secondary mb-1.5">Email address</label>
                   <input
+                    id="invite-user-email"
                     type="email"
                     value={newEmail}
                     onChange={(e) => setNewEmail(e.target.value)}
@@ -1069,8 +1071,9 @@ export default function AdminCenterPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-secondary mb-1.5">Initial password</label>
+                  <label htmlFor="invite-user-password" className="block text-xs font-medium text-secondary mb-1.5">Initial password</label>
                   <input
+                    id="invite-user-password"
                     type="text"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
@@ -1081,8 +1084,9 @@ export default function AdminCenterPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-secondary mb-1.5">Permission role</label>
+                  <label htmlFor="invite-user-role" className="block text-xs font-medium text-secondary mb-1.5">Permission role</label>
                   <select
+                    id="invite-user-role"
                     value={newRole}
                     onChange={(e) => setNewRole(e.target.value)}
                     className="w-full px-3.5 py-2 bg-surface-container-low border border-border rounded-xl text-ink focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 text-sm transition"

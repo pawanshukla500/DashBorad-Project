@@ -6,6 +6,7 @@ import { rateCardConfigHref } from '../utils/rateCardLinks';
 
 const spies = vi.hoisted(() => ({
   fetchUsers: vi.fn(),
+  createUser: vi.fn(),
   fetchMarketplaceCredentialAccounts: vi.fn(),
   saveMarketplaceAccount: vi.fn(),
   deactivateMarketplaceAccount: vi.fn(),
@@ -266,5 +267,21 @@ describe('Admin tabs follow ?tab=', () => {
     fireEvent.click(screen.getByRole('button', { name: 'User management' }));
     expect(new URLSearchParams(location.search).get('tab')).toBe('user');
     expect(await screen.findByRole('heading', { name: 'Team members' })).toBeTruthy();
+  });
+});
+
+describe('Invite user form', () => {
+  it('names every field by its visible label and submits what was typed there', async () => {
+    spies.createUser.mockResolvedValue({ success: true });
+    renderAt('/admin-center?tab=user');
+    fireEvent.click(await screen.findByRole('button', { name: /Invite user$/ }));
+    fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Test User' } });
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'test@example.test' } });
+    fireEvent.change(screen.getByLabelText('Initial password'), { target: { value: 'Secret123' } });
+    fireEvent.change(screen.getByLabelText('Permission role'), { target: { value: 'analyst' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Invite member' }));
+    await waitFor(() => expect(spies.createUser).toHaveBeenCalledWith({
+      username: 'Test User', email: 'test@example.test', password: 'Secret123', role: 'analyst',
+    }));
   });
 });

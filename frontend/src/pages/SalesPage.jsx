@@ -30,8 +30,8 @@ export default function SalesPage() {
   const summaryLoading = summaryFirstLoad || summaryStale;
   const { data: trend }      = useFetch(() => fetchSalesTrend(reportFilters), dep);
   const { data: products }   = useFetch(() => fetchTopProducts(reportFilters, 10), dep);
-  const { data: brandSales } = useFetch(() => fetchBrandSales(reportFilters), dep);
-  const { data: brandSkus }  = useFetch(() => fetchBrandTopSkus(reportFilters), dep);
+  const brandSalesReport = useFetch(() => fetchBrandSales(reportFilters), dep);
+  const brandSkusReport  = useFetch(() => fetchBrandTopSkus(reportFilters), dep);
   const { data: orders, loading: lo } = useFetch(() => fetchOrders(reportFilters, page), [...dep, page]);
   const kpiRegionRef = useRef(null);
 
@@ -66,8 +66,8 @@ export default function SalesPage() {
       <TopProductsChart data={products || []} />
 
       {/* Brand sections */}
-      <BrandSalesSection data={brandSales} />
-      <BrandTopSkusSection data={brandSkus} />
+      <ReportRegion label="Brand performance" report={brandSalesReport}><BrandSalesSection data={brandSalesReport.data} /></ReportRegion>
+      <ReportRegion label="Top 25 SKUs by brand" report={brandSkusReport}><BrandTopSkusSection data={brandSkusReport.data} /></ReportRegion>
 
       {/* Orders Table */}
       <div className="bg-surface rounded-xl border border-border overflow-hidden">
@@ -113,6 +113,8 @@ export default function SalesPage() {
               <tbody className="divide-y divide-border">
                 {(orders?.data || []).map((o, i) => {
                   const hasRc = o.rcTotalFees != null;
+                  // Myntra stores its seller price in total_share_amount (myntraUpload.js), not an offer amount.
+                  const offerAmount = o.marketplace === 'myntra' ? null : o.totalShareAmount;
                   return (
                   <tr key={i} className="hover:bg-surface-container-low/60 transition-colors">
                     <td className="px-4 py-2.5 text-secondary whitespace-nowrap tabular-nums text-xs">{o.orderDate || '—'}</td>
@@ -133,8 +135,9 @@ export default function SalesPage() {
                     </td>
                     <td className="px-4 py-2.5 text-ink font-medium text-center tabular-nums">{o.qty}</td>
                     <td className="px-4 py-2.5 text-ink font-medium tabular-nums">₹{toNum(o.finalInvoiceAmount).toFixed(0)}</td>
-                    <td className="px-4 py-2.5 text-secondary tabular-nums">{o.totalShareAmount != null ? `₹${toNum(o.totalShareAmount).toFixed(0)}` : '—'}</td>
-                    <td className="px-4 py-2.5 text-blue-700 font-semibold tabular-nums">₹{toNum(o.saleAmount ?? o.finalInvoiceAmount).toFixed(0)}</td>
+                    <td className="px-4 py-2.5 text-secondary tabular-nums">{offerAmount != null ? `₹${toNum(offerAmount).toFixed(0)}` : '—'}</td>
+                    {/* /orders sends the paid-row sale amount (settledSaleAmount); an unsettled order shows its invoice. */}
+                    <td className="px-4 py-2.5 text-blue-700 font-semibold tabular-nums">₹{toNum(+o.settledSaleAmount > 0 ? o.settledSaleAmount : o.finalInvoiceAmount).toFixed(0)}</td>
                     <td className="px-4 py-2.5 text-emerald-700 font-medium tabular-nums">₹{toNum(o.myShare).toFixed(0)}</td>
                     <td className="px-4 py-2.5 text-rose-600 tabular-nums">₹{toNum(o.commission).toFixed(0)}</td>
                     <td className="px-4 py-2.5 text-primary font-medium tabular-nums">₹{toNum(o.settlementAmount).toFixed(0)}</td>
@@ -414,6 +417,20 @@ function BrandTopSkusSection({ data }) {
         </div>
       )}
     </div>
+  );
+}
+
+// A failed report shows ReportError, never an endless skeleton. Error, skeleton and
+// report share one focusable region so Retry keeps focus off <body>; empty:hidden
+// keeps a report with no rows out of the page spacing.
+function ReportRegion({ label, report, children }) {
+  const regionRef = useRef(null);
+  return (
+    <section ref={regionRef} tabIndex={-1} aria-label={label} className="empty:hidden">
+      {report.error
+        ? <ReportError msg={report.error} status={report.errorStatus} onRetry={report.refetch} focusRef={regionRef} />
+        : children}
+    </section>
   );
 }
 

@@ -261,6 +261,63 @@ describe('Test 2: Sales Analysis owns the KPIs, with loading and error states', 
   });
 });
 
+describe('Test 2b: Sales orders table and brand reports read what /orders and the brand reports send', () => {
+  const orderCell = (id, head) => {
+    const row = screen.getByText(id).closest('tr');
+    const heads = within(row.closest('table')).getAllByRole('columnheader').map(th => th.textContent);
+    return within(row).getAllByRole('cell')[heads.indexOf(head)].textContent;
+  };
+
+  it('Sale amt is the settled sale amount, else the invoice; Myntra has no offer amount', async () => {
+    api.fetchOrders.mockResolvedValue({ total: 3, data: [
+      // pg NUMERIC arrives as strings; /orders has no saleAmount field.
+      { orderItemId: 'FK-SETTLED', marketplace: 'flipkart', qty: 1, finalInvoiceAmount: '1155.00', totalShareAmount: '-50.00', settledSaleAmount: '1100.00' },
+      { orderItemId: 'FK-UNSETTLED', marketplace: 'flipkart', qty: 1, finalInvoiceAmount: '999.00', totalShareAmount: '0.00', settledSaleAmount: null },
+      // myntraUpload.js writes the seller price into total_share_amount.
+      { orderItemId: 'MY-1', marketplace: 'myntra', qty: 1, finalInvoiceAmount: '416.00', totalShareAmount: '416.00', settledSaleAmount: null },
+    ] });
+    renderAt('/sales', <SalesPage />);
+    await screen.findByText('FK-SETTLED');
+
+    expect(orderCell('FK-SETTLED', 'Sale amt')).toBe('₹1100');
+    expect(orderCell('FK-SETTLED', 'Offer amt')).toBe('₹-50');
+    expect(orderCell('FK-UNSETTLED', 'Sale amt')).toBe('₹999');
+    expect(orderCell('MY-1', 'Invoice amt')).toBe('₹416');
+    expect(orderCell('MY-1', 'Offer amt')).toBe('—');
+  });
+
+  it('a failed brand report shows ReportError with Retry, not an endless skeleton', async () => {
+    api.fetchBrandSales
+      .mockRejectedValueOnce(new Error('brand sales unavailable'))
+      .mockResolvedValueOnce({ combined: [{ brand: 'Youthnic', orders: 3, revenue: 900, myShare: 600, returns: 1, returnRate: 33.3 }], byMarketplace: [] });
+    api.fetchBrandTopSkus.mockRejectedValueOnce(Object.assign(new Error('Request failed with status code 503'), {
+      response: { status: 503, data: { error: 'Report busy' } },
+    }));
+    renderAt('/sales', <SalesPage />);
+
+    const skus = screen.getByRole('region', { name: 'Top 25 SKUs by brand' });
+    const skusAlert = await within(skus).findByRole('alert');
+    expect(within(skusAlert).getByText('Report busy')).toBeTruthy();
+    expect(skusAlert.textContent).toMatch(/database is reachable/i);
+    expect(skus.querySelector('.animate-pulse')).toBeNull();
+
+    const brands = screen.getByRole('region', { name: 'Brand performance' });
+    const alert = await within(brands).findByRole('alert');
+    expect(within(alert).getByText('brand sales unavailable')).toBeTruthy();
+    expect(brands.querySelector('.animate-pulse')).toBeNull();
+
+    // Retry swaps the alert for the skeleton, then the report; focus stays on the region.
+    const retry = within(alert).getByRole('button', { name: 'Retry' });
+    retry.focus();
+    fireEvent.click(retry);
+    expect(document.activeElement).toBe(brands);
+    expect(await within(brands).findByText('Youthnic')).toBeTruthy();
+    expect(within(brands).queryByRole('alert')).toBeNull();
+    expect(document.activeElement).toBe(brands);
+    expect(api.fetchBrandSales).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('Test 3: a filter change never shows the previous selection\'s totals', () => {
   it.each([
     ['Dashboard snapshot', '/', () => <Dashboard />],
