@@ -165,11 +165,15 @@ reported done or a PR is opened:
    states why none needed to. A behaviour change without its doc update is not
    ready for review. The agent then runs the review, fix and merge loop of the
    review gate (near the end of this file) until the PR is merged.
-5. **Tooling versions:** when graphify, ponytail or taste-skill is upgraded,
-   update `MIN_GRAPHIFY_VERSION` in `scripts/agent-bootstrap.mjs`, the vendored
-   ponytail files, the commit in 0.3 and the matching `ref` pins in
-   `.claude/settings.json` (taste-skill: re-audit its hooks first, per
-   `docs/AGENT_TOOLING.md` section 10), following `docs/AGENT_TOOLING.md`.
+5. **Tooling versions:** each tool has its own pins; move only the upgraded
+   tool's, following `docs/AGENT_TOOLING.md`:
+   - graphify: `MIN_GRAPHIFY_VERSION` in `scripts/agent-bootstrap.mjs`;
+   - ponytail: the vendored ponytail files, the commit in 0.3 and its `ref`
+     in `.claude/settings.json`;
+   - taste-skill: re-audit its hooks first, then its `ref` in
+     `.claude/settings.json`, the commit and version in
+     `docs/AGENT_TOOLING.md` section 10 and `TASTE_SKILL_COMMIT` in
+     `backend/tests/agentTooling.test.js`.
 
 ### 0.5 Files that implement this section
 
