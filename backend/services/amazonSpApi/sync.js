@@ -19,6 +19,7 @@ import { buildSettlementRows, mergeEventPages, toV2Tsv } from './financesToV2.js
 export const FINANCES_FILE_PREFIX = 'spapi-finances-';
 export const SYNC_LOCK_KEY = 7_140_231_130; // distinct from the settlement ingest (…120) and totals (…117) locks
 const DAY = 86_400_000;
+const STALE_RUN_MS = 12 * 3_600_000; // longest plausible run (a first full history takes ~5 h)
 const IST_OFFSET = '+05:30';
 
 export const STREAMS = Object.freeze({
@@ -363,6 +364,8 @@ export function createSyncEngine({ pool, client, handlers, log = console, env = 
     try {
       const { rows: [{ locked }] } = await client_.query('SELECT pg_try_advisory_lock($1) AS locked', [SYNC_LOCK_KEY]);
       if (!locked) return { skipped: 'another sync run holds the lock' };
+      // Holding the advisory lock proves no other run is alive, so any row still 'running' was left by a process that died.
+      await pool.query(`UPDATE amazon_sync_runs SET status = 'error', finished_at = NOW(), error_msg = 'interrupted: the process stopped before this run finished' WHERE status = 'running'`);
       const { rows: [{ id: runId }] } = await pool.query('INSERT INTO amazon_sync_runs (trigger) VALUES ($1) RETURNING id', [trigger]);
       const horizon = until || new Date(+now() - 3 * 3_600_000); // reports can lag; never ask for the last 3 hours
       const summary = {}; let failed = false;
@@ -415,7 +418,8 @@ export async function syncIsDue(pool, now = new Date(), env = process.env) {
   const slot = lastScheduledAt(now, Number(env.AMAZON_SYNC_WEEKDAY ?? 1), Number(env.AMAZON_SYNC_HOUR_IST ?? 3));
   const { rows } = await pool.query(
     `SELECT status, started_at FROM amazon_sync_runs WHERE trigger = 'schedule' AND started_at >= $1 ORDER BY started_at DESC`, [slot]);
-  if (rows.some(r => r.status === 'ok' || r.status === 'running')) return false;
+  // A 'running' row older than STALE_RUN_MS belongs to a process that died (deploy, crash): it must not block the schedule.
+  if (rows.some(r => r.status === 'ok' || (r.status === 'running' && +now - +new Date(r.started_at) < STALE_RUN_MS))) return false;
   const last = rows[0];
   return !last || +now - +new Date(last.started_at) >= 2 * 3_600_000;
 }
@@ -429,9 +433,9 @@ export async function paymentsCatchUpDue(pool, now = new Date()) {
   const { rows: [r] } = await pool.query(
     `SELECT (SELECT synced_through FROM amazon_sync_cursors WHERE stream = 'payments') AS payments_through,
             (SELECT synced_through FROM amazon_sync_cursors WHERE stream = 'orders') AS orders_through,
-            (SELECT COUNT(*)::int FROM amazon_sync_runs WHERE status = 'running') AS running,
+            (SELECT COUNT(*)::int FROM amazon_sync_runs WHERE status = 'running' AND started_at > $1) AS running,
             (SELECT status FROM amazon_sync_runs WHERE trigger = 'backfill' ORDER BY id DESC LIMIT 1) AS last_status,
-            (SELECT COALESCE(finished_at, started_at) FROM amazon_sync_runs WHERE trigger = 'backfill' ORDER BY id DESC LIMIT 1) AS last_at`);
+            (SELECT COALESCE(finished_at, started_at) FROM amazon_sync_runs WHERE trigger = 'backfill' ORDER BY id DESC LIMIT 1) AS last_at`, [new Date(+now - STALE_RUN_MS)]);
   if (!r || r.running || !r.orders_through) return false;
   if (r.payments_through && +now - +new Date(r.payments_through) < 4 * DAY) return false;
   if (!r.last_at) return true;

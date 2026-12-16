@@ -13,6 +13,7 @@ function fakePool() {
     connect: async () => lockClient,
     async query(sql, p = []) {
       if (/INSERT INTO amazon_sync_runs/.test(sql)) { runs.push({ id: runs.length + 1, trigger: p[0], status: 'running' }); return { rows: [{ id: runs.length }] }; }
+      if (/UPDATE amazon_sync_runs SET status = 'error'/.test(sql)) { const n = runs.filter(r => r.status === 'running').length; runs.filter(r => r.status === 'running').forEach(r => { r.status = 'error'; r.reaped = true; }); pool.reaped = (pool.reaped || 0) + n; return { rows: [] }; }
       if (/UPDATE amazon_sync_runs/.test(sql)) { const r = runs.find(x => x.id === p[0]); r.status = p[1]; if (p[2]) r.summary = JSON.parse(p[2]); return { rows: [] }; }
       if (/SELECT status FROM amazon_sync_chunks/.test(sql)) { const c = chunks.get(`${p[0]}|${+p[1]}|${+p[2]}`); return { rows: c ? [{ status: c.status }] : [] }; }
       if (/INSERT INTO amazon_sync_chunks/.test(sql)) { chunks.set(`${p[0]}|${+p[1]}|${+p[2]}`, { status: p[3], rowsOut: p[5], error: p[8] ?? p[9] }); return { rows: [] }; }
@@ -35,6 +36,16 @@ const makeEngine = (pool, overrides = {}) => {
   const engine = createSyncEngine({ pool, client: { fetchReport, ...overrides.client }, handlers, log: { error() {} }, env: { AMAZON_SYNC_FLOOR: '2026-04-01' }, now: () => new Date('2026-12-16T12:00:00Z') });
   return { engine, fetchReport, handlers };
 };
+
+describe('engine run start', () => {
+  it('marks runs left running by a dead process as interrupted once it holds the lock', async () => {
+    const pool = fakePool();
+    pool.runs.push({ id: 1, trigger: 'schedule', status: 'running' });
+    const { engine } = makeEngine(pool);
+    await engine.run({ trigger: 'manual', streams: [], until: new Date('2026-05-01T00:00:00Z') });
+    expect(pool.runs[0]).toMatchObject({ status: 'error', reaped: true });
+  });
+});
 
 describe('dropOrdersBefore', () => {
   it('drops lines purchased before the floor, keeps later and unreadable dates', () => {
@@ -242,6 +253,8 @@ describe('scheduler', () => {
     expect(await syncIsDue(poolWith([{ status: 'ok', started_at: '2026-12-14T00:00:00Z' }]), now)).toBe(false);
     expect(await syncIsDue(poolWith([{ status: 'running', started_at: '2026-12-16T11:00:00Z' }]), now)).toBe(false);
     expect(await syncIsDue(poolWith([{ status: 'error', started_at: '2026-12-16T11:00:00Z' }]), now)).toBe(false);
+    // a run left 'running' by a process that died more than 12 h ago must not block the week's slot
+    expect(await syncIsDue(poolWith([{ status: 'running', started_at: '2026-12-15T17:00:00Z' }]), now)).toBe(true);
     expect(await syncIsDue(poolWith([{ status: 'error', started_at: '2026-12-16T09:00:00Z' }]), now)).toBe(true);
   });
 
