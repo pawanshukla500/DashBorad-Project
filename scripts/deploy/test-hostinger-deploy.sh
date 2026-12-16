@@ -59,6 +59,13 @@ new_image() {
 running_id() { [ -f "$S/container" ] && cut -d' ' -f1 "$S/container"; }
 
 cmd="$1"; shift
+# The DB password may reach only psql/pg_dump in the Postgres container.
+if [ -n "${PGPASSWORD+x}" ]; then
+  case " $* " in
+    *" postgresql-6k6a-postgresql-1 psql "*|*" postgresql-6k6a-postgresql-1 pg_dump "*) ;;
+    *) printf 'PGPASSWORD-LEAK %s\n' "$cmd" >> "$S/calls.log" ;;
+  esac
+fi
 case "$cmd" in
   inspect)
     fmt="$2"; target="$3"
@@ -124,8 +131,19 @@ case "$cmd" in
     esac
     ;;
   exec)
-    stdin=0
-    if [ "$1" = "-i" ]; then stdin=1; shift; fi
+    stdin=0; container_pw=""
+    while :; do
+      case "$1" in
+        -i) stdin=1; shift ;;
+        # Like docker: `-e NAME` copies NAME from this process's environment.
+        -e) case "$2" in
+              PGPASSWORD) container_pw="${PGPASSWORD-}" ;;
+              PGPASSWORD=*) container_pw="${2#*=}" ;;
+            esac
+            shift 2 ;;
+        *) break ;;
+      esac
+    done
     target="$1"; shift
     if [ "$target" = "ReconCentral" ]; then
       cid="$(running_id)" || exit 1
@@ -134,6 +152,16 @@ case "$cmd" in
       esac
       exit 0
     fi
+    # pg_hba requires a password on the local socket (scram-sha-256).
+    case "$1" in
+      psql|pg_dump)
+        if [ -z "$container_pw" ]; then
+          echo "fe_sendauth: no password supplied" >&2; exit 2
+        elif [ "$container_pw" != "${FAKE_PG_PASSWORD:-s3cret/p@ss}" ]; then
+          echo "password authentication failed for user" >&2; exit 2
+        fi
+        ;;
+    esac
     case "$1" in
       psql) echo "${FAKE_DB_BYTES:-1900000000}" ;;
       pg_dump)
@@ -182,7 +210,7 @@ make_release_tarball() { # marker compose_image
   echo "$1" > "$src/RELEASE"
   tar -czf "$ROOT/reconcentral-source.tar.gz" -C "$src" .
   if [ "${CORRUPT_TARBALL:-}" = 1 ]; then echo "not a tarball" > "$ROOT/reconcentral-source.tar.gz"; fi
-  printf 'APP_DOMAIN=example.test\nDATABASE_URL=postgresql://appuser:s3cret@postgres:5432/paymentapp\n%s' \
+  printf 'APP_DOMAIN=example.test\nDATABASE_URL=postgresql://appuser:s3cret%%2Fp%%40ss@postgres:5432/paymentapp\n%s' \
     "${ENV_EXTRA:-}" > "$ROOT/hostinger.env"
 }
 
@@ -207,7 +235,7 @@ seed_release_dir() { # marker compose_image
   mkdir -p "$ROOT/ReconCentral"
   printf 'services:\n  reconcentral:\n    image: %s\n' "$2" > "$ROOT/ReconCentral/docker-compose.production.yml"
   echo "$1" > "$ROOT/ReconCentral/RELEASE"
-  printf 'DATABASE_URL=postgresql://appuser:s3cret@postgres:5432/paymentapp\n' > "$ROOT/ReconCentral/.env"
+  printf 'DATABASE_URL=postgresql://appuser:s3cret%%2Fp%%40ss@postgres:5432/paymentapp\n' > "$ROOT/ReconCentral/.env"
 }
 
 # A server as it looks before this change: one image tagged `latest`, running,
@@ -222,7 +250,7 @@ deploy() { # tag [extra env assignments...]; sets RC and OUT
   local tag="$1"; shift
   make_release_tarball "release-$tag" 'reconcentral:${IMAGE_TAG:-latest}'
   set +e
-  OUT="$(env PATH="$WORK/bin:$PATH" APP_ROOT="$ROOT" HPANEL_LINK="$ROOT/hpanel/reconcentral" \
+  OUT="$(env -u PGPASSWORD PATH="$WORK/bin:$PATH" APP_ROOT="$ROOT" HPANEL_LINK="$ROOT/hpanel/reconcentral" \
     BACKUP_DIR="$ROOT/backups" HEALTH_ATTEMPTS=2 IMAGE_TAG="$tag" "$@" bash -s < "$DEPLOY" 2>&1)"
   RC=$?
   set -e
@@ -262,6 +290,9 @@ if [ "$(uname -s)" = Linux ]; then # NTFS under Git Bash has no Unix modes
   check "backup is private (mode 600)" [ "$(stat -c %a "$ROOT"/backups/paymentapp_*.dump)" = 600 ]
 fi
 check "only paymentapp dumped" grep -q -- 'pg_dump -w -U appuser -d paymentapp -Fc' "$FAKE_STATE/calls.log"
+check "DB password passed by name, not value (-e PGPASSWORD)" grep -q -- '^exec -e PGPASSWORD postgresql-6k6a-postgresql-1 pg_dump ' "$FAKE_STATE/calls.log"
+check "DB password never on a docker command line" absent s3cret "$FAKE_STATE/calls.log"
+check "DB password reaches only psql/pg_dump" absent PGPASSWORD-LEAK "$FAKE_STATE/calls.log"
 check "whole archive read back" grep -q -- 'pg_restore -f /dev/null' "$FAKE_STATE/calls.log"
 check "previous release dir removed" [ ! -e "$ROOT/ReconCentral.prev" ]
 check "run log kept on the server" grep -qF "Deploying reconcentral:$A" "$ROOT"/deploy-logs/*.deploy.log
@@ -283,6 +314,7 @@ check "app logs kept off the CI log" not_in_output FAKE-APP-LOG
 check "app logs saved on the server" grep -q FAKE-APP-LOG "$ROOT"/deploy-logs/*.app.log
 check "warns that rollback restored a different .env" in_output '::warning::The rolled-back release uses its previous .env'
 check "warning does not print the secret" not_in_output n3w-v4lue
+check "DB password not leaked during rollback" absent PGPASSWORD-LEAK "$FAKE_STATE/calls.log"
 show_output_on_failure "$before"
 
 echo "3. low disk aborts before the new container starts"
@@ -316,6 +348,19 @@ check "truncated dump not kept" [ "$(dump_count)" = "$dumps_before" ]
 check "no partial dump left behind" [ -z "$(find "$ROOT/backups" -name '*.partial')" ]
 check "container untouched" [ "$(running_ref)" = "reconcentral:$A" ]
 check "annotation names the incomplete archive" in_output 'is not a complete archive'
+show_output_on_failure "$before"
+
+echo "4c. rejected DB password aborts before the new container starts"
+before=$FAILURES; : > "$FAKE_STATE/calls.log"; dumps_before="$(dump_count)"
+deploy "$C" FAKE_PG_PASSWORD=rotated-elsewhere
+check "exit non-zero" [ "$RC" -ne 0 ]
+check "pg_dump never ran" absent pg_dump "$FAKE_STATE/calls.log"
+check "compose up never ran" absent 'compose.* up ' "$FAKE_STATE/calls.log"
+check "no backup added" [ "$(dump_count)" = "$dumps_before" ]
+check "container untouched" [ "$(running_ref)" = "reconcentral:$A" ]
+check "previous release directory restored" [ "$(release_dir_marker)" = "release-$A" ]
+check "annotation names the size check" in_output '::error::Could not read the size of paymentapp'
+check "no DB password in output" not_in_output s3cret
 show_output_on_failure "$before"
 
 echo "5. failed build changes nothing"
@@ -397,7 +442,7 @@ before=$FAILURES; prev_image="$(running_image)"; L="$(sha 12)"; : > "$FAKE_STATE
 make_release_tarball "release-$L" 'reconcentral:${IMAGE_TAG:-latest}'
 set +e
 # `head` stops reading after two lines, like a dropped SSH channel.
-env PATH="$WORK/bin:$PATH" APP_ROOT="$ROOT" HPANEL_LINK="$ROOT/hpanel/reconcentral" \
+env -u PGPASSWORD PATH="$WORK/bin:$PATH" APP_ROOT="$ROOT" HPANEL_LINK="$ROOT/hpanel/reconcentral" \
   BACKUP_DIR="$ROOT/backups" HEALTH_ATTEMPTS=2 IMAGE_TAG="$L" FAKE_BAD_TAG="$L" \
   bash -s < "$DEPLOY" 2>&1 | head -n 2 > /dev/null
 set -e
@@ -440,8 +485,9 @@ show_output_on_failure "$before"
 echo "16. previous release DB settings survive a stale uploaded env"
 new_scenario preserve; seed_legacy_server; before=$FAILURES
 printf 'DATABASE_URL=postgresql://appuser:serverpass@postgres:5432/paymentapp\nDESKTOP_DATABASE_URL=postgresql://appuser:serverpass@postgres:5432/paymentapp\nPG_SSL=true\nPG_SSL_CA="-----BEGIN CERTIFICATE-----\nU0VSVkVSQ0E=\n-----END CERTIFICATE-----" # server CA\nPG_SSL_REJECT_UNAUTHORIZED=false\nSTALE_ONLY_KEY=previous-only\n' > "$ROOT/ReconCentral/.env"
-ENV_EXTRA=$'PG_SSL=false\nPG_SSL_CA="stale-ca" # trailing comment\nPG_SSL_REJECT_UNAUTHORIZED=true\nSTALE_ONLY_KEY=fresh\nJWT_SECRET=fresh-secret\n' deploy "$A"
+ENV_EXTRA=$'PG_SSL=false\nPG_SSL_CA="stale-ca" # trailing comment\nPG_SSL_REJECT_UNAUTHORIZED=true\nSTALE_ONLY_KEY=fresh\nJWT_SECRET=fresh-secret\n' deploy "$A" FAKE_PG_PASSWORD=serverpass
 check "exit 0" [ "$RC" -eq 0 ]
+check "pre-deploy dump authenticated with the server password" [ "$(dump_count)" = 1 ]
 check "server DATABASE_URL preserved" grep -qx 'DATABASE_URL=postgresql://appuser:serverpass@postgres:5432/paymentapp' "$ROOT/ReconCentral/.env"
 check "server DESKTOP_DATABASE_URL preserved" grep -qx 'DESKTOP_DATABASE_URL=postgresql://appuser:serverpass@postgres:5432/paymentapp' "$ROOT/ReconCentral/.env"
 check "server PG_SSL preserved" grep -qx 'PG_SSL=true' "$ROOT/ReconCentral/.env"

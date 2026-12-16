@@ -243,21 +243,36 @@ restore_previous_source() {
   MOVED_PREVIOUS=0
 }
 
-database_role() {
-  if [ -n "${PG_BACKUP_ROLE:-}" ]; then
-    printf '%s' "$PG_BACKUP_ROLE"
-    return 0
-  fi
-  # User name from DATABASE_URL; the password is never read. pg_dump connects
-  # over the Postgres container's local socket, which uses trust auth.
-  sed -n -E 's#^DATABASE_URL=[A-Za-z0-9+.-]+://([^:@/]+)[:@].*#\1#p' "$APP_DIR/.env" | head -n 1
+# Percent-decodes a URL component, as the app's pg driver does
+# (decodeURIComponent). printf is a builtin, so the value never reaches argv.
+pct_decode() {
+  local s="${1//\\/\\\\}"
+  printf '%b' "${s//%/\\x}"
+}
+
+# Sets the caller's `role` and `password` from DATABASE_URL in the release
+# .env (the server's working credentials, see preserve_server_db_env). The
+# Postgres container's pg_hba requires a password on its local socket too.
+# Never print these values or put them on a command line.
+database_credentials() {
+  local url authority userinfo
+  url="$(sed -n 's/^DATABASE_URL=//p' "$APP_DIR/.env" | tail -n 1)"
+  case "$url" in *://*) ;; *) return 1 ;; esac
+  authority="${url#*://}"
+  authority="${authority%%[/?#]*}"
+  case "$authority" in *@*) ;; *) return 1 ;; esac
+  userinfo="${authority%@*}"
+  role="$(pct_decode "${userinfo%%:*}")"
+  password=""
+  case "$userinfo" in *:*) password="$(pct_decode "${userinfo#*:}")" ;; esac
+  [ -n "$role" ]
 }
 
 predeploy_backup() {
-  local role db_bytes avail_kb need_kb file partial started old_umask size_bytes
+  local role="" password="" db_bytes avail_kb need_kb file partial started old_umask size_bytes
 
   if [ "$SKIP_PREDEPLOY_BACKUP" = "true" ]; then
-    printf '::warning::%s\n' "Pre-deploy backup of $BACKUP_DB skipped (skip_predeploy_backup input). The latest nightly dump is the only restore point for this deploy."
+    printf '::warning::%s\n' "Pre-deploy backup of $BACKUP_DB skipped (skip_predeploy_backup input). The newest earlier dump in $BACKUP_DIR is the only restore point for this deploy."
     return 0
   fi
 
@@ -266,9 +281,8 @@ predeploy_backup() {
     return 1
   fi
 
-  role="$(database_role)"
-  if [ -z "$role" ]; then
-    fail_note "Could not read the database user from DATABASE_URL in .env; set PG_BACKUP_ROLE."
+  if ! database_credentials; then
+    fail_note "Could not read the database user from DATABASE_URL in the release .env; cannot take the pre-deploy backup."
     return 1
   fi
 
@@ -279,7 +293,9 @@ predeploy_backup() {
   # Leftovers from an interrupted run are incomplete by definition.
   rm -f "$BACKUP_DIR"/*.partial
 
-  if ! db_bytes="$(docker exec "$PG_CONTAINER" psql -w -X -U "$role" -d "$BACKUP_DB" -Atc 'SELECT pg_database_size(current_database())')" \
+  # `-e PGPASSWORD` without a value copies it from docker's own environment,
+  # so the password stays off argv and out of every other command.
+  if ! db_bytes="$(PGPASSWORD="$password" docker exec -e PGPASSWORD "$PG_CONTAINER" psql -w -X -U "$role" -d "$BACKUP_DB" -Atc 'SELECT pg_database_size(current_database())')" \
     || ! [[ "$db_bytes" =~ ^[0-9]+$ ]]; then
     fail_note "Could not read the size of $BACKUP_DB; aborting before the new container starts."
     return 1
@@ -301,7 +317,7 @@ predeploy_backup() {
   started=$SECONDS
   old_umask="$(umask)"
   umask 077
-  if ! docker exec "$PG_CONTAINER" pg_dump -w -U "$role" -d "$BACKUP_DB" -Fc --lock-wait-timeout=60s > "$partial"; then
+  if ! PGPASSWORD="$password" docker exec -e PGPASSWORD "$PG_CONTAINER" pg_dump -w -U "$role" -d "$BACKUP_DB" -Fc --lock-wait-timeout=60s > "$partial"; then
     umask "$old_umask"
     rm -f "$partial"
     fail_note "pg_dump of $BACKUP_DB failed; deploy aborted before the new container started. Production is unchanged."
