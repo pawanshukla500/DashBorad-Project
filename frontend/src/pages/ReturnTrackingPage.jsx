@@ -201,8 +201,8 @@ export default function ReturnTrackingPage() {
             <table className="w-full text-xs">
               <thead>
                 <tr className="bg-surface-container-low border-b border-border">
-                  {['Order ID','Return ID','SKU','Category','Return type','Marketplace status','Return date','Order date','Received?','Condition','SPF status','Invoice amt'].map(h => (
-                    <th key={h} className={`px-3 py-2.5 text-secondary font-medium whitespace-nowrap ${['Order ID','Return ID','SKU','Category','Return type','Marketplace status'].includes(h) ? 'text-left' : 'text-right'}`}>{h}</th>
+                  {['Order ID','Order item ID','SKU','Category','Return type','Marketplace status','Return date','Order date','Received?','Condition','SPF status','Invoice amt'].map(h => (
+                    <th key={h} className={`px-3 py-2.5 text-secondary font-medium whitespace-nowrap ${['Order ID','Order item ID','SKU','Category','Return type','Marketplace status'].includes(h) ? 'text-left' : 'text-right'}`}>{h}</th>
                   ))}
                 </tr>
               </thead>
