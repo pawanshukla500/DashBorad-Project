@@ -61,6 +61,7 @@ export function createSpApiClient({
   fetchImpl = globalThis.fetch,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
   now = () => Date.now(),
+  maxReportBytes = MAX_REPORT_BYTES,
   // A pause after EVERY request, whatever the operation (AMAZON_SPAPI_PAUSE_MS, 0 only in tests).
   pauseMs = Number.isFinite(Number(process.env.AMAZON_SPAPI_PAUSE_MS)) && process.env.AMAZON_SPAPI_PAUSE_MS !== undefined ? Number(process.env.AMAZON_SPAPI_PAUSE_MS) : 1_000,
 } = {}) {
@@ -182,10 +183,17 @@ export function createSpApiClient({
     const res = await fetchImpl(doc.url); // pre-signed URL: no auth header, valid 5 minutes
     if (!res.ok) throw new SpApiError(`report document download failed (${res.status})`, { status: res.status, retriable: res.status >= 500 });
     const declared = Number(res.headers?.get?.('content-length'));
-    if (declared > MAX_REPORT_BYTES) throw new SpApiError('report document exceeds the size limit', { code: 'REPORT_TOO_LARGE' });
+    if (declared > maxReportBytes) throw new SpApiError('report document exceeds the size limit', { code: 'REPORT_TOO_LARGE' });
     let buffer = Buffer.from(await res.arrayBuffer());
-    if (buffer.length > MAX_REPORT_BYTES) throw new SpApiError('report document exceeds the size limit', { code: 'REPORT_TOO_LARGE' });
-    if (doc.compressionAlgorithm === 'GZIP') buffer = gunzipSync(buffer);
+    if (buffer.length > maxReportBytes) throw new SpApiError('report document exceeds the size limit', { code: 'REPORT_TOO_LARGE' });
+    if (doc.compressionAlgorithm === 'GZIP') {
+      // The cap applies to the decompressed size too: a small gzip can expand far beyond it.
+      try { buffer = gunzipSync(buffer, { maxOutputLength: maxReportBytes }); }
+      catch (error) {
+        const tooLarge = error.code === 'ERR_BUFFER_TOO_LARGE';
+        throw new SpApiError(tooLarge ? 'report document exceeds the size limit' : `report document is not valid gzip: ${error.message}`, { code: tooLarge ? 'REPORT_TOO_LARGE' : 'REPORT_BAD_GZIP' });
+      }
+    }
     return buffer;
   }
 

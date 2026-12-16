@@ -11,14 +11,14 @@ const json = (body, status = 200, headers = {}) => ({
   json: async () => body,
 });
 
-function makeClient(handler) {
+function makeClient(handler, options = {}) {
   let clock = 1_000_000;
   const fetchImpl = vi.fn(async (url, init) => {
     if (String(url).startsWith('https://api.amazon.com/auth/o2/token')) return json({ access_token: 'AT', expires_in: 3600 });
     return handler(String(url), init);
   });
   const sleep = vi.fn(async ms => { clock += ms; });
-  const client = createSpApiClient({ getCredentials: async () => CREDS, fetchImpl, sleep, now: () => clock });
+  const client = createSpApiClient({ getCredentials: async () => CREDS, fetchImpl, sleep, now: () => clock, ...options });
   return { client, fetchImpl, sleep };
 }
 
@@ -95,6 +95,16 @@ describe('SP-API client', () => {
 
     const { client: cancelled } = makeClient(async url => (url.endsWith('/reports') ? json({ reportId: 'R2' }) : json({ processingStatus: 'CANCELLED' })));
     await expect(cancelled.fetchReport({ reportType: 'X' })).resolves.toMatchObject({ status: 'CANCELLED', buffer: null });
+  });
+
+  it('refuses a gzip that expands past the size limit', async () => {
+    const { client } = makeClient(async url => {
+      if (url.endsWith('/reports')) return json({ reportId: 'R1' });
+      if (url.includes('/reports/R1')) return json({ processingStatus: 'DONE', reportDocumentId: 'D1' });
+      if (url.includes('/documents/D1')) return json({ url: 'https://s3.example/doc', compressionAlgorithm: 'GZIP' });
+      return { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => gzipSync(Buffer.alloc(10_000, 'a')) };
+    }, { maxReportBytes: 1_000 });
+    await expect(client.fetchReport({ reportType: 'X' })).rejects.toMatchObject({ code: 'REPORT_TOO_LARGE' });
   });
 
   it('collects every page and stops on a missing token', async () => {
