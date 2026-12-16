@@ -406,6 +406,7 @@ function VbSkuEditModal({ skuItem, onClose, onSaved }) {
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  const fieldId = useId();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -436,8 +437,9 @@ function VbSkuEditModal({ skuItem, onClose, onSaved }) {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-secondary mb-1">COGS (₹ / unit)</label>
+              <label htmlFor={`${fieldId}-cogs`} className="block text-xs font-medium text-secondary mb-1">COGS (₹ / unit)</label>
               <input
+                id={`${fieldId}-cogs`}
                 type="number"
                 step="0.01"
                 min="0"
@@ -448,8 +450,9 @@ function VbSkuEditModal({ skuItem, onClose, onSaved }) {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-secondary mb-1">Weight slab</label>
+              <label htmlFor={`${fieldId}-weight`} className="block text-xs font-medium text-secondary mb-1">Weight slab</label>
               <select
+                id={`${fieldId}-weight`}
                 value={form.weight_slab}
                 onChange={e => setForm(f => ({ ...f, weight_slab: e.target.value }))}
                 className="w-full text-xs border border-border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary bg-surface"
@@ -463,8 +466,9 @@ function VbSkuEditModal({ skuItem, onClose, onSaved }) {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-secondary mb-1">Product category</label>
+            <label htmlFor={`${fieldId}-category`} className="block text-xs font-medium text-secondary mb-1">Product category</label>
             <input
+              id={`${fieldId}-category`}
               type="text"
               value={form.category}
               onChange={e => setForm(f => ({ ...f, category: e.target.value }))}
@@ -474,8 +478,9 @@ function VbSkuEditModal({ skuItem, onClose, onSaved }) {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-secondary mb-1">Product name / title</label>
+            <label htmlFor={`${fieldId}-name`} className="block text-xs font-medium text-secondary mb-1">Product name / title</label>
             <input
+              id={`${fieldId}-name`}
               type="text"
               value={form.product_name}
               onChange={e => setForm(f => ({ ...f, product_name: e.target.value }))}
@@ -526,6 +531,7 @@ function MergeSkuModal({ listingItem, onClose, onMerged }) {
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  const fieldId = useId();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -576,7 +582,7 @@ function MergeSkuModal({ listingItem, onClose, onMerged }) {
 
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="text-xs font-medium text-secondary">VB EXPORT SKU (master SKU) *</label>
+              <label htmlFor={`${fieldId}-master-sku`} className="text-xs font-medium text-secondary">VB EXPORT SKU (master SKU) *</label>
               {suggested && suggested !== form.master_sku && (
                 <button
                   type="button"
@@ -588,6 +594,7 @@ function MergeSkuModal({ listingItem, onClose, onMerged }) {
               )}
             </div>
             <input
+              id={`${fieldId}-master-sku`}
               type="text"
               required
               value={form.master_sku}
@@ -599,8 +606,9 @@ function MergeSkuModal({ listingItem, onClose, onMerged }) {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-secondary mb-1">Category</label>
+              <label htmlFor={`${fieldId}-category`} className="block text-xs font-medium text-secondary mb-1">Category</label>
               <input
+                id={`${fieldId}-category`}
                 type="text"
                 value={form.category}
                 onChange={e => setForm(f => ({ ...f, category: e.target.value }))}
@@ -609,8 +617,9 @@ function MergeSkuModal({ listingItem, onClose, onMerged }) {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-secondary mb-1">Weight slab</label>
+              <label htmlFor={`${fieldId}-weight`} className="block text-xs font-medium text-secondary mb-1">Weight slab</label>
               <select
+                id={`${fieldId}-weight`}
                 value={form.weight_slab}
                 onChange={e => setForm(f => ({ ...f, weight_slab: e.target.value }))}
                 className="w-full text-xs border border-border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary bg-surface"
@@ -625,8 +634,9 @@ function MergeSkuModal({ listingItem, onClose, onMerged }) {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-secondary mb-1">COGS (₹ / unit)</label>
+              <label htmlFor={`${fieldId}-cogs`} className="block text-xs font-medium text-secondary mb-1">COGS (₹ / unit)</label>
               <input
+                id={`${fieldId}-cogs`}
                 type="number"
                 step="0.01"
                 min="0"
@@ -637,8 +647,9 @@ function MergeSkuModal({ listingItem, onClose, onMerged }) {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-secondary mb-1">Product name</label>
+              <label htmlFor={`${fieldId}-name`} className="block text-xs font-medium text-secondary mb-1">Product name</label>
               <input
+                id={`${fieldId}-name`}
                 type="text"
                 value={form.product_name}
                 onChange={e => setForm(f => ({ ...f, product_name: e.target.value }))}

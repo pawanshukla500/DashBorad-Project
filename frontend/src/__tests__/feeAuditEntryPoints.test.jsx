@@ -160,6 +160,21 @@ describe('Order drawer', () => {
     expect(screen.getByText('₹1000.00')).toBeTruthy();
   });
 
+  it('shows a cycle whose fee lines cancel as a real ₹0.00 in the group row', async () => {
+    api.fetchOrderDetail.mockResolvedValue({
+      order: { orderItemId: 'OI-TEST-3', category: 'Kurta Sets', qty: 1, finalInvoiceAmount: 1000, marketplace: 'flipkart' },
+      returnInfo: null, bankReceived: 0, refundAmount: 0, settlementStatus: 'Settled', rcAudit: null,
+      settlementRows: [
+        { neftId: 'N-1', neftType: 'Forward', paymentDate: '2026-11-01', saleAmount: 1000, commission: -40, fixedFee: 40 },
+        { neftId: 'N-2', neftType: 'Reverse', paymentDate: '2026-11-08', saleAmount: 0, commission: -20, fixedFee: 0 },
+      ],
+    });
+    renderPage(<OrderDetailDrawer orderItemId="OI-TEST-3" onClose={() => {}} />);
+    const group = (await screen.findByText('Marketplace fees')).closest('tr');
+    const cells = Array.from(group.querySelectorAll('td')).map(td => td.textContent.trim());
+    expect(cells.slice(1)).toEqual(['₹0.00', '−₹20.00', '−₹20.00']);
+  });
+
   it('says so when the rate card is not configured', async () => {
     api.fetchOrderDetail.mockResolvedValue({
       order: { orderItemId: 'OI-TEST-2', category: 'Kurta Sets' }, returnInfo: null, settlementRows: [],

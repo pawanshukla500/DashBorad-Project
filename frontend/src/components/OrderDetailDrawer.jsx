@@ -283,15 +283,16 @@ function NeftCycleTable({ rows }) {
 
   // fmt: show "—" only when value is zero AND no cycle contributed to this row
   // fmtTotal: always show a value if any cycle was non-zero (shows ₹0.00 for nets)
+  // Group rows (inactive=false) only render when the group has lines, so their zero is a real ₹0.00 (lines can cancel).
   const fmtV = (v, inactive) => {
-    if (Math.abs(v) < 0.005) return <span className={inactive ? 'text-surface' : 'text-secondary'}>—</span>;
+    if (Math.abs(v) < 0.005) return inactive ? <span className="text-surface">—</span> : <span className="text-secondary">₹0.00</span>;
     const cls = v >= 0 ? 'text-emerald-700' : 'text-rose-600';
     return <span className={cls}>{v >= 0 ? '+' : '−'}₹{Math.abs(v).toFixed(2)}</span>;
   };
   const fmtTotal = (total, anyActive) => {
     if (!anyActive) return <span className="text-surface">—</span>;
     if (Math.abs(total) < 0.005) {
-      return <span className="text-secondary font-semibold">+₹0.00</span>;
+      return <span className="text-secondary font-semibold">₹0.00</span>;
     }
     const cls = total >= 0 ? 'text-emerald-700 font-semibold' : 'text-rose-600 font-semibold';
     return <span className={cls}>{total >= 0 ? '+' : '−'}₹{Math.abs(total).toFixed(2)}</span>;

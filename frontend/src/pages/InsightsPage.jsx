@@ -232,7 +232,7 @@ function ReturnIntelligence({ mp, filters }) {
       </div>
 
       {/* State table (compact, below map) */}
-      <SectionCard title="Top states by return rate" sub="Ranked — tap any row for detail">
+      <SectionCard title="Top states by return rate" sub="Ranked by return rate">
         {byState.length === 0 ? <Empty /> : (
           <div className="overflow-auto">
             <table className="w-full text-xs tabular-nums">

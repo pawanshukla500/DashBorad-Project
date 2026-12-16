@@ -278,6 +278,17 @@ describe('Tables', () => {
     expect(screen.getByRole('columnheader', { name: 'Net bank' })).toBeTruthy();
   });
 
+  it('names every field of the VB EXPORT SKU edit form by its visible label', async () => {
+    renderPage();
+    await settlementKpis();
+    fireEvent.click(screen.getByRole('tab', { name: 'By SKU' }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Edit/ })[0]);
+    for (const label of ['COGS (₹ / unit)', 'Weight slab', 'Product category', 'Product name / title']) {
+      expect(screen.getByLabelText(label), label).toBeTruthy();
+    }
+    expect(screen.getByLabelText('Weight slab').tagName).toBe('SELECT');
+  });
+
   it('sorts VB EXPORT SKU columns with header buttons and announces the sort', async () => {
     renderPage();
     await settlementKpis();
