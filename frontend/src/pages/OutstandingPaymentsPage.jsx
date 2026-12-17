@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, Fragment } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   fetchOutstandingSummary,
@@ -9,9 +9,19 @@ import {
 } from '../api/client';
 import OrderDetailDrawer, { OrderIdCell } from '../components/OrderDetailDrawer';
 import EmptyState from '../components/EmptyState';
+import ReportError from '../components/ReportError';
 import MarketplaceLogo from '../components/MarketplaceLogo';
 import { num } from '../utils/format';
 import { exportXlsx } from '../utils/exportXlsx';
+
+// A failed list request: the message, useFetch-style status (0 = no response), the page to
+// retry and whether the rows shown are still this selection's (kept) or were dropped.
+const listError = (e, page, kept) => ({
+  msg: e?.response?.data?.error || e?.message || 'Request failed.',
+  status: e?.response?.status ?? (e?.request ? 0 : undefined),
+  page,
+  kept,
+});
 
 // Currency formatter for standard Indian Rupees (audit precision without lossy rounding)
 const formatCurrency = (val) => {
@@ -53,6 +63,10 @@ export default function OutstandingPaymentsPage() {
   const [orders, setOrders] = useState([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersPagination, setOrdersPagination] = useState({ page: 1, limit: 50, total: 0, pages: 1 });
+  const [ordersError, setOrdersError] = useState(null);
+  // seq drops answers to superseded requests; key names the filters the shown rows belong to.
+  const ordersReq = useRef({ seq: 0, key: null });
+  const ordersRegionRef = useRef(null);
   const [orderSearch, setOrderSearch] = useState('');
   const [agingFilter, setAgingFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -61,6 +75,9 @@ export default function OutstandingPaymentsPage() {
   const [invoices, setInvoices] = useState([]);
   const [invoicesLoading, setInvoicesLoading] = useState(false);
   const [invoicesPagination, setInvoicesPagination] = useState({ page: 1, limit: 50, total: 0, pages: 1 });
+  const [invoicesError, setInvoicesError] = useState(null);
+  const invoicesReq = useRef({ seq: 0, key: null });
+  const invoicesRegionRef = useRef(null);
   const [invoiceSearch, setInvoiceSearch] = useState('');
 
   // Drawer
@@ -140,7 +157,10 @@ export default function OutstandingPaymentsPage() {
   // 3. Fetch Orders / Returns Drilldown
   const loadOrders = useCallback(async (page = 1) => {
     if (activeDrilldownTab === 'invoices') return;
+    const key = JSON.stringify([selectedChannel, selectedAccount, agingFilter, statusFilter, orderSearch, activeDrilldownTab]);
+    const seq = ++ordersReq.current.seq;
     setOrdersLoading(true);
+    setOrdersError(null);
     try {
       const res = await fetchOutstandingOrders({
         marketplace: selectedChannel || undefined,
@@ -152,17 +172,28 @@ export default function OutstandingPaymentsPage() {
         page,
         pageSize: ordersPagination.limit,
       });
+      if (seq !== ordersReq.current.seq) return;
       if (res) {
         setOrders(res.data || []);
+        ordersReq.current.key = key;
         const total = Number(res.total || 0);
         const limit = Number(res.pageSize || ordersPagination.limit);
         const curPage = Number(res.page || page);
         setOrdersPagination({ page: curPage, limit, total, pages: Math.max(1, Math.ceil(total / limit)) });
       }
     } catch (e) {
+      if (seq !== ordersReq.current.seq) return;
       console.error('Failed to load orders', e);
+      // A failed request is not "all settled": rows of other filters are dropped, so only
+      // the error shows; a failed refresh of the same filters keeps its rows under it.
+      const kept = ordersReq.current.key === key;
+      if (!kept) {
+        setOrders([]);
+        setOrdersPagination(p => ({ ...p, page: 1, total: 0, pages: 1 }));
+      }
+      setOrdersError(listError(e, page, kept));
     } finally {
-      setOrdersLoading(false);
+      if (seq === ordersReq.current.seq) setOrdersLoading(false);
     }
   }, [selectedChannel, selectedAccount, agingFilter, statusFilter, orderSearch, activeDrilldownTab, ordersPagination.limit]);
 
@@ -182,7 +213,10 @@ export default function OutstandingPaymentsPage() {
 
   // 4. Fetch Invoices Drilldown
   const loadInvoices = useCallback(async (page = 1) => {
+    const key = JSON.stringify([selectedChannel, invoiceSearch]);
+    const seq = ++invoicesReq.current.seq;
     setInvoicesLoading(true);
+    setInvoicesError(null);
     try {
       const res = await fetchOutstandingInvoices({
         marketplace: selectedChannel || undefined,
@@ -190,17 +224,26 @@ export default function OutstandingPaymentsPage() {
         page,
         pageSize: invoicesPagination.limit,
       });
+      if (seq !== invoicesReq.current.seq) return;
       if (res) {
         setInvoices(res.data || []);
+        invoicesReq.current.key = key;
         const total = Number(res.total || 0);
         const limit = Number(res.pageSize || invoicesPagination.limit);
         const curPage = Number(res.page || page);
         setInvoicesPagination({ page: curPage, limit, total, pages: Math.max(1, Math.ceil(total / limit)) });
       }
     } catch (e) {
+      if (seq !== invoicesReq.current.seq) return;
       console.error('Failed to load invoices', e);
+      const kept = invoicesReq.current.key === key;
+      if (!kept) {
+        setInvoices([]);
+        setInvoicesPagination(p => ({ ...p, page: 1, total: 0, pages: 1 }));
+      }
+      setInvoicesError(listError(e, page, kept));
     } finally {
-      setInvoicesLoading(false);
+      if (seq === invoicesReq.current.seq) setInvoicesLoading(false);
     }
   }, [selectedChannel, invoiceSearch, invoicesPagination.limit]);
 
@@ -1090,7 +1133,7 @@ export default function OutstandingPaymentsPage() {
               }`}
             >
               <span className="material-symbols-outlined text-[16px]">receipt</span>
-              Unsettled delivered orders {activeDrilldownTab === 'orders' ? `(${num(ordersPagination.total)})` : ''}
+              Unsettled delivered orders {activeDrilldownTab === 'orders' && !(ordersError && !ordersError.kept) ? `(${num(ordersPagination.total)})` : ''}
             </button>
 
             <button
@@ -1108,7 +1151,7 @@ export default function OutstandingPaymentsPage() {
               }`}
             >
               <span className="material-symbols-outlined text-[16px]">assignment_return</span>
-              Returns & cancellations {activeDrilldownTab === 'returns' ? `(${num(ordersPagination.total)})` : ''}
+              Returns & cancellations {activeDrilldownTab === 'returns' && !(ordersError && !ordersError.kept) ? `(${num(ordersPagination.total)})` : ''}
             </button>
 
             <button
@@ -1125,7 +1168,7 @@ export default function OutstandingPaymentsPage() {
               }`}
             >
               <span className="material-symbols-outlined text-[16px]">description</span>
-              Pending invoices ({num(invoicesPagination.total)})
+              Pending invoices{invoicesError && !invoicesError.kept ? '' : ` (${num(invoicesPagination.total)})`}
             </button>
           </div>
 
@@ -1275,7 +1318,7 @@ export default function OutstandingPaymentsPage() {
 
         {/* Tab 1 & 2: Orders / Returns Drilldown Table */}
         {(activeDrilldownTab === 'orders' || activeDrilldownTab === 'returns') && (
-          <div>
+          <section ref={ordersRegionRef} tabIndex={-1} aria-label={activeDrilldownTab === 'returns' ? 'Returns and cancellations' : 'Unsettled orders'}>
             {/* Informational Callout regarding Accounting Treatment */}
             <div
               className={`mx-4 mt-3 p-3 rounded-xl border flex items-center gap-2.5 text-[13px] shadow-2xs ${
@@ -1300,6 +1343,9 @@ export default function OutstandingPaymentsPage() {
               </div>
             </div>
 
+            {ordersError && (
+              <ReportError msg={ordersError.msg} status={ordersError.status} onRetry={() => loadOrders(ordersError.page)} focusRef={ordersRegionRef} className="mx-4 mt-3" />
+            )}
             {ordersLoading ? (
               <div className="flex min-h-[220px] items-center justify-center">
                 <div className="flex items-center gap-3 rounded-xl border border-border bg-surface-container-low px-5 py-3 text-[13px] font-medium text-secondary shadow-xs">
@@ -1307,7 +1353,7 @@ export default function OutstandingPaymentsPage() {
                   Loading {activeDrilldownTab === 'returns' ? 'returns' : 'orders'}...
                 </div>
               </div>
-            ) : orders.length === 0 ? (
+            ) : orders.length === 0 ? (ordersError ? null : (
               <EmptyState
                 title={activeDrilldownTab === 'returns' ? 'No returns or cancellations' : 'No outstanding orders'}
                 message={
@@ -1319,7 +1365,7 @@ export default function OutstandingPaymentsPage() {
                 }
                 actionTo={null}
               />
-            ) : (
+            )) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-[13px] border-collapse">
                   <thead>
@@ -1453,12 +1499,15 @@ export default function OutstandingPaymentsPage() {
                 </div>
               </div>
             )}
-          </div>
+          </section>
         )}
 
         {/* Tab 3: Pending Invoices Table */}
         {activeDrilldownTab === 'invoices' && (
-          <div>
+          <section ref={invoicesRegionRef} tabIndex={-1} aria-label="Pending invoices">
+            {invoicesError && (
+              <ReportError msg={invoicesError.msg} status={invoicesError.status} onRetry={() => loadInvoices(invoicesError.page)} focusRef={invoicesRegionRef} className="mx-4 mt-3" />
+            )}
             {invoicesLoading ? (
               <div className="flex min-h-[220px] items-center justify-center">
                 <div className="flex items-center gap-3 rounded-xl border border-border bg-surface-container-low px-5 py-3 text-[13px] font-medium text-secondary shadow-xs">
@@ -1466,13 +1515,13 @@ export default function OutstandingPaymentsPage() {
                   Loading invoices...
                 </div>
               </div>
-            ) : invoices.length === 0 ? (
+            ) : invoices.length === 0 ? (invoicesError ? null : (
               <EmptyState
                 title="No pending invoices"
                 message="All uploaded marketplace invoices are settled and paid."
                 actionTo={null}
               />
-            ) : (
+            )) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-[13px] border-collapse">
                   <thead>
@@ -1527,7 +1576,7 @@ export default function OutstandingPaymentsPage() {
                 </table>
               </div>
             )}
-          </div>
+          </section>
         )}
       </div>
 

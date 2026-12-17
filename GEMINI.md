@@ -365,6 +365,21 @@ failed until a user opened the page). Each rule closes a whole class of bug.
    (`text-primary`, `bg-primary-container/*`, `text-primary-fixed-dim` on dark
    burgundy rows); charts lead with `#902A4A`. White text needs >= 4.5:1, so
    cyan/amber action buttons use their 700 shades.
+7. **A failed report is never "no data".** A report whose request failed
+   shows `ReportError` (`frontend/src/components/ReportError.jsx`,
+   `role="alert"`, Retry, `focusRef` on a mounted `tabIndex={-1}` region),
+   never an empty state, an upload hint or ₹0 / 0 figures: in a finance tool
+   those are false statements ("All delivered orders … are settled"). Wrap a
+   `useFetch` report in `frontend/src/components/ReportRegion.jsx`, whose
+   `children(data)` gets the report only for the current filters (`stale`
+   data is `null`, so the section shows its skeleton, never the previous
+   selection's figures): with no data, or with `stale` data, a failure shows
+   only the error; a failed refresh of the same filters keeps the verified
+   report under the error. Lists loaded by hand (Outstanding Payments orders
+   and invoices) keep the same rule and drop an answer to a superseded request.
+   `frontend/src/__tests__/reportFailureStates.test.jsx` covers Returns,
+   Cash Flow, Statements, Outstanding Payments, Seller Intelligence and the
+   Exception Inbox.
 
 ## One home per report (2026-12 duplicate merges)
 
@@ -479,9 +494,11 @@ bullet here.
   selection answers (`useFetch` `stale`), and `ReportError`
   (`frontend/src/components/ReportError.jsx`, `role="alert"`, Retry, the
   server's message; the connectivity hint only for a network error or a 5xx,
-  from `useFetch` `errorStatus`) when it fails, never ₹0 / 0 / 0.0 %. Brand
-  performance and Top 25 SKUs by brand show the same `ReportError` with Retry
-  when their report fails, never an endless skeleton; a failed refresh of the
+  from `useFetch` `errorStatus`) when it fails, never ₹0 / 0 / 0.0 %; a failed
+  refresh of the same filters keeps the verified KPIs under the error. Sales
+  trend, Top products, Brand performance and Top 25 SKUs by brand show the
+  same `ReportError` with Retry (each in a `ReportRegion`) when their report
+  fails, never an empty chart or an endless skeleton; a failed refresh of the
   same filters keeps the report already shown under the error, and after a
   filter change they show their skeleton, never the previous selection's rows,
   until the new selection answers. In the Orders table, Sale
@@ -504,7 +521,10 @@ bullet here.
   `outstandingHref()` link to Outstanding Payments as a primary button. The
   snapshot KPIs carry icon chips and sub-lines from the same payload (returns,
   avg order value, marketplace fees). A failed `/summary` shows `ReportError` inside the
-  snapshot card while the header search and links stay usable. The Dashboard
+  snapshot card while the header search and links stay usable; with no answer
+  for the selected filters the other cards read "Not available until the
+  summary loads.", and a failed refresh of the same filters keeps every card's
+  verified figures under the error. The Dashboard
   has no Group By (`ROUTE_FILTERS['/'].groupBy` is false). Its "Fees Paid" card
   is gone: marketplace fees live in Analytics → Profit & Loss
   (`SUM(SETT_FEE_SQL)`, commission and franchise included). Category revenue
@@ -650,7 +670,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
   4. Merge with `gh pr merge <n> --squash` once all of these hold: every check passes, CodeAnt has reviewed the PR and rates it low risk or every finding is fixed or answered, no human review comment is unanswered, and the branch is mergeable. Stacked PRs merge bottom-up, each after the one below it.
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging is not deploying**: a push to `master` only runs CI. Production (Hostinger) deploys only through a manual `workflow_dispatch` of `.github/workflows/deploy-hostinger.yml`.
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-17 with the typography PR #170 on top of the Amazon first-fetch PR: 159 files, 1441 tests, of which 8 files / 111 tests are skipped locally (151 files / 1330 tests pass; `backend/vitest.config.js` runs the files one at a time when `RATECARD_TEST_DATABASE_URL` is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 36 files, 376 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-17 with the typography PR #170 on top of the Amazon first-fetch PR: 159 files, 1441 tests, of which 8 files / 111 tests are skipped locally (151 files / 1330 tests pass; `backend/vitest.config.js` runs the files one at a time when `RATECARD_TEST_DATABASE_URL` is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 37 files, 399 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 

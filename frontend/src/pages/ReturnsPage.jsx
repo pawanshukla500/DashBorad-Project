@@ -9,6 +9,8 @@ import {
 import ExportButton from '../components/ExportButton';
 import PageHeader from '../components/PageHeader';
 import ReportError from '../components/ReportError';
+import ReportRegion from '../components/ReportRegion';
+import { SkeletonKpiCard, SkeletonChart, SkeletonBlock } from '../components/Skeleton';
 import TabGroup from '../components/TabGroup';
 import { buildReturnsExport } from '../utils/exportXlsx';
 import KPICard from '../components/KPICard';
@@ -33,11 +35,16 @@ export default function ReturnsPage() {
   const [page, setPage] = useResettingPage(dep[0]);
   const [selectedId, setSelectedId] = useState(null);
 
-  const { data: summary } = useFetch(() => fetchSummary(reportFilters), dep);
-  const { data: trend }   = useFetch(() => fetchReturnTrend(reportFilters), dep);
-  const { data: reasons } = useFetch(() => fetchReturnReasons(reportFilters), dep);
-  const { data: types }   = useFetch(() => fetchReturnTypes(reportFilters), dep);
-  const { data: returns, loading: lr } = useFetch(() => fetchReturns(reportFilters, page), [...dep, page]);
+  const summaryReport = useFetch(() => fetchSummary(reportFilters), dep);
+  const trendReport   = useFetch(() => fetchReturnTrend(reportFilters), dep);
+  const reasonsReport = useFetch(() => fetchReturnReasons(reportFilters), dep);
+  const typesReport   = useFetch(() => fetchReturnTypes(reportFilters), dep);
+  const returnsReport = useFetch(() => fetchReturns(reportFilters, page), [...dep, page]);
+  const { data: returns, loading: lr } = returnsReport;
+  // A failed request is not "no returns": with no answer for this page the table
+  // shows only the error; a failed refresh of the same page keeps its rows.
+  const returnsUnavailable = !!returnsReport.error && (returns == null || returnsReport.stale);
+  const returnsRegionRef = useRef(null);
 
   return (
     <>
@@ -54,68 +61,86 @@ export default function ReturnsPage() {
       </PageHeader>
 
       {/* ── KPIs (always visible) ────────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 xl:grid-cols-6 gap-4">
-        <KPICard title="Total returns"    value={num(summary?.returnCount)}      sub={`of ${num(summary?.totalOrders)} orders`}  color="rose"   icon={<ReturnIcon />} />
-        <KPICard title="Return rate"      value={pct(summary?.returnRate)}        sub="Orders with a return"                       color="amber"  icon={<RateIcon />} />
-        <KPICard title="Customer returns" value={num(summary?.customerReturns)}   sub="customer_return type"                       color="orange" icon={<CustomerIcon />} />
-        <KPICard title="Courier returns"  value={num(summary?.courierReturns)}    sub="courier_return / RTO"                       color="indigo" icon={<CourierIcon />} />
-        <KPICard title="Good returns"    value={num(summary?.goodReturns)}      sub={`${num(summary?.pendingCondition)} pending QC`}          color="emerald" icon={<GoodIcon />} />
-        <KPICard title="Bad returns"     value={num(summary?.badReturns)}       sub="QC damaged / rejected"                              color="violet"  icon={<BadIcon />} />
-      </div>
+      <ReportRegion label="Return KPIs" report={summaryReport}>
+        {summary => (
+          <div className="grid grid-cols-2 xl:grid-cols-6 gap-4" aria-busy={summary == null || undefined}>
+            {summary == null ? (
+              Array.from({ length: 6 }).map((_, i) => <SkeletonKpiCard key={i} />)
+            ) : (
+              <>
+                <KPICard title="Total returns"    value={num(summary.returnCount)}      sub={`of ${num(summary.totalOrders)} orders`}  color="rose"   icon={<ReturnIcon />} />
+                <KPICard title="Return rate"      value={pct(summary.returnRate)}        sub="Orders with a return"                       color="amber"  icon={<RateIcon />} />
+                <KPICard title="Customer returns" value={num(summary.customerReturns)}   sub="customer_return type"                       color="orange" icon={<CustomerIcon />} />
+                <KPICard title="Courier returns"  value={num(summary.courierReturns)}    sub="courier_return / RTO"                       color="indigo" icon={<CourierIcon />} />
+                <KPICard title="Good returns"    value={num(summary.goodReturns)}      sub={`${num(summary.pendingCondition)} pending QC`}          color="emerald" icon={<GoodIcon />} />
+                <KPICard title="Bad returns"     value={num(summary.badReturns)}       sub="QC damaged / rejected"                              color="violet"  icon={<BadIcon />} />
+              </>
+            )}
+          </div>
+        )}
+      </ReportRegion>
 
       {/* ── Analytics tab ────────────────────────────────────────────────────── */}
       {tab === 'analytics' && (
         <>
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
             <div className="xl:col-span-2">
-              <ReturnTrendChart data={trend || []} />
+              <ReportRegion label="Return trend" report={trendReport}>{data => data == null ? <SkeletonChart /> : <ReturnTrendChart data={data} />}</ReportRegion>
             </div>
-            <div className="bg-surface rounded-xl border border-border/80 p-5 shadow-sm">
-              <h3 className="font-display text-headline-sm text-ink mb-0.5">Return types</h3>
-              <p className="text-xs text-secondary mb-5">How returns were initiated</p>
-              {(types || []).length === 0 ? (
-                <div className="h-48 flex items-center justify-center text-secondary text-sm">No data</div>
-              ) : (
-                <div className="space-y-4">
-                  {(types || []).map((t) => {
-                    const total = (types || []).reduce((s, x) => s + (+x.count || 0), 0);
-                    const count = +t.count || 0;
-                    const share = total > 0 ? (count / total) * 100 : 0;
-                    const color = TYPE_COLORS[t.type] || '#902A4A';
-                    const label = (t.type || 'Unknown').replace(/_/g, ' ');
-                    return (
-                      <div key={t.type}>
-                        <div className="flex items-center justify-between gap-3 mb-1.5">
-                          <span className="text-sm font-medium text-ink capitalize">{label}</span>
-                          <span className="text-sm font-medium text-ink tabular-nums">
-                            {num(count)} <span className="font-medium text-secondary">({share.toFixed(1)}%)</span>
-                          </span>
-                        </div>
-                        <div className="h-2.5 bg-surface-container rounded-full overflow-hidden">
-                          <div
-                            className="h-full rounded-full transition-[width] duration-700 ease-out"
-                            style={{ width: `${Math.max(share, 2)}%`, background: color }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
+            <ReportRegion label="Return types" report={typesReport}>
+              {types => (
+                <div className="bg-surface rounded-xl border border-border/80 p-5 shadow-sm">
+                  <h3 className="font-display text-headline-sm text-ink mb-0.5">Return types</h3>
+                  <p className="text-xs text-secondary mb-5">How returns were initiated</p>
+                  {types == null ? (
+                    <SkeletonBlock className="h-48" />
+                  ) : types.length === 0 ? (
+                    <div className="h-48 flex items-center justify-center text-secondary text-sm">No data</div>
+                  ) : (
+                    <div className="space-y-4">
+                      {types.map((t) => {
+                        const total = types.reduce((s, x) => s + (+x.count || 0), 0);
+                        const count = +t.count || 0;
+                        const share = total > 0 ? (count / total) * 100 : 0;
+                        const color = TYPE_COLORS[t.type] || '#902A4A';
+                        const label = (t.type || 'Unknown').replace(/_/g, ' ');
+                        return (
+                          <div key={t.type}>
+                            <div className="flex items-center justify-between gap-3 mb-1.5">
+                              <span className="text-sm font-medium text-ink capitalize">{label}</span>
+                              <span className="text-sm font-medium text-ink tabular-nums">
+                                {num(count)} <span className="font-medium text-secondary">({share.toFixed(1)}%)</span>
+                              </span>
+                            </div>
+                            <div className="h-2.5 bg-surface-container rounded-full overflow-hidden">
+                              <div
+                                className="h-full rounded-full transition-[width] duration-700 ease-out"
+                                style={{ width: `${Math.max(share, 2)}%`, background: color }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
-            </div>
+            </ReportRegion>
           </div>
 
-          <ReturnReasonsChart data={reasons || []} />
+          <ReportRegion label="Return reasons" report={reasonsReport}>{data => data == null ? <SkeletonChart /> : <ReturnReasonsChart data={data} />}</ReportRegion>
 
           {/* Returns Detail Table */}
-          <div className="bg-surface rounded-xl border border-border overflow-hidden shadow-sm">
+          <section ref={returnsRegionRef} tabIndex={-1} aria-label="Returns detail" className="bg-surface rounded-xl border border-border overflow-hidden shadow-sm">
             <div className="px-5 py-4 border-b border-border flex items-center justify-between flex-wrap gap-3">
               <div>
                 <h3 className="text-base font-semibold text-ink">Returns detail</h3>
-                <p className="text-xs text-secondary mt-0.5 tabular-nums">
-                  <span className="font-medium text-primary">{num(returns?.total)}</span> total returns
-                  &nbsp;·&nbsp; Page {page} of {Math.ceil((returns?.total || 1) / 50)}
-                </p>
+                {!returnsUnavailable && (
+                  <p className="text-xs text-secondary mt-0.5 tabular-nums">
+                    <span className="font-medium text-primary">{num(returns?.total)}</span> total returns
+                    &nbsp;·&nbsp; Page {page} of {Math.ceil((returns?.total || 1) / 50)}
+                  </p>
+                )}
               </div>
               <div className="flex items-center gap-2 flex-wrap">
                 <ExportButton
@@ -138,7 +163,8 @@ export default function ReturnsPage() {
               </div>
             </div>
             <div className="overflow-x-auto">
-              {lr ? <Skeleton /> : (
+              {returnsReport.error && <ReportError msg={returnsReport.error} status={returnsReport.errorStatus} onRetry={returnsReport.refetch} focusRef={returnsRegionRef} className="m-4" />}
+              {lr ? <Skeleton /> : !returnsUnavailable && (
                 <table className="finance-table">
                   <thead>
                     {/* `.finance-table th` (0,1,1) sets text-secondary, which a plain text-white on the th or tr cannot override. */}
@@ -231,7 +257,7 @@ export default function ReturnsPage() {
               )}
             </div>
             {/* Bottom pagination */}
-            {returns?.total > 50 && (
+            {!returnsUnavailable && returns?.total > 50 && (
               <div className="px-5 py-3 border-t border-border flex items-center justify-between bg-surface-container-low/50">
                 <span className="text-sm text-secondary tabular-nums">
                   Showing {((page-1)*50)+1}–{Math.min(page*50, returns.total)} of {num(returns.total)} returns
@@ -245,7 +271,7 @@ export default function ReturnsPage() {
                 </div>
               </div>
             )}
-          </div>
+          </section>
         </>
       )}
 

@@ -224,7 +224,7 @@ function OrderSearch() {
 // Money flow bars: every width is a real /summary field scaled by gross
 // revenue. No time series lives on this page (Sales Analysis owns charts),
 // so the reference overview chart becomes an honest money breakdown.
-function MoneyFlow({ summary, loading, error }) {
+function MoneyFlow({ summary, loading, unavailable }) {
   const gross = +summary?.totalRevenue || 0;
   // Signed, unclamped share for the accessible text (net-negative bank keeps
   // its negative %); only the bar width clamps to 0–100.
@@ -243,7 +243,7 @@ function MoneyFlow({ summary, loading, error }) {
     <section aria-labelledby="money-flow-title" className="xl:col-span-2 bg-surface rounded-xl border border-border shadow-sm p-4">
       <h2 id="money-flow-title" className="text-sm font-semibold text-ink">Money flow</h2>
       <p className="text-xs text-secondary mt-0.5 mb-4">Share of gross revenue for the selected filters</p>
-      {error ? (
+      {unavailable ? (
         <p className="text-sm text-secondary">Not available until the summary loads.</p>
       ) : (
         <div className="space-y-4" aria-busy={loading || undefined}>
@@ -268,7 +268,7 @@ function MoneyFlow({ summary, loading, error }) {
 
 // Reference "Recent Sales" list, with our counts. The single Outstanding
 // Payments link lives here so it stays reachable in loading and error states.
-function NeedsAttention({ summary, loading, error, filters }) {
+function NeedsAttention({ summary, loading, unavailable, filters }) {
   const rows = [
     { label: 'Unsettled orders', value: `${num(summary?.unsettledCount || 0)} · ${currency(summary?.unsettledAmount)}` },
     { label: 'Returns pending QC check', value: num(summary?.pendingCondition || 0) },
@@ -278,7 +278,7 @@ function NeedsAttention({ summary, loading, error, filters }) {
   return (
     <section aria-labelledby="needs-attention-title" className="bg-surface rounded-xl border border-border shadow-sm p-4 flex flex-col">
       <h2 id="needs-attention-title" className="text-sm font-semibold text-ink mb-3">Needs attention</h2>
-      {error ? (
+      {unavailable ? (
         <p className="text-sm text-secondary">Not available until the summary loads.</p>
       ) : (
         <div className="space-y-3" aria-busy={loading || undefined}>
@@ -308,6 +308,9 @@ export default function Dashboard() {
   const { data: summary, loading: firstLoad, stale, error, errorStatus, refetch } = useFetch(() => fetchSummary(reportFilters), dep);
   // After a filter change the old totals belong to the previous selection.
   const loading = firstLoad || stale;
+  // A failed refresh of the same filters keeps the verified totals under the error;
+  // with no answer for this selection every card says the summary is unavailable.
+  const unavailable = !!error && (summary == null || stale);
   const snapshotTitleRef = useRef(null);
 
   const resolvedReturns = (+summary?.goodReturns || 0) + (+summary?.badReturns || 0);
@@ -327,9 +330,8 @@ export default function Dashboard() {
             <h2 id="sales-snapshot-title" ref={snapshotTitleRef} tabIndex={-1} className="text-sm font-semibold text-ink">Sales snapshot</h2>
             <Link to="/sales" className="inline-flex items-center rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-on-primary hover:bg-primary/90 transition-colors">Open Sales Analysis</Link>
           </div>
-          {error ? (
-            <ReportError msg={error} status={errorStatus} onRetry={refetch} focusRef={snapshotTitleRef} />
-          ) : (
+          {error && <ReportError msg={error} status={errorStatus} onRetry={refetch} focusRef={snapshotTitleRef} className={unavailable ? undefined : 'mb-3'} />}
+          {!unavailable && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4" aria-busy={loading || undefined}>
               {loading ? (
                 Array.from({ length: 3 }).map((_, i) => <SkeletonKpiCard key={i} />)
@@ -349,7 +351,7 @@ export default function Dashboard() {
 
         <section aria-labelledby="returns-health-title" className="bg-surface rounded-xl border border-border shadow-sm p-4">
           <h2 id="returns-health-title" className="text-sm font-semibold text-ink mb-3">Returns health</h2>
-          {error ? (
+          {unavailable ? (
             <p className="text-sm text-secondary">Not available until the summary loads.</p>
           ) : (
             <div className="grid grid-cols-2 gap-4" aria-busy={loading || undefined}>
@@ -384,8 +386,8 @@ export default function Dashboard() {
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-        <MoneyFlow summary={summary} loading={loading} error={error} />
-        <NeedsAttention summary={summary} loading={loading} error={error} filters={filters} />
+        <MoneyFlow summary={summary} loading={loading} unavailable={unavailable} />
+        <NeedsAttention summary={summary} loading={loading} unavailable={unavailable} filters={filters} />
       </div>
     </div>
   );

@@ -338,6 +338,61 @@ describe('Test 2b: Sales orders table and brand reports read what /orders and th
   });
 });
 
+describe('Test 2c: a failed chart report is an error with Retry, not an empty chart', () => {
+  it('Sales trend and Top products show ReportError when their request fails', async () => {
+    api.fetchSalesTrend.mockRejectedValueOnce(new Error('trend unavailable'));
+    api.fetchTopProducts.mockRejectedValueOnce(new Error('products unavailable'));
+    renderAt('/sales', <SalesPage />);
+
+    for (const [name, message] of [['Sales trend', 'trend unavailable'], ['Top products', 'products unavailable']]) {
+      const alert = await within(screen.getByRole('region', { name })).findByRole('alert');
+      expect(within(alert).getByText(message)).toBeTruthy();
+      expect(within(alert).getByRole('button', { name: 'Retry' })).toBeTruthy();
+    }
+    expect(screen.queryByText('No product data')).toBeNull();
+  });
+});
+
+describe('Test 2d: a failed refresh of the same filters keeps the verified KPIs under the error', () => {
+  // Returning to the tab after 30 s re-fetches /summary with the same filters.
+  const refetchOnFocus = async () => {
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+    try {
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+      return await screen.findByRole('alert');
+    } finally {
+      later.mockRestore();
+    }
+  };
+
+  it('Sales Analysis keeps the KPI cards under the error', async () => {
+    renderAt('/sales', <SalesPage />);
+    await screen.findByRole('group', { name: 'Total orders' });
+    api.fetchSummary.mockRejectedValueOnce(new Error('summary unavailable'));
+
+    const alert = await refetchOnFocus();
+    expect(within(alert).getByText('summary unavailable')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Sales KPIs' })).getByRole('alert')).toBe(alert);
+    expect(kpiValue('Total orders')).toBe('1,234');
+    expect(kpiValue('Return rate')).toBe('8.1%');
+  });
+
+  it('the Dashboard keeps the snapshot, Returns health, Money flow and Needs attention', async () => {
+    renderAt('/', <Dashboard />);
+    await screen.findByRole('group', { name: 'Total orders' });
+    api.fetchSummary.mockRejectedValueOnce(new Error('summary unavailable'));
+
+    const alert = await refetchOnFocus();
+    expect(within(alert).getByText('summary unavailable')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Sales snapshot' })).getByRole('alert')).toBe(alert);
+    expect(snapshotValues()).toEqual({ 'Total orders': '1,234', 'Gross revenue': '₹4.57L', 'Bank received': '₹3.21L' });
+    expect(within(screen.getByRole('region', { name: 'Returns health' })).getByRole('group', { name: 'Return rate' })).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Money flow' })).getByText('₹4.57L')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Needs attention' })).getByText('7 · ₹21.0K')).toBeTruthy();
+    expect(screen.queryByText('Not available until the summary loads.')).toBeNull();
+  });
+});
+
 describe('Test 3: a filter change never shows the previous selection\'s totals', () => {
   it.each([
     ['Dashboard snapshot', '/', () => <Dashboard />],
@@ -382,6 +437,26 @@ describe('Test 3a: a filter change never shows the previous selection\'s brand r
 
     await act(async () => { resolveNext({ combined: [{ brand: 'Ethnic Junction', orders: 5, revenue: 1500, myShare: 900, returns: 0, returnRate: 0 }], byMarketplace: [] }); });
     expect(await within(brands).findByText('Ethnic Junction')).toBeTruthy();
+  });
+
+  it('Top products shows its skeleton, not the previous answer or "No product data", while the new selection loads', async () => {
+    const view = renderAt('/sales', <SalesPage />);
+    const products = screen.getByRole('region', { name: 'Top products' });
+    expect(products.querySelector('.animate-pulse')).toBeTruthy();
+    expect(within(products).queryByText('No product data')).toBeNull();
+    expect(await within(products).findByText('No product data')).toBeTruthy();
+
+    let resolveNext;
+    api.fetchTopProducts.mockReturnValueOnce(new Promise(resolve => { resolveNext = resolve; }));
+    session.filters = { marketplace: 'flipkart' };
+    view.rerender(<MemoryRouter useTransitions={false} initialEntries={['/sales']}><SalesPage /></MemoryRouter>);
+
+    await waitFor(() => expect(api.fetchTopProducts).toHaveBeenLastCalledWith(expect.objectContaining({ marketplace: 'flipkart' }), 10));
+    expect(within(products).queryByText('No product data')).toBeNull();
+    expect(products.querySelector('.animate-pulse')).toBeTruthy();
+
+    await act(async () => { resolveNext([]); });
+    expect(await within(products).findByText('No product data')).toBeTruthy();
   });
 });
 
