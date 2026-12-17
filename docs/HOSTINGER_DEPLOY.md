@@ -103,9 +103,11 @@ networks:
     checks the archive exactly like the pre-deploy dump (step 4 below) and
     shares its helper functions, which the deploy test keeps identical. The
     unit runs the script of the live release under the deploy lock
-    (`flock /opt/reconcentral/.deploy.lock`), so a nightly dump and a deploy
-    never overlap. The unit files live in
-    [`scripts/deploy/systemd/`](../scripts/deploy/systemd/).
+    (`flock /opt/reconcentral/.deploy.lock`, waiting up to 60 minutes), so a
+    nightly dump and a deploy never overlap. A failed run (Postgres still
+    starting after a reboot, or a deploy holding the lock longer than that)
+    is retried 15 minutes later, at most 4 attempts in 6 hours. The unit
+    files live in [`scripts/deploy/systemd/`](../scripts/deploy/systemd/).
   - **Before each deploy:** see "Releases, rollback and pre-deploy backups"
     below (`/opt/backups/reconcentral-predeploy/`, newest 5).
   - Both sets of dumps live on the VPS's own disk: losing the VPS loses
@@ -115,8 +117,9 @@ networks:
     `postgres-drive-backup.timer` backs up a different app's database on the
     host PostgreSQL, not this container.
   - Check the timer: `systemctl list-timers reconcentral-paymentapp-backup.timer`
-    and `journalctl -u reconcentral-paymentapp-backup.service -n 20`. A failed
-    run marks the service failed (`systemctl --failed`); nothing alerts on it.
+    and `journalctl -u reconcentral-paymentapp-backup.service -n 20`. When
+    all 4 attempts fail, the service stays failed (`systemctl --failed`);
+    nothing alerts on it.
   - Install or update the units (as root, from a checkout of `master` or the
     live release directory; the timer only needs installing once, because it
     always runs the live release's script):
