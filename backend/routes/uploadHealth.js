@@ -7,7 +7,7 @@ const router = express.Router();
 
 /**
  * GET /api/upload/linkage-health?marketplace=flipkart|amazon|all
- * Recon checklist metrics for Data Hub.
+ * Recon checklist metrics for Uploads.
  */
 router.get('/linkage-health', async (req, res) => {
   if (!(await isDbConfigured())) {
@@ -95,14 +95,14 @@ router.get('/linkage-health', async (req, res) => {
       returnsMatched: matchedReturns,
       returnsMatchedPct: totalReturns > 0 ? +(matchedReturns / totalReturns * 100).toFixed(1) : 0,
       checklist: requestedMarketplace === 'amazon' ? [
-        { key: 'amazon-sale-orders', label: 'Sale Orders', required: true },
-        { key: 'amazon-fba-returns', label: 'FBA Returns', required: false },
-        { key: 'amazon-flex-returns', label: 'Flex Returns', required: false },
-        { key: 'amazon-settlement', label: 'Settlement (Payment)', required: true },
+        { key: 'amazon-sale-orders', label: 'Sale orders', required: true },
+        { key: 'amazon-fba-returns', label: 'FBA returns', required: false },
+        { key: 'amazon-flex-returns', label: 'Flex returns', required: false },
+        { key: 'amazon-settlement', label: 'Settlement (payment)', required: true },
       ] : [
-        { key: 'orders', label: 'Sales / Orders', required: true },
+        { key: 'orders', label: 'Sales / orders', required: true },
         { key: 'returns', label: 'Returns', required: true },
-        { key: 'fk-settlement', label: 'FK Settlement Report', required: true },
+        { key: 'fk-settlement', label: 'FK settlement report', required: true },
       ],
     });
   } catch (e) {
@@ -115,7 +115,7 @@ router.get('/linkage-health', async (req, res) => {
  * GET /api/upload/data-health
  * Stored rows that show the marks of the old upload parsing / derivation bugs,
  * and what to re-upload or repair (services/dataHealth.js). Run on demand: some
- * checks join large tables, so the Data Hub never loads it automatically.
+ * checks join large tables, so Uploads never loads it automatically.
  */
 router.get('/data-health', async (req, res) => {
   if (!(await isDbConfigured())) return res.json({ configured: false });

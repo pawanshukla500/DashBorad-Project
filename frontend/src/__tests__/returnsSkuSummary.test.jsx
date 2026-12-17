@@ -112,4 +112,23 @@ describe('Returns SKU summary', () => {
     fireEvent.click(await within(region).findByRole('button', { name: /EJ1201-16001/ }));
     expect(spies.fetchSkuOrders).toHaveBeenLastCalledWith('EJ1201-16001', 1, 'master');
   });
+
+  // Regression: the legend skipped the 8–15% amber band and drew its bands in other shades.
+  it('explains every Return% colour with the same boundaries and shade as the cells', async () => {
+    const row = (sku, returnPct) => ({ sku, masterSku: null, month: '2026-11', gross: 100, returns: returnPct, rto: 0, net: 100 - returnPct, returnPct });
+    spies.fetchSkuReturnSummary.mockResolvedValueOnce({
+      months: ['2026-11'],
+      data: [row('SKU-30', 30), row('SKU-25', 25), row('SKU-15', 15), row('SKU-8', 8)],
+    });
+    const region = openSkuSummary();
+    await within(region).findByText('SKU-30');
+    const colourOf = el => el.className.match(/\btext-(rose|orange|amber|emerald)-\d+/)?.[0];
+    const cell = pct => colourOf(within(region).getByText(`${pct.toFixed(1)}%`));
+    const legend = text => colourOf(screen.getByText(text));
+    expect(cell(30)).toBe(legend('Return% >25% = high risk'));
+    expect(cell(25)).toBe(legend('Return% >15–25% = watch'));
+    expect(cell(15)).toBe(legend('Return% >8–15% = moderate'));
+    expect(cell(8)).toBe(legend('Return% ≤8% = healthy'));
+    expect(new Set([cell(30), cell(25), cell(15), cell(8)]).size).toBe(4);
+  });
 });

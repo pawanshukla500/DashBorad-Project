@@ -1004,8 +1004,9 @@ export default function AdminCenterPage() {
               
               <form onSubmit={handleSelfPasswordChange} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-medium text-secondary mb-2">New secure password</label>
+                  <label htmlFor="self-new-password" className="block text-xs font-medium text-secondary mb-2">New secure password</label>
                   <input
+                    id="self-new-password"
                     type="password"
                     value={selfNewPassword}
                     onChange={(e) => setSelfNewPassword(e.target.value)}
@@ -1172,10 +1173,11 @@ export default function AdminCenterPage() {
 
             <form onSubmit={handleSaveAccount} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-secondary mb-1.5">
+                <label htmlFor="account-display-name" className="block text-xs font-medium text-secondary mb-1.5">
                   Display name
                 </label>
                 <input
+                  id="account-display-name"
                   type="text"
                   value={modalDisplayName}
                   onChange={(e) => setModalDisplayName(e.target.value)}
@@ -1187,10 +1189,11 @@ export default function AdminCenterPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-secondary mb-1.5">
+                <label htmlFor="account-seller-id" className="block text-xs font-medium text-secondary mb-1.5">
                   Seller / merchant ID
                 </label>
                 <input
+                  id="account-seller-id"
                   type="text"
                   value={modalSellerId}
                   onChange={(e) => setModalSellerId(e.target.value)}
@@ -1206,10 +1209,11 @@ export default function AdminCenterPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-secondary mb-1.5">
+                <label htmlFor="account-login-id" className="block text-xs font-medium text-secondary mb-1.5">
                   Login ID / username / email
                 </label>
                 <input
+                  id="account-login-id"
                   type="text"
                   value={modalLoginId}
                   onChange={(e) => setModalLoginId(e.target.value)}
@@ -1220,7 +1224,7 @@ export default function AdminCenterPage() {
 
               <div>
                 <div className="flex justify-between items-center mb-1.5">
-                  <label className="text-xs font-medium text-secondary">
+                  <label htmlFor="account-password" className="text-xs font-medium text-secondary">
                     Portal password / token
                   </label>
                   {selectedAccount.has_password && (
@@ -1239,6 +1243,7 @@ export default function AdminCenterPage() {
                 </div>
                 <div className="relative">
                   <input
+                    id="account-password"
                     type={showPassword ? 'text' : 'password'}
                     value={modalPassword}
                     onChange={(e) => setModalPassword(e.target.value)}
@@ -1252,10 +1257,11 @@ export default function AdminCenterPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-secondary mb-1.5">
+                <label htmlFor="account-portal-url" className="block text-xs font-medium text-secondary mb-1.5">
                   Seller portal URL
                 </label>
                 <input
+                  id="account-portal-url"
                   type="url"
                   value={modalPortalUrl}
                   onChange={(e) => setModalPortalUrl(e.target.value)}

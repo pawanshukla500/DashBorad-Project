@@ -15,6 +15,8 @@ import {
 } from '../api/client';
 import { useFilters } from '../context/FilterContext';
 import { useAuth } from '../context/AuthContext';
+import { hasRole } from '../utils/roles';
+import { OPS_ROLES } from '../navigation';
 import useFetch from '../hooks/useFetch';
 import { useAnimatedDisplayValue } from '../hooks/useAnimatedDisplayValue';
 import PageHeader from '../components/PageHeader';
@@ -792,7 +794,7 @@ function VbSkuTable({ data = [], onEditSku }) {
               <Th onClick={() => handleSort('grossProfit')} sorted={sortBy==='grossProfit'} sortDir={sortDir} right>Gross profit</Th>
               <Th onClick={() => handleSort('returnRate')} sorted={sortBy==='returnRate'} sortDir={sortDir} right>Ret. %</Th>
               <Th onClick={() => handleSort('marginPct')} sorted={sortBy==='marginPct'} sortDir={sortDir} right>Margin %</Th>
-              <th className="px-3 py-2.5 text-2xs text-right text-secondary font-medium">Config</th>
+              {onEditSku && <th className="px-3 py-2.5 text-2xs text-right text-secondary font-medium">Config</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
@@ -833,8 +835,8 @@ function VbSkuTable({ data = [], onEditSku }) {
                   <Td right bold>₹{fmt(r.netBank, 0)}</Td>
                   <Td right>
                     <div className="flex flex-col items-end">
-                      <span className={r.hasCogs ? 'font-medium text-orange-600' : 'text-amber-500 font-medium'}>
-                        {r.hasCogs ? `₹${fmt(r.cogsPerUnit, 0)}` : '⚠️ Set COGS'}
+                      <span className={r.hasCogs ? 'font-medium text-orange-700' : 'text-amber-700 font-medium'}>
+                        {r.hasCogs ? `₹${fmt(r.cogsPerUnit, 0)}` : (onEditSku ? '⚠️ Set COGS' : '⚠️ COGS not set')}
                       </span>
                       {r.hasCogs && <span className="text-2xs text-secondary">tot: ₹{fmt(r.cogs, 0)}</span>}
                     </div>
@@ -842,15 +844,17 @@ function VbSkuTable({ data = [], onEditSku }) {
                   <GpCell value={r.grossProfit} />
                   <ReturnRateCell value={r.returnRate} />
                   <MarginCell value={r.marginPct} />
-                  <Td right>
-                    <button
-                      onClick={() => onEditSku(r)}
-                      className="text-xs px-2.5 py-1 text-primary hover:text-white border border-primary/40 hover:bg-primary rounded-lg transition-colors font-medium"
-                      title="Edit COGS and weight slab for this master SKU"
-                    >
-                      Edit ⚙
-                    </button>
-                  </Td>
+                  {onEditSku && (
+                    <Td right>
+                      <button
+                        onClick={() => onEditSku(r)}
+                        className="text-xs px-2.5 py-1 text-primary hover:text-white border border-primary/40 hover:bg-primary rounded-lg transition-colors font-medium"
+                        title="Edit COGS and weight slab for this master SKU"
+                      >
+                        Edit ⚙
+                      </button>
+                    </Td>
+                  )}
                 </tr>
               );
             })}
@@ -867,11 +871,11 @@ function VbSkuTable({ data = [], onEditSku }) {
               <Td right bold color="text-amber-700">₹{fmt(tot.fkTotalFees, 0)}</Td>
               <Td right bold color="text-secondary">₹{fmt(tot.refunds, 0)}</Td>
               <Td right bold>₹{fmt(tot.netBank, 0)}</Td>
-              <Td right bold color="text-orange-600">₹{fmt(tot.cogs, 0)}</Td>
+              <Td right bold color="text-orange-700">₹{fmt(tot.cogs, 0)}</Td>
               <GpCell value={tot.grossProfit} />
               {tot.orders > 0 ? <ReturnRateCell value={totReturnRate} /> : <Td right bold>—</Td>}
               <MarginCell value={totMargin} />
-              <Td right>—</Td>
+              {onEditSku && <Td right>—</Td>}
             </tr>
           </tfoot>
         </table>
@@ -901,7 +905,7 @@ function VbSkuTable({ data = [], onEditSku }) {
 }
 
 // ── SECTION: Unmerged Listings (Trigger & System Alert) ──────────────────────
-function UnmergedListingsSection({ onMerged }) {
+function UnmergedListingsSection({ onMerged, canEdit }) {
   const [unmerged, setUnmerged] = useState([]);
   const [loading, setLoading]   = useState(true);
   const [search, setSearch]     = useState('');
@@ -1001,7 +1005,7 @@ function UnmergedListingsSection({ onMerged }) {
                 <Th right>Revenue</Th>
                 <Th>Suggested VB SKU</Th>
                 <Th>First / last order</Th>
-                <th className="px-4 py-2.5 text-right font-medium">Action</th>
+                {canEdit && <th className="px-4 py-2.5 text-right font-medium">Action</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -1030,14 +1034,16 @@ function UnmergedListingsSection({ onMerged }) {
                         {r.first_seen?.slice(0, 10)} → {r.last_seen?.slice(0, 10)}
                       </span>
                     </Td>
-                    <Td right>
-                      <button
-                        onClick={() => setMergeTarget(r)}
-                        className="px-3 py-1 text-xs font-medium text-white bg-primary hover:bg-primary-hover rounded-lg shadow-xs transition-colors"
-                      >
-                        Merge now
-                      </button>
-                    </Td>
+                    {canEdit && (
+                      <Td right>
+                        <button
+                          onClick={() => setMergeTarget(r)}
+                          className="px-3 py-1 text-xs font-medium text-white bg-primary hover:bg-primary-hover rounded-lg shadow-xs transition-colors"
+                        >
+                          Merge now
+                        </button>
+                      </Td>
+                    )}
                   </tr>
                 );
               })}
@@ -1059,7 +1065,7 @@ function UnmergedListingsSection({ onMerged }) {
 }
 
 // ── SKU Master & COGS — config panel (admin/owner use) ────────────────────────
-function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCount = 0 }) {
+function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCount = 0, canEdit = false, canDelete = false }) {
   const fileRef = useRef();
   const [activeSubTab, setActiveSubTab] = useState(initialSubTab); // 'vb_catalog' | 'listings' | 'unmerged'
   const [skuData, setSkuData]   = useState(null);
@@ -1183,7 +1189,7 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
           >
             <span>Unmerged listings (trigger)</span>
             {unmergedCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full text-2xs font-medium tabular-nums bg-amber-500 text-white">
+              <span className="px-1.5 py-0.5 rounded-full text-2xs font-medium tabular-nums bg-amber-700 text-white">
                 {unmergedCount}
               </span>
             )}
@@ -1200,7 +1206,7 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
       </div>
 
       {/* Upload zone (only shown on catalog & listing tabs) */}
-      {activeSubTab !== 'unmerged' && (
+      {canEdit && activeSubTab !== 'unmerged' && (
         <>
           <div
             className={`border-2 border-dashed rounded-xl flex flex-col items-center justify-center gap-2 py-5 cursor-pointer transition-colors ${
@@ -1262,39 +1268,41 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
                   <th className="text-left px-4 py-2.5 font-medium">COGS (₹ / unit)</th>
                   <th className="text-left px-4 py-2.5 font-medium">Product name</th>
                   <th className="text-right px-4 py-2.5 font-medium">Mapped listings</th>
-                  <th className="px-4 py-2.5 text-right font-medium">Action</th>
+                  {canEdit && <th className="px-4 py-2.5 text-right font-medium">Action</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {loadingRows ? (
-                  <tr><td colSpan={7} className="px-4 py-8 text-center text-secondary">Loading…</td></tr>
+                  <tr><td colSpan={canEdit ? 7 : 6} className="px-4 py-8 text-center text-secondary">Loading…</td></tr>
                 ) : rows.length === 0 ? (
-                  <tr><td colSpan={7} className="px-4 py-8 text-center text-secondary">No VB EXPORT SKUs found</td></tr>
+                  <tr><td colSpan={canEdit ? 7 : 6} className="px-4 py-8 text-center text-secondary">No VB EXPORT SKUs found</td></tr>
                 ) : rows.map(r => (
                   <tr key={r.vb_export_sku} className="hover:bg-surface-container-low transition-colors">
                     <td className="px-4 py-2.5 font-mono font-medium text-primary">{r.vb_export_sku}</td>
                     <td className="px-4 py-2.5 text-secondary">{r.category || '—'}</td>
                     <td className="px-4 py-2.5 text-2xs text-secondary">{fmtWeightSlab(r.weight_slab)}</td>
-                    <td className="px-4 py-2.5 font-medium text-orange-600">
-                      {+r.cogs > 0 ? `₹${(+r.cogs).toFixed(2)}` : <span className="text-amber-500 font-normal">Not set</span>}
+                    <td className="px-4 py-2.5 font-medium text-orange-700">
+                      {+r.cogs > 0 ? `₹${(+r.cogs).toFixed(2)}` : <span className="text-amber-700 font-normal">Not set</span>}
                     </td>
                     <td className="px-4 py-2.5 text-secondary truncate max-w-[200px]">{r.product_name || '—'}</td>
                     <td className="px-4 py-2.5 text-right font-medium text-ink">{r.listings_count || 1}</td>
-                    <td className="px-4 py-2.5 text-right">
-                      <button
-                        onClick={() => setEditingVbSku({
-                          vbExportSku: r.vb_export_sku,
-                          category: r.category,
-                          weightSlab: r.weight_slab,
-                          cogs: r.cogs,
-                          productName: r.product_name,
-                          listingCount: r.listings_count,
-                        })}
-                        className="px-2.5 py-1 text-xs text-primary hover:bg-primary-container rounded-lg font-medium"
-                      >
-                        Edit ⚙
-                      </button>
-                    </td>
+                    {canEdit && (
+                      <td className="px-4 py-2.5 text-right">
+                        <button
+                          onClick={() => setEditingVbSku({
+                            vbExportSku: r.vb_export_sku,
+                            category: r.category,
+                            weightSlab: r.weight_slab,
+                            cogs: r.cogs,
+                            productName: r.product_name,
+                            listingCount: r.listings_count,
+                          })}
+                          className="px-2.5 py-1 text-xs text-primary hover:bg-primary-container rounded-lg font-medium"
+                        >
+                          Edit ⚙
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -1326,10 +1334,12 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
                 className="text-xs border border-border rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-primary w-52 bg-surface font-mono"
               />
             </div>
-            <button onClick={() => { setAdding(true); setAddErr(null); }}
-              className="flex items-center gap-1.5 text-xs font-medium text-white bg-primary hover:bg-primary rounded-lg px-3 py-1.5 transition-colors">
-              + Add mapping
-            </button>
+            {canEdit && (
+              <button onClick={() => { setAdding(true); setAddErr(null); }}
+                className="flex items-center gap-1.5 text-xs font-medium text-white bg-primary hover:bg-primary rounded-lg px-3 py-1.5 transition-colors">
+                + Add mapping
+              </button>
+            )}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs tabular-nums">
@@ -1341,11 +1351,11 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
                   <th className="text-left px-4 py-2.5 font-medium">Category</th>
                   <th className="text-left px-4 py-2.5 font-medium">COGS (₹)</th>
                   <th className="text-left px-4 py-2.5 font-medium">Weight slab</th>
-                  <th className="px-4 py-2.5 text-right font-medium">Action</th>
+                  {canEdit && <th className="px-4 py-2.5 text-right font-medium">Action</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {adding && (
+                {canEdit && adding && (
                   <tr className="bg-primary-container/30">
                     <td className="px-3 py-2"><input autoFocus value={addForm.listing_sku} onChange={e => setAddForm(f => ({...f, listing_sku: e.target.value}))} placeholder="Listing SKU *" className="w-full text-xs border border-primary rounded-lg px-2 py-1 font-mono" /></td>
                     <td className="px-3 py-2"><input value={addForm.master_sku} onChange={e => setAddForm(f => ({...f, master_sku: e.target.value}))} placeholder="VB EXPORT SKU" className="w-full text-xs border border-border rounded-lg px-2 py-1 font-mono" /></td>
@@ -1372,9 +1382,9 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
                   </tr>
                 )}
                 {loadingRows ? (
-                  <tr><td colSpan={7} className="px-4 py-8 text-center text-secondary">Loading…</td></tr>
+                  <tr><td colSpan={canEdit ? 7 : 6} className="px-4 py-8 text-center text-secondary">Loading…</td></tr>
                 ) : rows.length === 0 ? (
-                  <tr><td colSpan={7} className="px-4 py-8 text-center text-secondary">No mappings found</td></tr>
+                  <tr><td colSpan={canEdit ? 7 : 6} className="px-4 py-8 text-center text-secondary">No mappings found</td></tr>
                 ) : rows.map(r => (
                   <tr key={r.id} className="hover:bg-surface-container-low transition-colors">
                     <td className="px-4 py-2.5 font-mono text-ink font-medium">{r.listing_sku}</td>
@@ -1383,11 +1393,15 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
                     <td className="px-4 py-2.5 text-secondary">{r.category || '—'}</td>
                     <td className="px-4 py-2.5 font-medium text-emerald-700">₹{(+r.cogs).toLocaleString('en-IN')}</td>
                     <td className="px-4 py-2.5 text-secondary text-2xs">{fmtWeightSlab(r.weight_slab)}</td>
-                    <td className="px-4 py-2.5 text-right">
-                      <button onClick={() => handleDelete(r.id)} className="text-outline hover:text-rose-600 p-1">
-                        ✕
-                      </button>
-                    </td>
+                    {canEdit && (
+                      <td className="px-4 py-2.5 text-right">
+                        {canDelete && (
+                          <button onClick={() => handleDelete(r.id)} className="text-outline hover:text-rose-600 p-1">
+                            ✕
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -1407,7 +1421,7 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
 
       {/* ── Sub-tab 3: Unmerged Listings (Trigger) ── */}
       {activeSubTab === 'unmerged' && (
-        <UnmergedListingsSection onMerged={() => {
+        <UnmergedListingsSection canEdit={canEdit} onMerged={() => {
           loadRows();
           if (onUpdated) onUpdated();
         }} />
@@ -1433,6 +1447,8 @@ export default function ProfitAnalysisPage() {
   const { filters, refreshKey } = useFilters();
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
+  // /api/upload: POST/PUT need operator+, DELETE needs admin.
+  const canEdit = hasRole(user?.role, OPS_ROLES);
   const [tab,           setTab]           = useState('overview');
   const [skuViewMode,   setSkuViewMode]   = useState('vb_master'); // 'vb_master' | 'listing_sku'
   const [cogsSubTab,    setCogsSubTab]    = useState('vb_catalog'); // 'vb_catalog' | 'listings' | 'unmerged'
@@ -1632,7 +1648,7 @@ export default function ProfitAnalysisPage() {
               color="amber"
               icon={Receipt}
             />
-            <KpiCard label="Total COGS" value={hasCogs ? fmtK(s.totalCogs) : '—'} sub={hasCogs ? (s.grossRevenue > 0 ? `${((s.totalCogs/s.grossRevenue)*100).toFixed(1)}% of revenue` : '') : 'Upload SKU master'} color={hasCogs ? 'slate' : 'amber'} icon={Factory} />
+            <KpiCard label="Total COGS" value={hasCogs ? fmtK(s.totalCogs) : '—'} sub={hasCogs ? (s.grossRevenue > 0 ? `${((s.totalCogs/s.grossRevenue)*100).toFixed(1)}% of revenue` : '') : (canEdit ? 'Upload SKU master' : 'COGS not set')} color={hasCogs ? 'slate' : 'amber'} icon={Factory} />
             <KpiCard
               label="Gross profit"
               value={fmtK(s.grossProfit)}
@@ -1756,7 +1772,7 @@ export default function ProfitAnalysisPage() {
                   {skuViewMode === 'vb_master' ? (
                     <VbSkuTable
                       data={data?.byVbSku || []}
-                      onEditSku={(skuItem) => setEditingVbSku(skuItem)}
+                      onEditSku={canEdit ? (skuItem) => setEditingVbSku(skuItem) : null}
                     />
                   ) : (
                     <SkuTable data={data?.bySkuTop} />
@@ -1786,6 +1802,8 @@ export default function ProfitAnalysisPage() {
                   onUpdated={refetch}
                   initialSubTab={cogsSubTab}
                   unmergedCount={unmergedCount}
+                  canEdit={canEdit}
+                  canDelete={isAdmin}
                 />
               )}
             </>
@@ -1867,7 +1885,7 @@ function CategoryTable({ data }) {
               <Td right color="text-secondary">₹{fmt(r.refunds, 0)}</Td>
               <Td right bold>₹{fmt(r.netBank, 0)}</Td>
               <MarginCell value={share(+r.netBank, +r.revenue)} />
-              <Td right color="text-orange-600">₹{fmt(r.cogs, 0)}</Td>
+              <Td right color="text-orange-700">₹{fmt(r.cogs, 0)}</Td>
               <GpCell value={r.grossProfit} />
               <MarginCell value={share(+r.grossProfit, +r.revenue)} />
             </tr>
@@ -1885,7 +1903,7 @@ function CategoryTable({ data }) {
             <Td right bold color="text-secondary">₹{fmt(tot.refunds, 0)}</Td>
             <Td right bold>₹{fmt(tot.netBank, 0)}</Td>
             <MarginCell value={share(tot.netBank, tot.revenue)} />
-            <Td right bold color="text-orange-600">₹{fmt(tot.cogs, 0)}</Td>
+            <Td right bold color="text-orange-700">₹{fmt(tot.cogs, 0)}</Td>
             <GpCell value={tot.grossProfit} />
             <MarginCell value={share(tot.grossProfit, tot.revenue)} />
           </tr>
@@ -1946,7 +1964,7 @@ function SkuTable({ data }) {
                 <Td right color="text-amber-700">₹{fmt(r.fkTotalFees, 0)}</Td>
                 <Td right color="text-secondary">₹{fmt(r.refunds, 0)}</Td>
                 <Td right bold>₹{fmt(r.netBank, 0)}</Td>
-                <Td right color="text-orange-600">{r.hasCogs ? `₹${fmt(r.cogsPerUnit, 0)}` : <span className="text-secondary">—</span>}</Td>
+                <Td right color="text-orange-700">{r.hasCogs ? `₹${fmt(r.cogsPerUnit, 0)}` : <span className="text-secondary">—</span>}</Td>
                 <ReturnRateCell value={r.returnRate} />
                 <GpCell value={r.grossProfit} />
               </tr>
@@ -1999,7 +2017,7 @@ function AccountTable({ data }) {
                 <Td right>₹{fmt(r.revenue, 0)}</Td>
                 <Td right>₹{fmt(r.bankReceived, 0)}</Td>
                 <Td right color="text-amber-700">₹{fmt(r.fkTotalFees, 0)}</Td>
-                <Td right color="text-orange-600">₹{fmt(r.cogs, 0)}</Td>
+                <Td right color="text-orange-700">₹{fmt(r.cogs, 0)}</Td>
                 <GpCell value={r.grossProfit} />
                 <MarginCell value={margin} />
               </tr>
@@ -2016,7 +2034,7 @@ function AccountTable({ data }) {
               <Td right bold>₹{fmt(tot.revenue, 0)}</Td>
               <Td right bold>₹{fmt(tot.bankReceived, 0)}</Td>
               <Td right bold color="text-amber-700">₹{fmt(tot.fkTotalFees, 0)}</Td>
-              <Td right bold color="text-orange-600">₹{fmt(tot.cogs, 0)}</Td>
+              <Td right bold color="text-orange-700">₹{fmt(tot.cogs, 0)}</Td>
               <GpCell value={tot.grossProfit} />
               <MarginCell value={tot.revenue > 0 ? (tot.grossProfit/tot.revenue)*100 : 0} />
             </tr>
@@ -2069,7 +2087,7 @@ function ZoneTable({ data }) {
                 <Td right>₹{fmt(r.revenue, 0)}</Td>
                 <Td right>₹{fmt(r.bankReceived, 0)}</Td>
                 <Td right color="text-amber-700">₹{fmt(r.fkTotalFees, 0)}</Td>
-                <Td right color="text-orange-600">₹{fmt(r.cogs, 0)}</Td>
+                <Td right color="text-orange-700">₹{fmt(r.cogs, 0)}</Td>
                 <GpCell value={r.grossProfit} />
                 <MarginCell value={margin} />
               </tr>
@@ -2085,7 +2103,7 @@ function ZoneTable({ data }) {
             <Td right>₹{fmt(tot.revenue, 0)}</Td>
             <Td right>₹{fmt(tot.bankReceived, 0)}</Td>
             <Td right color="text-amber-700">₹{fmt(tot.fkTotalFees, 0)}</Td>
-            <Td right color="text-orange-600">₹{fmt(tot.cogs, 0)}</Td>
+            <Td right color="text-orange-700">₹{fmt(tot.cogs, 0)}</Td>
             <GpCell value={tot.grossProfit} />
             <MarginCell value={totMargin} />
           </tr>

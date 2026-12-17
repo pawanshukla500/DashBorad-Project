@@ -1406,9 +1406,9 @@ export default function OutstandingPaymentsPage() {
                           ) : (
                             <span
                               className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium border ${
-                                o.aging_bucket === '60+'
+                                o.aging_bucket === '60+ days'
                                   ? 'bg-rose-50 border-rose-200 text-rose-700'
-                                  : o.aging_bucket === '31-60'
+                                  : o.aging_bucket === '31-60 days'
                                   ? 'bg-amber-50 border-amber-200 text-amber-700'
                                   : 'bg-surface-container-low border-border text-secondary'
                               }`}

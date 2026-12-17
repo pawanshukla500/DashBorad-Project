@@ -1,5 +1,5 @@
 ﻿import { useState, useEffect, useCallback, useRef, useId } from 'react';
-import { calculateRateCardFees, compareMarketplaceFees, fetchRateCardCategories, refreshRateCard } from '../api/client';
+import { calculateRateCardFees, compareMarketplaceFees, fetchRateCardCategories } from '../api/client';
 import { currencyFull, pct } from '../utils/format';
 
 const ZONES       = ['local', 'zonal', 'national'];
@@ -100,7 +100,6 @@ export default function CalculatorPage() {
   async function handleRefresh() {
     setRefreshing(true);
     try {
-      await refreshRateCard();
       const d = await fetchRateCardCategories();
       setCategories(d?.categories || []);
       setCategoriesError(null);
@@ -344,7 +343,7 @@ function FeeResult({ result, loading, price, error }) {
             <span className="text-sm font-medium text-rose-700">Total Flipkart fees</span>
             <div className="text-right">
               <span className="text-lg font-semibold text-rose-700 tabular-nums">{currencyFull(totalFees)}</span>
-              <span className="text-xs text-rose-500 ml-2 tabular-nums">{price > 0 ? pct(totalFees / price * 100) : '—'}</span>
+              <span className="text-xs text-rose-700 ml-2 tabular-nums">{price > 0 ? pct(totalFees / price * 100) : '—'}</span>
             </div>
           </div>
         </div>
@@ -352,12 +351,12 @@ function FeeResult({ result, loading, price, error }) {
         {/* Net */}
         <div className="bg-emerald-50 rounded-xl p-4 flex items-center justify-between border border-emerald-100">
           <div>
-            <p className="text-xs font-medium text-emerald-600">Net to you</p>
-            <p className="text-xs text-emerald-500 mt-0.5">Sale price − total fees</p>
+            <p className="text-xs font-medium text-emerald-700">Net to you</p>
+            <p className="text-xs text-emerald-700 mt-0.5">Sale price − total fees</p>
           </div>
           <div className="text-right">
             <p className="text-financial-lg text-emerald-700 tabular-nums">{currencyFull(net)}</p>
-            <p className="text-xs text-emerald-500 tabular-nums">{result.marginPct?.toFixed(1)}% margin</p>
+            <p className="text-xs text-emerald-700 tabular-nums">{result.marginPct?.toFixed(1)}% margin</p>
           </div>
         </div>
 
@@ -369,7 +368,7 @@ function FeeResult({ result, loading, price, error }) {
         )}
 
         {result.commission === null && (
-          <p className="text-2xs text-amber-600 bg-amber-50 rounded-lg px-3 py-2">
+          <p className="text-2xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2">
             Commission rate not found in rate card for this category/price/date combination.
           </p>
         )}
@@ -462,7 +461,7 @@ function CmpCell({ value, bold, isMarg, extra, color, price }) {
   return (
     <div className="px-5 py-3 text-center">
       <span className={`text-sm tabular-nums ${bold ? 'font-semibold' : 'font-medium'} ${
-        isMarg ? (value >= 20 ? 'text-emerald-600' : value >= 0 ? 'text-amber-600' : 'text-rose-600') :
+        isMarg ? (value >= 20 ? 'text-emerald-700' : value >= 0 ? 'text-amber-700' : 'text-rose-600') :
         isNeg ? 'text-rose-600' : `text-${color}-700`
       }`}>
         {isMarg ? `${value.toFixed(1)}%` : currencyFull(value)}

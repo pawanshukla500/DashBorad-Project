@@ -136,7 +136,7 @@ export default function StatementPage() {
         <EmptyState
           title="No settlement data found"
           marketplace={filters.marketplace || 'flipkart'}
-          message="Upload a marketplace settlement file in Data Hub to build Statement & Reco."
+          message="Upload a marketplace settlement file in Uploads to build Statement & Reco."
         />
       )}
       {!loading && hasData && tab === 'sale'    && <SaleStatementView data={saleData} marketplace={filters.marketplace} />}

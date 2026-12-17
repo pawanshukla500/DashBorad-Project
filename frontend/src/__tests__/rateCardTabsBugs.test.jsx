@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -182,5 +182,42 @@ describe('Rate Card tabs', () => {
     fireEvent.mouseDown(document.body);
     fireEvent.focus(input);
     await waitFor(() => expect(input.value).toBe('Ethnic'));
+  });
+
+  it('names every slab field by its label and announces the ₹/% toggle state', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /Collection fee/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Add first rate period/ }));
+    expect((await screen.findByLabelText('Fulfilment')).tagName).toBe('SELECT');
+    expect(screen.getByLabelText('Prepaid').tagName).toBe('INPUT');
+    const [prepaidType] = screen.getAllByRole('group', { name: 'Type' });
+    const pct = within(prepaidType).getByRole('button', { name: '%' });
+    const flat = within(prepaidType).getByRole('button', { name: '₹' });
+    expect([pct.getAttribute('aria-pressed'), flat.getAttribute('aria-pressed')]).toEqual(['true', 'false']);
+    fireEvent.click(flat);
+    expect([pct.getAttribute('aria-pressed'), flat.getAttribute('aria-pressed')]).toEqual(['false', 'true']);
+  });
+
+  it('names the brand pickers by their Brand label', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add rate period' }));
+    expect((await screen.findByLabelText('Brand')).getAttribute('placeholder')).toBe('All brands (generic rate)');
+    cleanup();
+
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /Franchise fee/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Add first rate period/ }));
+    expect((await screen.findByLabelText('Brand')).getAttribute('placeholder')).toBe('Pick or type brand…');
+  });
+
+  it('points the empty-slab hint at the add button below it', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add rate period' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Remove/ }));
+    const hint = await screen.findByText(/^Click ".+" (above|below) to start$/);
+    const [, quoted, where] = hint.textContent.match(/"(.+)" (above|below)/);
+    const button = screen.getByRole('button', { name: quoted });
+    expect(where).toBe('below');
+    expect(hint.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

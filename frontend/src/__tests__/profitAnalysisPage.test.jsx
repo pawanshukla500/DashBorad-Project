@@ -3,7 +3,10 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const spies = vi.hoisted(() => ({ fetchProfitAnalysis: vi.fn(), fetchCharges: vi.fn() }));
+const spies = vi.hoisted(() => ({
+  fetchProfitAnalysis: vi.fn(), fetchCharges: vi.fn(),
+  fetchVbExportSkus: vi.fn(), fetchSkuMaster: vi.fn(), fetchUnmergedSkus: vi.fn(),
+}));
 const session = vi.hoisted(() => ({ role: 'admin', filters: {} }));
 
 vi.mock('../api/client', () => new Proxy({}, {
@@ -84,6 +87,9 @@ beforeEach(() => {
   session.filters = {};
   spies.fetchProfitAnalysis.mockResolvedValue(report());
   spies.fetchCharges.mockResolvedValue([]);
+  spies.fetchVbExportSkus.mockResolvedValue({ data: [{ vb_export_sku: 'EJ1201-16001', category: 'Kurtas', cogs: 300, listings_count: 1 }], total: 1 });
+  spies.fetchSkuMaster.mockResolvedValue({ data: [{ id: 1, listing_sku: 'EJ1201-16001-M', master_sku: 'EJ1201-16001', marketplace: 'flipkart', cogs: 300 }], total: 1 });
+  spies.fetchUnmergedSkus.mockResolvedValue({ unmerged: [{ sku: 'NEW-LISTING-1', marketplace: 'flipkart', order_count: 3, total_revenue: 1500 }] });
 });
 
 afterEach(() => {
@@ -220,6 +226,51 @@ describe('Role gates', () => {
     await settlementKpis();
     expect(screen.queryByRole('button', { name: 'Export P&L' })).toBeNull();
     expect(screen.getByText('Export (analyst+)')).toBeTruthy();
+  });
+
+  // /api/upload lets operator+ POST/PUT and only admins DELETE.
+  const cogsWriteControls = async () => {
+    fireEvent.click(screen.getByRole('tab', { name: 'By SKU' }));
+    const skuEdit = screen.queryAllByRole('button', { name: /Edit/ }).length;
+    const skuConfigColumn = !!screen.queryByRole('columnheader', { name: 'Config' });
+    fireEvent.click(screen.getByRole('tab', { name: 'COGS & weight slabs' }));
+    await screen.findByText('EJ1201-16001');
+    const catalogEdit = screen.queryAllByRole('button', { name: /Edit/ }).length;
+    const upload = !!screen.queryByText(/or click to browse/);
+    fireEvent.click(screen.getByRole('button', { name: 'Marketplace SKU mappings' }));
+    await screen.findByText('EJ1201-16001-M');
+    const addMapping = !!screen.queryByRole('button', { name: '+ Add mapping' });
+    const removeMapping = !!screen.queryByRole('button', { name: '✕' });
+    fireEvent.click(screen.getByRole('button', { name: 'Unmerged listings (trigger)' }));
+    await screen.findAllByText('NEW-LISTING-1');
+    const merge = !!screen.queryByRole('button', { name: 'Merge now' });
+    return { skuEdit, skuConfigColumn, catalogEdit, upload, addMapping, removeMapping, merge };
+  };
+
+  it.each(['viewer', 'analyst'])('hides every COGS write control from a %s', async role => {
+    session.role = role;
+    spies.fetchProfitAnalysis.mockResolvedValue({ ...report(), summary: { ...report().summary, cogsConfigured: false } });
+    renderPage();
+    await settlementKpis();
+    expect(screen.queryByText('Upload SKU master')).toBeNull();
+    expect(await cogsWriteControls()).toEqual({
+      skuEdit: 0, skuConfigColumn: false, catalogEdit: 0, upload: false, addMapping: false, removeMapping: false, merge: false,
+    });
+  });
+
+  it('shows operators the COGS write controls but not the admin-only mapping delete', async () => {
+    session.role = 'operator';
+    renderPage();
+    await settlementKpis();
+    expect(await cogsWriteControls()).toEqual({
+      skuEdit: 1, skuConfigColumn: true, catalogEdit: 1, upload: true, addMapping: true, removeMapping: false, merge: true,
+    });
+  });
+
+  it('shows admins the mapping delete', async () => {
+    renderPage();
+    await settlementKpis();
+    expect((await cogsWriteControls()).removeMapping).toBe(true);
   });
 });
 

@@ -357,7 +357,7 @@ function ExceptionTable({ rows = [], type }) {
                 {row.expected_commission_pct !== null && row.expected_commission_pct !== undefined ? `${row.expected_commission_pct}%` : '—'}
               </td>
               <td className={`px-3 py-2.5 text-right font-medium ${
-                (row.commission_variance || 0) > 2 ? 'text-rose-600' : (row.commission_variance || 0) < -2 ? 'text-sky-600' : 'text-secondary'
+                (row.commission_variance || 0) > 2 ? 'text-rose-600' : (row.commission_variance || 0) < -2 ? 'text-sky-700' : 'text-secondary'
               }`}>
                 {row.expected_commission_amount !== null && row.expected_commission_amount !== undefined ? `${(row.commission_variance || 0) > 0 ? '+' : ''}${money(row.commission_variance)}` : '—'}
               </td>

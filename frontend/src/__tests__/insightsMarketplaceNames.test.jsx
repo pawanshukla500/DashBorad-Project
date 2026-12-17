@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { marketplaceLabel, marketplaceName } from '../utils/marketplaceLabels';
 
 // Seller Intelligence shows marketplace names, never the stored Myntra account ids.
-const spies = vi.hoisted(() => ({ fetchInsightsMarketplaceSummary: vi.fn(), fetchFulfilmentPl: vi.fn() }));
+const spies = vi.hoisted(() => ({ fetchInsightsMarketplaceSummary: vi.fn(), fetchFulfilmentPl: vi.fn(), fetchRtoRisk: vi.fn() }));
 vi.mock('../api/client', () => new Proxy({}, {
   get(_target, name) {
     if (name === '__esModule') return true;
@@ -71,5 +71,37 @@ describe('Insights marketplace names', () => {
     expect(await screen.findByText('Myntra (VB), Flipkart')).toBeTruthy();
     expect(screen.getByText('Myntra (EJ)')).toBeTruthy();
     expect(screen.queryByText(/myntra_(vb|ej)/i)).toBeNull();
+  });
+});
+
+// Regression: the RTO KPIs followed the table's search box, and read as account-wide
+// totals although /api/insights/rto-risk sends only the 50 highest-rate SKUs.
+describe('RTO risk KPIs', () => {
+  const sku = (name, rate, value) => ({ sku: name, category: 'Kurtas', marketplace: 'flipkart', orders: 10, returns: rate / 10, return_rate: rate, return_value: value });
+  const kpi = label => screen.getByText(label).parentElement.parentElement;
+  const LABELS = ['Critical SKUs', 'High-risk SKUs', 'Revenue at risk', 'SKUs tracked'];
+
+  it('keeps the KPIs when the table is searched, and says they cover the top 50 SKUs', async () => {
+    spies.fetchInsightsMarketplaceSummary.mockResolvedValue({ marketplaces: [] });
+    spies.fetchRtoRisk.mockResolvedValue({
+      bySku: [sku('EJ12-A', 40, 4000), sku('VB-B', 20, 2000), sku('VB-C', 5, 500)],
+      byStateCategory: [],
+    });
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: /RTO risk/ }));
+    await screen.findByText('EJ12-A');
+    expect(within(kpi('Critical SKUs')).getByText('1')).toBeTruthy();
+    expect(within(kpi('High-risk SKUs')).getByText('2')).toBeTruthy();
+    expect(within(kpi('SKUs tracked')).getByText('3')).toBeTruthy();
+    expect(within(kpi('SKUs tracked')).getByText('top 50 by return rate, ≥ 3 orders')).toBeTruthy();
+    for (const label of ['Critical SKUs', 'High-risk SKUs', 'Revenue at risk']) {
+      expect(kpi(label).textContent).toMatch(/top 50 SKUs/);
+    }
+    const before = LABELS.map(label => kpi(label).textContent);
+
+    fireEvent.change(screen.getByPlaceholderText('Search SKU…'), { target: { value: 'vb-c' } });
+    expect(screen.queryByText('EJ12-A')).toBeNull();
+    expect(screen.getByText('VB-C')).toBeTruthy();
+    expect(LABELS.map(label => kpi(label).textContent)).toEqual(before);
   });
 });

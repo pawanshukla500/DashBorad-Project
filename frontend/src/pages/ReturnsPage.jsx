@@ -141,13 +141,14 @@ export default function ReturnsPage() {
               {lr ? <Skeleton /> : (
                 <table className="finance-table">
                   <thead>
+                    {/* `.finance-table th` (0,1,1) sets text-secondary, which a plain text-white on the th or tr cannot override. */}
                     <tr className="bg-gradient-to-r from-slate-800 to-slate-700 text-white">
                       {[
                         'Return date','Order date','Order item ID','Category','State','Zone',
                         'Return type','Return status','Return reason','Sub reason',
                         'Completion','Condition','My share'
                       ].map(h => (
-                        <th key={h} className="text-left px-4 py-3 text-xs font-medium whitespace-nowrap opacity-90">{h}</th>
+                        <th key={h} className="text-left px-4 py-3 text-xs font-medium whitespace-nowrap !text-white opacity-90">{h}</th>
                       ))}
                     </tr>
                   </thead>
@@ -455,10 +456,11 @@ function SkuSummaryView({ filters, dep }) {
                       <td key={m+'n'} className="text-center px-3 py-2.5 text-surface">—</td>,
                       <td key={m+'p'} className="text-center px-3 py-2.5 text-surface">—</td>,
                     ];
+                    // Keep these bands and colours in step with the Return% legend below.
                     const pctColor = cell.returnPct > 25 ? 'text-rose-700 font-medium'
-                      : cell.returnPct > 15 ? 'text-orange-600 font-medium'
-                      : cell.returnPct > 8  ? 'text-amber-600'
-                      : 'text-emerald-600';
+                      : cell.returnPct > 15 ? 'text-orange-700 font-medium'
+                      : cell.returnPct > 8  ? 'text-amber-700'
+                      : 'text-emerald-700';
                     return [
                       <td key={m+'g'} className="text-center px-3 py-2.5 text-primary font-medium border-l border-border">{cell.gross.toLocaleString()}</td>,
                       <td key={m+'r'} className="text-center px-3 py-2.5 text-orange-600">{cell.returns || '—'}</td>,
@@ -481,9 +483,10 @@ function SkuSummaryView({ filters, dep }) {
         <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-orange-400 inline-block"/>Customer return</span>
         <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-purple-400 inline-block"/>RTO (courier return)</span>
         <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block"/>Net sales</span>
-        <span className="flex items-center gap-1 ml-2 text-rose-500">Return% &gt;25% = high risk</span>
-        <span className="flex items-center gap-1 text-orange-500">Return% 15–25% = watch</span>
-        <span className="flex items-center gap-1 text-emerald-500">Return% &lt;8% = healthy</span>
+        <span className="flex items-center gap-1 ml-2 text-rose-700">Return% &gt;25% = high risk</span>
+        <span className="flex items-center gap-1 text-orange-700">Return% &gt;15–25% = watch</span>
+        <span className="flex items-center gap-1 text-amber-700">Return% &gt;8–15% = moderate</span>
+        <span className="flex items-center gap-1 text-emerald-700">Return% ≤8% = healthy</span>
         <span className="flex items-center gap-1 ml-4 text-primary font-medium">↑ Click any SKU name to see all its orders</span>
         <span className="flex items-center gap-1 text-secondary">· Use the Listing / Master / Both toggle to switch grouping (requires SKU master upload)</span>
       </div>
@@ -520,7 +523,8 @@ function SkuDrawer({ sku, skuView, onClose }) {
 
   const totalPages = drawerData ? Math.ceil(drawerData.total / 50) : 1;
   const returnRate = drawerData?.returnRate || 0;
-  const rateColor  = returnRate > 25 ? 'text-rose-600' : returnRate > 15 ? 'text-orange-500' : returnRate > 8 ? 'text-amber-500' : 'text-emerald-600';
+  // Light shades: the value sits on the dark slate header.
+  const rateColor  = returnRate > 25 ? 'text-rose-200' : returnRate > 15 ? 'text-orange-300' : returnRate > 8 ? 'text-amber-300' : 'text-emerald-300';
 
   return (
     <>
@@ -535,7 +539,7 @@ function SkuDrawer({ sku, skuView, onClose }) {
             <div>
                 <h2 className="text-white font-semibold text-base font-mono leading-tight">{sku}</h2>
             </div>
-            <button type="button" aria-label="Close" onClick={onClose} className="text-outline hover:text-white transition-colors p-1 rounded-lg hover:bg-secondary mt-0.5">
+            <button type="button" aria-label="Close" onClick={onClose} className="text-slate-300 hover:text-white transition-colors p-1 rounded-lg hover:bg-secondary mt-0.5">
               <svg aria-hidden="true" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>
@@ -548,11 +552,11 @@ function SkuDrawer({ sku, skuView, onClose }) {
               {[
                 { label: 'Total orders', value: drawerData.totalOrders.toLocaleString('en-IN'), color: 'text-white' },
                 { label: 'Returns',      value: drawerData.returnCount.toLocaleString('en-IN'),  color: 'text-orange-300' },
-                { label: 'RTO',          value: drawerData.courierReturns.toLocaleString('en-IN'), color: 'text-purple-300' },
+                { label: 'RTO',          value: drawerData.courierReturns.toLocaleString('en-IN'), color: 'text-purple-200' },
                 { label: 'Return rate',  value: `${returnRate}%`, color: rateColor.replace('text-', 'text-') },
               ].map(k => (
                 <div key={k.label} className="bg-white/10 rounded-lg px-3 py-2">
-                  <p className="text-xs font-medium text-outline">{k.label}</p>
+                  <p className="text-xs font-medium text-slate-300">{k.label}</p>
                   <p className={`text-lg font-semibold tabular-nums mt-0.5 ${k.color === rateColor ? rateColor : k.color}`}>{k.value}</p>
                 </div>
               ))}

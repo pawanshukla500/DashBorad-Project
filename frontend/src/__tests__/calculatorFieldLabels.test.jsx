@@ -32,4 +32,19 @@ describe('CalculatorPage field labels', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Is return order?' }));
     expect(screen.getByLabelText('Weight (kg)').value).toBe('0.5');
   });
+
+  // POST /api/rate-card/refresh is admin-only (and a no-op); the calculator is open to every role.
+  it('refreshes only the category list, without the admin-only rate-card POST', async () => {
+    const client = await import('../api/client');
+    vi.clearAllMocks();
+    client.refreshRateCard.mockRejectedValueOnce(
+      Object.assign(new Error('Forbidden'), { response: { data: { error: 'Access denied. Required role: admin' } } }),
+    );
+    render(<CalculatorPage />);
+    await waitFor(() => expect(client.fetchRateCardCategories).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh rate card' }));
+    await waitFor(() => expect(client.fetchRateCardCategories).toHaveBeenCalledTimes(2));
+    expect(client.refreshRateCard).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Rate-card categories unavailable/)).toBeNull();
+  });
 });

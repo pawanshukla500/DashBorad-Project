@@ -337,10 +337,12 @@ ReconCentral's data pages. Its type rules apply to every page:
   written, in `text-secondary`; do not add `uppercase` back. Page titles,
   navigation labels and names users must match in their files (template and
   export columns, backend statement lines) keep their own case.
-- One size per kind of element: 13px for every table cell, header and control,
-  12px for sub-lines, badges and monospace identifier cells (the shared
-  `OrderIdCell` included); a number never
-  breaks from its unit (`whitespace-nowrap` on the figure, not the label).
+- One size per kind of element: 13px for every table cell and control; the
+  shared `.finance-table th` heads are 11px (`text-label-md`), and a size
+  utility on one `<th>` does not override that rule; 12px for sub-lines,
+  badges and monospace identifier cells (the shared `OrderIdCell` included);
+  a number never breaks from its unit (`whitespace-nowrap` on the figure, not
+  the label).
 - Small text (12-13px) uses `text-secondary` or darker; `text-outline` is
   4.49:1 on white, so it is for icons and placeholders only.
 

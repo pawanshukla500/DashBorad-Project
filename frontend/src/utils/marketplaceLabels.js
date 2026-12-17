@@ -7,7 +7,7 @@ const MARKETPLACE_LABELS = {
   myntra_vb: 'Myntra (VB)',
   myntra_ej: 'Myntra (EJ)',
   meesho: 'Meesho',
-  ajio: 'Ajio',
+  ajio: 'AJIO',
 };
 
 /** Display name for one marketplace id (myntra_vb -> "Myntra (VB)"); unknown ids as given. */

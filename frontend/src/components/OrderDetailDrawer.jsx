@@ -302,6 +302,10 @@ function NeftCycleTable({ rows }) {
     const cls = total >= 0 ? 'text-emerald-700 font-semibold' : 'text-rose-600 font-semibold';
     return <span className={cls}>{total >= 0 ? '+' : '−'}₹{Math.abs(total).toFixed(2)}</span>;
   };
+  // Bank settlement sits on the burgundy row: a zero (or sub-paisa float residue) is unsigned and white.
+  const fmtBank = v => (Math.abs(v) < 0.005
+    ? <span className="text-white">₹0.00</span>
+    : <span className={v >= 0 ? 'text-emerald-300' : 'text-rose-200'}>{v >= 0 ? '+' : '−'}₹{Math.abs(v).toFixed(2)}</span>);
   const fmtCredit = v => {
     if (Math.abs(v) < 0.005) return <span className="text-secondary">—</span>;
     return <span className="text-secondary text-2xs">{v >= 0 ? '' : '−'}₹{Math.abs(v).toFixed(3)}</span>;
@@ -413,9 +417,7 @@ function NeftCycleTable({ rows }) {
               const v = val(r, 'bankSettlement');
               return (
                 <td key={i} className="px-3 py-3 text-right border-l border-primary">
-                  <span className={v >= 0 ? 'text-emerald-300' : 'text-rose-200'}>
-                    {v >= 0 ? '+' : '−'}₹{Math.abs(v).toFixed(2)}
-                  </span>
+                  {fmtBank(v)}
                 </td>
               );
             })}
@@ -423,9 +425,7 @@ function NeftCycleTable({ rows }) {
               const t = sum('bankSettlement');
               return (
                 <td className="px-3 py-3 text-right border-l border-primary bg-primary">
-                  <span className={t >= 0 ? 'text-emerald-300' : 'text-rose-200'}>
-                    {t >= 0 ? '+' : '−'}₹{Math.abs(t).toFixed(2)}
-                  </span>
+                  {fmtBank(t)}
                 </td>
               );
             })()}

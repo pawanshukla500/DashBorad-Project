@@ -51,6 +51,8 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
     onSubChange?.(id);
   };
   const [nodCategoryFilter, setNodCategoryFilter] = useState('all');
+  // The backfill is a POST under protectMutations('/api/mp-settlement'): operator/admin only.
+  const canSync = useCanOpenUploads();
   const [summary, setSummary] = useState(null);
   const [monthlyData, setMonthlyData] = useState([]);
   const [items, setItems] = useState([]);
@@ -322,14 +324,16 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            onClick={handleBackfill}
-            disabled={syncing}
-            className="rounded-lg border border-rose-400 bg-white px-3 py-1.5 text-xs font-medium text-rose-800 shadow-sm hover:bg-rose-100/60 transition disabled:opacity-50"
-          >
-            {syncing ? 'Syncing…' : '🔄 Sync order statuses'}
-          </button>
+          {canSync && (
+            <button
+              type="button"
+              onClick={handleBackfill}
+              disabled={syncing}
+              className="rounded-lg border border-rose-400 bg-white px-3 py-1.5 text-xs font-medium text-rose-800 shadow-sm hover:bg-rose-100/60 transition disabled:opacity-50"
+            >
+              {syncing ? 'Syncing…' : '🔄 Sync order statuses'}
+            </button>
+          )}
           <button
             type="button"
             onClick={handleExport}
@@ -799,6 +803,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
                 key={cat.id}
                 type="button"
                 onClick={() => setNodCategoryFilter(cat.id)}
+                aria-pressed={nodCategoryFilter === cat.id}
                 className={`rounded-md px-2.5 py-1 font-medium transition ${
                   nodCategoryFilter === cat.id
                     ? 'bg-rose-700 text-white shadow-xs'

@@ -38,8 +38,8 @@ function buildConfig(seriesKeys) {
 function ReconTooltip({ active, payload, label, seriesKeys }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="bg-popover border border-border rounded-lg p-3 shadow-lg min-w-[10rem]">
-      <div className="text-sm font-medium text-foreground mb-2 tabular-nums">{label}</div>
+    <div className="bg-surface border border-border rounded-lg p-3 shadow-lg min-w-[10rem]">
+      <div className="text-sm font-medium text-ink mb-2 tabular-nums">{label}</div>
       <div className="space-y-1.5">
         {payload.map((item) => {
           const meta = Object.values(SERIES).find((s) => s.key === item.dataKey);
@@ -49,11 +49,11 @@ function ReconTooltip({ active, payload, label, seriesKeys }) {
           if (meta?.format === 'pct') display = `${(+raw || 0).toFixed(1)}%`;
           return (
             <div key={item.dataKey} className="flex items-center justify-between gap-6 text-xs">
-              <span className="flex items-center gap-1.5 text-muted-foreground">
+              <span className="flex items-center gap-1.5 text-secondary">
                 <span className="w-2 h-2 rounded-full shrink-0" style={{ background: item.color || meta?.color }} />
                 {meta?.label || item.name}
               </span>
-              <span className="font-medium tabular-nums text-foreground">{display}</span>
+              <span className="font-medium tabular-nums text-ink">{display}</span>
             </div>
           );
         })}
@@ -104,8 +104,8 @@ export default function MultiSeriesTrendChart({
     return (
       <Card className="w-full">
         <CardContent className="p-5">
-          <h3 className="text-sm font-semibold text-foreground mb-1">{title}</h3>
-          {subtitle && <p className="text-xs text-muted-foreground mb-4">{subtitle}</p>}
+          <h3 className="text-sm font-semibold text-ink mb-1">{title}</h3>
+          {subtitle && <p className="text-xs text-secondary mb-4">{subtitle}</p>}
           <ChartEmpty />
         </CardContent>
       </Card>
@@ -117,27 +117,27 @@ export default function MultiSeriesTrendChart({
       <CardContent className="flex flex-col gap-4 p-5">
         {showHeaderStats && (
           <div>
-            <h3 className="text-sm text-muted-foreground font-medium mb-1">{title}</h3>
+            <h3 className="text-sm text-secondary font-medium mb-1">{title}</h3>
             <div className="flex flex-wrap items-baseline gap-2 sm:gap-3">
-              <span className="text-2xl sm:text-3xl font-semibold text-foreground tabular-nums">
+              <span className="text-2xl sm:text-3xl font-semibold text-ink tabular-nums">
                 {SERIES[seriesKeys[0]]?.format === 'money' ? currency(lastVal) : num(lastVal)}
               </span>
               {rows.length >= 2 && (
-                <div className={`flex items-center gap-1 text-sm ${up ? 'text-emerald-600' : 'text-rose-600'}`}>
+                <div className={`flex items-center gap-1 text-sm ${up ? 'text-emerald-700' : 'text-rose-700'}`}>
                   {up ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
                   <span className="font-medium tabular-nums">{up ? '+' : ''}{deltaPct.toFixed(1)}%</span>
-                  <span className="text-muted-foreground font-normal">vs prior period</span>
+                  <span className="text-secondary font-normal">vs prior period</span>
                 </div>
               )}
             </div>
-            {subtitle && <p className="text-xs text-muted-foreground mt-1">{subtitle}</p>}
+            {subtitle && <p className="text-xs text-secondary mt-1">{subtitle}</p>}
           </div>
         )}
 
         {!showHeaderStats && (
           <div>
-            <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-            {subtitle && <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>}
+            <h3 className="text-sm font-semibold text-ink">{title}</h3>
+            {subtitle && <p className="text-xs text-secondary mt-0.5">{subtitle}</p>}
           </div>
         )}
 
@@ -159,14 +159,14 @@ export default function MultiSeriesTrendChart({
               dataKey="period"
               axisLine={false}
               tickLine={false}
-              tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }}
+              tick={{ fontSize: 11, fill: '#515f74' }}
               tickMargin={10}
             />
             <YAxis
               yAxisId="left"
               axisLine={false}
               tickLine={false}
-              tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }}
+              tick={{ fontSize: 10, fill: '#515f74' }}
               tickFormatter={(v) =>
                 seriesKeys.some((k) => SERIES[k]?.format === 'money' && SERIES[k]?.yAxis !== 'right')
                   ? compactCurrency(v)
@@ -180,7 +180,7 @@ export default function MultiSeriesTrendChart({
                 orientation="right"
                 axisLine={false}
                 tickLine={false}
-                tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }}
+                tick={{ fontSize: 10, fill: '#515f74' }}
                 tickFormatter={(v) =>
                   seriesKeys.some((k) => SERIES[k]?.format === 'pct') ? `${v}%` : num(v)
                 }

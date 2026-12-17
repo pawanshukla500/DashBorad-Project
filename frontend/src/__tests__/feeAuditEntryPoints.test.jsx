@@ -177,6 +177,24 @@ describe('Order drawer', () => {
     expect(await cells('Seller price')).toEqual(['+₹1000.00', '—', '+₹1000.00']);
   });
 
+  it('shows a zero bank settlement unsigned, even a float residue in the total', async () => {
+    api.fetchOrderDetail.mockResolvedValue({
+      order: { orderItemId: 'OI-TEST-4', category: 'Kurta Sets', qty: 1, finalInvoiceAmount: 1000, marketplace: 'flipkart' },
+      returnInfo: null, bankReceived: 0, refundAmount: 0, settlementStatus: 'Settled', rcAudit: null,
+      // 0.3 - 0.1 - 0.2 sums to about -2.8e-17 in floating point.
+      settlementRows: [
+        { neftId: 'N-1', neftType: 'Forward', paymentDate: '2026-11-01', saleAmount: 1000, bankSettlement: 0.3 },
+        { neftId: 'N-2', neftType: 'Reverse', paymentDate: '2026-11-08', saleAmount: 0, bankSettlement: -0.1 },
+        { neftId: 'N-3', neftType: 'Reverse', paymentDate: '2026-11-15', saleAmount: 0, bankSettlement: -0.2 },
+        { neftId: 'N-4', neftType: 'Reverse', paymentDate: '2026-11-22', saleAmount: 0, bankSettlement: 0 },
+      ],
+    });
+    renderPage(<OrderDetailDrawer orderItemId="OI-TEST-4" onClose={() => {}} />);
+    const tds = Array.from((await screen.findByText('Bank settlement')).closest('tr').querySelectorAll('td')).slice(1);
+    expect(tds.map(td => td.textContent.trim())).toEqual(['+₹0.30', '−₹0.10', '−₹0.20', '₹0.00', '₹0.00']);
+    expect(tds.at(-1).querySelector('span').className).not.toContain('rose');
+  });
+
   it('says so when the rate card is not configured', async () => {
     api.fetchOrderDetail.mockResolvedValue({
       order: { orderItemId: 'OI-TEST-2', category: 'Kurta Sets' }, returnInfo: null, settlementRows: [],

@@ -81,8 +81,8 @@ export default class ErrorBoundary extends Component {
           <span className="material-symbols-outlined mt-0.5 shrink-0 text-[20px] text-rose-500" aria-hidden="true">error</span>
           <div>
             <p className="font-medium text-rose-700">This page hit an error</p>
-            <p className="mt-1 font-mono text-sm text-rose-600">{error}</p>
-            <p className="mt-2 text-xs text-rose-700/80">Other pages still work. Pick one from the sidebar, or try this page again.</p>
+            <p className="mt-1 text-sm text-rose-700">{error}</p>
+            <p className="mt-2 text-xs text-rose-700">Other pages still work. Pick one from the sidebar, or try this page again.</p>
             <div className="mt-3 flex flex-wrap items-center gap-3">
               <button
                 type="button"
