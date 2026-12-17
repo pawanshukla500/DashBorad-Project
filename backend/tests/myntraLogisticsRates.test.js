@@ -190,6 +190,11 @@ describe('expectedLogisticsFee', () => {
     expect(expectedLogisticsFee(merged, { feeFamily: 'reverse', level: 1, zone: 'Z', date: '2026-06-01' }))
       .toMatchObject({ expected: 127, status: 'priced' });
   });
+  it('refuses to guess between same-start exact rows with different amounts', () => {
+    const dup = [...rows, { ...rows[0], amount: 999 }];
+    expect(expectedLogisticsFee(dup, { feeFamily: 'reverse', level: 1, zone: 'L', date: '2026-06-01' }))
+      .toMatchObject({ expected: null, status: 'unpriced', reason: 'ambiguous_rule' });
+  });
   it('prices exact levels, ranges and the fallback, per unit times quantity', () => {
     expect(at({})).toMatchObject({ expected: 127, status: 'priced' });
     expect(at({ level: 47, zone: 'L', quantity: 2 })).toMatchObject({ expected: 212, status: 'priced' });
@@ -243,5 +248,16 @@ describe('feeAudit Myntra logistics attachment', () => {
 
     const flipkart = auditOrder(rc, myntraRow({ marketplace: 'flipkart', seller_account: 'default', myntra_level: 1, myntra_zone: 'Z' }));
     expect(flipkart.logistics).toBeUndefined();
+
+    // With logistics pick-pack rows present, the rc_pick_pack expectation
+    // stands down so one fee never carries two conflicting expectations.
+    const rcWithLegacyPickPack = {
+      ...rc,
+      pickAndPack: [{ category: 'kurta', brandName: null, fulfilmentType: 'ALL', startDate: '2026-01-01', endDate: null, priceMin: 0, priceMax: 999999, rate: 999 }],
+    };
+    const conflict = auditOrder(rcWithLegacyPickPack, myntraRow({ myntra_level: 1, myntra_zone: 'Z', pick_pack_fee: -5 }));
+    expect(conflict.expected.pickPack).toBeNull();
+    expect(conflict.lines.some(line => line.key === 'pick_pack')).toBe(false);
+    expect(conflict.logistics.pick_pack).toMatchObject({ expected: 17, status: 'priced' });
   });
 });

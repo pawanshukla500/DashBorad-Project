@@ -295,7 +295,15 @@ export function expectedLogisticsFee(rows, { feeFamily, level, zone, date, quant
   // pricing is deterministic instead of depending on loader row order;
   // the identity+period unique index prevents same-period duplicates.
   const byLatestStart = (a, b) => String(b.startDate).localeCompare(String(a.startDate));
-  const exact = applicable.filter(r => !r.isFallback && r.levelMin != null && lvl >= r.levelMin && lvl <= r.levelMax && zoneMatches(r)).sort(byLatestStart)[0];
+  const exactRows = applicable.filter(r => !r.isFallback && r.levelMin != null && lvl >= r.levelMin && lvl <= r.levelMax && zoneMatches(r)).sort(byLatestStart);
+  const exact = exactRows[0];
+  // Two exact rows at the latest start with different amounts are
+  // ambiguous input (the DB unique index prevents this in storage);
+  // never let loader order decide the price.
+  if (exact && exactRows[1] && String(exactRows[1].startDate) === String(exact.startDate)
+    && exactRows[1].amount !== exact.amount) {
+    return unpriced('ambiguous_rule');
+  }
   const fallback = applicable.filter(r => r.isFallback && r.levelMin == null && r.levelMax == null && zoneMatches(r)).sort(byLatestStart)[0];
   const row = exact || fallback;
   if (!row) return unpriced(applicable.length ? 'level_not_listed' : 'no_rule');

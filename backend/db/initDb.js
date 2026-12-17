@@ -2374,7 +2374,9 @@ export async function ensureMyntraLogisticsSchema(pool) {
         CONSTRAINT rc_myntra_logistics_fallback_ok CHECK (
           (is_fallback AND level_label = 'Any Other Level' AND level_min IS NULL AND level_max IS NULL)
           OR (NOT is_fallback AND level_min IS NOT NULL AND level_max IS NOT NULL)),
-        CONSTRAINT rc_myntra_logistics_zone_ok CHECK (zone IS NULL OR zone IN ('L','Z','N')),
+        CONSTRAINT rc_myntra_logistics_zone_ok CHECK (
+          (fee_family = 'pick_pack' AND zone IS NULL)
+          OR (fee_family <> 'pick_pack' AND zone IN ('L','Z','N'))),
         CONSTRAINT rc_myntra_logistics_amount_ok CHECK (amount IS NULL OR amount >= 0),
         CONSTRAINT rc_myntra_logistics_level_ok CHECK (level_min IS NULL OR level_max IS NULL OR level_max >= level_min),
         CONSTRAINT rc_myntra_logistics_dates_ok CHECK (start_date IS NULL OR end_date IS NULL OR end_date >= start_date)
@@ -2392,12 +2394,16 @@ export async function ensureMyntraLogisticsSchema(pool) {
     await client.query(`
       CREATE OR REPLACE FUNCTION rc_myntra_logistics_no_overlap() RETURNS trigger AS $$
       BEGIN
+        PERFORM pg_advisory_xact_lock(hashtext(NEW.marketplace || '|' || NEW.seller_account || '|' || NEW.fee_family));
         IF EXISTS (
           SELECT 1 FROM rc_myntra_logistics_fee f
           WHERE f.marketplace = NEW.marketplace AND f.seller_account = NEW.seller_account
-            AND f.fee_family = NEW.fee_family AND f.level_label = NEW.level_label
+            AND f.fee_family = NEW.fee_family
             AND COALESCE(f.zone, '') = COALESCE(NEW.zone, '')
             AND f.id <> NEW.id
+            AND ((f.is_fallback AND NEW.is_fallback AND f.level_label = NEW.level_label)
+              OR (NOT f.is_fallback AND NOT NEW.is_fallback
+                AND f.level_min <= NEW.level_max AND NEW.level_min <= f.level_max))
             AND (NEW.start_date IS NULL OR f.start_date IS NULL OR f.start_date <= COALESCE(NEW.end_date, DATE 'infinity'))
             AND (f.start_date IS NULL OR NEW.start_date IS NULL OR NEW.start_date <= COALESCE(f.end_date, DATE 'infinity'))
         ) THEN

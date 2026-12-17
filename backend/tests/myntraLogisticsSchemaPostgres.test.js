@@ -99,7 +99,7 @@ describe.skipIf(!url)('Myntra logistics fee schema (PostgreSQL)', () => {
     const ejRows = await client.query(`SELECT amount FROM rc_myntra_logistics_fee WHERE seller_account = 'myntra_ej' AND zone = 'Z'`);
     expect(ejRows.rows).toEqual([{ amount: '210.00' }]);
 
-    await expect(insertRow(client, vb[0])).rejects.toThrow(/duplicate key|unique/i);
+    await expect(insertRow(client, vb[0])).rejects.toThrow(/Overlapping Myntra logistics period|duplicate key|unique/i);
     await expect(client.query(
       `INSERT INTO rc_myntra_logistics_fee (seller_account, fee_family, level_label, zone, amount) VALUES ('myntra_vb','reverse','Level 9','X',10)`,
     )).rejects.toThrow(/check constraint/i);
@@ -118,6 +118,15 @@ describe.skipIf(!url)('Myntra logistics fee schema (PostgreSQL)', () => {
     await expect(client.query(
       `INSERT INTO rc_myntra_logistics_fee (seller_account, fee_family, level_label, level_min, level_max, zone, amount) VALUES ('myntra_vb','collection','Level 1',1,1,'L',10)`,
     )).rejects.toThrow(/check constraint/i);
+    await expect(client.query(
+      `INSERT INTO rc_myntra_logistics_fee (seller_account, fee_family, level_label, level_min, level_max, zone, amount, start_date) VALUES ('myntra_vb','reverse','Level 3-8',3,8,NULL,10,'2026-06-01')`,
+    )).rejects.toThrow(/check constraint/i);
+    await expect(client.query(
+      `INSERT INTO rc_myntra_logistics_fee (seller_account, fee_family, level_label, level_min, level_max, zone, amount, start_date) VALUES ('myntra_vb','pick_pack','Level 1',1,1,'L',10,'2026-06-01')`,
+    )).rejects.toThrow(/check constraint/i);
+    await expect(client.query(
+      `INSERT INTO rc_myntra_logistics_fee (seller_account, fee_family, level_label, level_min, level_max, zone, amount, start_date) VALUES ('myntra_vb','reverse','Level 1-5',1,5,'L',10,'2026-06-01')`,
+    )).rejects.toThrow(/Overlapping Myntra logistics period/);
   });
 
   it('loadFromDb returns the account-scoped logistics rows', async () => {

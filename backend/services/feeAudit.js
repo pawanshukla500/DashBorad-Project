@@ -229,6 +229,13 @@ export function auditOrder(rc, row) {
   if (!rulesConfigured(rc) || !o.rateCategory || base <= 0) return withLogistics({ ...result, status: 'no_rule' });
 
   const expected = expectedFeesForOrder(rc, o);
+  // Myntra pick & pack is level-based (rc_myntra_logistics_fee), so the
+  // weight/price-shaped rc_pick_pack expectation must never compete with
+  // it: when the account has logistics pick-pack rows, the compared line
+  // stands down and the additive logistics result is the single source.
+  if (o.marketplace === 'myntra' && (rc?.myntraLogisticsFees || []).some(r => r.feeFamily === 'pick_pack')) {
+    expected.pickPack = null;
+  }
   // A generic franchise row (category 'all') alone never means the card
   // prices this category; the Exception Inbox flags the same gap. A
   // category-specific franchise rule does price it, so its comparison runs.
