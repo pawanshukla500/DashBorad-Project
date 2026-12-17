@@ -29,7 +29,8 @@ const api = vi.hoisted(() => ({
 }));
 
 vi.mock('../api/client', () => api);
-vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: 'admin', email: 'admin@example.test' } }) }));
+const auth = vi.hoisted(() => ({ role: 'admin' }));
+vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: auth.role, email: 'admin@example.test' } }) }));
 vi.mock('../context/FilterContext', () => ({ useFilters: () => ({ filters: { startDate: '', endDate: '' }, refreshKey: 0 }) }));
 vi.mock('../pages/AmazonReconciliationPanel', () => ({ AmazonReconciliationPanel: () => <p>Amazon fee check</p> }));
 const xlsx = vi.hoisted(() => ({ exportXlsx: vi.fn(), buildDetailedReportExport: vi.fn() }));
@@ -87,6 +88,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  auth.role = 'admin';
 });
 
 describe('Payment Check routing', () => {
@@ -137,15 +139,15 @@ describe('Payment Check routing', () => {
     api.fetchAllMpInvoices.mockResolvedValue([]);
     renderAt('/payments?mp=cocoblue');
 
-    expect(await screen.findByRole('button', { name: 'Payment Exceptions (8)', pressed: true })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Rate Discrepancies (30)' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'All Invoices (650)' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Payment exceptions (8)', pressed: true })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Rate discrepancies (30)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'All invoices (650)' })).toBeTruthy();
     expect(screen.getByText(/20 invoices have commission overcharges/)).toBeTruthy();
     // Overview (the only request that asks for the rate check) and the unpaid list, 50 rows a page.
     expect(api.fetchMpInvoices).toHaveBeenCalledWith('cocoblue', '', 1, 1, '', undefined, { includeRateAudit: true });
     expect(api.fetchMpInvoices).toHaveBeenCalledWith('cocoblue', 'Pending,Partial,Disputed', 1, 50, '', undefined, { rateStatus: '' });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Rate Discrepancies (30)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rate discrepancies (30)' }));
     await waitFor(() => expect(api.fetchMpInvoices).toHaveBeenCalledWith('cocoblue', '', 1, 50, '', undefined, { rateStatus: 'discrepancy' }));
     fireEvent.click(screen.getByRole('button', { name: 'Download exception file' }));
     await waitFor(() => expect(api.fetchAllMpInvoices).toHaveBeenCalledWith('cocoblue', { status: '', rateStatus: 'discrepancy' }));
@@ -210,6 +212,21 @@ describe('Payment Check routing', () => {
 describe('Payment Check is the only fee-audit home (source)', () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const src = file => fs.readFileSync(path.join(here, '..', file), 'utf8');
+
+  it('offers the benchmark alert email only to roles the notify endpoint accepts', async () => {
+    const benchmark = { sourceReady: true, month: '2026-11', previousMonth: '2026-10', availableMonths: ['2026-11'], rows: [{ sku: 'SKU-1', seller_account: 'default', delivered_orders: 1, units: 1, representative_settlement: 430, previous_representative_settlement: 400, change_from_previous: 30, has_change_alert: true }], summary: { skuCount: 1, deliveredOrders: 1, units: 1, alerts: 2 } };
+    api.fetchSkuSettlementBenchmark.mockResolvedValue(benchmark);
+    auth.role = 'analyst';
+    renderAt('/payments?mp=sku-benchmark');
+    expect(await screen.findByText(/Alerts compare 2026-11 with 2026-10/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Email 2 alerts' })).toBeNull();
+    expect(screen.queryByText(/use this button/)).toBeNull();
+    cleanup();
+
+    auth.role = 'operator';
+    renderAt('/payments?mp=sku-benchmark');
+    expect(await screen.findByRole('button', { name: 'Email 2 alerts' })).toBeTruthy();
+  });
 
   it('App.jsx redirects the old routes and imports none of the deleted pages', () => {
     const app = src('App.jsx');

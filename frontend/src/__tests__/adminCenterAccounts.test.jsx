@@ -6,9 +6,11 @@ import { rateCardConfigHref } from '../utils/rateCardLinks';
 
 const spies = vi.hoisted(() => ({
   fetchUsers: vi.fn(),
+  createUser: vi.fn(),
   fetchMarketplaceCredentialAccounts: vi.fn(),
   saveMarketplaceAccount: vi.fn(),
   deactivateMarketplaceAccount: vi.fn(),
+  updateMarketplaceAccount: vi.fn(),
 }));
 vi.mock('../api/client', () => new Proxy({}, {
   get(_target, name) {
@@ -64,6 +66,7 @@ beforeEach(() => {
   spies.fetchMarketplaceCredentialAccounts.mockResolvedValue({ accounts: ACCOUNTS });
   spies.saveMarketplaceAccount.mockResolvedValue({ success: true });
   spies.deactivateMarketplaceAccount.mockResolvedValue({ success: true });
+  spies.updateMarketplaceAccount.mockResolvedValue({ success: true });
 });
 
 afterEach(() => {
@@ -193,7 +196,7 @@ describe('Deactivate and restore', () => {
 // Regression: closing the form or removing the clicked button dropped focus to
 // <body>, and the result showed only in a banner nothing announced.
 describe('focus and announcements', () => {
-  const heading = () => screen.getByRole('heading', { name: 'Marketplace Accounts & Credentials' });
+  const heading = () => screen.getByRole('heading', { name: 'Marketplace accounts & credentials' });
 
   it('Add account moves focus into the form and back to its button on close', async () => {
     renderAt('/admin-center');
@@ -251,20 +254,62 @@ describe('focus and announcements', () => {
 describe('Admin tabs follow ?tab=', () => {
   it('opens the tab the URL names', async () => {
     renderAt('/admin-center?tab=user');
-    expect(await screen.findByRole('heading', { name: 'Team Members' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Team members' })).toBeTruthy();
   });
 
   it('falls back to Marketplace Accounts for an unknown tab', async () => {
     renderAt('/admin-center?tab=bogus');
-    expect(await screen.findByRole('heading', { name: 'Marketplace Accounts & Credentials' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Marketplace Accounts' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Marketplace accounts & credentials' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Marketplace accounts' })).toBeTruthy();
   });
 
   it('writes the clicked tab into the URL', async () => {
     renderAt('/admin-center');
-    await screen.findByRole('heading', { name: 'Marketplace Accounts & Credentials' });
-    fireEvent.click(screen.getByRole('button', { name: 'User Management' }));
+    await screen.findByRole('heading', { name: 'Marketplace accounts & credentials' });
+    fireEvent.click(screen.getByRole('button', { name: 'User management' }));
     expect(new URLSearchParams(location.search).get('tab')).toBe('user');
-    expect(await screen.findByRole('heading', { name: 'Team Members' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Team members' })).toBeTruthy();
+  });
+});
+
+describe('Invite user form', () => {
+  it('names every field by its visible label and submits what was typed there', async () => {
+    spies.createUser.mockResolvedValue({ success: true });
+    renderAt('/admin-center?tab=user');
+    fireEvent.click(await screen.findByRole('button', { name: /Invite user$/ }));
+    fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Test User' } });
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'test@example.test' } });
+    fireEvent.change(screen.getByLabelText('Initial password'), { target: { value: 'Secret123' } });
+    fireEvent.change(screen.getByLabelText('Permission role'), { target: { value: 'analyst' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Invite member' }));
+    await waitFor(() => expect(spies.createUser).toHaveBeenCalledWith({
+      username: 'Test User', email: 'test@example.test', password: 'Secret123', role: 'analyst',
+    }));
+  });
+});
+
+// Regression: these labels had no htmlFor and their inputs no id, so screen
+// readers announced unnamed edit fields and a label click focused nothing.
+describe('Credentials and password forms', () => {
+  it('names every credentials field by its visible label and saves what was typed there', async () => {
+    renderAt('/admin-center');
+    let card = await screen.findByRole('heading', { name: 'FK Outlet' });
+    while (!within(card).queryByRole('button', { name: /Configure credentials$/ })) card = card.parentElement;
+    fireEvent.click(within(card).getByRole('button', { name: /Configure credentials$/ }));
+    fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'FK Outlet Store' } });
+    fireEvent.change(screen.getByLabelText('Seller / merchant ID'), { target: { value: 'SELLER-1' } });
+    fireEvent.change(screen.getByLabelText('Login ID / username / email'), { target: { value: 'ops@example.test' } });
+    fireEvent.change(screen.getByLabelText('Portal password / token'), { target: { value: 'Secret123' } });
+    fireEvent.change(screen.getByLabelText('Seller portal URL'), { target: { value: 'https://seller.example.test/' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save credentials/ }));
+    await waitFor(() => expect(spies.updateMarketplaceAccount).toHaveBeenCalledWith(9, {
+      marketplace: 'flipkart', account_id: 'FK Outlet', display_name: 'FK Outlet Store', seller_id: 'SELLER-1',
+      login_id: 'ops@example.test', portal_url: 'https://seller.example.test/', password: 'Secret123',
+    }));
+  });
+
+  it('names the new password field on Security & audit', async () => {
+    renderAt('/admin-center?tab=security');
+    expect((await screen.findByLabelText('New secure password')).getAttribute('type')).toBe('password');
   });
 });

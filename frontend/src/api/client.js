@@ -281,7 +281,8 @@ export const fetchReturnTrend = (f)           => api.get('/return-trend', { para
 export const fetchTopProducts = (f, limit=10) => api.get('/top-products', { params: { ...p(f), limit } }).then(r => r.data);
 export const fetchReturnReasons     = (f)       => api.get('/return-reasons',      { params: p(f) }).then(r => r.data);
 export const fetchSkuReturnSummary  = (f, skuView = 'listing') => api.get('/sku-return-summary', { params: { ...p(f), skuView } }).then(r => r.data);
-export const fetchSkuOrders         = (sku, page=1) => api.get('/sku-orders', { params: { sku, page } }).then(r => r.data);
+// skuView 'master': `sku` is a master SKU from the SKU summary's Master SKU view.
+export const fetchSkuOrders         = (sku, page=1, skuView) => api.get('/sku-orders', { params: { sku, page, ...(skuView === 'master' ? { skuView } : {}) } }).then(r => r.data);
 export const fetchReturnTypes   = (f)         => api.get('/return-types', { params: p(f) }).then(r => r.data);
 export const fetchFeeBreakdown  = (f)         => api.get('/fee-breakdown', { params: p(f) }).then(r => r.data);
 export const fetchFilters       = (refreshToken) => api.get('/filters', { params: refreshToken ? { _refresh: refreshToken } : {} }).then(r => r.data);

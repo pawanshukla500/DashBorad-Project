@@ -8,8 +8,8 @@ export default function ChartCard({ title, subtitle, children, action, className
           <h3 className="font-display text-headline-md font-semibold text-ink">{title}</h3>
           {subtitle && (
             subtitleIsString
-              ? <p className="font-sans text-body-sm text-outline mt-0.5">{subtitle}</p>
-              : <div className="font-sans text-body-sm text-outline mt-0.5">{subtitle}</div>
+              ? <p className="font-sans text-body-sm text-secondary mt-0.5">{subtitle}</p>
+              : <div className="font-sans text-body-sm text-secondary mt-0.5">{subtitle}</div>
           )}
         </div>
         {action}

@@ -32,7 +32,7 @@ function SubmitButton({ loading, children, loadingLabel }) {
       type="submit"
       disabled={loading}
       aria-busy={loading}
-      className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-3 font-sans text-body-md font-semibold text-on-primary transition-colors hover:bg-indigo-dark disabled:cursor-wait disabled:opacity-70 focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
+      className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-3 font-sans text-body-md font-medium text-on-primary transition-colors hover:bg-indigo-dark disabled:cursor-wait disabled:opacity-70 focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
     >
       {loading ? (
         <>
@@ -129,8 +129,8 @@ export default function LoginPage() {
           <div className="z-10 mt-auto pb-12">
             <div className="mb-10 max-w-md rounded-xl border border-white/20 bg-white/10 p-4 text-on-primary shadow-2xl backdrop-blur" aria-hidden="true">
               <div className="flex items-center justify-between border-b border-white/15 pb-3">
-                <span className="text-xs font-semibold text-on-primary">September payout</span>
-                <span className="rounded-full bg-emerald-400/30 px-2 py-0.5 text-2xs font-semibold text-emerald-50">Live</span>
+                <span className="text-xs font-medium text-on-primary">September payout</span>
+                <span className="rounded-full bg-emerald-400/30 px-2 py-0.5 text-2xs font-medium text-emerald-50">Live</span>
               </div>
               <div className="grid grid-cols-2 gap-4 py-4">
                 <div>
@@ -304,7 +304,7 @@ export default function LoginPage() {
               </>
             )}
 
-            <div className="mt-12 text-center flex flex-col sm:flex-row items-center justify-center gap-2 font-sans text-body-sm text-outline">
+            <div className="mt-12 text-center flex flex-col sm:flex-row items-center justify-center gap-2 font-sans text-body-sm text-secondary">
               <div className="flex items-center gap-1">
                 <span className="material-symbols-outlined text-sm" aria-hidden="true">lock</span>
                 <span>Your financial data is encrypted and protected.</span>

@@ -86,7 +86,7 @@ describe('UploadLink', () => {
         <EmptyState marketplace="myntra_vb" message="No settlement data." />
       </MemoryRouter>,
     );
-    expect(screen.getByRole('link', { name: /Open Data Hub/ }).getAttribute('href'))
+    expect(screen.getByRole('link', { name: /Open Uploads/ }).getAttribute('href'))
       .toBe('/upload?marketplace=myntra&account=myntra_vb');
   });
 
@@ -99,18 +99,20 @@ describe('UploadLink', () => {
     );
     expect(screen.queryByRole('link')).toBeNull();
     expect(screen.getByRole('status').textContent).toContain('Ask an operator or admin to upload these files.');
+    // The hint names the page by its sidebar name: there is no "Data Hub".
+    expect(screen.getByRole('status').textContent).toContain('FK settlement report in Uploads.');
   });
 
   it('adds the hand-off to a page message that asks for an upload (Statements)', () => {
     auth.role = 'analyst';
     render(
       <MemoryRouter useTransitions={false}>
-        <EmptyState marketplace="flipkart" message="Upload a marketplace settlement file in Data Hub to see the statement." />
+        <EmptyState marketplace="flipkart" message="Upload a marketplace settlement file in Uploads to see the statement." />
       </MemoryRouter>,
     );
     expect(screen.queryByRole('link')).toBeNull();
     expect(screen.getByRole('status').textContent)
-      .toContain('Upload a marketplace settlement file in Data Hub to see the statement. Ask an operator or admin to upload these files.');
+      .toContain('Upload a marketplace settlement file in Uploads to see the statement. Ask an operator or admin to upload these files.');
   });
 
   it('keeps a hidden-link page (actionTo={null}) free of the hand-off', () => {
@@ -130,7 +132,7 @@ describe('UploadLink', () => {
         <EmptyState marketplace="flipkart" />
       </MemoryRouter>,
     );
-    expect(screen.getByRole('link', { name: /Open Data Hub/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Open Uploads/ })).toBeTruthy();
     expect(screen.getByRole('status').textContent).not.toContain('Ask an operator');
   });
 
@@ -153,6 +155,11 @@ describe('EmptyState callers', () => {
       .filter(name => !known.includes(name))
       .map(name => `${file}: ${name}`));
     expect(unknown).toEqual([]);
+  });
+
+  it('send users to Uploads by its sidebar name, never the nonexistent "Data Hub"', () => {
+    const offenders = Object.entries(appSources).filter(([, source]) => source.includes('Data Hub')).map(([file]) => file);
+    expect(offenders).toEqual([]);
   });
 
   it('offers no Uploads link on Outstanding, whose empty lists mean settled or filtered out', () => {

@@ -18,11 +18,11 @@ function ValidationIssues({ validation }) {
   const shown = [...errors.map(text => ({ text, kind: 'Error' })), ...warnings.map(text => ({ text, kind: 'Warning' }))].slice(0, MAX_ISSUES_SHOWN);
   return (
     <div className="text-xs">
-      <p className="font-semibold text-ink">Format checks ({total})</p>
+      <p className="font-medium text-ink">Format checks ({total})</p>
       <ul className="list-disc pl-5 space-y-0.5 mt-0.5">
         {shown.map((issue, index) => (
           <li key={`${issue.kind}-${index}`} className={issue.kind === 'Error' ? 'text-error' : 'text-amber-800'}>
-            <span className="font-semibold">{issue.kind}:</span> {issue.text}
+            <span className="font-medium">{issue.kind}:</span> {issue.text}
           </li>
         ))}
       </ul>
@@ -88,11 +88,11 @@ export default function FeeMonitoringApprovalPanel({ onApproved, onQueueChanged 
     <section className="bg-surface rounded-xl border border-border/80 shadow-sm overflow-hidden" aria-labelledby="fee-approval-title">
       <div className="px-5 py-4 border-b border-border flex items-center justify-between gap-3">
         <div>
-          <h2 id="fee-approval-title" className="text-sm font-bold text-ink">Fee changes awaiting approval</h2>
+          <h2 id="fee-approval-title" className="text-sm font-semibold text-ink">Fee changes awaiting approval</h2>
           <p className="text-xs text-secondary mt-0.5">Extraction runs that changed marketplace fees but could not be applied automatically.</p>
         </div>
         <button type="button" onClick={refresh} disabled={loading}
-          className="px-3 py-2 rounded-lg border border-border text-xs font-semibold text-ink hover:bg-surface-container transition-colors disabled:opacity-50">
+          className="px-3 py-2 rounded-lg border border-border text-xs font-medium text-ink hover:bg-surface-container transition-colors disabled:opacity-50">
           {loading ? 'Loading…' : 'Refresh'}
         </button>
       </div>
@@ -106,10 +106,10 @@ export default function FeeMonitoringApprovalPanel({ onApproved, onQueueChanged 
           return (
           <li key={run.id} className="px-5 py-4 space-y-3">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-              <span className="font-bold text-ink">Run #{run.id}</span>
+              <span className="font-medium text-ink">Run #{run.id}</span>
               <span className="text-secondary">{String(run.marketplace).toUpperCase()} · {run.seller_account}</span>
-              <span className="text-secondary">Run date {String(run.extraction_date).slice(0, 10)}</span>
-              <span className="text-secondary">Effective date: {run.effective_date_source === 'documented' ? String(run.effective_date).slice(0, 10) : 'not documented by the marketplace'}</span>
+              <span className="text-secondary tabular-nums">Run date {String(run.extraction_date).slice(0, 10)}</span>
+              <span className="text-secondary tabular-nums">Effective date: {run.effective_date_source === 'documented' ? String(run.effective_date).slice(0, 10) : 'not documented by the marketplace'}</span>
             </div>
             {!!run.anomalies?.length && (
               <ul className="list-disc pl-5 text-xs text-amber-800 space-y-0.5">
@@ -122,10 +122,10 @@ export default function FeeMonitoringApprovalPanel({ onApproved, onQueueChanged 
                   <table className="w-full text-xs tabular-nums">
                     <thead className="text-secondary border-b border-border">
                       <tr>
-                        <th scope="col" className="text-left font-semibold py-1 pr-3">Fee</th><th scope="col" className="text-left font-semibold py-1 pr-3">Category / slab</th>
-                        <th scope="col" className="text-left font-semibold py-1 pr-3">Old</th><th scope="col" className="text-left font-semibold py-1 pr-3">New</th>
-                        <th scope="col" className="text-left font-semibold py-1 pr-3">Difference</th>
-                        {impact && <th scope="col" className="text-right font-semibold py-1">Estimated impact (30 days)</th>}
+                        <th scope="col" className="text-left font-medium py-1 pr-3">Fee</th><th scope="col" className="text-left font-medium py-1 pr-3">Category / slab</th>
+                        <th scope="col" className="text-left font-medium py-1 pr-3">Old</th><th scope="col" className="text-left font-medium py-1 pr-3">New</th>
+                        <th scope="col" className="text-left font-medium py-1 pr-3">Difference</th>
+                        {impact && <th scope="col" className="text-right font-medium py-1">Estimated impact (30 days)</th>}
                       </tr>
                     </thead>
                     <tbody>
@@ -136,7 +136,7 @@ export default function FeeMonitoringApprovalPanel({ onApproved, onQueueChanged 
                             <td className="py-1 pr-3 text-ink">{fmt(change.type)}</td>
                             <td className="py-1 pr-3 text-secondary">{fmt(change.category)} {change.slab ? `(${change.slab})` : ''}</td>
                             <td className="py-1 pr-3 text-secondary">{fmt(change.oldRate)}</td>
-                            <td className="py-1 pr-3 text-ink font-semibold">{fmt(change.newRate)}</td>
+                            <td className="py-1 pr-3 text-ink font-medium">{fmt(change.newRate)}</td>
                             <td className="py-1 pr-3 text-secondary">{fmt(change.difference)}</td>
                             {impact && (
                               <td className="py-1 text-right text-ink">
@@ -150,8 +150,8 @@ export default function FeeMonitoringApprovalPanel({ onApproved, onQueueChanged 
                     {impact && (
                       <tfoot className="border-t border-border">
                         <tr>
-                          <th scope="row" colSpan={5} className="text-left font-semibold py-1 pr-3 text-ink">Total estimated impact (30 days, + means higher fees)</th>
-                          <td className="py-1 text-right font-bold text-primary">{rupeeDelta(impact.totalEstimatedMonthlyImpact)}</td>
+                          <th scope="row" colSpan={5} className="text-left font-medium py-1 pr-3 text-ink">Total estimated impact (30 days, + means higher fees)</th>
+                          <td className="py-1 text-right font-semibold text-primary">{rupeeDelta(impact.totalEstimatedMonthlyImpact)}</td>
                         </tr>
                       </tfoot>
                     )}
@@ -172,11 +172,11 @@ export default function FeeMonitoringApprovalPanel({ onApproved, onQueueChanged 
               )}
               <button type="button" onClick={() => decide(run, 'approve')}
                 disabled={busyId !== null || run.approvable === false || (needsDate(run) && !dateValid(run))}
-                className="px-3 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold hover:bg-indigo-dark transition-colors disabled:opacity-50">
+                className="px-3 py-2 rounded-lg bg-primary text-on-primary text-xs font-medium hover:bg-indigo-dark transition-colors disabled:opacity-50">
                 Approve and apply
               </button>
               <button type="button" onClick={() => decide(run, 'reject')} disabled={busyId !== null}
-                className="px-3 py-2 rounded-lg border border-border text-xs font-semibold text-ink hover:bg-surface-container transition-colors disabled:opacity-50">
+                className="px-3 py-2 rounded-lg border border-border text-xs font-medium text-ink hover:bg-surface-container transition-colors disabled:opacity-50">
                 Reject
               </button>
             </div>

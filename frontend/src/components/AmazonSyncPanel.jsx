@@ -158,7 +158,7 @@ export default function AmazonSyncPanel({ linkage }) {
 
       <div className="rounded-lg border border-border px-3 py-2 text-2xs text-secondary">
         <span className="font-semibold text-ink">Flex returns stay a manual upload</span> (Amazon gives no report for orders shipped from QWHF).
-        Upload them with Flex Returns below; their stored rows and last upload show in this page's upload status board.
+        Upload them with Flex returns below; their stored rows and last upload show in this page's upload status board.
       </div>
 
       {links && (

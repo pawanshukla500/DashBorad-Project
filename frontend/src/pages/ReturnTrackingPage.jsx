@@ -123,18 +123,18 @@ export default function ReturnTrackingPage() {
       {error && (
         <div className="flex items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           <span>{trackerData || summary ? `Showing the last verified return data. ${error}` : error}</span>
-          <button onClick={() => { refetchTracker(); refetchSummary(); }} className="shrink-0 rounded-lg border border-rose-200 bg-surface px-3 py-1.5 text-xs font-bold text-rose-700">Retry</button>
+          <button onClick={() => { refetchTracker(); refetchSummary(); }} className="shrink-0 rounded-lg border border-rose-200 bg-surface px-3 py-1.5 text-xs font-medium text-rose-700">Retry</button>
         </div>
       )}
       {/* KPI bar */}
       {summary && (
         <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
-          <KPICard label="Total Returns"  value={summary.total       || 0} color="indigo"  sub="all return requests" />
+          <KPICard label="Total returns"  value={summary.total       || 0} color="indigo"  sub="all return requests" />
           <KPICard label="Received"       value={summary.received    || 0} color="emerald" sub="confirmed received" />
-          <KPICard label="Not Received"   value={summary.notReceived || 0} color="amber"   sub="awaiting receipt" />
-          <KPICard label="Good Condition" value={summary.good        || 0} color="emerald" sub="resaleable" />
-          <KPICard label="Bad / Damaged"  value={summary.bad         || 0} color="rose"    sub="damaged returns" />
-          <KPICard label="SPF Pending"    value={summary.spfPending  || 0} color="amber"   sub="bad + no SPF" />
+          <KPICard label="Not received"   value={summary.notReceived || 0} color="amber"   sub="awaiting receipt" />
+          <KPICard label="Good condition" value={summary.good        || 0} color="emerald" sub="resaleable" />
+          <KPICard label="Bad / damaged"  value={summary.bad         || 0} color="rose"    sub="damaged returns" />
+          <KPICard label="SPF pending"    value={summary.spfPending  || 0} color="amber"   sub="bad + no SPF" />
         </div>
       )}
 
@@ -143,35 +143,35 @@ export default function ReturnTrackingPage() {
         <span className="material-symbols-outlined mt-0.5 shrink-0 text-[18px]" aria-hidden="true">info</span>
         <span>
           Download the Excel template pre-filled with all return orders → fill columns O–R (Received?, Condition, Date, Notes) →
-          upload back. <strong>Condition: Good</strong> = no issue. <strong>Bad</strong> = damaged; system will auto-check if SPF
-          (Seller Protection Fund) was received in <code>fk_settlement_orders.protection_fund</code>.
+          upload back. <strong className="font-medium">Condition: Good</strong> = no issue. <strong className="font-medium">Bad</strong> = damaged; system will auto-check if SPF
+          (seller protection fund) was received in the Flipkart settlement report.
         </span>
       </div>
 
       {/* Action bar */}
       <div className="flex items-center gap-3 flex-wrap">
         <div className="flex gap-1 bg-surface-container rounded-lg p-1">
-          {[['all', 'All'], ['not-received', 'Not Received'], ['bad', 'Bad Returns'], ['spf-pending', 'SPF Pending']].map(([v, l]) => (
+          {[['all', 'All'], ['not-received', 'Not received'], ['bad', 'Bad returns'], ['spf-pending', 'SPF pending']].map(([v, l]) => (
             <button key={v} type="button" onClick={() => { setFilter(v); setPage(1); }}
               aria-pressed={filter === v}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${filter === v ? 'bg-surface text-ink shadow-sm' : 'text-secondary hover:text-ink'}`}
+              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${filter === v ? 'bg-surface text-ink shadow-sm' : 'text-secondary hover:text-ink'}`}
             >{l}</button>
           ))}
         </div>
         <div className="ml-auto flex items-center gap-2">
           <button type="button" onClick={handleDownload}
-            className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-primary-container text-primary border border-primary rounded-lg hover:bg-primary-container font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-primary/40"
+            className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-primary-container text-primary border border-primary rounded-lg hover:bg-primary-container font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40"
           >
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">download</span>
-            Download Template
+            Download template
           </button>
           <input ref={fileRef} type="file" accept=".xlsx,.xls" className="hidden"
             onChange={e => handleUpload(e.target.files[0])} />
           <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading} aria-busy={uploading}
-            className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg hover:bg-emerald-100 font-semibold transition-colors disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg hover:bg-emerald-100 font-medium transition-colors disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <span className={`material-symbols-outlined text-[16px] ${uploading ? 'animate-spin' : ''}`} aria-hidden="true">{uploading ? 'progress_activity' : 'upload'}</span>
-            {uploading ? 'Uploading…' : 'Upload Returns'}
+            {uploading ? 'Uploading…' : 'Upload returns'}
           </button>
         </div>
       </div>
@@ -189,20 +189,20 @@ export default function ReturnTrackingPage() {
       {/* Table */}
       <div className="bg-surface rounded-xl border border-border overflow-hidden">
         <div className="px-5 py-3 border-b border-border flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-ink">Return Tracker</h3>
-          <span className="text-xs text-outline">{total.toLocaleString()} returns · page {page} of {totalPages || 1}</span>
+          <h3 className="text-sm font-semibold text-ink">Return tracker</h3>
+          <span className="text-xs text-secondary tabular-nums">{total.toLocaleString()} returns · page {page} of {totalPages || 1}</span>
         </div>
         {loading && !trackerData ? (
-          <div className="p-8 text-center text-outline text-sm animate-pulse">Loading returns…</div>
+          <div className="p-8 text-center text-secondary text-sm animate-pulse">Loading returns…</div>
         ) : rows.length === 0 ? (
-          <div className="p-8 text-center text-outline text-sm">No returns found for this filter</div>
+          <div className="p-8 text-center text-secondary text-sm">No returns found for this filter</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
                 <tr className="bg-surface-container-low border-b border-border">
-                  {['Order ID','Return ID','SKU','Category','Return Type','Marketplace Status','Return Date','Order Date','Received?','Condition','SPF Status','Invoice Amt'].map(h => (
-                    <th key={h} className={`px-3 py-2.5 text-secondary font-medium whitespace-nowrap ${['Order ID','Return ID','SKU','Category','Return Type','Marketplace Status'].includes(h) ? 'text-left' : 'text-right'}`}>{h}</th>
+                  {['Order ID','Order item ID','SKU','Category','Return type','Marketplace status','Return date','Order date','Received?','Condition','SPF status','Invoice amt'].map(h => (
+                    <th key={h} className={`px-3 py-2.5 text-secondary font-medium whitespace-nowrap ${['Order ID','Order item ID','SKU','Category','Return type','Marketplace status'].includes(h) ? 'text-left' : 'text-right'}`}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -214,37 +214,37 @@ export default function ReturnTrackingPage() {
                     <td className="px-3 py-2 text-secondary max-w-[150px] truncate" title={r.sku}>{r.sku || '—'}</td>
                     <td className="px-3 py-2 text-secondary">{r.category || '—'}</td>
                     <td className="px-3 py-2">
-                      <span className={`px-1.5 py-0.5 rounded text-2xs font-semibold ${r.return_type === 'RTO' ? 'bg-amber-100 text-amber-700' : 'bg-rose-100 text-rose-700'}`}>
+                      <span className={`px-1.5 py-0.5 rounded text-2xs font-medium ${r.return_type === 'RTO' ? 'bg-amber-100 text-amber-700' : 'bg-rose-100 text-rose-700'}`}>
                         {r.return_type || '—'}
                       </span>
                     </td>
                     <td className="px-3 py-2 text-secondary max-w-[180px] truncate" title={r.return_status}>{r.return_status || '—'}</td>
-                    <td className="px-3 py-2 text-right text-secondary">{r.return_date ? String(r.return_date).slice(0,10) : '—'}</td>
-                    <td className="px-3 py-2 text-right text-secondary">{r.order_date  ? String(r.order_date).slice(0,10)  : '—'}</td>
+                    <td className="px-3 py-2 text-right text-secondary tabular-nums">{r.return_date ? String(r.return_date).slice(0,10) : '—'}</td>
+                    <td className="px-3 py-2 text-right text-secondary tabular-nums">{r.order_date  ? String(r.order_date).slice(0,10)  : '—'}</td>
                     <td className="px-3 py-2 text-right">
                       {r.is_received == null
-                        ? <span className="text-outline">—</span>
+                        ? <span className="text-secondary">—</span>
                         : r.is_received
-                          ? <span className="text-emerald-600 font-semibold">✓ Yes</span>
-                          : <span className="inline-flex items-center gap-1 text-amber-600 font-semibold"><Hourglass className="w-3.5 h-3.5" aria-hidden="true" />No</span>}
+                          ? <span className="text-emerald-600 font-medium">✓ Yes</span>
+                          : <span className="inline-flex items-center gap-1 text-amber-600 font-medium"><Hourglass className="w-3.5 h-3.5" aria-hidden="true" />No</span>}
                     </td>
                     <td className="px-3 py-2 text-right">
                       {r.is_bad_return == null
-                        ? <span className="text-outline">—</span>
+                        ? <span className="text-secondary">—</span>
                         : r.is_bad_return
-                          ? <span className="text-rose-600 font-semibold">⚠ Bad</span>
-                          : <span className="text-emerald-600 font-semibold">Good</span>}
+                          ? <span className="text-rose-600 font-medium">⚠ Bad</span>
+                          : <span className="text-emerald-600 font-medium">Good</span>}
                     </td>
                     <td className="px-3 py-2 text-right">
                       {r.is_bad_return
                         ? r.spf_received
-                          ? <span className="text-sky-600 font-semibold text-2xs">✓ SPF Rcvd</span>
+                          ? <span className="text-sky-600 font-medium text-2xs">✓ SPF rcvd</span>
                           : r.spf_deducted > 0
-                            ? <span className="text-amber-600 font-semibold text-2xs">Pending ₹{(+r.spf_deducted).toLocaleString('en-IN',{maximumFractionDigits:0})}</span>
+                            ? <span className="text-amber-600 font-medium text-2xs tabular-nums">Pending ₹{(+r.spf_deducted).toLocaleString('en-IN',{maximumFractionDigits:0})}</span>
                             : <span className="text-rose-500 text-2xs">No SPF</span>
-                        : <span className="text-outline">—</span>}
+                        : <span className="text-secondary">—</span>}
                     </td>
-                    <td className="px-3 py-2 text-right font-medium text-ink">
+                    <td className="px-3 py-2 text-right font-medium text-ink tabular-nums">
                       {r.invoice_amount
                         ? `₹${(+r.invoice_amount).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`
                         : '—'}
@@ -255,12 +255,12 @@ export default function ReturnTrackingPage() {
             </table>
           </div>
         )}
-        {loading && trackerData && <div className="border-t border-border p-3 text-center text-xs font-semibold text-outline">Refreshing return records…</div>}
+        {loading && trackerData && <div className="border-t border-border p-3 text-center text-xs font-medium text-secondary">Refreshing return records…</div>}
         {totalPages > 1 && (
           <div className="px-5 py-3 border-t border-border flex items-center justify-between">
             <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page <= 1}
               className="text-xs px-3 py-1.5 border border-border rounded-lg text-secondary hover:bg-surface-container-low disabled:opacity-40">← Prev</button>
-            <span className="text-xs text-outline">Page {page} of {totalPages}</span>
+            <span className="text-xs text-secondary tabular-nums">Page {page} of {totalPages}</span>
             <button onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page >= totalPages}
               className="text-xs px-3 py-1.5 border border-border rounded-lg text-secondary hover:bg-surface-container-low disabled:opacity-40">Next</button>
           </div>

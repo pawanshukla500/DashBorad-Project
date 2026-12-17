@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useFilters } from '../context/FilterContext';
 import useFetch from '../hooks/useFetch';
 import useResettingPage from '../hooks/useResettingPage';
@@ -8,6 +8,7 @@ import {
 } from '../api/client';
 import ExportButton from '../components/ExportButton';
 import PageHeader from '../components/PageHeader';
+import ReportError from '../components/ReportError';
 import TabGroup from '../components/TabGroup';
 import { buildReturnsExport } from '../utils/exportXlsx';
 import KPICard from '../components/KPICard';
@@ -45,7 +46,7 @@ export default function ReturnsPage() {
         <TabGroup
           tabs={[
             { id: 'analytics', label: 'Analytics' },
-            { id: 'sku', label: 'SKU Summary' },
+            { id: 'sku', label: 'SKU summary' },
           ]}
           value={tab}
           onChange={setTab}
@@ -54,12 +55,12 @@ export default function ReturnsPage() {
 
       {/* ── KPIs (always visible) ────────────────────────────────────────────── */}
       <div className="grid grid-cols-2 xl:grid-cols-6 gap-4">
-        <KPICard title="Total Returns"    value={num(summary?.returnCount)}      sub={`of ${num(summary?.totalOrders)} orders`}  color="rose"   icon={<ReturnIcon />} />
-        <KPICard title="Return Rate"      value={pct(summary?.returnRate)}        sub="Orders with a return"                       color="amber"  icon={<RateIcon />} />
-        <KPICard title="Customer Returns" value={num(summary?.customerReturns)}   sub="customer_return type"                       color="orange" icon={<CustomerIcon />} />
-        <KPICard title="Courier Returns"  value={num(summary?.courierReturns)}    sub="courier_return / RTO"                       color="indigo" icon={<CourierIcon />} />
-        <KPICard title="Good Returns"    value={num(summary?.goodReturns)}      sub={`${num(summary?.pendingCondition)} pending QC`}          color="emerald" icon={<GoodIcon />} />
-        <KPICard title="Bad Returns"     value={num(summary?.badReturns)}       sub="QC damaged / rejected"                              color="violet"  icon={<BadIcon />} />
+        <KPICard title="Total returns"    value={num(summary?.returnCount)}      sub={`of ${num(summary?.totalOrders)} orders`}  color="rose"   icon={<ReturnIcon />} />
+        <KPICard title="Return rate"      value={pct(summary?.returnRate)}        sub="Orders with a return"                       color="amber"  icon={<RateIcon />} />
+        <KPICard title="Customer returns" value={num(summary?.customerReturns)}   sub="customer_return type"                       color="orange" icon={<CustomerIcon />} />
+        <KPICard title="Courier returns"  value={num(summary?.courierReturns)}    sub="courier_return / RTO"                       color="indigo" icon={<CourierIcon />} />
+        <KPICard title="Good returns"    value={num(summary?.goodReturns)}      sub={`${num(summary?.pendingCondition)} pending QC`}          color="emerald" icon={<GoodIcon />} />
+        <KPICard title="Bad returns"     value={num(summary?.badReturns)}       sub="QC damaged / rejected"                              color="violet"  icon={<BadIcon />} />
       </div>
 
       {/* ── Analytics tab ────────────────────────────────────────────────────── */}
@@ -70,10 +71,10 @@ export default function ReturnsPage() {
               <ReturnTrendChart data={trend || []} />
             </div>
             <div className="bg-surface rounded-xl border border-border/80 p-5 shadow-sm">
-              <h3 className="font-display text-headline-sm font-semibold text-ink mb-0.5">Return Types</h3>
-              <p className="text-xs text-outline mb-5">How returns were initiated</p>
+              <h3 className="font-display text-headline-sm text-ink mb-0.5">Return types</h3>
+              <p className="text-xs text-secondary mb-5">How returns were initiated</p>
               {(types || []).length === 0 ? (
-                <div className="h-48 flex items-center justify-center text-outline text-sm">No data</div>
+                <div className="h-48 flex items-center justify-center text-secondary text-sm">No data</div>
               ) : (
                 <div className="space-y-4">
                   {(types || []).map((t) => {
@@ -86,8 +87,8 @@ export default function ReturnsPage() {
                       <div key={t.type}>
                         <div className="flex items-center justify-between gap-3 mb-1.5">
                           <span className="text-sm font-medium text-ink capitalize">{label}</span>
-                          <span className="text-sm font-bold text-ink tabular-nums">
-                            {num(count)} <span className="font-medium text-outline">({share.toFixed(1)}%)</span>
+                          <span className="text-sm font-medium text-ink tabular-nums">
+                            {num(count)} <span className="font-medium text-secondary">({share.toFixed(1)}%)</span>
                           </span>
                         </div>
                         <div className="h-2.5 bg-surface-container rounded-full overflow-hidden">
@@ -110,9 +111,9 @@ export default function ReturnsPage() {
           <div className="bg-surface rounded-xl border border-border overflow-hidden shadow-sm">
             <div className="px-5 py-4 border-b border-border flex items-center justify-between flex-wrap gap-3">
               <div>
-                <h3 className="text-base font-bold text-ink">Returns Detail</h3>
-                <p className="text-xs text-outline mt-0.5">
-                  <span className="font-semibold text-primary">{num(returns?.total)}</span> total returns
+                <h3 className="text-base font-semibold text-ink">Returns detail</h3>
+                <p className="text-xs text-secondary mt-0.5 tabular-nums">
+                  <span className="font-medium text-primary">{num(returns?.total)}</span> total returns
                   &nbsp;·&nbsp; Page {page} of {Math.ceil((returns?.total || 1) / 50)}
                 </p>
               </div>
@@ -127,7 +128,7 @@ export default function ReturnsPage() {
                     disabled={page === 1}
                     className="px-3 py-1 text-sm rounded-md font-medium text-secondary disabled:opacity-30 hover:bg-white hover:shadow-sm transition"
                   >← Prev</button>
-                  <span className="text-sm text-outline px-2 font-medium">{page}</span>
+                  <span className="text-sm text-secondary px-2 font-medium tabular-nums">{page}</span>
                   <button
                     onClick={() => setPage(p => p+1)}
                     disabled={!returns || returns.data.length < 50 || returns.total <= page * 50}
@@ -140,13 +141,14 @@ export default function ReturnsPage() {
               {lr ? <Skeleton /> : (
                 <table className="finance-table">
                   <thead>
+                    {/* `.finance-table th` (0,1,1) sets text-secondary, which a plain text-white on the th or tr cannot override. */}
                     <tr className="bg-gradient-to-r from-slate-800 to-slate-700 text-white">
                       {[
-                        'Return Date','Order Date','Order Item ID','Category','State','Zone',
-                        'Return Type','Return Status','Return Reason','Sub Reason',
-                        'Completion','Condition','My Share'
+                        'Return date','Order date','Order item ID','Category','State','Zone',
+                        'Return type','Return status','Return reason','Sub reason',
+                        'Completion','Condition','My share'
                       ].map(h => (
-                        <th key={h} className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wider whitespace-nowrap opacity-90">{h}</th>
+                        <th key={h} className="text-left px-4 py-3 text-xs font-medium whitespace-nowrap !text-white opacity-90">{h}</th>
                       ))}
                     </tr>
                   </thead>
@@ -156,10 +158,10 @@ export default function ReturnsPage() {
                         key={i}
                         className={`border-b border-border hover:bg-primary-container/20 transition-colors ${i % 2 === 0 ? 'bg-surface' : 'bg-surface-container-low/30'}`}
                       >
-                        <td className="px-4 py-3 text-secondary whitespace-nowrap font-mono text-xs">
+                        <td className="px-4 py-3 text-secondary whitespace-nowrap tabular-nums text-xs">
                           {o.returnDate || <span className="text-surface">—</span>}
                         </td>
-                        <td className="px-4 py-3 text-secondary whitespace-nowrap font-mono text-xs">
+                        <td className="px-4 py-3 text-secondary whitespace-nowrap tabular-nums text-xs">
                           {o.orderDate || <span className="text-surface">—</span>}
                         </td>
                         <td className="px-4 py-3">
@@ -169,7 +171,7 @@ export default function ReturnsPage() {
                         </td>
                         <td className="px-4 py-3">
                           {o.category
-                            ? <span className="bg-primary-container/40 text-primary border border-primary/20 px-2.5 py-1 rounded-full text-xs font-semibold capitalize whitespace-nowrap">{o.category.replace(/_/g, ' ')}</span>
+                            ? <span className="bg-primary-container/40 text-primary border border-primary/20 px-2.5 py-1 rounded-full text-xs font-medium capitalize whitespace-nowrap">{o.category.replace(/_/g, ' ')}</span>
                             : <span className="text-surface">—</span>}
                         </td>
                         <td className="px-4 py-3 text-secondary whitespace-nowrap text-sm">
@@ -184,7 +186,7 @@ export default function ReturnsPage() {
                             }`}>
                               {o.shippingZone}
                             </span>
-                          ) : <span className="text-outline">—</span>}
+                          ) : <span className="text-secondary">—</span>}
                         </td>
                         <td className="px-4 py-3"><TypeBadge type={o.returnType} /></td>
                         <td className="px-4 py-3"><StatusBadge status={o.returnStatus} /></td>
@@ -208,21 +210,21 @@ export default function ReturnsPage() {
                               ? 'bg-rose-50 text-rose-700 border-rose-100'
                               : 'bg-surface-container-low text-secondary border-border';
                             return (
-                              <span className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${cls}`}>
+                              <span className={`px-2.5 py-1 rounded-full text-xs font-medium border ${cls}`}>
                                 {o.finalCondition.replace(/_/g, ' ')}
                               </span>
                             );
                           })() : <span className="text-surface">—</span>}
                         </td>
                         <td className="px-4 py-3">
-                          <span className={`font-semibold ${+o.myShare > 0 ? 'text-emerald-700' : 'text-outline'}`}>
+                          <span className={`font-semibold tabular-nums ${+o.myShare > 0 ? 'text-emerald-700' : 'text-secondary'}`}>
                             ₹{(+(o.myShare ?? 0)).toFixed(0)}
                           </span>
                         </td>
                       </tr>
                     ))}
                     {(returns?.data || []).length === 0 && !lr && (
-                      <tr><td colSpan={13} className="text-center py-12 text-outline">No returns found for selected filters</td></tr>
+                      <tr><td colSpan={13} className="text-center py-12 text-secondary">No returns found for selected filters</td></tr>
                     )}
                   </tbody>
                 </table>
@@ -231,13 +233,13 @@ export default function ReturnsPage() {
             {/* Bottom pagination */}
             {returns?.total > 50 && (
               <div className="px-5 py-3 border-t border-border flex items-center justify-between bg-surface-container-low/50">
-                <span className="text-sm text-outline">
+                <span className="text-sm text-secondary tabular-nums">
                   Showing {((page-1)*50)+1}–{Math.min(page*50, returns.total)} of {num(returns.total)} returns
                 </span>
                 <div className="flex items-center gap-1">
                   <button onClick={() => setPage(1)} disabled={page===1} className="px-2 py-1 text-sm rounded border border-border text-secondary disabled:opacity-30 hover:bg-white">«</button>
                   <button onClick={() => setPage(p=>Math.max(1,p-1))} disabled={page===1} className="px-3 py-1 text-sm rounded border border-border text-secondary disabled:opacity-30 hover:bg-white">Prev</button>
-                  <span className="px-3 py-1 text-sm bg-primary text-white rounded font-semibold">{page}</span>
+                  <span className="px-3 py-1 text-sm bg-primary text-white rounded font-medium tabular-nums">{page}</span>
                   <button onClick={() => setPage(p=>p+1)} disabled={returns.data.length<50} className="px-3 py-1 text-sm rounded border border-border text-secondary disabled:opacity-30 hover:bg-white">Next</button>
                   <button onClick={() => setPage(Math.ceil(returns.total/50))} disabled={returns.data.length<50} className="px-2 py-1 text-sm rounded border border-border text-secondary disabled:opacity-30 hover:bg-white">Last</button>
                 </div>
@@ -249,7 +251,7 @@ export default function ReturnsPage() {
 
       {/* ── SKU Summary tab ──────────────────────────────────────────────────── */}
       {tab === 'sku' && (
-        <SkuSummaryView filters={filters} dep={dep} />
+        <SkuSummaryView filters={reportFilters} dep={dep} />
       )}
 
       {/* (Tabs migrated to other pages) */}
@@ -265,8 +267,9 @@ function SkuSummaryView({ filters, dep }) {
   const [topN, setTopN]       = useState(50);
   const [selectedSku, setSelectedSku] = useState(null);
   const [skuView, setSkuView] = useState('listing'); // 'listing' | 'master' | 'both'
+  const regionRef = useRef(null);
 
-  const { data, loading } = useFetch(
+  const { data, loading, stale, error, errorStatus, refetch } = useFetch(
     () => fetchSkuReturnSummary(filters, skuView),
     [...dep, skuView]
   );
@@ -312,16 +315,24 @@ function SkuSummaryView({ filters, dep }) {
     [pivot, search, topN]
   );
 
-  if (loading) return <div className="space-y-3 animate-pulse">{Array.from({length:8}).map((_,i) => <div key={i} className="h-8 bg-surface-container rounded" />)}</div>;
-  if (!months.length) return (
+  // Every state renders in one region, so Retry keeps focus here instead of dropping to <body>.
+  const region = body => <section ref={regionRef} tabIndex={-1} aria-label="SKU summary">{body}</section>;
+  // A failed request is not "no data": it shows the error, never the upload hint. A failed
+  // refresh of the same selection keeps the table it already shows under the error.
+  const reportError = error && <ReportError msg={error} status={errorStatus} onRetry={refetch} focusRef={regionRef} />;
+  const skeleton = <div aria-busy="true" className="space-y-3 animate-pulse">{Array.from({length:8}).map((_,i) => <div key={i} className="h-8 bg-surface-container rounded" />)}</div>;
+  if (error && (stale || !months.length)) return region(reportError);
+  if (loading) return region(skeleton);
+  if (!months.length && !stale) return region(
     <div className="bg-surface-container-low rounded-xl border border-border p-10 text-center">
       <p className="text-secondary font-medium">No data available</p>
-      <p className="text-outline text-sm mt-1">Upload orders and returns data first</p>
+      <p className="text-secondary text-sm mt-1">Upload orders and returns data first</p>
     </div>
   );
 
-  return (
+  return region(
     <div className="space-y-3">
+      {reportError}
       {/* Controls */}
       <div className="flex items-center gap-3 flex-wrap">
         <div className="relative">
@@ -351,7 +362,7 @@ function SkuSummaryView({ filters, dep }) {
             { v: 'both',    label: 'Both' },
           ].map(({ v, label }) => (
             <button key={v} onClick={() => setSkuView(v)}
-              className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${
+              className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
                 skuView === v ? 'bg-surface text-ink shadow-sm' : 'text-secondary hover:text-ink'
               }`}>
               {label}
@@ -359,40 +370,44 @@ function SkuSummaryView({ filters, dep }) {
           ))}
         </div>
 
-        <span className="text-xs text-outline">
-          {skuRows.length} of {Object.keys(pivot).length} SKUs · {months.length} month{months.length !== 1 ? 's' : ''}
-        </span>
+        {!stale && (
+          <span className="text-xs text-secondary tabular-nums">
+            {skuRows.length} of {Object.keys(pivot).length} SKUs · {months.length} month{months.length !== 1 ? 's' : ''}
+          </span>
+        )}
       </div>
 
-      {/* Pivot Table */}
+      {/* Pivot Table. While a new selection loads (stale), its skeleton replaces the previous
+          selection's rows; the controls above stay, so the toggle just clicked keeps focus. */}
+      {stale ? skeleton : (
       <div className="bg-surface rounded-xl border border-border overflow-hidden">
         <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
-          <table className="text-xs border-collapse min-w-full">
+          <table className="text-xs border-collapse min-w-full tabular-nums">
             <thead className="sticky top-0 z-10">
               {/* Row 1: Month headers */}
               <tr className="bg-primary text-white">
-                <th className="sticky left-0 z-20 bg-primary text-left px-3 py-2.5 font-semibold whitespace-nowrap min-w-[220px] border-r border-primary">
+                <th className="sticky left-0 z-20 bg-primary text-left px-3 py-2.5 font-medium whitespace-nowrap min-w-[220px] border-r border-primary">
                   {skuView === 'master' ? 'Master SKU' : skuView === 'both' ? 'Master SKU / Listing SKU' : 'Listing SKU'}
                 </th>
                 {months.map(m => (
-                  <th key={m} colSpan={5} className="text-center px-3 py-2.5 font-semibold border-l border-primary whitespace-nowrap">
+                  <th key={m} colSpan={5} className="text-center px-3 py-2.5 font-medium border-l border-primary whitespace-nowrap">
                     {m}
                   </th>
                 ))}
               </tr>
               {/* Row 2: Totals */}
               <tr className="bg-primary text-surface border-b border-primary">
-                <td className="sticky left-0 z-20 bg-primary px-3 py-2.5 font-semibold border-r border-primary whitespace-nowrap text-surface">
-                  TOTAL
+                <td className="sticky left-0 z-20 bg-primary px-3 py-2.5 font-medium border-r border-primary whitespace-nowrap text-surface">
+                  Total
                 </td>
                 {months.flatMap(m => {
                   const t = monthTotals[m];
                   return [
-                    <td key={m+'g'} className="text-center px-3 py-2.5 border-l border-primary font-semibold text-primary-fixed-dim">{t.gross.toLocaleString()}</td>,
-                    <td key={m+'r'} className="text-center px-3 py-2.5 font-semibold text-orange-200">{t.returns.toLocaleString()}</td>,
-                    <td key={m+'t'} className="text-center px-3 py-2.5 font-semibold text-purple-200">{t.rto.toLocaleString()}</td>,
-                    <td key={m+'n'} className="text-center px-3 py-2.5 font-semibold text-emerald-200">{t.net.toLocaleString()}</td>,
-                    <td key={m+'p'} className="text-center px-3 py-2.5 font-semibold text-rose-200">{t.returnPct}%</td>,
+                    <td key={m+'g'} className="text-center px-3 py-2.5 border-l border-primary font-medium text-primary-fixed-dim">{t.gross.toLocaleString()}</td>,
+                    <td key={m+'r'} className="text-center px-3 py-2.5 font-medium text-orange-200">{t.returns.toLocaleString()}</td>,
+                    <td key={m+'t'} className="text-center px-3 py-2.5 font-medium text-purple-200">{t.rto.toLocaleString()}</td>,
+                    <td key={m+'n'} className="text-center px-3 py-2.5 font-medium text-emerald-200">{t.net.toLocaleString()}</td>,
+                    <td key={m+'p'} className="text-center px-3 py-2.5 font-medium text-rose-200">{t.returnPct}%</td>,
                   ];
                 })}
               </tr>
@@ -403,7 +418,7 @@ function SkuSummaryView({ filters, dep }) {
                   <th key={m+'gh'} className="px-3 py-2.5 text-center text-secondary font-medium whitespace-nowrap border-l border-border bg-primary-container/30">Gross</th>,
                   <th key={m+'rh'} className="px-3 py-2.5 text-center text-secondary font-medium whitespace-nowrap bg-orange-50/40">Return</th>,
                   <th key={m+'th'} className="px-3 py-2.5 text-center text-secondary font-medium whitespace-nowrap bg-purple-50/40">RTO</th>,
-                  <th key={m+'nh'} className="px-3 py-2.5 text-center text-secondary font-medium whitespace-nowrap bg-emerald-50/40">Net Sales</th>,
+                  <th key={m+'nh'} className="px-3 py-2.5 text-center text-secondary font-medium whitespace-nowrap bg-emerald-50/40">Net sales</th>,
                   <th key={m+'ph'} className="px-3 py-2.5 text-center text-secondary font-medium whitespace-nowrap bg-rose-50/40">Return%</th>,
                 ])}
               </tr>
@@ -413,13 +428,13 @@ function SkuSummaryView({ filters, dep }) {
                 <tr key={row.sku} className={`hover:bg-primary-container/20 ${ri % 2 === 0 ? '' : 'bg-surface-container-low/40'}`}>
                   <td className="sticky left-0 z-10 bg-inherit px-3 py-2.5 border-r border-border whitespace-nowrap max-w-[240px]">
                     <button
-                      onClick={() => setSelectedSku(row.sku)}
+                      onClick={() => setSelectedSku({ sku: row.sku, skuView })}
                       title={`View all orders for ${row.sku}`}
                       className="flex items-center gap-1.5 group w-full text-left"
                     >
                       <div className="min-w-0">
                         {skuView === 'both' && row.masterSku && row.masterSku !== row.sku && (
-                          <span className="block text-xs text-outline font-mono truncate leading-tight">
+                          <span className="block text-xs text-secondary font-mono truncate leading-tight">
                             {row.masterSku}
                           </span>
                         )}
@@ -441,10 +456,11 @@ function SkuSummaryView({ filters, dep }) {
                       <td key={m+'n'} className="text-center px-3 py-2.5 text-surface">—</td>,
                       <td key={m+'p'} className="text-center px-3 py-2.5 text-surface">—</td>,
                     ];
-                    const pctColor = cell.returnPct > 25 ? 'text-rose-700 font-bold'
-                      : cell.returnPct > 15 ? 'text-orange-600 font-semibold'
-                      : cell.returnPct > 8  ? 'text-amber-600'
-                      : 'text-emerald-600';
+                    // Keep these bands and colours in step with the Return% legend below.
+                    const pctColor = cell.returnPct > 25 ? 'text-rose-700 font-medium'
+                      : cell.returnPct > 15 ? 'text-orange-700 font-medium'
+                      : cell.returnPct > 8  ? 'text-amber-700'
+                      : 'text-emerald-700';
                     return [
                       <td key={m+'g'} className="text-center px-3 py-2.5 text-primary font-medium border-l border-border">{cell.gross.toLocaleString()}</td>,
                       <td key={m+'r'} className="text-center px-3 py-2.5 text-orange-600">{cell.returns || '—'}</td>,
@@ -459,29 +475,31 @@ function SkuSummaryView({ filters, dep }) {
           </table>
         </div>
       </div>
+      )}
 
       {/* Legend */}
-      <div className="flex gap-4 text-xs text-outline flex-wrap">
-        <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-primary-container inline-block"/>Gross Sale In Units</span>
-        <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-orange-400 inline-block"/>Customer Return</span>
-        <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-purple-400 inline-block"/>RTO (Courier Return)</span>
-        <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block"/>Net Sales</span>
-        <span className="flex items-center gap-1 ml-2 text-rose-500">Return% &gt;25% = high risk</span>
-        <span className="flex items-center gap-1 text-orange-500">Return% 15–25% = watch</span>
-        <span className="flex items-center gap-1 text-emerald-500">Return% &lt;8% = healthy</span>
+      <div className="flex gap-4 text-xs text-secondary flex-wrap">
+        <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-primary-container inline-block"/>Gross sale in units</span>
+        <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-orange-400 inline-block"/>Customer return</span>
+        <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-purple-400 inline-block"/>RTO (courier return)</span>
+        <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block"/>Net sales</span>
+        <span className="flex items-center gap-1 ml-2 text-rose-700">Return% &gt;25% = high risk</span>
+        <span className="flex items-center gap-1 text-orange-700">Return% &gt;15–25% = watch</span>
+        <span className="flex items-center gap-1 text-amber-700">Return% &gt;8–15% = moderate</span>
+        <span className="flex items-center gap-1 text-emerald-700">Return% ≤8% = healthy</span>
         <span className="flex items-center gap-1 ml-4 text-primary font-medium">↑ Click any SKU name to see all its orders</span>
-        <span className="flex items-center gap-1 text-outline">· Use the Listing / Master / Both toggle to switch grouping (requires SKU Master upload)</span>
+        <span className="flex items-center gap-1 text-secondary">· Use the Listing / Master / Both toggle to switch grouping (requires SKU master upload)</span>
       </div>
 
       {selectedSku && (
-        <SkuDrawer sku={selectedSku} onClose={() => setSelectedSku(null)} />
+        <SkuDrawer sku={selectedSku.sku} skuView={selectedSku.skuView} onClose={() => setSelectedSku(null)} />
       )}
     </div>
   );
 }
 
 // ── SKU Drawer ───────────────────────────────────────────────────────────────
-function SkuDrawer({ sku, onClose }) {
+function SkuDrawer({ sku, skuView, onClose }) {
   const [page, setPage] = useState(1);
   const [drawerData, setDrawerData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -490,10 +508,10 @@ function SkuDrawer({ sku, onClose }) {
 
   const load = useCallback((pg) => {
     setLoading(true); setError(null);
-    fetchSkuOrders(sku, pg)
+    fetchSkuOrders(sku, pg, skuView)
       .then(d => { setDrawerData(d); setLoading(false); })
       .catch(e => { setError(e?.response?.data?.error || e.message); setLoading(false); });
-  }, [sku]);
+  }, [sku, skuView]);
 
   useEffect(() => { load(page); }, [load, page]);
 
@@ -505,7 +523,8 @@ function SkuDrawer({ sku, onClose }) {
 
   const totalPages = drawerData ? Math.ceil(drawerData.total / 50) : 1;
   const returnRate = drawerData?.returnRate || 0;
-  const rateColor  = returnRate > 25 ? 'text-rose-600' : returnRate > 15 ? 'text-orange-500' : returnRate > 8 ? 'text-amber-500' : 'text-emerald-600';
+  // Light shades: the value sits on the dark slate header.
+  const rateColor  = returnRate > 25 ? 'text-rose-200' : returnRate > 15 ? 'text-orange-300' : returnRate > 8 ? 'text-amber-300' : 'text-emerald-300';
 
   return (
     <>
@@ -518,9 +537,9 @@ function SkuDrawer({ sku, onClose }) {
         <div className="shrink-0 bg-gradient-to-r from-slate-800 to-slate-700 px-6 py-4">
           <div className="flex items-start justify-between">
             <div>
-                <h2 className="text-white font-bold text-base font-mono leading-tight">{sku}</h2>
+                <h2 className="text-white font-semibold text-base font-mono leading-tight">{sku}</h2>
             </div>
-            <button type="button" aria-label="Close" onClick={onClose} className="text-outline hover:text-white transition-colors p-1 rounded-lg hover:bg-secondary mt-0.5">
+            <button type="button" aria-label="Close" onClick={onClose} className="text-slate-300 hover:text-white transition-colors p-1 rounded-lg hover:bg-secondary mt-0.5">
               <svg aria-hidden="true" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>
@@ -531,14 +550,14 @@ function SkuDrawer({ sku, onClose }) {
           {drawerData && (
             <div className="grid grid-cols-4 gap-3 mt-4">
               {[
-                { label: 'Total Orders', value: drawerData.totalOrders.toLocaleString('en-IN'), color: 'text-white' },
+                { label: 'Total orders', value: drawerData.totalOrders.toLocaleString('en-IN'), color: 'text-white' },
                 { label: 'Returns',      value: drawerData.returnCount.toLocaleString('en-IN'),  color: 'text-orange-300' },
-                { label: 'RTO',          value: drawerData.courierReturns.toLocaleString('en-IN'), color: 'text-purple-300' },
-                { label: 'Return Rate',  value: `${returnRate}%`, color: rateColor.replace('text-', 'text-') },
+                { label: 'RTO',          value: drawerData.courierReturns.toLocaleString('en-IN'), color: 'text-purple-200' },
+                { label: 'Return rate',  value: `${returnRate}%`, color: rateColor.replace('text-', 'text-') },
               ].map(k => (
                 <div key={k.label} className="bg-white/10 rounded-lg px-3 py-2">
-                  <p className="text-xs text-outline uppercase tracking-wide">{k.label}</p>
-                  <p className={`text-lg font-bold mt-0.5 ${k.color === rateColor ? rateColor : k.color}`}>{k.value}</p>
+                  <p className="text-xs font-medium text-slate-300">{k.label}</p>
+                  <p className={`text-lg font-semibold tabular-nums mt-0.5 ${k.color === rateColor ? rateColor : k.color}`}>{k.value}</p>
                 </div>
               ))}
             </div>
@@ -547,14 +566,14 @@ function SkuDrawer({ sku, onClose }) {
 
         {/* Sub-header with pagination */}
         <div className="shrink-0 px-5 py-3 border-b border-border flex items-center justify-between bg-surface-container-low">
-          <p className="text-sm text-secondary">
-            <span className="font-semibold text-ink">{drawerData?.total?.toLocaleString('en-IN') || '—'}</span> orders total
+          <p className="text-sm text-secondary tabular-nums">
+            <span className="font-medium text-ink">{drawerData?.total?.toLocaleString('en-IN') || '—'}</span> orders total
             &nbsp;·&nbsp; Page {page} of {totalPages}
           </p>
           <div className="flex items-center gap-1">
             <button onClick={() => setPage(1)} disabled={page===1} className="px-2 py-1 text-sm border border-border rounded disabled:opacity-30 hover:bg-white">«</button>
             <button onClick={() => setPage(p=>p-1)} disabled={page===1} className="px-3 py-1 text-sm border border-border rounded disabled:opacity-30 hover:bg-white">Prev</button>
-            <span className="px-3 py-1 text-sm bg-primary text-white rounded font-semibold">{page}</span>
+            <span className="px-3 py-1 text-sm bg-primary text-white rounded font-medium tabular-nums">{page}</span>
             <button onClick={() => setPage(p=>p+1)} disabled={!drawerData || drawerData.data.length < 50 || page >= totalPages} className="px-3 py-1 text-sm border border-border rounded disabled:opacity-30 hover:bg-white">Next</button>
             <button onClick={() => setPage(totalPages)} disabled={!drawerData || drawerData.data.length < 50 || page >= totalPages} className="px-2 py-1 text-sm border border-border rounded disabled:opacity-30 hover:bg-white">Last</button>
           </div>
@@ -574,15 +593,15 @@ function SkuDrawer({ sku, onClose }) {
             <table className="finance-table">
               <thead className="sticky top-0">
                 <tr className="bg-surface-container border-b border-border">
-                  {['Order Date','Order Item ID','State','Status','Return Type','Return Reason','Completion','Invoice','My Share'].map(h => (
-                    <th key={h} className="text-left px-3 py-2.5 text-secondary font-semibold whitespace-nowrap">{h}</th>
+                  {['Order date','Order item ID','State','Status','Return type','Return reason','Completion','Invoice','My share'].map(h => (
+                    <th key={h} className="text-left px-3 py-2.5 text-secondary font-medium whitespace-nowrap">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody className="text-sm">
                 {(drawerData?.data || []).map((o, i) => (
                   <tr key={i} className={`border-b border-border hover:bg-primary-container/20 transition-colors ${i%2===0?'bg-surface':'bg-surface-container-low/30'}`}>
-                    <td className="px-3 py-2.5 text-secondary font-mono text-xs whitespace-nowrap">{o.orderDate || '—'}</td>
+                    <td className="px-3 py-2.5 text-secondary tabular-nums text-xs whitespace-nowrap">{o.orderDate || '—'}</td>
                     <td className="px-3 py-2.5">
                       <button
                         onClick={() => setSelectedOrderId(o.orderItemId)}
@@ -594,33 +613,33 @@ function SkuDrawer({ sku, onClose }) {
                     <td className="px-3 py-2.5 text-secondary text-sm whitespace-nowrap">{o.deliveryState || '—'}</td>
                     <td className="px-3 py-2.5">
                       {o.orderStatus
-                        ? <span className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${
+                        ? <span className={`px-2.5 py-1 rounded-full text-xs font-medium border ${
                             o.orderStatus.toLowerCase().includes('cancel') ? 'bg-rose-50 text-rose-700 border-rose-100'
                             : o.orderStatus.toLowerCase().includes('deliver') ? 'bg-emerald-50 text-emerald-700 border-emerald-100'
                             : 'bg-surface-container-low text-secondary border-border'}`}>
                             {o.orderStatus}
                           </span>
-                        : <span className="text-outline">—</span>}
+                        : <span className="text-secondary">—</span>}
                     </td>
                     <td className="px-3 py-2.5"><TypeBadge type={o.returnType} /></td>
                     <td className="px-3 py-2.5 max-w-[150px]">
                       <span className="block truncate text-secondary" title={o.returnReason}>
-                        {(o.returnReason || '').replace(/_/g, ' ') || <span className="text-outline">—</span>}
+                        {(o.returnReason || '').replace(/_/g, ' ') || <span className="text-secondary">—</span>}
                       </span>
                     </td>
                     <td className="px-3 py-2.5"><CompletionBadge type={o.returnCompletionType} /></td>
-                    <td className="px-3 py-2.5 text-ink font-medium whitespace-nowrap">
+                    <td className="px-3 py-2.5 text-ink font-medium whitespace-nowrap tabular-nums">
                       ₹{(+o.invoiceAmount || 0).toFixed(0)}
                     </td>
-                    <td className="px-3 py-2.5 font-semibold whitespace-nowrap">
-                      <span className={+o.myShare > 0 ? 'text-emerald-700' : 'text-outline'}>
+                    <td className="px-3 py-2.5 font-semibold whitespace-nowrap tabular-nums">
+                      <span className={+o.myShare > 0 ? 'text-emerald-700' : 'text-secondary'}>
                         ₹{(+o.myShare || 0).toFixed(0)}
                       </span>
                     </td>
                   </tr>
                 ))}
                 {(drawerData?.data || []).length === 0 && (
-                  <tr><td colSpan={9} className="text-center py-10 text-outline">No orders found</td></tr>
+                  <tr><td colSpan={9} className="text-center py-10 text-secondary">No orders found</td></tr>
                 )}
               </tbody>
             </table>
@@ -638,7 +657,7 @@ function SkuDrawer({ sku, onClose }) {
 
 // ── Badges ────────────────────────────────────────────────────────────────────
 function StatusBadge({ status }) {
-  if (!status) return <span className="text-outline">—</span>;
+  if (!status) return <span className="text-secondary">—</span>;
   const map = {
     completed:  'bg-emerald-50 text-emerald-700 border-emerald-100',
     cancelled:  'bg-rose-50 text-rose-700 border-rose-100',
@@ -648,10 +667,10 @@ function StatusBadge({ status }) {
     rejected:   'bg-rose-50 text-rose-700 border-rose-100',
   };
   const cls = map[status?.toLowerCase()] || 'bg-surface-container-low text-secondary border-border';
-  return <span className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${cls} capitalize`}>{status}</span>;
+  return <span className={`px-2.5 py-1 rounded-full text-xs font-medium border ${cls} capitalize`}>{status}</span>;
 }
 function TypeBadge({ type }) {
-  if (!type) return <span className="text-outline">—</span>;
+  if (!type) return <span className="text-secondary">—</span>;
   const lower = type.toLowerCase();
   const isCustomer = lower.includes('customer') || type === 'Return';
   const isRTO = lower.includes('courier') || lower.includes('rto');
@@ -662,14 +681,14 @@ function TypeBadge({ type }) {
     ? 'bg-purple-50 text-purple-700 border-purple-100'
     : 'bg-surface-container-low text-ink border-border';
   return (
-    <span className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${cls} flex items-center gap-1 w-fit`}>
+    <span className={`px-2.5 py-1 rounded-full text-xs font-medium border ${cls} flex items-center gap-1 w-fit`}>
       <span className={`w-1.5 h-1.5 rounded-full inline-block ${isCustomer ? 'bg-orange-400' : isRTO ? 'bg-purple-400' : 'bg-slate-400'}`} />
       {label}
     </span>
   );
 }
 function CompletionBadge({ type }) {
-  if (!type) return <span className="text-outline">—</span>;
+  if (!type) return <span className="text-secondary">—</span>;
   const map = {
     refund:   'bg-rose-50 text-rose-700 border-rose-100',
     exchange: 'bg-sky-50 text-sky-700 border-sky-100',
@@ -677,7 +696,7 @@ function CompletionBadge({ type }) {
     reject:   'bg-surface-container-low text-secondary border-border',
   };
   const key = Object.keys(map).find(k => type.toLowerCase().includes(k));
-  return <span className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${map[key] || 'bg-surface-container-low text-secondary border-border'} capitalize`}>{type.replace(/_/g, ' ')}</span>;
+  return <span className={`px-2.5 py-1 rounded-full text-xs font-medium border ${map[key] || 'bg-surface-container-low text-secondary border-border'} capitalize`}>{type.replace(/_/g, ' ')}</span>;
 }
 function Skeleton() {
   return <div className="p-6 space-y-3">{Array.from({length:8}).map((_,i) => <div key={i} className="h-8 bg-surface-container rounded animate-pulse" />)}</div>;

@@ -36,7 +36,7 @@ export default function KPICard({ title, label, value, sub, color = 'primary', i
       aria-label={heading}
     >
       <div className="flex items-start justify-between gap-2">
-        <p className="min-w-0 font-sans text-label-md text-outline uppercase">{heading}</p>
+        <p className="min-w-0 font-sans text-label-md text-secondary">{heading}</p>
         {icon && (
           <div className={`${compact ? 'w-8 h-8' : 'w-9 h-9'} rounded-lg flex items-center justify-center shrink-0 border ${tone.bg} ${tone.text} ${tone.border}`} aria-hidden="true">
             {icon}
@@ -44,8 +44,8 @@ export default function KPICard({ title, label, value, sub, color = 'primary', i
         )}
       </div>
       <div className="min-w-0">
-        <p className="break-words font-sans text-financial-lg font-semibold text-ink tabular-nums">{animatedValue}</p>
-        {sub && <p className="mt-1 min-w-0 font-sans text-body-sm text-outline">{sub}</p>}
+        <p className="break-words font-sans text-financial-lg text-ink tabular-nums">{animatedValue}</p>
+        {sub && <p className="mt-1 min-w-0 font-sans text-body-sm text-secondary tabular-nums">{sub}</p>}
       </div>
     </div>
   );

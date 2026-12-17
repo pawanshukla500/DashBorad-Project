@@ -13,7 +13,7 @@ export const FLIPKART_UPLOAD_SOP = {
       "key": "orders",
       "label": "Order Data Upload",
       "dataset": "orders",
-      "datasetLabel": "Sale Orders",
+      "datasetLabel": "Sales / orders",
       "portalPath": [
         "Flipkart Seller Hub",
         "Reports",
@@ -254,13 +254,13 @@ export const FLIPKART_UPLOAD_SOP = {
         {
           "step": "Go to ReconCentral app → Data & Setup",
           "tool": "ReconCentral",
-          "detail": "Go to the ReconCentral app and open Data and Setup, then Uploads. UploadPage.jsx is the Upload Data page, with Step 1 Select Dataset Type at the top.",
+          "detail": "Go to the ReconCentral app and open Data and Setup, then Uploads. UploadPage.jsx is the Upload Data page, with Step 1 Select dataset type at the top.",
           "watchOut": "Use the Uploads page for this file. Other pages link there instead of uploading marketplace files themselves.",
           "hi": {
             "step": "ReconCentral ऐप → Data & Setup पर जाएँ",
             "note": "",
             "extra": "",
-            "detail": "ReconCentral ऐप में जाएँ और Data and Setup खोलें, फिर Uploads पर जाएँ। UploadPage.jsx ही Upload Data page है, जिसके सबसे ऊपर Step 1 Select Dataset Type दिखता है।",
+            "detail": "ReconCentral ऐप में जाएँ और Data and Setup खोलें, फिर Uploads पर जाएँ। UploadPage.jsx ही Upload Data page है, जिसके सबसे ऊपर Step 1 Select dataset type दिखता है।",
             "watchOut": "इस file के लिए Uploads page का उपयोग करें। दूसरे pages वहाँ link देते हैं, marketplace files खुद upload नहीं करते।"
           }
         },
@@ -293,26 +293,26 @@ export const FLIPKART_UPLOAD_SOP = {
         {
           "step": "Sale Orders",
           "tool": "ReconCentral",
-          "detail": "Choose the orders dataset. The workbook calls it Sale Orders, and the button on UploadPage.jsx reads Sales / Orders.",
+          "detail": "Choose the orders dataset. The workbook calls it Sale Orders, and the button on UploadPage.jsx reads Sales / orders.",
           "watchOut": "Choosing Returns or a settlement dataset loads this orders file as the wrong kind of data.",
           "hi": {
             "step": "सेल ऑर्डर्स",
             "note": "",
             "extra": "",
-            "detail": "orders dataset चुनें। Workbook इसे Sale Orders कहता है, और UploadPage.jsx पर इसका बटन Sales / Orders पढ़ा जाता है।",
+            "detail": "orders dataset चुनें। Workbook इसे Sale Orders कहता है, और UploadPage.jsx पर इसका बटन Sales / orders पढ़ा जाता है।",
             "watchOut": "Returns या settlement dataset चुनने से यह orders file ग़लत तरह के data के रूप में load हो जाएगी।"
           }
         },
         {
           "step": "Upload",
           "tool": "ReconCentral",
-          "detail": "Drop the cleaned template file into the Drag and Drop your file here area, or click to browse. For orders, UploadPage.jsx starts the upload automatically after you drop the file.",
+          "detail": "Drop the cleaned template file into the Drag & drop your file here area, or click to browse. For orders, UploadPage.jsx starts the upload automatically after you drop the file.",
           "watchOut": "Check the Already uploaded banner if it appears, and make sure you dropped the cleaned template file, not the raw portal download.",
           "hi": {
             "step": "अपलोड करें",
             "note": "",
             "extra": "",
-            "detail": "साफ़ की गई template file को Drag and Drop your file here वाली जगह में डालें, या click करके browse करें। orders के लिए, file डालने के बाद UploadPage.jsx upload खुद शुरू कर देता है।",
+            "detail": "साफ़ की गई template file को Drag & drop your file here वाली जगह में डालें, या click करके browse करें। orders के लिए, file डालने के बाद UploadPage.jsx upload खुद शुरू कर देता है।",
             "watchOut": "यदि Already uploaded banner दिखे, तो उसे जाँचें, और ध्यान दें कि आपने raw portal download नहीं, साफ़ की गई template file डाली है।"
           }
         },
@@ -358,14 +358,14 @@ export const FLIPKART_UPLOAD_SOP = {
           "format": ".csv, .xlsx or .xls · max 50 MB · first sheet · row 1 = headers",
           "dateBasis": "Order Date — use the same From/To you record in Remarks",
           "access": "Seller Hub sign-in + ReconCentral operator account",
-          "destination": "Uploads → Flipkart → Sale Orders, then Sales Analysis (/sales)"
+          "destination": "Uploads → Flipkart → Sales / orders, then Sales Analysis (/sales)"
         },
         "hi": {
           "report": "Sales Report — टैक्स रिपोर्ट्स टैब",
           "format": ".csv, .xlsx या .xls · अधिकतम 50 MB · पहली शीट · row 1 = हेडर",
           "dateBasis": "ऑर्डर डेट — वही From/To जो रिमार्क में लिखें",
           "access": "Seller Hub लॉगिन + ReconCentral ऑपरेटर अकाउंट",
-          "destination": "Uploads → Flipkart → Sale Orders, फिर Sales Analysis (/sales)"
+          "destination": "Uploads → Flipkart → Sales / orders, फिर Sales Analysis (/sales)"
         }
       },
       "fileChecks": {
@@ -742,13 +742,13 @@ export const FLIPKART_UPLOAD_SOP = {
         {
           "step": "Data & Setup",
           "tool": "ReconCentral",
-          "detail": "Open Data and Setup, then Uploads. UploadPage.jsx is titled Upload Data and starts with Select Dataset Type.",
+          "detail": "Open Data and Setup, then Uploads. UploadPage.jsx is titled Upload Data and starts with Select dataset type.",
           "watchOut": "The Data and Setup wording is not printed on UploadPage.jsx itself, so follow the app navigation to Uploads.",
           "hi": {
             "step": "Data & Setup",
             "note": "",
             "extra": "",
-            "detail": "Data and Setup खोलें, फिर Uploads पर जाएँ। UploadPage.jsx का शीर्षक Upload Data है और यह Select Dataset Type से शुरू होता है।",
+            "detail": "Data and Setup खोलें, फिर Uploads पर जाएँ। UploadPage.jsx का शीर्षक Upload Data है और यह Select dataset type से शुरू होता है।",
             "watchOut": "Data and Setup शब्द UploadPage.jsx पर खुद नहीं छपा है, इसलिए ऐप के navigation से Uploads तक जाएँ।"
           }
         },
@@ -769,13 +769,13 @@ export const FLIPKART_UPLOAD_SOP = {
           "step": "Choose file type: Return",
           "tool": "ReconCentral",
           "detail": "Choose the returns file type. The workbook step says Return, and the dataset button on UploadPage.jsx reads Returns.",
-          "watchOut": "Choosing Sales / Orders loads the returns file as orders, so pick the Returns dataset.",
+          "watchOut": "Choosing Sales / orders loads the returns file as orders, so pick the Returns dataset.",
           "hi": {
             "step": "फ़ाइल का प्रकार चुनें: Return (रिटर्न)",
             "note": "",
             "extra": "",
             "detail": "returns file type चुनें। Workbook step में Return लिखा है, और UploadPage.jsx पर dataset बटन Returns पढ़ा जाता है।",
-            "watchOut": "Sales / Orders चुनने से returns file orders के रूप में load हो जाएगी, इसलिए Returns dataset चुनें।"
+            "watchOut": "Sales / orders चुनने से returns file orders के रूप में load हो जाएगी, इसलिए Returns dataset चुनें।"
           }
         },
         {
@@ -1148,7 +1148,7 @@ export const FLIPKART_UPLOAD_SOP = {
       "key": "payment",
       "label": "Payment Data Upload",
       "dataset": "fk-settlement",
-      "datasetLabel": "FK Settlement Reports",
+      "datasetLabel": "FK settlement report",
       "portalPath": [
         "Flipkart Seller Hub",
         "Reports",
@@ -1290,13 +1290,13 @@ export const FLIPKART_UPLOAD_SOP = {
         {
           "step": "Data & Setup",
           "tool": "ReconCentral",
-          "detail": "Open Data and Setup, then Uploads. UploadPage.jsx is titled Upload Data and starts with Select Dataset Type.",
+          "detail": "Open Data and Setup, then Uploads. UploadPage.jsx is titled Upload Data and starts with Select dataset type.",
           "watchOut": "The Data and Setup wording is not printed on UploadPage.jsx itself, so follow the app navigation to Uploads.",
           "hi": {
             "step": "Data & Setup",
             "note": "",
             "extra": "",
-            "detail": "Data and Setup खोलें, फिर Uploads पर जाएँ। UploadPage.jsx का शीर्षक Upload Data है और यह Select Dataset Type से शुरू होता है।",
+            "detail": "Data and Setup खोलें, फिर Uploads पर जाएँ। UploadPage.jsx का शीर्षक Upload Data है और यह Select dataset type से शुरू होता है।",
             "watchOut": "Data and Setup शब्द UploadPage.jsx पर खुद नहीं छपा है, इसलिए ऐप के navigation से Uploads तक जाएँ।"
           }
         },
@@ -1316,26 +1316,26 @@ export const FLIPKART_UPLOAD_SOP = {
         {
           "step": "Choose file type: FK Settlement Reports",
           "tool": "ReconCentral",
-          "detail": "Choose the settlement file type. The workbook step says FK Settlement Reports, and the dataset button on UploadPage.jsx reads FK Settlement Report, singular.",
-          "watchOut": "Choosing Sales / Orders or Returns loads the settlement file as the wrong kind of data.",
+          "detail": "Choose the settlement file type. The workbook step says FK Settlement Reports, and the dataset button on UploadPage.jsx reads FK settlement report, singular.",
+          "watchOut": "Choosing Sales / orders or Returns loads the settlement file as the wrong kind of data.",
           "hi": {
             "step": "फ़ाइल का प्रकार चुनें: FK Settlement Reports",
             "note": "",
             "extra": "",
-            "detail": "settlement file type चुनें। Workbook step में FK Settlement Reports लिखा है, और UploadPage.jsx पर dataset बटन FK Settlement Report पढ़ा जाता है, एकवचन में।",
-            "watchOut": "Sales / Orders या Returns चुनने से settlement file गलत तरह के data के रूप में load हो जाएगी।"
+            "detail": "settlement file type चुनें। Workbook step में FK Settlement Reports लिखा है, और UploadPage.jsx पर dataset बटन FK settlement report पढ़ा जाता है, एकवचन में।",
+            "watchOut": "Sales / orders या Returns चुनने से settlement file गलत तरह के data के रूप में load हो जाएगी।"
           }
         },
         {
           "step": "Upload",
           "tool": "ReconCentral",
-          "detail": "Drop the downloaded settlement file into the drop area. FK settlement then shows a Ready to Upload panel where you upload all sheets at once or one sheet at a time.",
+          "detail": "Drop the downloaded settlement file into the drop area. FK settlement then shows a Ready to upload panel where you upload all sheets at once or one sheet at a time.",
           "watchOut": "Do not leave the panel before the sheets finish. The panel shows per-sheet progress while it runs.",
           "hi": {
             "step": "अपलोड करें",
             "note": "",
             "extra": "",
-            "detail": "download की गई settlement file को drop area में डालें। FK settlement के बाद Ready to Upload panel दिखेगा, जहाँ आप सभी sheets एक साथ या एक-एक करके upload करेंगे।",
+            "detail": "download की गई settlement file को drop area में डालें। FK settlement के बाद Ready to upload panel दिखेगा, जहाँ आप सभी sheets एक साथ या एक-एक करके upload करेंगे।",
             "watchOut": "sheets के खत्म होने से पहले panel न छोड़ें। जब तक यह चल रहा है, panel हर sheet की progress दिखाता है।"
           }
         },
@@ -1380,14 +1380,14 @@ export const FLIPKART_UPLOAD_SOP = {
           "format": "Seller Hub workbook as-is · sheets Orders, Non_Order_SPF, Storage_Recall, Ads, Google Ads Services · headers on row 2",
           "dateBasis": "Payment Date — the portal Select Date Range",
           "access": "Seller Hub sign-in + ReconCentral operator account",
-          "destination": "Uploads → Flipkart → FK Settlement Report, then Payment Check (/payments)"
+          "destination": "Uploads → Flipkart → FK settlement report, then Payment Check (/payments)"
         },
         "hi": {
           "report": "Settled Transactions — पेमेंट रिपोर्ट्स टैब",
           "format": "Seller Hub वर्कबुक जैसी है वैसी · शीट्स Orders, Non_Order_SPF, Storage_Recall, Ads, Google Ads Services · हेडर row 2 पर",
           "dateBasis": "पेमेंट डेट — पोर्टल Select Date Range",
           "access": "Seller Hub लॉगिन + ReconCentral ऑपरेटर अकाउंट",
-          "destination": "Uploads → Flipkart → FK Settlement Report, फिर Payment Check (/payments)"
+          "destination": "Uploads → Flipkart → FK settlement report, फिर Payment Check (/payments)"
         }
       },
       "fileChecks": {

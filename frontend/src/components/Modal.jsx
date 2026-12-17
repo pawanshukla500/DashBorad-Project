@@ -173,7 +173,7 @@ export default function Modal({
               {description && (
                 <p
                   id={descIdRef.current}
-                  className="text-body-sm text-outline mt-0.5"
+                  className="text-body-sm text-secondary mt-0.5"
                 >
                   {description}
                 </p>
@@ -263,7 +263,7 @@ export function ConfirmDialog({
             type="button"
             onClick={busy ? undefined : onClose}
             disabled={busy}
-            className="rounded-lg px-4 py-2 text-sm font-semibold text-secondary border border-border bg-surface hover:bg-surface-container-low transition-colors disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+            className="rounded-lg px-4 py-2 text-sm font-medium text-secondary border border-border bg-surface hover:bg-surface-container-low transition-colors disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
           >
             {cancelLabel}
           </button>
@@ -271,7 +271,7 @@ export function ConfirmDialog({
             type="button"
             onClick={handleConfirm}
             disabled={busy}
-            className={`rounded-lg px-4 py-2 text-sm font-semibold text-white transition-colors disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${palette.btn}`}
+            className={`rounded-lg px-4 py-2 text-sm font-medium text-white transition-colors disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${palette.btn}`}
           >
             {busy ? (
               <span className="inline-flex items-center gap-2">

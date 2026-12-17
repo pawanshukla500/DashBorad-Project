@@ -14,8 +14,8 @@ types:
 | Myntra (EJ) | `myntra_ej` | `45833` |
 | Myntra (VB) | `myntra_vb` | `10708` |
 
-Available uploads in each selection are **Sales / Orders**, **Returns**, and
-**Invoice / Payment**. The two accounts share parser logic but never share an
+Available uploads in each selection are **Sales / orders**, **Returns**, and
+**Invoice / payment**. The two accounts share parser logic but never share an
 import boundary, data count, upload-history entry, or clear action.
 
 ## Safety rules — do not remove

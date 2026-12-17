@@ -404,7 +404,7 @@ export default function OutstandingPaymentsPage() {
             onClick={handleExportFull}
             disabled={!data || loading}
             className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3.5 py-2 text-[13px] font-medium text-secondary hover:text-ink hover:bg-surface-container-low transition-colors shadow-2xs disabled:opacity-50"
-            title="Download Consolidated Excel Report"
+            title="Download consolidated Excel report"
           >
             <span className="material-symbols-outlined text-[16px] text-emerald-600">table_view</span>
             Export Excel
@@ -415,7 +415,7 @@ export default function OutstandingPaymentsPage() {
             onClick={() => loadSummary(true)}
             disabled={loading || isRefreshing}
             className="inline-flex items-center justify-center h-8 w-8 rounded-lg border border-border bg-surface text-secondary hover:text-ink hover:bg-surface-container-low transition-colors shadow-2xs disabled:opacity-50"
-            title="Refresh Ledger"
+            title="Refresh ledger"
           >
             <span className={`material-symbols-outlined text-[16px] ${isRefreshing ? 'animate-spin text-primary' : ''}`}>
               refresh
@@ -1217,8 +1217,8 @@ export default function OutstandingPaymentsPage() {
                     <option value="">All return statuses</option>
                     <option value="Cancelled">Cancelled</option>
                     <option value="RTO">RTO</option>
-                    <option value="Return Initiated">Return Initiated</option>
-                    <option value="Return Orders">Return Orders</option>
+                    <option value="Return Initiated">Return initiated</option>
+                    <option value="Return Orders">Return orders</option>
                   </select>
                 ) : (
                   <select
@@ -1354,7 +1354,8 @@ export default function OutstandingPaymentsPage() {
                         </td>
                         <td className="py-2.5 px-4 whitespace-nowrap">
                           <p className="text-ink tabular-nums">{o.order_date ? String(o.order_date).slice(0, 10) : '—'}</p>
-                          <p className="text-xs text-secondary tabular-nums">{o.days_outstanding}d ago</p>
+                          {/* days_outstanding is the 999 sentinel when order_date is null (routes/reconcile.js) */}
+                          {o.order_date && <p className="text-xs text-secondary tabular-nums">{o.days_outstanding}d ago</p>}
                         </td>
                         <td className="py-2.5 px-4 whitespace-nowrap">
                           <div className="flex items-center gap-1.5">
@@ -1405,9 +1406,9 @@ export default function OutstandingPaymentsPage() {
                           ) : (
                             <span
                               className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium border ${
-                                o.aging_bucket === '60+'
+                                o.aging_bucket === '60+ days'
                                   ? 'bg-rose-50 border-rose-200 text-rose-700'
-                                  : o.aging_bucket === '31-60'
+                                  : o.aging_bucket === '31-60 days'
                                   ? 'bg-amber-50 border-amber-200 text-amber-700'
                                   : 'bg-surface-container-low border-border text-secondary'
                               }`}

@@ -20,8 +20,9 @@ vi.mock('../api/client', () => new Proxy({}, {
   has: () => true,
 }));
 vi.mock('../components/DataHealthPanel', () => ({ default: () => null }));
+const auth = vi.hoisted(() => ({ role: 'admin' }));
 vi.mock('../context/AuthContext', () => ({
-  useAuth: () => ({ user: { role: 'admin', email: 'admin@example.test' }, changePassword: vi.fn() }),
+  useAuth: () => ({ user: { role: auth.role, email: 'admin@example.test' }, changePassword: vi.fn() }),
 }));
 
 const { default: UploadPage } = await import('../pages/UploadPage');
@@ -61,6 +62,7 @@ const renderAt = (url, page = <UploadPage />) => render(
 );
 
 beforeEach(() => {
+  auth.role = 'admin';
   spies.fetchUploadStatus.mockResolvedValue(status());
   spies.fetchLinkageHealth.mockResolvedValue({ configured: false });
   spies.clearUploadData.mockResolvedValue({ retainedUploadLogs: [] });
@@ -138,7 +140,7 @@ describe('Uploads: current data coverage', () => {
     expect(screen.queryByText('1,234 rows in database')).toBeNull();
     // The All upload history filter lists every type; the coverage panel must not.
     const panel = screen.getByRole('heading', { name: 'Current data coverage' }).closest('section');
-    expect(within(panel).queryByText('FK Settlement Report')).toBeNull();
+    expect(within(panel).queryByText('FK settlement report')).toBeNull();
   });
 
   it('shows AJIO invoice coverage on the AJIO source', async () => {
@@ -161,16 +163,16 @@ describe('Uploads: status board and checklist', () => {
     spies.fetchLinkageHealth.mockResolvedValue({
       configured: true, orders: 0, settledPct: 0, returnsMatchedPct: 0,
       checklist: [
-        { key: 'orders', label: 'Sales / Orders', required: true },
+        { key: 'orders', label: 'Sales / orders', required: true },
         { key: 'returns', label: 'Returns', required: true },
-        { key: 'fk-settlement', label: 'FK Settlement Report', required: true },
+        { key: 'fk-settlement', label: 'FK settlement report', required: true },
       ],
     });
     renderAt('/upload');
     const card = (await screen.findByRole('heading', { name: 'Flipkart recon health' })).parentElement.parentElement;
     const steps = within(card).getAllByRole('listitem');
     await waitFor(() => expect(steps[0].textContent).toContain('✓'));
-    expect(steps[1].textContent).toContain('REQ');
+    expect(steps[1].textContent).toContain('Req');
     expect(steps[2].textContent).toContain('✓');
   });
 
@@ -197,8 +199,8 @@ describe('Uploads: status board and checklist', () => {
   });
 
   it.each([
-    ['/upload?marketplace=meesho&dataset=meesho-settlement', 'meesho', 'meesho_settlements', 'Meesho Settlement (Payment)', 'DB: 8 rows'],
-    ['/upload?marketplace=ajio', 'ajio', 'ajio_invoices', 'AJIO Invoices', 'DB: 9 rows'],
+    ['/upload?marketplace=meesho&dataset=meesho-settlement', 'meesho', 'meesho_settlements', 'Meesho settlement (payment)', 'DB: 8 rows'],
+    ['/upload?marketplace=ajio', 'ajio', 'ajio_invoices', 'AJIO invoices', 'DB: 9 rows'],
   ])('shows %s its Status Board card and clears that marketplace', async (url, marketplace, dataType, label, chip) => {
     spies.fetchUploadStatus.mockResolvedValue(status({ logs: [{ ...ordersLog(4, marketplace), data_type: dataType }] }));
     vi.spyOn(window, 'prompt').mockReturnValue('Corrected file');
@@ -216,10 +218,24 @@ describe('Uploads: status board and checklist', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     vi.spyOn(window, 'alert').mockImplementation(() => {});
     renderAt('/upload');
-    fireEvent.click(await screen.findByRole('button', { name: 'Clear Sales / Orders data for meesho' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear Sales / orders data for meesho' }));
     await waitFor(() => expect(spies.clearUploadData).toHaveBeenCalledWith('orders', 'meesho', 'Wrong Meesho file'));
     expect(confirm.mock.calls[0][0]).toContain('for meesho');
     expect(spies.clearUploadData).toHaveBeenCalledTimes(1);
+  });
+
+  // DELETE /api/upload/clear/:type is admin only (mutationAccessGuard).
+  it('offers the clear button and its hint only to admins', async () => {
+    spies.fetchUploadStatus.mockResolvedValue(status({ logs: [ordersLog(1, 'flipkart')] }));
+    renderAt('/upload');
+    expect(await screen.findByRole('button', { name: 'Clear Sales / orders data for flipkart' })).toBeTruthy();
+    expect(screen.getByText(/^Latest upload per data type/).textContent).toContain('click the trash icon');
+    cleanup();
+    auth.role = 'operator';
+    renderAt('/upload');
+    expect(await screen.findByText('DB: 1,234 rows')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Clear .* data for / })).toBeNull();
+    expect(screen.getByText(/^Latest upload per data type/).textContent).toBe('Latest upload per data type');
   });
 });
 
@@ -237,7 +253,7 @@ describe('Admin Center leaves data health to Uploads', () => {
 
   it('points Security & Audit at Uploads for data health', async () => {
     renderAt('/admin-center', <AdminCenterPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Security & Audit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Security & audit' }));
     const link = screen.getByRole('link', { name: 'Data & Setup → Uploads' });
     expect(link.getAttribute('href')).toBe('/upload');
     // An inline link needs a cue besides colour (WCAG 1.4.1): it sits in gray text.

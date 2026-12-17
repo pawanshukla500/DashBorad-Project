@@ -1,5 +1,5 @@
-﻿import { useState, useEffect, useCallback, useRef } from 'react';
-import { calculateRateCardFees, compareMarketplaceFees, fetchRateCardCategories, refreshRateCard } from '../api/client';
+﻿import { useState, useEffect, useCallback, useRef, useId } from 'react';
+import { calculateRateCardFees, compareMarketplaceFees, fetchRateCardCategories } from '../api/client';
 import { currencyFull, pct } from '../utils/format';
 
 const ZONES       = ['local', 'zonal', 'national'];
@@ -17,9 +17,9 @@ const FEE_COLORS = {
 };
 
 const FEE_LABELS = {
-  commission: 'Commission', fixedFee: 'Fixed Fee', collectionFee: 'Collection Fee',
-  gstOnFees: 'GST on Fees (18%)', reverseShipping: 'Reverse Shipping', tcs: 'TCS (1%)',
-  netToSeller: 'Net to You',
+  commission: 'Commission', fixedFee: 'Fixed fee', collectionFee: 'Collection fee',
+  gstOnFees: 'GST on fees (18%)', reverseShipping: 'Reverse shipping', tcs: 'TCS (1%)',
+  netToSeller: 'Net to you',
 };
 
 export default function CalculatorPage() {
@@ -100,7 +100,6 @@ export default function CalculatorPage() {
   async function handleRefresh() {
     setRefreshing(true);
     try {
-      await refreshRateCard();
       const d = await fetchRateCardCategories();
       setCategories(d?.categories || []);
       setCategoriesError(null);
@@ -118,8 +117,8 @@ export default function CalculatorPage() {
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <h1 className="font-display text-headline-lg font-semibold text-ink">Fee Calculator</h1>
-          <p className="text-sm text-outline mt-0.5">
-            Real-time fee calculation from Flipkart Rate Card
+          <p className="text-sm text-secondary mt-0.5">
+            Real-time fee calculation from Flipkart rate card
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -128,60 +127,65 @@ export default function CalculatorPage() {
             <svg aria-hidden="true" className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
             </svg>
-            Refresh Rate Card
+            Refresh rate card
           </button>
         </div>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-5 gap-5">
-        {/* â”€â”€ Inputs â”€â”€ */}
+        {/* ── Inputs ── */}
         <div className="xl:col-span-2 bg-surface rounded-xl border border-border p-5 space-y-4">
-          <h2 className="text-sm font-bold text-ink uppercase tracking-wide">Order Parameters</h2>
+          <h2 className="text-sm font-semibold text-ink">Order parameters</h2>
 
           {/* Category */}
           <Field label="Category">
-            <select value={form.category} onChange={e => set('category', e.target.value)}
-              className="w-full text-sm border border-border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary bg-surface">
-              {categories.length === 0 && <option value="">Loadingâ€¦</option>}
-              {categories.map(c => <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>)}
-            </select>
+            {id => (
+              <select id={id} value={form.category} onChange={e => set('category', e.target.value)}
+                className="w-full text-sm border border-border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary bg-surface">
+                {categories.length === 0 && <option value="">Loading…</option>}
+                {categories.map(c => <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>)}
+              </select>
+            )}
           </Field>
 
           {/* Price */}
-          <Field label="Sale Price (â‚¹)">
-            <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-outline text-sm font-medium">â‚¹</span>
-              <input
-                type="number" min="0" step="1" value={form.price}
-                onChange={e => set('price', e.target.value)}
-                placeholder="Enter sale price"
-                className="w-full pl-7 pr-3 py-2 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
-              />
-            </div>
+          <Field label="Sale price (₹)">
+            {id => (
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-secondary text-sm font-medium">₹</span>
+                <input
+                  id={id}
+                  type="number" min="0" step="1" value={form.price}
+                  onChange={e => set('price', e.target.value)}
+                  placeholder="Enter sale price"
+                  className="w-full pl-7 pr-3 py-2 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              </div>
+            )}
           </Field>
 
           {/* Fulfilment */}
-          <Field label="Fulfilment Type">
+          <Field label="Fulfilment type">
             <div className="flex gap-2">
               {FULFILMENTS.map(f => (
                 <button key={f} onClick={() => set('fulfilmentType', f)}
-                  className={`flex-1 py-2 text-xs font-semibold rounded-lg border transition ${
+                  className={`flex-1 py-2 text-xs font-medium rounded-lg border transition ${
                     form.fulfilmentType === f
                       ? 'bg-primary text-white border-primary'
                       : 'border-border text-secondary hover:bg-surface-container-low'
                   }`}>
-                  {f === 'FBF' ? 'FBF (Flipkart)' : 'Non-FBF (Self)'}
+                  {f === 'FBF' ? 'FBF (Flipkart)' : 'Non-FBF (self)'}
                 </button>
               ))}
             </div>
           </Field>
 
           {/* Payment Type */}
-          <Field label="Payment Type">
+          <Field label="Payment type">
             <div className="flex gap-2">
               {PAYMENTS.map(pt => (
                 <button key={pt} onClick={() => set('paymentType', pt)}
-                  className={`flex-1 py-2 text-xs font-semibold rounded-lg border capitalize transition ${
+                  className={`flex-1 py-2 text-xs font-medium rounded-lg border capitalize transition ${
                     form.paymentType === pt
                       ? 'bg-primary text-white border-primary'
                       : 'border-border text-secondary hover:bg-surface-container-low'
@@ -193,11 +197,11 @@ export default function CalculatorPage() {
           </Field>
 
           {/* Zone */}
-          <Field label="Delivery Zone">
+          <Field label="Delivery zone">
             <div className="flex gap-2">
               {ZONES.map(z => (
                 <button key={z} onClick={() => set('zone', z)}
-                  className={`flex-1 py-2 text-xs font-semibold rounded-lg border capitalize transition ${
+                  className={`flex-1 py-2 text-xs font-medium rounded-lg border capitalize transition ${
                     form.zone === z
                       ? 'bg-primary text-white border-primary'
                       : 'border-border text-secondary hover:bg-surface-container-low'
@@ -209,27 +213,31 @@ export default function CalculatorPage() {
           </Field>
 
           {/* Return toggle + Weight */}
-          <Field label="Is Return Order?">
-            <div className="flex items-center gap-3">
-              <button onClick={() => set('isReturn', !form.isReturn)}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${form.isReturn ? 'bg-primary' : 'bg-surface-container-high'}`}>
-                <span className={`inline-block h-4 w-4 transform rounded-full bg-surface shadow transition-transform ${form.isReturn ? 'translate-x-6' : 'translate-x-1'}`} />
-              </button>
-              {form.isReturn && (
-                <div className="flex-1 flex items-center gap-2">
-                  <span className="text-xs text-secondary">Weight (kg)</span>
-                  <input type="number" min="0" step="0.5" value={form.weight}
-                    onChange={e => set('weight', e.target.value)}
-                    className="w-20 px-2 py-1.5 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary" />
-                </div>
-              )}
-            </div>
+          <Field label="Is return order?">
+            {id => (
+              <div className="flex items-center gap-3">
+                <button id={id} onClick={() => set('isReturn', !form.isReturn)}
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${form.isReturn ? 'bg-primary' : 'bg-surface-container-high'}`}>
+                  <span className={`inline-block h-4 w-4 transform rounded-full bg-surface shadow transition-transform ${form.isReturn ? 'translate-x-6' : 'translate-x-1'}`} />
+                </button>
+                {form.isReturn && (
+                  <div className="flex-1 flex items-center gap-2">
+                    <label htmlFor={`${id}-weight`} className="text-xs text-secondary">Weight (kg)</label>
+                    <input id={`${id}-weight`} type="number" min="0" step="0.5" value={form.weight}
+                      onChange={e => set('weight', e.target.value)}
+                      className="w-20 px-2 py-1.5 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary" />
+                  </div>
+                )}
+              </div>
+            )}
           </Field>
 
           {/* Date */}
-          <Field label="Order Date">
-            <input type="date" value={form.orderDate} onChange={e => set('orderDate', e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary" />
+          <Field label="Order date">
+            {id => (
+              <input id={id} type="date" value={form.orderDate} onChange={e => set('orderDate', e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary" />
+            )}
           </Field>
         </div>
 
@@ -249,14 +257,14 @@ export default function CalculatorPage() {
   );
 }
 
-// â”€â”€â”€ Single Result â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Single Result ────────────────────────────────────────────────────────────
 function FeeResult({ result, loading, price, error }) {
   if (!price) return (
     <div className="bg-surface rounded-xl border border-border p-10 text-center h-full flex items-center justify-center">
       <div>
-        <div className="text-4xl mb-3">ðŸ§®</div>
+        <div className="text-4xl mb-3">🧮</div>
         <p className="text-secondary font-medium">Enter a sale price to calculate fees</p>
-        <p className="text-outline text-sm mt-1">Select category and fill in parameters on the left</p>
+        <p className="text-secondary text-sm mt-1">Select category and fill in parameters on the left</p>
       </div>
     </div>
   );
@@ -268,7 +276,7 @@ function FeeResult({ result, loading, price, error }) {
           <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
           <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4l3-3-3-3v4a8 8 0 00-8 8h4z"/>
         </svg>
-        <span className="text-sm font-medium">Calculatingâ€¦</span>
+        <span className="text-sm font-medium">Calculating…</span>
       </div>
     </div>
   );
@@ -283,6 +291,9 @@ function FeeResult({ result, loading, price, error }) {
   // the result visible (so users do not lose their work) but flag the failure
   // at the top of the panel.
   const staleError = error ? <AlertBanner tone="danger" message={`Latest recalculation failed; showing previous result. ${error}`} /> : null;
+  // The price these fees were calculated for: while a recalculation is pending or has
+  // failed, the form price is newer than the result and would not match its fees.
+  const salePrice = result.price || 0;
 
   const fees = [
     { key: 'commission',     label: FEE_LABELS.commission,     value: result.commission,    extra: result.commissionRate ? `${(result.commissionRate*100).toFixed(1)}% of price` : null, meta: result.commissionMeta },
@@ -303,20 +314,20 @@ function FeeResult({ result, loading, price, error }) {
         <div className="bg-gradient-to-r from-primary to-indigo-dark px-6 py-5 text-on-primary">
           <div className="flex items-start justify-between">
             <div>
-              <p className="text-on-primary text-xs font-semibold uppercase tracking-wide opacity-90">Sale Price</p>
-              <p className="text-3xl font-bold mt-0.5">{currencyFull(price)}</p>
+              <p className="text-on-primary text-xs font-medium opacity-90">Sale price</p>
+              <p className="text-3xl font-semibold mt-0.5 tabular-nums">{currencyFull(salePrice)}</p>
             </div>
             <div className="text-right">
-              <p className="text-on-primary text-xs font-semibold uppercase tracking-wide opacity-90">Net to You</p>
-              <p className="text-3xl font-bold mt-0.5">{currencyFull(net)}</p>
-              <p className="text-on-primary text-sm opacity-90">{result.marginPct?.toFixed(1)}% margin</p>
+              <p className="text-on-primary text-xs font-medium opacity-90">Net to you</p>
+              <p className="text-3xl font-semibold mt-0.5 tabular-nums">{currencyFull(net)}</p>
+              <p className="text-on-primary text-sm opacity-90 tabular-nums">{result.marginPct?.toFixed(1)}% margin</p>
           </div>
         </div>
         {/* Visual bar */}
         <div className="mt-4 h-3 bg-primary/40 rounded-full overflow-hidden flex">
           {fees.map(f => (
             <div key={f.key} className="h-full transition-[width] duration-300"
-              style={{ width: `${price > 0 ? (Math.abs(f.value) / price * 100) : 0}%`, backgroundColor: FEE_COLORS[f.key]?.bar }} />
+              style={{ width: `${salePrice > 0 ? (Math.abs(f.value) / salePrice * 100) : 0}%`, backgroundColor: FEE_COLORS[f.key]?.bar }} />
           ))}
           <div className="h-full flex-1 bg-emerald-400/80 rounded-r-full" />
         </div>
@@ -324,18 +335,18 @@ function FeeResult({ result, loading, price, error }) {
 
       {/* Fee breakdown */}
       <div className="p-5 space-y-3">
-        <h3 className="text-xs font-bold text-secondary uppercase tracking-wide">Fee Breakdown</h3>
+        <h3 className="text-xs font-semibold text-secondary">Fee breakdown</h3>
         {fees.map(f => (
-          <FeeRow key={f.key} label={f.label} value={f.value} price={price} colorKey={f.key} extra={f.extra} meta={f.meta} />
+          <FeeRow key={f.key} label={f.label} value={f.value} price={salePrice} colorKey={f.key} extra={f.extra} meta={f.meta} />
         ))}
 
         {/* Divider */}
         <div className="border-t border-border pt-3 mt-1">
           <div className="flex items-center justify-between">
-            <span className="text-sm font-bold text-rose-700">Total Flipkart Fees</span>
+            <span className="text-sm font-medium text-rose-700">Total Flipkart fees</span>
             <div className="text-right">
-              <span className="text-lg font-bold text-rose-700">{currencyFull(totalFees)}</span>
-              <span className="text-xs text-rose-500 ml-2">{price > 0 ? pct(totalFees / price * 100) : 'â€”'}</span>
+              <span className="text-lg font-semibold text-rose-700 tabular-nums">{currencyFull(totalFees)}</span>
+              <span className="text-xs text-rose-700 ml-2 tabular-nums">{salePrice > 0 ? pct(totalFees / salePrice * 100) : '—'}</span>
             </div>
           </div>
         </div>
@@ -343,24 +354,24 @@ function FeeResult({ result, loading, price, error }) {
         {/* Net */}
         <div className="bg-emerald-50 rounded-xl p-4 flex items-center justify-between border border-emerald-100">
           <div>
-            <p className="text-xs font-semibold text-emerald-600 uppercase tracking-wide">Net to You</p>
-            <p className="text-xs text-emerald-500 mt-0.5">Sale Price âˆ’ Total Fees</p>
+            <p className="text-xs font-medium text-emerald-700">Net to you</p>
+            <p className="text-xs text-emerald-700 mt-0.5">Sale price − total fees</p>
           </div>
           <div className="text-right">
-            <p className="text-financial-lg font-semibold text-emerald-700">{currencyFull(net)}</p>
-            <p className="text-xs text-emerald-500">{result.marginPct?.toFixed(1)}% margin</p>
+            <p className="text-financial-lg text-emerald-700 tabular-nums">{currencyFull(net)}</p>
+            <p className="text-xs text-emerald-700 tabular-nums">{result.marginPct?.toFixed(1)}% margin</p>
           </div>
         </div>
 
         {/* TCS note */}
         {result.tcs > 0 && (
-          <p className="text-2xs text-outline bg-surface-container-low rounded-lg px-3 py-2">
-            <span className="font-semibold">TCS â‚¹{result.tcs.toFixed(2)}</span> (1% e-commerce tax) â€” deducted from bank settlement but refunded when filing GST returns.
+          <p className="text-2xs text-secondary bg-surface-container-low rounded-lg px-3 py-2">
+            <span className="font-medium tabular-nums">TCS ₹{result.tcs.toFixed(2)}</span> (1% e-commerce tax) — deducted from bank settlement but refunded when filing GST returns.
           </p>
         )}
 
         {result.commission === null && (
-          <p className="text-2xs text-amber-600 bg-amber-50 rounded-lg px-3 py-2">
+          <p className="text-2xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2">
             Commission rate not found in rate card for this category/price/date combination.
           </p>
         )}
@@ -370,12 +381,12 @@ function FeeResult({ result, loading, price, error }) {
   );
 }
 
-// â”€â”€â”€ Compare Result â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Compare Result ───────────────────────────────────────────────────────────
 function CompareResult({ result, loading, price, category, error }) {
   if (!price) return (
     <div className="bg-surface rounded-xl border border-border p-10 text-center h-full flex items-center justify-center">
       <div>
-        <div className="text-4xl mb-3">âš–ï¸</div>
+        <div className="text-4xl mb-3">⚖️</div>
         <p className="text-secondary font-medium">Enter a sale price to compare</p>
       </div>
     </div>
@@ -398,11 +409,11 @@ function CompareResult({ result, loading, price, category, error }) {
   const staleError = error ? <AlertBanner tone="danger" message={`Latest recalculation failed; showing previous result. ${error}`} /> : null;
   const rows = [
     { label: 'Commission',     fk: fk?.commission,     sh: sh?.commission,     extra: fk?.commissionRate ? `${(fk.commissionRate*100).toFixed(1)}%` : null, shExtra: sh?.commissionRate ? `${(sh.commissionRate*100).toFixed(1)}%` : null },
-    { label: 'Fixed Fee',      fk: fk?.fixedFee,       sh: sh?.fixedFee },
-    { label: 'Collection Fee', fk: fk?.collectionFee,  sh: sh?.collectionFee },
-    { label: 'GST on Fees',    fk: fk?.gstOnFees,      sh: sh?.gstOnFees },
-    { label: 'Total Fees',     fk: fk?.totalFees,      sh: sh?.totalFees,      bold: true },
-    { label: 'Net to You',     fk: fk?.netToSeller,    sh: sh?.netToSeller,    bold: true, highlight: true },
+    { label: 'Fixed fee',      fk: fk?.fixedFee,       sh: sh?.fixedFee },
+    { label: 'Collection fee', fk: fk?.collectionFee,  sh: sh?.collectionFee },
+    { label: 'GST on fees',    fk: fk?.gstOnFees,      sh: sh?.gstOnFees },
+    { label: 'Total fees',     fk: fk?.totalFees,      sh: sh?.totalFees,      bold: true },
+    { label: 'Net to you',     fk: fk?.netToSeller,    sh: sh?.netToSeller,    bold: true, highlight: true },
     { label: 'Margin %',       fk: fk?.marginPct,      sh: sh?.marginPct,      isMarg: true },
   ];
 
@@ -413,14 +424,14 @@ function CompareResult({ result, loading, price, category, error }) {
       {staleError}
       <div className="bg-surface rounded-xl border border-border overflow-hidden">
         <div className="grid grid-cols-3 bg-surface-container-low border-b border-border">
-        <div className="px-5 py-4 text-xs font-semibold text-secondary uppercase tracking-wide">Fee Type</div>
+        <div className="px-5 py-4 text-xs font-medium text-secondary">Fee type</div>
         <div className="px-5 py-4 text-center">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-primary-container text-primary rounded-full text-xs font-bold">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-primary-container text-primary rounded-full text-xs font-medium">
             <span className="w-2 h-2 rounded-full bg-primary inline-block" /> Flipkart
           </span>
         </div>
         <div className="px-5 py-4 text-center">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-orange-100 text-orange-700 rounded-full text-xs font-bold">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-orange-100 text-orange-700 rounded-full text-xs font-medium">
             <span className="w-2 h-2 rounded-full bg-orange-500 inline-block" /> Shopsy
           </span>
         </div>
@@ -428,17 +439,17 @@ function CompareResult({ result, loading, price, category, error }) {
       <div className="divide-y divide-border">
         {rows.map((row, i) => (
           <div key={i} className={`grid grid-cols-3 ${row.highlight ? 'bg-emerald-50' : ''}`}>
-            <div className={`px-5 py-3 text-sm ${row.bold ? 'font-bold text-ink' : 'text-secondary'}`}>{row.label}</div>
+            <div className={`px-5 py-3 text-sm ${row.bold ? 'font-medium text-ink' : 'text-secondary'}`}>{row.label}</div>
             <CmpCell value={row.fk} bold={row.bold} isMarg={row.isMarg} extra={row.extra} color="indigo" price={price} />
             <CmpCell value={row.sh} bold={row.bold} isMarg={row.isMarg} extra={row.shExtra} color="orange" price={price} />
           </div>
         ))}
       </div>
       {saving !== 0 && (
-        <div className={`px-5 py-4 text-center text-sm font-semibold ${saving > 0 ? 'bg-orange-50 text-orange-700' : 'bg-primary-container text-primary'}`}>
+        <div className={`px-5 py-4 text-center text-sm font-medium tabular-nums ${saving > 0 ? 'bg-orange-50 text-orange-700' : 'bg-primary-container text-primary'}`}>
           {saving > 0
-            ? `Shopsy earns you â‚¹${Math.abs(saving).toFixed(2)} more per order`
-            : `Flipkart earns you â‚¹${Math.abs(saving).toFixed(2)} more per order`}
+            ? `Shopsy earns you ₹${Math.abs(saving).toFixed(2)} more per order`
+            : `Flipkart earns you ₹${Math.abs(saving).toFixed(2)} more per order`}
         </div>
       )}
       </div>
@@ -447,24 +458,24 @@ function CompareResult({ result, loading, price, category, error }) {
 }
 
 function CmpCell({ value, bold, isMarg, extra, color, price }) {
-  if (value === null || value === undefined) return <div className="px-5 py-3 text-center text-outline text-sm">N/A</div>;
+  if (value === null || value === undefined) return <div className="px-5 py-3 text-center text-secondary text-sm">N/A</div>;
   const isNeg = !isMarg && value < 0;
   const pctVal = !isMarg && price > 0 ? `${(Math.abs(value) / price * 100).toFixed(1)}%` : null;
   return (
     <div className="px-5 py-3 text-center">
-      <span className={`text-sm ${bold ? 'font-bold' : 'font-medium'} ${
-        isMarg ? (value >= 20 ? 'text-emerald-600' : value >= 0 ? 'text-amber-600' : 'text-rose-600') :
+      <span className={`text-sm tabular-nums ${bold ? 'font-semibold' : 'font-medium'} ${
+        isMarg ? (value >= 20 ? 'text-emerald-700' : value >= 0 ? 'text-amber-700' : 'text-rose-600') :
         isNeg ? 'text-rose-600' : `text-${color}-700`
       }`}>
         {isMarg ? `${value.toFixed(1)}%` : currencyFull(value)}
       </span>
-      {pctVal && !bold && <div className="text-2xs text-outline mt-0.5">{pctVal}</div>}
-      {extra && <div className="text-2xs text-outline mt-0.5">{extra}</div>}
+      {pctVal && !bold && <div className="text-2xs text-secondary tabular-nums mt-0.5">{pctVal}</div>}
+      {extra && <div className="text-2xs text-secondary tabular-nums mt-0.5">{extra}</div>}
     </div>
   );
 }
 
-// â”€â”€â”€ Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Helpers ──────────────────────────────────────────────────────────────────
 function fmtRateDate(v) {
   if (!v && v !== 0) return null;
   const d = typeof v === 'number'
@@ -479,7 +490,7 @@ function rateDateRange(meta) {
   const from = fmtRateDate(meta.startDate);
   const to   = meta.endDate ? fmtRateDate(meta.endDate) : 'Current';
   if (!from) return null;
-  return `${from} â†’ ${to}`;
+  return `${from} → ${to}`;
 }
 
 function FeeRow({ label, value, price, colorKey, extra, meta }) {
@@ -492,11 +503,11 @@ function FeeRow({ label, value, price, colorKey, extra, meta }) {
         <div className="flex items-center justify-between text-sm mb-1">
           <div className="flex items-center gap-2">
             <span className={`font-medium ${col.text || 'text-ink'}`}>{label}</span>
-            {extra && <span className="text-2xs text-outline bg-surface-container px-1.5 py-0.5 rounded">{extra}</span>}
+            {extra && <span className="text-2xs text-secondary tabular-nums bg-surface-container px-1.5 py-0.5 rounded">{extra}</span>}
           </div>
           <div className="flex items-center gap-2">
-            <span className="font-semibold text-ink">{currencyFull(Math.abs(value))}</span>
-            <span className="text-2xs text-outline w-10 text-right">{price > 0 ? pct(Math.abs(value) / price * 100) : 'â€”'}</span>
+            <span className="font-medium text-ink tabular-nums">{currencyFull(Math.abs(value))}</span>
+            <span className="text-2xs text-secondary tabular-nums w-10 text-right">{price > 0 ? pct(Math.abs(value) / price * 100) : '—'}</span>
           </div>
         </div>
         <div className="h-2 bg-surface-container rounded-full overflow-hidden">
@@ -504,18 +515,22 @@ function FeeRow({ label, value, price, colorKey, extra, meta }) {
             style={{ width: `${Math.max(barW, 0.5)}%`, backgroundColor: col.bar || 'var(--chart-muted)' }} />
         </div>
         {dateRange && (
-          <p className="text-2xs text-outline mt-1">Rate valid: {dateRange}</p>
+          <p className="text-2xs text-secondary tabular-nums mt-1">Rate valid: {dateRange}</p>
         )}
       </div>
     </div>
   );
 }
 
+// A function child gets the control id for the label's htmlFor; any other
+// child is a row of option buttons, named by the label as a group.
 function Field({ label, children }) {
+  const id = useId();
+  const single = typeof children === 'function';
   return (
-    <div>
-      <label className="block text-xs font-semibold text-secondary mb-1.5 uppercase tracking-wide">{label}</label>
-      {children}
+    <div role={single ? undefined : 'group'} aria-labelledby={single ? undefined : `${id}-label`}>
+      <label id={`${id}-label`} htmlFor={single ? id : undefined} className="block text-xs font-medium text-secondary mb-1.5">{label}</label>
+      {single ? children(id) : children}
     </div>
   );
 }

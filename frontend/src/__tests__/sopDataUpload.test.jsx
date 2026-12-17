@@ -7,6 +7,8 @@ const auth = { role: 'admin' };
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: auth.role, email: 'u@example.test' } }) }));
 
 import SopDataUploadPage from '../pages/SopDataUploadPage';
+import { FLIPKART_UPLOAD_SOP } from '../data/flipkartUploadSop';
+import uploadPageSource from '../pages/UploadPage.jsx?raw';
 
 afterEach(() => cleanup());
 beforeEach(() => { auth.role = 'admin'; localStorage.removeItem('sop-lang'); });
@@ -151,6 +153,22 @@ describe('Data Upload SOP page (Flipkart) guided stepper', () => {
     expect(within(container.querySelector('aside')).getByText(/Fulfillment Report/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /11\. Go to ReconCentral/ }));
     expect(screen.getAllByAltText(/Returns selected/).length).toBeGreaterThan(0);
+  });
+
+  it('quotes the Uploads page text as the page reads today', () => {
+    const sop = JSON.stringify(FLIPKART_UPLOAD_SOP);
+    const buttons = [...sop.matchAll(/button on UploadPage\.jsx reads ([^.,]+)/g)].map(m => m[1]);
+    const destinations = FLIPKART_UPLOAD_SOP.flows.map(f => f.checklist.en.destination.match(/Uploads → Flipkart → ([^,]+),/)[1]);
+    expect(buttons).toEqual(['Sales / orders', 'Returns', 'FK settlement report']);
+    expect(destinations).toEqual(['Sales / orders', 'Returns', 'FK settlement report']);
+    // datasetLabel is shown as the Uploads path in captions and the "Open Uploads (…)" link.
+    expect(FLIPKART_UPLOAD_SOP.flows.map(f => f.datasetLabel)).toEqual(destinations);
+    for (const label of [...buttons, ...destinations]) expect(uploadPageSource).toContain(`label: '${label}'`);
+    for (const text of ['Select dataset type', 'Ready to upload', 'Drag & drop your file here']) {
+      expect(uploadPageSource).toContain(text);
+      expect(sop).toContain(text);
+    }
+    for (const stale of ['Select Dataset Type', 'Ready to Upload', 'Sales / Orders', 'Drag and Drop']) expect(sop).not.toContain(stale);
   });
 
   it('print tree contains the complete flow and the last-updated line uses accessible colour', () => {

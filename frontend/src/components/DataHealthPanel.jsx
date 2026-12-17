@@ -47,7 +47,7 @@ export default function DataHealthPanel() {
           type="button"
           onClick={run}
           disabled={state.status === 'loading'}
-          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary text-on-primary hover:bg-indigo-dark disabled:opacity-60"
+          className="px-3 py-1.5 rounded-lg text-xs font-medium bg-primary text-on-primary hover:bg-indigo-dark disabled:opacity-60"
         >
           {state.status === 'loading' ? 'Checking…' : report ? 'Check again' : 'Run check'}
         </button>
@@ -65,11 +65,11 @@ export default function DataHealthPanel() {
           {issues.map(check => (
             <li key={check.key} className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-semibold text-ink">{check.title}</span>
-                <span className="font-bold text-amber-700">{check.count.toLocaleString()} rows</span>
+                <span className="font-medium text-ink">{check.title}</span>
+                <span className="font-medium text-amber-700 tabular-nums whitespace-nowrap">{check.count.toLocaleString()} rows</span>
               </div>
               <p className="mt-1 text-secondary">{check.detail}</p>
-              <ul className="mt-1 text-secondary list-disc pl-4">
+              <ul className="mt-1 text-secondary list-disc pl-4 tabular-nums">
                 {check.items.slice(0, 8).map(item => (
                   <li key={item.scope}>
                     {item.scope}: {item.count.toLocaleString()}
@@ -84,7 +84,7 @@ export default function DataHealthPanel() {
                     type="button"
                     onClick={repair}
                     disabled={state.status === 'loading'}
-                    className="px-2.5 py-1 rounded-md text-2xs font-semibold border border-primary text-primary bg-primary-container hover:bg-primary-container/70 disabled:opacity-60"
+                    className="px-2.5 py-1 rounded-md text-2xs font-medium border border-primary text-primary bg-primary-container hover:bg-primary-container/70 disabled:opacity-60"
                   >
                     Repair
                   </button>
