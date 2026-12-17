@@ -49,6 +49,7 @@ assert.deepStrictEqual = function(actual, expected, message) {
 // ── Module loading ────────────────────────────────────────────────────────────
 const { getBrowserRuntime, requireChromeExecutable, withBrowserTask } = await import('../browserRuntime.js');
 const { publicSession, createSessionAccess } = await import('../sessionAccess.js');
+const { verifyFirebaseTokenWithDetails } = await import('../authValidation.js');
 const { beginStagedRateReview, createStagedExtractionState, isCurrentStagedRateReview, normalizeScrapedCards, resolveSellerAccountForRateCards, selectStagedCards, stageRateReviewIfCurrent } = await import('../scrapeResults.js');
 const {
   isDesktopReachableDbUrl,
@@ -227,6 +228,123 @@ async function runTests() {
       verify: async () => ({ authorized: true, role: 'admin', verifiedPayload: { uid: 'uid-1' } })
     });
     assert(await authorize() === null, 'expired token with failed refresh must return null');
+  });
+
+  await runTest('createSessionAccess renews ahead of expiry and keeps the refresh token when rotation is omitted', async () => {
+    const soonToken = makeToken({ exp: NOW + 240, sub: 'uid-1' }); // 4 minutes left: inside the 5-minute renewal window
+    const renewedToken = makeToken({ exp: NOW + 3600, sub: 'uid-1' });
+    const store = {
+      session: {
+        authenticated: true,
+        user: { role: 'admin', firebase_uid: 'uid-1' },
+        idToken: soonToken,
+        refreshToken: 'refresh-keep'
+      }
+    };
+    let refreshCalls = 0;
+    const authorize = createSessionAccess({
+      load: () => store.session,
+      save: (s) => { store.session = s; return { success: true }; },
+      refresh: async () => { refreshCalls++; return { idToken: renewedToken }; }, // no refreshToken rotation
+      verify: async () => ({ authorized: true, role: 'admin', verifiedPayload: { uid: 'uid-1' } })
+    });
+    const result = await authorize();
+    assert(result !== null, 'session inside the renewal window must authorize after renewal');
+    assert(refreshCalls === 1, 'renewal must happen before the token actually expires');
+    assert(store.session.idToken === renewedToken, 'renewed token must be persisted');
+    assert(store.session.refreshToken === 'refresh-keep', 'omitted rotation must not wipe the stored refresh token');
+  });
+
+  await runTest('createSessionAccess survives refresh network throws without throwing', async () => {
+    const expiredToken = makeToken({ exp: NOW - 60, sub: 'uid-1' });
+    let attempts = 0;
+    const authorizeFlaky = createSessionAccess({
+      load: () => ({ authenticated: true, user: { role: 'admin', firebase_uid: 'uid-1' }, idToken: expiredToken, refreshToken: 'refresh-1' }),
+      save: () => ({ success: true }),
+      refresh: async () => { attempts++; if (attempts === 1) throw new Error('network down'); return { idToken: makeToken({ exp: NOW + 3600, sub: 'uid-1' }), refreshToken: 'refresh-2' }; },
+      verify: async () => ({ authorized: true, role: 'admin', verifiedPayload: { uid: 'uid-1' } })
+    });
+    assert(await authorizeFlaky() !== null, 'a refresh that succeeds on retry must authorize');
+    assert(attempts === 2, 'refresh must be retried once after a network throw');
+
+    const authorizeDown = createSessionAccess({
+      load: () => ({ authenticated: true, user: { role: 'admin', firebase_uid: 'uid-1' }, idToken: expiredToken, refreshToken: 'refresh-1' }),
+      save: () => ({ success: true }),
+      refresh: async () => { throw new Error('network down'); },
+      verify: async () => ({ authorized: true, role: 'admin', verifiedPayload: { uid: 'uid-1' } })
+    });
+    assert(await authorizeDown() === null, 'expired token with refresh unreachable must fail closed, not throw');
+  });
+
+  await runTest('createSessionAccess caches verification and grants only transient grace', async () => {
+    const startMs = Date.now();
+    let fakeNow = startMs;
+    const token = makeToken({ exp: Math.floor(startMs / 1000) + 3600, sub: 'uid-1' });
+    const session = { authenticated: true, user: { role: 'admin', firebase_uid: 'uid-1' }, idToken: token, refreshToken: 'refresh-1' };
+    let verifyCalls = 0;
+    let verifyResult = { authorized: true, role: 'admin', verifiedPayload: { uid: 'uid-1' } };
+    const authorize = createSessionAccess({
+      load: () => session,
+      save: () => ({ success: true }),
+      refresh: async () => null,
+      verify: async () => { verifyCalls++; return verifyResult; },
+      now: () => fakeNow
+    });
+    assert(await authorize() !== null, 'first verification must authorize');
+    assert(await authorize() !== null, 'cached verification must authorize');
+    assert(verifyCalls === 1, 'a freshly verified token must not be re-verified over the network on every call');
+
+    fakeNow = startMs + 16 * 60 * 1000; // cache stale, token still valid for ~44 minutes
+    verifyResult = { authorized: false, role: null, transient: true, error: 'Cryptographic signature or revocation verification failed' };
+    assert(await authorize() !== null, 'transient network failure must fall back to the cached verification while the token is unexpired');
+
+    verifyResult = { authorized: false, role: null, isRevoked: true, error: 'Firebase ID token has been revoked' };
+    assert(await authorize() === null, 'an explicit revocation must fail even with a cached verification');
+  });
+
+  await runTest('createSessionAccess re-verifies live when the stored identity changes for the same token', async () => {
+    const token = makeToken({ exp: NOW + 3600, sub: 'uid-1' });
+    const store = {
+      session: { authenticated: true, user: { role: 'admin', firebase_uid: 'uid-1' }, idToken: token, refreshToken: 'refresh-1' }
+    };
+    let verifyCalls = 0;
+    let identity = { uid: 'uid-1', role: 'admin' };
+    const authorize = createSessionAccess({
+      load: () => store.session,
+      save: () => ({ success: true }),
+      refresh: async () => null,
+      verify: async () => { verifyCalls++; return { authorized: true, role: identity.role, verifiedPayload: { uid: identity.uid } }; }
+    });
+    assert(await authorize() !== null, 'admin identity must authorize');
+    assert(verifyCalls === 1, 'first call must verify live');
+    identity = { uid: 'uid-2', role: 'operator' };
+    store.session = { authenticated: true, user: { role: 'operator', firebase_uid: 'uid-2' }, idToken: token, refreshToken: 'refresh-1' };
+    assert(await authorize() !== null, 'the new identity must authorize after a live re-verification');
+    assert(verifyCalls === 2, 'a cached verification for a different identity must not be reused');
+  });
+
+  await runTest('verifyFirebaseTokenWithDetails marks only network failures transient', async () => {
+    const token = makeToken({ exp: NOW + 3600, sub: 'uid-1' });
+    const networkDown = await verifyFirebaseTokenWithDetails(token, true, {
+      auth: null,
+      fetchFn: async () => { throw new Error('fetch failed'); }
+    });
+    assert(networkDown.payload === null && networkDown.transient === true, 'a network throw must be reported transient');
+    const serverError = await verifyFirebaseTokenWithDetails(token, true, {
+      auth: null,
+      fetchFn: async () => ({ ok: false, status: 503 })
+    });
+    assert(serverError.payload === null && serverError.transient === true, 'a 5xx lookup response must be reported transient');
+    const badToken = await verifyFirebaseTokenWithDetails(token, true, {
+      auth: null,
+      fetchFn: async () => ({ ok: false, status: 400 })
+    });
+    assert(badToken.payload === null && badToken.transient === false, 'a 4xx lookup rejection must not be transient');
+    const sdkDownLookupBad = await verifyFirebaseTokenWithDetails(token, true, {
+      auth: { verifyIdToken: async () => { throw new Error('socket hangup'); } },
+      fetchFn: async () => ({ ok: false, status: 400 })
+    });
+    assert(sdkDownLookupBad.payload === null && sdkDownLookupBad.transient === false, 'an SDK network error must not make a 4xx credential rejection transient');
   });
 
   await runTest('createSessionAccess rejects uid / role mismatch and unauthorized roles', async () => {
@@ -626,6 +744,24 @@ async function runTests() {
       { authorize, verify: verifyMatch }
     );
     assert(crossOriginCookie.session === null, 'cookies forwarded from a different origin must not authorize');
+
+    const verifyTransient = async () => ({ authorized: false, role: null, transient: true, error: 'verification failed' });
+    const transientExact = await authorizeDesktopRequest(
+      makeReq({ host: 'localhost:3388', authorization: 'Bearer stored-id-token' }),
+      { authorize, verify: verifyTransient }
+    );
+    assert(transientExact.session === store.session, 'the exact session token must authorize when re-verification is transiently unavailable');
+    const transientOther = await authorizeDesktopRequest(
+      makeReq({ host: 'localhost:3388', authorization: 'Bearer other-token' }),
+      { authorize, verify: verifyTransient }
+    );
+    assert(transientOther.session === null, 'a different token must not authorize on a transient failure');
+    const verifyRevoked = async () => ({ authorized: false, role: null, isRevoked: true, error: 'revoked' });
+    const revokedExact = await authorizeDesktopRequest(
+      makeReq({ host: 'localhost:3388', authorization: 'Bearer stored-id-token' }),
+      { authorize, verify: verifyRevoked }
+    );
+    assert(revokedExact.session === null, 'an explicit revocation must deny even the exact session token');
   });
 
   // ── db.js analyst fail-closed access ────────────────────────────────────────

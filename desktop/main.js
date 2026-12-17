@@ -170,18 +170,23 @@ async function exchangeFirebaseCustomToken(customToken) {
 async function refreshFirebaseIdToken(refreshToken) {
   if (!refreshToken) return null;
   const url = `https://securetoken.googleapis.com/v1/token?key=${FIREBASE_API_KEY}`;
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(refreshToken)}`
-  });
-  if (response.ok) {
-    const data = await response.json();
-    return {
-      idToken: data.id_token || data.access_token,
-      refreshToken: data.refresh_token
-    };
-  }
+  try {
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(10000),
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(refreshToken)}`
+    });
+    if (response.ok) {
+      const data = await response.json();
+      return {
+        idToken: data.id_token || data.access_token,
+        // Keep the current refresh token when Google omits a rotation;
+        // dropping it would strand the session at the next token expiry.
+        refreshToken: data.refresh_token || refreshToken
+      };
+    }
+  } catch {}
   return null;
 }
 
@@ -833,7 +838,7 @@ const workerEngine = createWorkerEngine({
   getSession: async () => {
     const session = loadAuthSession();
     const payload = decodeJwtPayload(session?.idToken);
-    return payload?.exp * 1000 > Date.now() + 30000 ? session : await authorizeSession();
+    return payload?.exp * 1000 > Date.now() + 5 * 60 * 1000 ? session : await authorizeSession();
   },
   register: session => registerWorkerWithBackend(session, { id: WORKER_ID,
     name: `${session.user?.name || 'Desktop'} (${require('os').hostname()})`, version: app.getVersion(),

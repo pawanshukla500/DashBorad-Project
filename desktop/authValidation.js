@@ -141,6 +141,10 @@ export async function verifyFirebaseTokenWithDetails(token, checkRevoked = true,
   if (!token || typeof token !== 'string') {
     return { payload: null, error: 'Token is missing or invalid' };
   }
+  // True only when verification could not complete for a non-credential
+  // reason (network, timeout, 5xx). Callers may fall back to a recently
+  // verified cache for transient failures; revoked/invalid never qualify.
+  let transient = false;
 
   // 1. Local cryptographic signature and revocation verification via Firebase Admin SDK if configured
   try {
@@ -162,6 +166,7 @@ export async function verifyFirebaseTokenWithDetails(token, checkRevoked = true,
     if (adminErr.code?.startsWith('auth/') || adminErr.message?.includes('Firebase ID token')) {
       return { payload: null, error: 'Cryptographic signature verification failed' };
     }
+    transient = true;
   }
 
   // 2. Cryptographic verification & revocation fallback via Google Identity Toolkit API
@@ -170,11 +175,14 @@ export async function verifyFirebaseTokenWithDetails(token, checkRevoked = true,
     const apiKey = process.env.VITE_FIREBASE_API_KEY || 'AIzaSyD3FSzQXK7MACZOJR9tz_N7tnQ40QLMchs';
     const verifyUrl = `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${apiKey}`;
     const res = await fetchFn(verifyUrl, {
-      signal: AbortSignal.timeout(2500),
+      signal: AbortSignal.timeout(8000),
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ idToken: token })
     });
+    // A received HTTP response is a credential verdict, not a network
+    // failure: only a 5xx keeps the transient flag from the SDK step above.
+    transient = res.status >= 500;
     if (res.ok) {
       const data = await res.json();
       if (data && data.users && data.users.length > 0) {
@@ -190,9 +198,11 @@ export async function verifyFirebaseTokenWithDetails(token, checkRevoked = true,
         return { payload, error: null };
       }
     }
-  } catch {}
+  } catch {
+    transient = true;
+  }
 
-  return { payload: null, error: 'Cryptographic signature or revocation verification failed' };
+  return { payload: null, error: 'Cryptographic signature or revocation verification failed', transient };
 }
 
 /**
@@ -213,9 +223,9 @@ export async function verifyFirebaseTokenCryptographically(token, checkRevoked =
  * Preserves specific error details such as explicit token revocation.
  */
 export async function verifyDesktopTokenAuthorization(token, checkRevoked = true, options = {}) {
-  const { payload: verifiedPayload, error } = await verifyFirebaseTokenWithDetails(token, checkRevoked, options);
+  const { payload: verifiedPayload, error, isRevoked, transient } = await verifyFirebaseTokenWithDetails(token, checkRevoked, options);
   if (!verifiedPayload) {
-    return { authorized: false, role: null, error: error || 'Cryptographic signature or revocation verification failed' };
+    return { authorized: false, role: null, isRevoked: Boolean(isRevoked), transient: Boolean(transient), error: error || 'Cryptographic signature or revocation verification failed' };
   }
   const role = extractRoleFromTokenPayload(verifiedPayload);
   const authorized = isAuthorizedDesktopRole(role);
