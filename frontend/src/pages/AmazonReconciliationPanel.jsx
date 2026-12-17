@@ -106,6 +106,10 @@ export function AmazonReconciliationPanel({ account = 'all', onAccountChange }) 
     [month, page, account],
   );
   const renderedPage = data?.pagination?.page || page;
+  // A failed request for another month or account leaves data from the previous
+  // selection (stale): that is not the last verified report for this one, so only the
+  // error shows. A failed refresh of the same selection keeps its report under the error.
+  const reportShown = data && !(error && stale);
   const refreshReport = () => {
     // Always invalidate first: at page > 1 the setPage(1) refetch would
     // otherwise serve the cached page-1 response.
@@ -141,9 +145,9 @@ export function AmazonReconciliationPanel({ account = 'all', onAccountChange }) 
         </label>
         <div className="flex flex-wrap gap-2"><ExportButton label="Download visible payment check" disabled={loading || stale || !data?.rows?.length} buildExport={() => buildAmazonPaymentExport(data, month === 'latest' ? 'latest-settlement-month' : month)} /><button type="button" onClick={() => selectMonth('latest')} className="rounded-lg border border-border px-3 py-2 text-xs font-medium text-secondary hover:bg-surface-container-low">Latest month</button><button type="button" onClick={() => selectMonth('')} className="rounded-lg border border-border px-3 py-2 text-xs font-medium text-secondary hover:bg-surface-container-low">All data</button><button type="button" onClick={refreshReport} disabled={loading || stale} className="rounded-lg bg-primary px-3 py-2 text-xs font-medium text-on-primary disabled:opacity-60">{loading || stale ? 'Refreshing…' : 'Refresh'}</button></div>
       </div>
-      {(loading || stale) && data && <p className="text-xs font-medium text-secondary">Refreshing the selected payment report. The last verified report remains visible.</p>}
-      {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><span>{data ? `Showing the last verified payment report. Refresh failed: ${error}` : error}</span>{data && <button type="button" onClick={refreshReport} className="rounded-md border border-amber-300 bg-surface px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-100">Retry</button>}</div>}
-      {loading && !data ? <div className="rounded-xl border border-border bg-surface p-10 text-center text-sm text-secondary">Loading Amazon settlement ledger…</div> : data && <>
+      {stale && !error && <p className="text-xs font-medium text-secondary">Refreshing the selected payment report. The last verified report remains visible.</p>}
+      {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><span>{reportShown ? `Showing the last verified payment report. Refresh failed: ${error}` : error}</span><button type="button" onClick={refreshReport} className="rounded-md border border-amber-300 bg-surface px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-100">Retry</button></div>}
+      {loading && !data ? <div className="rounded-xl border border-border bg-surface p-10 text-center text-sm text-secondary">Loading Amazon settlement ledger…</div> : reportShown && <>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
           <SummaryCard label="Sale value" value={amount(data.summary.grossSales)} detail={`${data.summary.saleLines.toLocaleString()} sale lines`} />
           <SummaryCard label="Actual fee charges" value={amount(data.summary.actualFees)} detail="After fee credits" tone="amber" />

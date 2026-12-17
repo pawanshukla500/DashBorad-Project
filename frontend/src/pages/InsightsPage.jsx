@@ -466,6 +466,7 @@ function FulfilmentPL({ mp, filters }) {
     return rows.map(r => ({
       ...r,
       fee_rate: +r.revenue ? +((+r.total_fees / +r.revenue) * 100).toFixed(1) : 0,
+      // Invoice revenue less listed fees, not the payout: actual settlement is r.settlement.
       net: +r.revenue - +r.total_fees,
       margin: +r.revenue ? +((1 - +r.total_fees / +r.revenue) * 100).toFixed(1) : 0,
       return_rate: +r.orders ? +((+r.returns / +r.orders) * 100).toFixed(1) : 0,
@@ -500,7 +501,7 @@ function FulfilmentPL({ mp, filters }) {
             <div className="space-y-1.5 tabular-nums">
               <div className="flex justify-between text-xs"><span className="text-secondary">Revenue</span><span className="font-medium text-ink">{fmtK(r.revenue)}</span></div>
               <div className="flex justify-between text-xs"><span className="text-secondary">Total fees</span><span className="font-medium text-orange-700">{fmtK(r.total_fees)}</span></div>
-              <div className="flex justify-between text-xs"><span className="text-secondary">Net to you</span><span className="font-semibold text-emerald-700">{fmtK(r.net)}</span></div>
+              <div className="flex justify-between text-xs"><span className="text-secondary">Revenue less fees</span><span className="font-semibold text-emerald-700">{fmtK(r.net)}</span></div>
               <div className="flex justify-between text-xs"><span className="text-secondary">Fee %</span><span className={`font-medium ${r.fee_rate > 30 ? 'text-red-700' : r.fee_rate > 20 ? 'text-amber-700' : 'text-emerald-700'}`}>{pct(r.fee_rate)}</span></div>
               <div className="flex justify-between text-xs"><span className="text-secondary">Return rate</span><span className={`font-medium ${+r.return_rate > 20 ? 'text-red-600' : 'text-secondary'}`}>{pct(r.return_rate)}</span></div>
               <div className="mt-2 pt-2 border-t border-border flex justify-between text-xs">
@@ -524,7 +525,7 @@ function FulfilmentPL({ mp, filters }) {
               <Legend wrapperStyle={{ fontSize: 11 }} />
               <Bar dataKey="revenue" name="Revenue" fill="#902A4A" radius={[4, 4, 0, 0]} />
               <Bar dataKey="fees"    name="Fees"    fill="#f97316" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="net"     name="Net"     fill="#10b981" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="net"     name="Revenue less fees" fill="#10b981" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         )}

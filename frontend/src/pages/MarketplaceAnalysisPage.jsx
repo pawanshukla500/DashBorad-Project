@@ -450,8 +450,12 @@ function ReportRows({ id, headers }) {
   const [draft, setDraft] = useState('');
   const [page, setPage] = useState(1);
   useEffect(() => { setQ(''); setDraft(''); setPage(1); }, [id]);
-  const { data, loading, error } = useFetch(() => fetchMpAnalysisRows(id, { q: q || undefined, page, pageSize: 50 }), [id, q, page]);
-  const rows = data?.rows || [];
+  const { data, stale, error } = useFetch(() => fetchMpAnalysisRows(id, { q: q || undefined, page, pageSize: 50 }), [id, q, page]);
+  // Rows and their count only from the answer for this search and page: while a new one
+  // loads (stale) or after it fails, the previous answer is not labelled as matching it.
+  // Paging keeps the last known total so the button just pressed stays on screen.
+  const current = stale ? null : data;
+  const rows = current?.rows || [];
   const pages = Math.max(1, Math.ceil((data?.total || 0) / 50));
   // Every stored column is shown; wide reports scroll horizontally.
   const columns = headers || [];
@@ -464,10 +468,10 @@ function ReportRows({ id, headers }) {
           <input id="mpa-row-search" value={draft} onChange={e => setDraft(e.target.value)} placeholder="Find rows: SKU, order ID, state…" className="min-w-0 flex-1 rounded-lg border border-border bg-surface-container-low px-3 py-1.5 text-sm focus:border-primary focus:bg-surface focus:outline-none" />
           <button type="submit" className="rounded-lg border border-border px-3 py-1.5 text-sm font-medium text-ink hover:bg-surface-container-low">Find</button>
         </form>
-        <span className="text-body-sm text-secondary tabular-nums">{numText(data?.total)} rows{q ? ` matching "${q}"` : ''} · {columns.length} columns</span>
+        <span className="text-body-sm text-secondary tabular-nums">{current && `${numText(current.total)} rows${q ? ` matching "${q}"` : ''} · `}{columns.length} columns</span>
       </div>
       {error && <p className="p-4 text-sm text-rose-700" role="alert">{errorText(error)}</p>}
-      {loading ? <div className="p-3"><SkeletonTable rows={6} /></div> : (
+      {!current ? (!error && <div className="p-3"><SkeletonTable rows={6} /></div>) : (
         <div className="max-h-[28rem] overflow-auto">
           <table className="finance-table">
             <thead>

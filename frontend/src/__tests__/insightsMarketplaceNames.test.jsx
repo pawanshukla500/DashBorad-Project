@@ -69,6 +69,9 @@ describe('Insights marketplace names', () => {
     renderPage();
     fireEvent.click(screen.getByRole('button', { name: /Fulfilment P&L/ }));
     expect(await screen.findByText('Myntra (VB), Flipkart')).toBeTruthy();
+    // Invoice revenue less listed fees is not the payout, so it is not called "Net to you".
+    expect(screen.getAllByText('Revenue less fees').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Net to you')).toBeNull();
     expect(screen.getByText('Myntra (EJ)')).toBeTruthy();
     expect(screen.queryByText(/myntra_(vb|ej)/i)).toBeNull();
   });

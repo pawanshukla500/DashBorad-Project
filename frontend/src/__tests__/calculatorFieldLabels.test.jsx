@@ -10,6 +10,8 @@ vi.mock('../api/client', () => ({
 }));
 
 const { default: CalculatorPage } = await import('../pages/CalculatorPage');
+const client = await import('../api/client');
+const { currencyFull } = await import('../utils/format');
 
 afterEach(cleanup);
 
@@ -46,5 +48,23 @@ describe('CalculatorPage field labels', () => {
     await waitFor(() => expect(client.fetchRateCardCategories).toHaveBeenCalledTimes(2));
     expect(client.refreshRateCard).not.toHaveBeenCalled();
     expect(screen.queryByText(/Rate-card categories unavailable/)).toBeNull();
+  });
+});
+
+describe('CalculatorPage fee result', () => {
+  it('shows the price the fees were calculated for while a recalculation is pending or has failed', async () => {
+    client.calculateRateCardFees
+      .mockResolvedValueOnce({ price: 1000, commission: 100, commissionRate: 0.1, fixedFee: 20, collectionFee: 0, gstOnFees: 18, totalFees: 138, netToSeller: 862, marginPct: 86.2 })
+      .mockRejectedValueOnce(new Error('rate card unavailable'));
+    render(<CalculatorPage />);
+    await waitFor(() => expect(screen.getByLabelText('Category').value).toBe('women_kurta'));
+
+    fireEvent.change(screen.getByLabelText('Sale price (₹)'), { target: { value: '1000' } });
+    expect(await screen.findByText(currencyFull(1000))).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Sale price (₹)'), { target: { value: '2000' } });
+    expect(await screen.findByText(/Latest recalculation failed; showing previous result/)).toBeTruthy();
+    expect(screen.getByText(currencyFull(1000))).toBeTruthy();
+    expect(screen.queryByText(currencyFull(2000))).toBeNull();
   });
 });
