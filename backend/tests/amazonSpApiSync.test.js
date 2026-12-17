@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { buildWindows, dropOrdersBefore, createSyncEngine, invokeUploadHandler, lastScheduledAt, paymentMethodOf, parseReimbursements, rowCount, startAmazonSyncScheduler, paymentsCatchUpDue, syncIsDue } from '../services/amazonSpApi/sync.js';
+import { buildWindows, dropOrdersBefore, dropUnshippedOrderLines, createSyncEngine, invokeUploadHandler, lastScheduledAt, paymentMethodOf, parseReimbursements, reapInterruptedRuns, rowCount, startAmazonSyncScheduler, catchUpStreams, firstFetchProgress, FIRST_FETCH_STREAMS, SYNC_LOCK_KEY, syncIsDue } from '../services/amazonSpApi/sync.js';
 import { AMAZON_SPAPI_SCHEMA_VERSION, applyAmazonSpApiSchema } from '../db/amazonSpApiMigration.js';
 
 const DAY = 86_400_000;
@@ -56,6 +56,20 @@ describe('dropOrdersBefore', () => {
   });
 });
 
+describe('dropUnshippedOrderLines', () => {
+  it('drops lines with no order-item-id yet (blank or 0) and quantity 0, keeps the rest', () => {
+    const tsv = Buffer.from(['amazon-order-id\torder-item-id \tquantity', 'A\t0\t1', 'B\t\t1', 'C\t5000\t0', 'D\t5001\t2', 'E\t5002\t', ''].join('\n'));
+    const out = dropUnshippedOrderLines(tsv);
+    expect(out.dropped).toBe(3);
+    expect(out.buffer.toString().trim().split('\n').map(l => l.split('\t')[0])).toEqual(['amazon-order-id', 'D', 'E']);
+  });
+
+  it('leaves a file without those columns untouched, so the importer reports the real problem', () => {
+    const tsv = Buffer.from('amazon-order-id\tsku\nA\tX\n');
+    expect(dropUnshippedOrderLines(tsv)).toEqual({ buffer: tsv, dropped: 0 });
+  });
+});
+
 describe('sync helpers', () => {
   it('builds contiguous windows and drops a sub-minute tail', () => {
     const w = buildWindows(new Date('2026-04-01T00:00:00Z'), new Date('2026-05-05T00:00:00Z'), 30);
@@ -84,6 +98,13 @@ describe('sync helpers', () => {
     expect(rows[0]).toMatchObject({ reimbursement_id: 'R1', sku: 'A', amount_total: 201, quantity_total: 2 });
   });
 
+  it('reports a renamed required column instead of storing NULLs', () => {
+    const header = ['approval-date', 'reimbursement-id', 'amazon-order-id', 'reason', 'sku', 'currency-unit', 'amount-total', 'quantity-reimbursed-total'];
+    expect(parseReimbursements([header.join('\t'), 'x'].join('\n')).missing).toEqual([]);
+    const renamed = header.map(h => (h === 'amount-total' ? 'total-amount' : h));
+    expect(parseReimbursements([renamed.join('\t'), 'x'].join('\n')).missing).toEqual(['amount-total']);
+  });
+
   it('computes the last weekly slot in IST', () => {
     // Monday 03:00 IST = Sunday 21:30 UTC
     expect(lastScheduledAt(new Date('2026-12-16T12:00:00Z'), 1, 3).toISOString()).toBe('2026-12-13T21:30:00.000Z');
@@ -93,7 +114,7 @@ describe('sync helpers', () => {
   it('counts data rows and raises on a handler error', async () => {
     expect(rowCount(Buffer.from('h\n'))).toBe(0);
     expect(rowCount(Buffer.from('h\na\nb\n'))).toBe(2);
-    await expect(invokeUploadHandler(async (req, res) => res.status(400).json({ error: 'bad file' }), Buffer.from('x'), 'f.tsv')).rejects.toThrow('bad file');
+    await expect(invokeUploadHandler(async (req, res) => res.status(400).json({ error: 'bad file' }), Buffer.from('x'), 'f.tsv')).rejects.toMatchObject({ message: expect.stringContaining('bad file'), status: 400 });
   });
 });
 
@@ -135,6 +156,66 @@ describe('sync engine', () => {
     expect(second.status).toBe('ok');
     expect(fetchReport.mock.calls.length - afterFail).toBe(3); // the failed window and the two after it; window 1 is not refetched
     expect(+pool.cursors.get('orders')).toBe(+until);
+  });
+
+  it('treats a window of only unshipped / cancelled lines as done without calling the importer', async () => {
+    const pool = fakePool();
+    const header = 'amazon-order-id\tsku\torder-item-id\tquantity';
+    const fetchReport = vi.fn(async () => ({ status: 'DONE', buffer: Buffer.from(`${header}\n111-1\tA\t0\t1\n111-2\tB\t\t1\n111-3\tC\t50000000000001\t0\n`), reportId: 'R' }));
+    const { engine, handlers } = makeEngine(pool, { client: { fetchReport } });
+    const until = new Date('2026-04-20T00:00:00Z');
+    const r = await engine.run({ streams: ['orders'], until });
+    expect(r.status).toBe('ok');
+    expect(handlers.amazonOrderReportsHandler).not.toHaveBeenCalled(); // an importer 400 would also write a failed-upload row
+    expect(r.summary.orders.skipped).toBe(3);
+    expect(+pool.cursors.get('orders')).toBe(+until); // the cursor moved: unshipped lines come back by their new last-updated time
+  });
+
+  it('sends only the shipped lines to the importer and counts the rest as skipped; a real importer 400 still stops the stream', async () => {
+    const pool = fakePool();
+    const header = 'amazon-order-id\tsku\torder-item-id\tquantity';
+    const fetchReport = vi.fn(async () => ({ status: 'DONE', buffer: Buffer.from(`${header}\n111-1\tA\t0\t1\n111-2\tB\t50000000000002\t1\n`), reportId: 'R' }));
+    const { engine, handlers } = makeEngine(pool, { client: { fetchReport } });
+    const r = await engine.run({ streams: ['orders'], until: new Date('2026-04-20T00:00:00Z') });
+    expect(r.status).toBe('ok');
+    const sent = handlers.amazonOrderReportsHandler.mock.calls[0][0].file.buffer.toString('utf8');
+    expect(sent).toContain('111-2'); expect(sent).not.toContain('111-1');
+    expect(r.summary.orders.skipped).toBe(1);
+    const bad = makeEngine(fakePool(), { client: { fetchReport } });
+    bad.handlers.amazonOrderReportsHandler.mockImplementation(async (req, res) => res.status(400).json({ error: 'No valid Amazon Order Report rows were found. Review skipped-row reasons.' }));
+    expect((await bad.engine.run({ streams: ['orders'], until: new Date('2026-04-20T00:00:00Z') })).status).toBe('partial'); // a file that is wrong, not one that is only unshipped
+  });
+
+  it('records one failing stream and still runs the streams after it', async () => {
+    const pool = fakePool();
+    const reports = { list: vi.fn(async () => { throw new Error('Finances outage'); }) };
+    const { engine, fetchReport } = makeEngine(pool, { client: { reports } });
+    const r = await engine.run({ streams: ['settlements_history', 'orders'], until: new Date('2026-04-20T00:00:00Z') });
+    expect(r.status).toBe('partial');
+    expect(r.summary.settlements_history.failed).toMatch(/Finances outage/);
+    expect(fetchReport).toHaveBeenCalled(); // orders ran after the failed stream
+    expect(r.summary.orders.failed).toBeFalsy();
+  });
+
+  it('shows how many rows the returns importer skipped in the run summary', async () => {
+    const pool = fakePool(); pool.cursors.set('orders', new Date('2026-04-20T00:00:00Z'));
+    const { engine, handlers } = makeEngine(pool);
+    handlers.amazonFbaReturnsHandler.mockImplementation(async (req, res) => res.json({ inserted: 3, updated: 0, skipped: 2 }));
+    const r = await engine.run({ streams: ['returns_fba'], until: new Date('2026-04-20T00:00:00Z') });
+    expect(r.status).toBe('ok');
+    expect(r.summary.returns_fba.skipped).toBe(2);
+    expect(r.summary.returns_fba.rows).toBe(3);
+  });
+
+  it('fails the reimbursements chunk when Amazon renames a required column', async () => {
+    const pool = fakePool();
+    const header = 'approval-date\treimbursement-id\tamazon-order-id\treason\tsku\tcurrency-unit\ttotal-amount\tquantity-reimbursed-total';
+    const fetchReport = vi.fn(async () => ({ status: 'DONE', buffer: Buffer.from(`${header}\n2026-04-02T00:00:00+00:00\tR1\t111-1\tLOST\tA\tINR\t5\t1\n`), reportId: 'R' }));
+    const { engine } = makeEngine(pool, { client: { fetchReport } });
+    const r = await engine.run({ streams: ['reimbursements'], until: new Date('2026-04-20T00:00:00Z') });
+    expect(r.status).toBe('partial');
+    expect(r.summary.reimbursements.failed).toMatch(/header changed: missing amount-total/);
+    expect(pool.cursors.has('reimbursements')).toBe(false);
   });
 
   it('treats a CANCELLED (no data) report as an empty, completed window', async () => {
@@ -213,6 +294,12 @@ describe('settlement history from Finances events', () => {
     expect(processAmazonSettlementWorkbook).not.toHaveBeenCalled();
   });
 
+  it('records that the history check ran even when there is nothing to build', async () => {
+    const { engine, pool } = build({ reports: [{ dataStartTime: '2026-04-02T05:00:00+00:00' }] });
+    expect((await engine.run({ streams: ['settlements_history'] })).status).toBe('ok');
+    expect(pool.cursors.has('settlements_history')).toBe(true); // otherwise the first fetch would wait for it forever
+  });
+
   it('keeps a settlement that came from a real V2 file: verified, never replaced', async () => {
     const { engine, processAmazonSettlementWorkbook, pool } = build({ stored: [{ settlement_id: '28000000001', filename: 'Settlement_April.txt' }] });
     expect((await engine.run({ streams: ['settlements_history'] })).status).toBe('ok');
@@ -269,6 +356,22 @@ describe('scheduler', () => {
     expect(await syncIsDue(poolWith([{ status: 'error', started_at: '2026-12-16T09:00:00Z' }]), now)).toBe(true);
   });
 
+  it('reaps runs left running by a dead process only while it holds the sync lock', async () => {
+    const make = locked => {
+      const client = { query: vi.fn(async sql => (/pg_try_advisory_lock/.test(sql) ? { rows: [{ locked }] } : /UPDATE amazon_sync_runs/.test(sql) ? { rowCount: 2, rows: [] } : { rows: [] })), release: vi.fn() };
+      return { client, pool: { connect: async () => client } };
+    };
+    const free = make(true);
+    expect(await reapInterruptedRuns(free.pool)).toBe(2);
+    expect(free.client.query).toHaveBeenCalledWith('SELECT pg_try_advisory_lock($1) AS locked', [SYNC_LOCK_KEY]);
+    expect(free.client.query.mock.calls.some(([sql]) => /pg_advisory_unlock/.test(sql))).toBe(true);
+    expect(free.client.release).toHaveBeenCalled();
+    const busy = make(false); // a live run holds the lock: nothing is touched
+    expect(await reapInterruptedRuns(busy.pool)).toBe(0);
+    expect(busy.client.query.mock.calls.some(([sql]) => /UPDATE amazon_sync_runs/.test(sql))).toBe(false);
+    expect(busy.client.release).toHaveBeenCalled();
+  });
+
   it('stays off unless AMAZON_SYNC_ENABLED is set', () => {
     expect(startAmazonSyncScheduler({ pool: {}, engine: {}, runInBackground: vi.fn(), env: {} })).toBeNull();
     const timer = startAmazonSyncScheduler({ pool: poolWith([{ status: 'ok', started_at: '2026-12-14T00:00:00Z' }]), engine: {}, runInBackground: vi.fn(), env: { AMAZON_SYNC_ENABLED: 'true' } });
@@ -289,24 +392,100 @@ describe('schema migration', () => {
   });
 });
 
-describe('payments catch-up scheduling', () => {
+describe('first fetch progress and catch-up', () => {
   const now = new Date('2026-12-16T12:00:00Z');
   const ago = ms => new Date(+now - ms);
-  const poolWith = row => ({ query: vi.fn(async () => ({ rows: [{ payments_through: null, orders_through: ago(DAY), running: 0, last_status: null, last_at: null, ...row }] })) });
+  const CAUGHT_UP = { orders: ago(DAY), shipments: ago(DAY), returns_fba: ago(DAY), reimbursements: ago(DAY), settlements: ago(5 * DAY), settlements_history: ago(DAY), payments: ago(DAY) };
+  // cursors: stream -> Date; chunks: stream -> { done, unresolved, last_error }; run: running count; last: last backfill run
+  const poolWith = ({ cursors = CAUGHT_UP, chunks = {}, running = 0, last = null, recent = null } = {}) => ({
+    query: vi.fn(async sql => {
+      if (/FROM amazon_sync_cursors/.test(sql)) return { rows: Object.entries(cursors).map(([stream, d]) => ({ stream, synced_through: d, last_success_at: d })) };
+      if (/FROM amazon_sync_chunks/.test(sql)) return { rows: Object.entries(chunks).map(([stream, c]) => ({ stream, done: 0, unresolved: 0, last_error: null, ...c })) };
+      if (/COUNT\(\*\)::int AS running/.test(sql)) return { rows: [{ running }] };
+      if (/trigger = 'backfill'/.test(sql)) return { rows: recent || (last ? [last] : []) };
+      throw new Error(`unexpected sql: ${sql.slice(0, 60)}`);
+    }),
+  });
 
-  it('starts when payments is far behind and nothing else is running', async () => {
-    expect(await paymentsCatchUpDue(poolWith({}), now)).toBe(true);
-    expect(await paymentsCatchUpDue(poolWith({ payments_through: ago(10 * DAY) }), now)).toBe(true);
+  it('reports every stream complete once each cursor is within its tolerance', async () => {
+    const p = await firstFetchProgress(poolWith(), now, { AMAZON_SYNC_FLOOR: '2026-04-01' });
+    expect(p.state).toBe('complete');
+    expect(p.percent).toBe(100);
+    expect(p.streams.map(x => x.stream)).toEqual(FIRST_FETCH_STREAMS);
+    expect(p.streams.every(x => x.state === 'complete')).toBe(true);
   });
+
+  it('shows how far a stream has moved from 1 April, and which one has not started', async () => {
+    const cursors = { ...CAUGHT_UP, payments: new Date('2026-08-14T00:00:00Z') };
+    delete cursors.shipments;
+    const p = await firstFetchProgress(poolWith({ cursors }), now, { AMAZON_SYNC_FLOOR: '2026-04-01' });
+    const by = Object.fromEntries(p.streams.map(x => [x.stream, x]));
+    expect(p.state).toBe('in_progress');
+    expect(by.shipments).toMatchObject({ state: 'waiting', percent: 0, syncedThrough: null });
+    expect(by.payments.state).toBe('behind');
+    expect(by.payments.percent).toBeGreaterThan(40);
+    expect(by.payments.percent).toBeLessThan(60); // mid-August is about half way from 1 April to mid-December
+    expect(by.orders.state).toBe('complete');
+  });
+
+  it('is not_started with no cursors, and shows a failing stream with its last error', async () => {
+    expect((await firstFetchProgress(poolWith({ cursors: {} }), now)).state).toBe('not_started');
+    const p = await firstFetchProgress(poolWith({ cursors: { ...CAUGHT_UP, returns_fba: ago(20 * DAY) }, chunks: { returns_fba: { done: 3, unresolved: 1, last_error: 'quota' } } }), now);
+    expect(p.streams.find(x => x.stream === 'returns_fba')).toMatchObject({ state: 'failing', lastError: 'quota', chunksDone: 3, chunksFailing: 1 });
+  });
+
+  it('settlements_history is complete only after a full pass moved its cursor to now, and not while a group is failing', async () => {
+    const hist = c => firstFetchProgress(poolWith(c), now).then(p => p.streams.find(x => x.stream === 'settlements_history'));
+    const without = { ...CAUGHT_UP }; delete without.settlements_history;
+    expect((await hist({ cursors: without })).state).toBe('waiting');
+    // a pass cut short leaves the cursor at the last finished (old) group: behind, so the catch-up runs it again
+    expect((await hist({ cursors: { ...CAUGHT_UP, settlements_history: new Date('2026-07-01T00:00:00Z') } })).state).toBe('behind');
+    expect((await hist({ chunks: { settlements_history: { unresolved: 1, last_error: 'ambiguous' } } })).state).toBe('failing');
+  });
+
+  it('never shows 100 % while a stream is behind, and a failing window inside the tolerance still needs attention', async () => {
+    const p = await firstFetchProgress(poolWith({ cursors: { ...CAUGHT_UP, payments: ago(5 * DAY) } }), now);
+    expect(p.state).toBe('in_progress');
+    expect(p.percent).toBeLessThan(100);
+    const failing = await firstFetchProgress(poolWith({ chunks: { shipments: { unresolved: 1, last_error: 'quota' } } }), now);
+    expect(failing.streams.find(x => x.stream === 'shipments').state).toBe('failing');
+    expect(failing.state).toBe('in_progress');
+  });
+
+  it('runs a catch-up pass for the streams that are behind, orders first, when nothing is running', async () => {
+    const cursors = { ...CAUGHT_UP, payments: ago(10 * DAY), returns_fba: ago(30 * DAY) };
+    expect(await catchUpStreams(poolWith({ cursors }), now)).toEqual(['orders', 'returns_fba', 'payments']);
+    // orders itself behind: it is listed once, still first
+    expect((await catchUpStreams(poolWith({ cursors: { ...cursors, orders: ago(40 * DAY) } }), now))[0]).toBe('orders');
+  });
+
   it('stays quiet once caught up, while running, or before orders have ever synced', async () => {
-    expect(await paymentsCatchUpDue(poolWith({ payments_through: ago(2 * DAY) }), now)).toBe(false);
-    expect(await paymentsCatchUpDue(poolWith({ running: 1 }), now)).toBe(false);
-    expect(await paymentsCatchUpDue(poolWith({ orders_through: null }), now)).toBe(false);
+    expect(await catchUpStreams(poolWith(), now)).toEqual([]);
+    expect(await catchUpStreams(poolWith({ cursors: { ...CAUGHT_UP, payments: ago(10 * DAY) }, running: 1 }), now)).toEqual([]);
+    expect(await catchUpStreams(poolWith({ cursors: {} }), now)).toEqual([]); // the weekly run starts the first fetch with orders
   });
+
   it('waits 15 minutes after a good pass and 2 hours after a failed one', async () => {
-    expect(await paymentsCatchUpDue(poolWith({ last_status: 'ok', last_at: ago(5 * 60_000) }), now)).toBe(false);
-    expect(await paymentsCatchUpDue(poolWith({ last_status: 'ok', last_at: ago(20 * 60_000) }), now)).toBe(true);
-    expect(await paymentsCatchUpDue(poolWith({ last_status: 'partial', last_at: ago(3_600_000) }), now)).toBe(false);
-    expect(await paymentsCatchUpDue(poolWith({ last_status: 'partial', last_at: ago(3 * 3_600_000) }), now)).toBe(true);
+    const cursors = { ...CAUGHT_UP, payments: ago(10 * DAY) };
+    const at = ms => ({ status: 'ok', at: ago(ms) });
+    expect(await catchUpStreams(poolWith({ cursors, last: at(5 * 60_000) }), now)).toEqual([]);
+    expect(await catchUpStreams(poolWith({ cursors, last: at(20 * 60_000) }), now)).toEqual(['orders', 'payments']);
+    expect(await catchUpStreams(poolWith({ cursors, last: { status: 'partial', at: ago(3_600_000) } }), now)).toEqual([]);
+    expect(await catchUpStreams(poolWith({ cursors, last: { status: 'partial', at: ago(3 * 3_600_000) } }), now)).toEqual(['orders', 'payments']);
+  });
+  it('backs off after repeated failed passes: 2 h, 4 h, 8 h ... up to a day, and resets after a good pass', async () => {
+    const cursors = { ...CAUGHT_UP, payments: ago(10 * DAY) };
+    const fail = hoursAgo => ({ status: 'partial', at: ago(hoursAgo * 3_600_000) });
+    const ok = hoursAgo => ({ status: 'ok', at: ago(hoursAgo * 3_600_000) });
+    const due = async recent => (await catchUpStreams(poolWith({ cursors, recent }), now)).length > 0;
+    expect(await due([fail(2.5)])).toBe(true);                                  // first failure: 2 h
+    expect(await due([fail(3), fail(10)])).toBe(false);                         // second in a row: 4 h
+    expect(await due([fail(4.5), fail(10)])).toBe(true);
+    expect(await due([fail(5), fail(10), fail(20)])).toBe(false);               // third in a row: 8 h
+    expect(await due([fail(9), fail(20), fail(40)])).toBe(true);
+    expect(await due([fail(23), ...Array.from({ length: 7 }, (_, i) => fail(30 + i))])).toBe(false); // capped at a day
+    expect(await due([fail(25), ...Array.from({ length: 7 }, (_, i) => fail(30 + i))])).toBe(true);
+    expect(await due([ok(0.5), fail(10), fail(20)])).toBe(true);                // a good pass resets: only 15 min
+    expect(await due([ok(0.1), fail(10)])).toBe(false);
   });
 });
