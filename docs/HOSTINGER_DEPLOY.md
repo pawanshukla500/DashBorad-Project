@@ -92,16 +92,41 @@ networks:
   shared_infra:
     external: true
 ```
-- **Database backups** (checked 2026-12-16):
-  - There is **no nightly `paymentapp` dump**. The old 02:00 UTC
-    `/etc/cron.d/postgres-backup` job is gone; its last `paymentapp` dump in
-    `/opt/backups/postgres/` is from 2026-09-27. The
-    `postgres-drive-backup.timer` on the VPS backs up a different app's
-    database on the host PostgreSQL, not this container.
-  - The only `paymentapp` restore points are the pre-deploy dumps in
-    `/opt/backups/reconcentral-predeploy/` (see "Releases, rollback and
-    pre-deploy backups" below), so a stretch without deploys is a stretch
-    without new backups.
+- **Database backups** (`paymentapp` only; the other databases in the shared
+  container are not covered here):
+  - **Nightly:** `reconcentral-paymentapp-backup.timer` runs
+    [`scripts/deploy/paymentapp-nightly-backup.sh`](../scripts/deploy/paymentapp-nightly-backup.sh)
+    at 03:00 IST (21:30 UTC; a run missed while the VPS was down starts at
+    the next boot). It writes `pg_dump -Fc` archives to
+    `/opt/backups/reconcentral-nightly/paymentapp_<UTC time>.dump`
+    (directory `700`, files `600`) and keeps the newest 7. It logs in and
+    checks the archive exactly like the pre-deploy dump (step 4 below) and
+    shares its helper functions, which the deploy test keeps identical. The
+    unit runs the script of the live release under the deploy lock
+    (`flock /opt/reconcentral/.deploy.lock`), so a nightly dump and a deploy
+    never overlap. The unit files live in
+    [`scripts/deploy/systemd/`](../scripts/deploy/systemd/).
+  - **Before each deploy:** see "Releases, rollback and pre-deploy backups"
+    below (`/opt/backups/reconcentral-predeploy/`, newest 5).
+  - Both sets of dumps live on the VPS's own disk: losing the VPS loses
+    them. An off-site copy is not set up.
+  - The old 02:00 UTC `/etc/cron.d/postgres-backup` job is gone (its last
+    `paymentapp` dump in `/opt/backups/postgres/` is from 2026-09-27), and
+    `postgres-drive-backup.timer` backs up a different app's database on the
+    host PostgreSQL, not this container.
+  - Check the timer: `systemctl list-timers reconcentral-paymentapp-backup.timer`
+    and `journalctl -u reconcentral-paymentapp-backup.service -n 20`. A failed
+    run marks the service failed (`systemctl --failed`); nothing alerts on it.
+  - Install or update the units (as root, from a checkout of `master` or the
+    live release directory; the timer only needs installing once, because it
+    always runs the live release's script):
+
+    ```bash
+    install -m 644 scripts/deploy/systemd/reconcentral-paymentapp-backup.{service,timer} /etc/systemd/system/
+    systemctl daemon-reload
+    systemctl enable --now reconcentral-paymentapp-backup.timer
+    systemctl start reconcentral-paymentapp-backup.service   # optional: one run now
+    ```
 
 ### Local Windows Development (Encrypted SSH Tunnel)
 
@@ -205,9 +230,9 @@ Each deploy runs these steps in order:
      the credentials, or the dump fails, the deploy **aborts before the new
      container starts** and production is unchanged.
    - For an urgent fix while the disk is full, run the workflow manually
-     with **skip_predeploy_backup** checked. Then the newest earlier dump in
-     `/opt/backups/reconcentral-predeploy/` is the only restore point (there
-     is no nightly `paymentapp` dump; see "Database backups" above).
+     with **skip_predeploy_backup** checked. Then the newest nightly dump
+     (`/opt/backups/reconcentral-nightly/`) or earlier pre-deploy dump is the
+     restore point (see "Database backups" above).
 5. Runs `docker compose ... up -d --no-build`. The new container applies its
    startup migrations.
 6. Runs the private-DB-route, `/health` and public HTTPS checks. If any check
@@ -260,9 +285,11 @@ IMAGE_TAG=<sha-or-rollback-tag> docker compose -p reconcentral \
 docker tag reconcentral:<sha-or-rollback-tag> reconcentral:latest
 ```
 
-#### Restoring paymentapp from a pre-deploy dump
+#### Restoring paymentapp from a pre-deploy or nightly dump
 
-Restore into a scratch database first and check it. This affects only the new
+Both kinds of dump restore the same way (a nightly one is
+`/opt/backups/reconcentral-nightly/paymentapp_<stamp>.dump`). Restore into a
+scratch database first and check it. This affects only the new
 database, never `paymentapp` or the other databases in the cluster. `<db user>`
 is the user in `DATABASE_URL`. The container's local socket needs that user's
 password: `read` it at the prompt (it is not echoed or kept in the shell
@@ -299,7 +326,10 @@ start the container again. Dumps written through a pipe do not support
     environment of any `docker` call other than `psql` / `pg_dump`;
   - retention when some releases failed;
   - the drill, including the roll-forward case;
-  - an SSH session that disappears mid-deploy.
+  - an SSH session that disappears mid-deploy;
+  - the nightly backup script: a dump with rotation, a rejected password and
+    a truncated dump, and a check that its login and rotation helpers stay
+    identical to the deploy script's.
 
   CI runs it, plus `shellcheck`, on every PR.
 - **Real drill on the VPS:** in a quiet window, run the workflow manually on

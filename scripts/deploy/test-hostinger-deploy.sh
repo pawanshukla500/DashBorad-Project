@@ -2,13 +2,15 @@
 # Pipes scripts/deploy/hostinger-deploy.sh into `bash -s` (as the workflow
 # does over SSH) with a fake `docker` (plus fake df/curl/sleep/ufw) on PATH, so
 # the rollback, backup and retention paths can be tested without a VPS, a
-# Docker daemon or a database.
+# Docker daemon or a database. The nightly paymentapp-nightly-backup.sh runs
+# against the same fakes (scenarios 17-17c).
 #
 #   bash scripts/deploy/test-hostinger-deploy.sh
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEPLOY="$HERE/hostinger-deploy.sh"
+NIGHTLY="$HERE/paymentapp-nightly-backup.sh"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -507,6 +509,59 @@ check "preservation logged" in_output 'Preserved DB settings from the previous r
 check "no DB password in output" not_in_output serverpass
 check "no stale password in output" not_in_output s3cret
 show_output_on_failure "$before"
+
+nightly() { # [env assignments...]; sets RC and OUT
+  set +e
+  OUT="$(env -u PGPASSWORD PATH="$WORK/bin:$PATH" APP_DIR="$ROOT/ReconCentral" BACKUP_DIR="$ROOT/nightly" \
+    "$@" bash "$NIGHTLY" 2>&1)"
+  RC=$?
+  set -e
+}
+nightly_count() { find "$ROOT/nightly" -maxdepth 1 -name 'paymentapp_*.dump' | wc -l | tr -d ' '; }
+helpers_of() { sed -n '/^keep_newest() {/,/^}/p; /^pct_decode() {/,/^}/p; /^database_credentials() {/,/^}/p' "$1"; }
+
+echo "17. nightly backup dumps paymentapp and keeps the newest BACKUP_KEEP"
+new_scenario nightly; seed_release_dir nightly 'reconcentral:latest'; before=$FAILURES
+mkdir -p "$ROOT/nightly"
+for d in 01 02 03; do touch -d "2026-01-$d" "$ROOT/nightly/paymentapp_202601${d}T000000Z.dump"; done
+nightly BACKUP_KEEP=3
+check "exit 0" [ "$RC" -eq 0 ]
+check "BACKUP_KEEP dumps kept" [ "$(nightly_count)" = 3 ]
+check "oldest dump rotated out" [ ! -e "$ROOT/nightly/paymentapp_20260101T000000Z.dump" ]
+check "the new dump is kept" [ -n "$(find "$ROOT/nightly" -name 'paymentapp_*.dump' -newer "$ROOT/nightly/paymentapp_20260103T000000Z.dump")" ]
+if [ "$(uname -s)" = Linux ]; then
+  check "dump is private (mode 600)" [ "$(stat -c %a "$(ls -t "$ROOT"/nightly/paymentapp_*.dump | head -n 1)")" = 600 ]
+fi
+check "DB password passed by name, not value" grep -q -- '^exec -e PGPASSWORD postgresql-6k6a-postgresql-1 pg_dump -w -U appuser -d paymentapp -Fc' "$FAKE_STATE/calls.log"
+check "DB password never on a docker command line" absent s3cret "$FAKE_STATE/calls.log"
+check "DB password reaches only psql/pg_dump" absent PGPASSWORD-LEAK "$FAKE_STATE/calls.log"
+check "whole archive read back" grep -q -- 'pg_restore -f /dev/null' "$FAKE_STATE/calls.log"
+check "no DB password in output" not_in_output s3cret
+show_output_on_failure "$before"
+
+echo "17b. nightly backup with a rejected DB password keeps nothing"
+before=$FAILURES; : > "$FAKE_STATE/calls.log"
+nightly FAKE_PG_PASSWORD=rotated-elsewhere
+check "exit non-zero" [ "$RC" -ne 0 ]
+check "pg_dump never ran" absent pg_dump "$FAKE_STATE/calls.log"
+check "no dump added" [ "$(nightly_count)" = 3 ]
+check "error names the size check" in_output 'Could not read the size of paymentapp'
+check "no DB password in output" not_in_output s3cret
+show_output_on_failure "$before"
+
+echo "17c. truncated nightly dump is discarded"
+before=$FAILURES
+nightly FAKE_DUMP_TRUNCATE=1
+check "exit non-zero" [ "$RC" -ne 0 ]
+check "no dump added" [ "$(nightly_count)" = 3 ]
+check "no partial dump left behind" [ -z "$(find "$ROOT/nightly" -name '*.partial')" ]
+check "error names the incomplete archive" in_output 'is not a complete archive'
+show_output_on_failure "$before"
+
+echo "17d. nightly script's login and rotation helpers match the deploy script"
+check "keep_newest, pct_decode, database_credentials identical" \
+  diff <(helpers_of "$DEPLOY") <(helpers_of "$NIGHTLY")
+check "all three helpers found" [ "$(helpers_of "$NIGHTLY" | grep -c '^[a-z_]*() {$')" = 3 ]
 
 if [ "$FAILURES" -ne 0 ]; then
   echo "$FAILURES check(s) failed"
