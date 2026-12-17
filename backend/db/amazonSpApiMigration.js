@@ -87,3 +87,19 @@ export async function applyAmazonSpApiSchema(tx) {
 export function runAmazonSpApiMigration(pool, runVersionedMigration) {
   return runVersionedMigration(pool, AMAZON_SPAPI_SCHEMA_VERSION, applyAmazonSpApiSchema, { lockTimeout: '5s' });
 }
+
+/**
+ * `2026.12.amazon-returns-requested-date-1`: FBA returns were stored without return_requested_date, the column the Returns
+ * list, Return Tracker and order drawer read, so their return date showed blank. The report has one return date; copy it
+ * where the column is empty. Bounded (FBA returns only) and idempotent.
+ */
+export const AMAZON_RETURNS_DATE_VERSION = '2026.12.amazon-returns-requested-date-1';
+
+export async function applyAmazonReturnsRequestedDate(tx) {
+  await tx.query(`UPDATE returns SET return_requested_date = return_date
+                    WHERE marketplace = 'amazon' AND fulfilment_type = 'FBA' AND return_requested_date IS NULL AND return_date IS NOT NULL`);
+}
+
+export function runAmazonReturnsDateMigration(pool, runVersionedMigration) {
+  return runVersionedMigration(pool, AMAZON_RETURNS_DATE_VERSION, applyAmazonReturnsRequestedDate, { lockTimeout: '5s' });
+}

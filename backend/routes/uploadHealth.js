@@ -75,6 +75,28 @@ router.get('/linkage-health', async (req, res) => {
       `, [marketplace])
     ]);
 
+    // Amazon only: how complete the links the API sync fills are (COD / prepaid, warehouse, reimbursements -> orders).
+    let amazonLinks = null;
+    if (requestedMarketplace === 'amazon') {
+      const [facts, reimb] = await Promise.all([
+        // payment_method exists only after the SP-API migration, which can still be pending: then the card simply has no link metrics.
+        pool.query(`SELECT COUNT(*)::int AS orders, COUNT(payment_method)::int AS with_payment_method, COUNT(warehouse_id)::int AS with_warehouse
+                       FROM orders WHERE marketplace = 'amazon'`).catch(() => null),
+        // The reimbursements table exists only after the SP-API migration; its absence must not break the card.
+        pool.query(`SELECT COUNT(*)::int AS total,
+                            COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM orders o WHERE o.marketplace = 'amazon' AND o.order_id = r.amazon_order_id AND o.sku = r.sku))::int AS linked
+                       FROM amazon_reimbursements r`).catch(() => ({ rows: [{ total: 0, linked: 0 }] })),
+      ]);
+      const f = facts?.rows[0]; const m = reimb.rows[0];
+      const pct = (n, d) => (d > 0 ? +(n / d * 100).toFixed(1) : 0);
+      if (f) {
+        amazonLinks = {
+          paymentMethodPct: pct(f.with_payment_method, f.orders), warehousePct: pct(f.with_warehouse, f.orders),
+          reimbursements: m.total, reimbursementsLinkedPct: pct(m.linked, m.total),
+        };
+      }
+    }
+
     const orders = r1.rows[0].orders;
     const withItemId = r1.rows[0].with_item_id;
     const settled = r2_fk.rows[0].settled + r2_amz.rows[0].settled;
@@ -94,6 +116,7 @@ router.get('/linkage-health', async (req, res) => {
       settledPct: orders > 0 ? +(settled / orders * 100).toFixed(1) : 0,
       returnsMatched: matchedReturns,
       returnsMatchedPct: totalReturns > 0 ? +(matchedReturns / totalReturns * 100).toFixed(1) : 0,
+      ...(amazonLinks ? { amazonLinks } : {}),
       checklist: requestedMarketplace === 'amazon' ? [
         { key: 'amazon-sale-orders', label: 'Sale Orders', required: true },
         { key: 'amazon-fba-returns', label: 'FBA Returns', required: false },

@@ -295,6 +295,11 @@ settled state.
   coverage entry has a `lastUploadedAt` (`fk-settlement` reads
   `fk_settlement_orders`; other step keys map `-` to `_`). It no longer scans
   the latest 50 upload logs.
+- **Amazon API sync card** (`AmazonSyncPanel`, Amazon only, below the checklist): progress of the automatic fetch from
+  1 April per stream (`GET /api/amazon-sync/status` → `firstFetch`), a note that Flex returns stay a manual upload, the order
+  link metrics (`linkage-health` → `amazonLinks`: COD / prepaid, warehouse, reimbursements matched) and, for operator /
+  admin, **Run first fetch now** (shown only while the first fetch is not complete; afterwards `POST /api/amazon-sync/run` takes a stream list). It shows how far the API has fetched, not stored row counts or the last manual upload:
+  those stay in the coverage tiles and Status Board above. The card does not call the six importer helpers.
 
 Use **Refresh dates** to fetch the latest values; use **Refresh** in All upload
 history to fetch the latest file records.
