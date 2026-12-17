@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly pg_dump of paymentapp at 03:00 IST
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 Asia/Kolkata
+# A run missed while the VPS was down starts at the next boot.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

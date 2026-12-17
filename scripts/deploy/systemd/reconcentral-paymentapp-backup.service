@@ -1,0 +1,21 @@
+# Nightly paymentapp dump (scripts/deploy/paymentapp-nightly-backup.sh).
+# Install steps: docs/HOSTINGER_DEPLOY.md, "Database backups".
+[Unit]
+Description=ReconCentral nightly pg_dump of paymentapp
+After=docker.service
+Requires=docker.service
+# A failed run (Postgres still starting after a reboot, a deploy holding the
+# lock past the wait) is retried 15 minutes later: at most 4 attempts in 6 h.
+StartLimitIntervalSec=6h
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+User=root
+# Runs the script of the release that is live, under the deploy lock, so it
+# never overlaps a deploy (which moves that directory and takes its own dump).
+ExecStart=/usr/bin/flock -w 3600 /opt/reconcentral/.deploy.lock /bin/bash /opt/reconcentral/ReconCentral/scripts/deploy/paymentapp-nightly-backup.sh
+Restart=on-failure
+RestartSec=15min
+# The lock wait (up to 60 min) plus the dump and its read-back.
+TimeoutStartSec=5400
