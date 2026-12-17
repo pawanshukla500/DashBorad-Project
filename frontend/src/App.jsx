@@ -46,7 +46,8 @@ function FullScreenLoader() {
       <div className="h-10 w-10 animate-spin rounded-full border-4 border-primary/20 border-t-primary" aria-hidden="true" />
       <div className="text-center">
         <p className="text-sm font-medium">ReconCentral</p>
-        <p className="mt-1 text-xs text-secondary">Loading workspace...</p>
+        {/* Shown before sign-in is known and while the login page loads, so it names no workspace. */}
+        <p className="mt-1 text-xs text-secondary">Loading…</p>
       </div>
     </div>
   );

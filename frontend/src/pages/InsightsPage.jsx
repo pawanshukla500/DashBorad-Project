@@ -12,6 +12,7 @@ import {
 import { useFilters } from '../context/FilterContext';
 import useFetch from '../hooks/useFetch';
 import { matchesMarketplace } from '../utils/marketplace';
+import { marketplaceName } from '../utils/marketplaceLabels';
 import IndiaStateMap from '../components/charts/IndiaStateMap';
 import PageHeader from '../components/PageHeader';
 import TabGroup from '../components/TabGroup';
@@ -447,7 +448,6 @@ function FulfilmentPL({ mp, filters }) {
       if (ex) {
         // A merged row spans marketplaces; keep every name, not just the first.
         if (r.marketplace && !ex.marketplaces.includes(r.marketplace)) ex.marketplaces.push(r.marketplace);
-        ex.marketplace = ex.marketplaces.join(', ');
         ex.orders = +ex.orders + +r.orders;
         ex.revenue = +ex.revenue + +r.revenue;
         ex.total_fees = +ex.total_fees + +r.total_fees;
@@ -490,7 +490,7 @@ function FulfilmentPL({ mp, filters }) {
             <div className="flex items-center gap-2 mb-3">
               <span className="h-3 w-3 rounded-full shrink-0" style={{ background: FT_COLORS[r.ft] || 'var(--chart-muted)' }} />
               <span className="text-xs font-semibold text-ink">{r.ft}</span>
-              {mp === 'all' && <span className="ml-auto text-2xs text-secondary">{r.marketplace}</span>}
+              {mp === 'all' && <span className="ml-auto text-2xs text-secondary">{r.marketplaces.map(marketplaceName).join(', ')}</span>}
             </div>
             <div className="space-y-1.5 tabular-nums">
               <div className="flex justify-between text-xs"><span className="text-secondary">Revenue</span><span className="font-medium text-ink">{fmtK(r.revenue)}</span></div>
@@ -551,7 +551,7 @@ function FulfilmentPL({ mp, filters }) {
                         <span className="text-secondary">{r.ft}</span>
                       </span>
                     </td>
-                    {mp === 'all' && <td className="py-2 text-secondary">{r.marketplace}</td>}
+                    {mp === 'all' && <td className="py-2 text-secondary">{marketplaceName(r.marketplace)}</td>}
                     <td className="py-2 text-right text-secondary">{fmt(r.orders)}</td>
                     <td className="py-2 text-right text-ink font-medium">{fmtK(r.revenue)}</td>
                     <td className="py-2 text-right text-emerald-600">{fmtK(r.settlement)}</td>
@@ -587,7 +587,7 @@ function MarketplaceOverview({ filters }) {
             <div className="p-4">
               <div className="flex items-center gap-2 mb-3">
                 <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: color }} />
-                <span className="text-sm font-semibold text-ink capitalize">{r.marketplace}</span>
+                <span className="text-sm font-semibold text-ink capitalize">{marketplaceName(r.marketplace)}</span>
               </div>
               <div className="space-y-1.5 tabular-nums">
                 <div className="flex justify-between text-xs"><span className="text-secondary">Revenue</span><span className="font-semibold text-ink">{fmtK(r.revenue)}</span></div>

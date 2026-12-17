@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // Returns › SKU summary: a failed request is an error with Retry, not "upload data first".
-const spies = vi.hoisted(() => ({ fetchSkuReturnSummary: vi.fn() }));
+const spies = vi.hoisted(() => ({ fetchSkuReturnSummary: vi.fn(), fetchSkuOrders: vi.fn() }));
 const session = vi.hoisted(() => ({ refreshKey: 0 }));
 vi.mock('../api/client', () => new Proxy({}, {
   get(_target, name) {
@@ -97,5 +97,19 @@ describe('Returns SKU summary', () => {
     spies.fetchSkuReturnSummary.mockResolvedValueOnce(SUMMARY('SKU-RET-1'));
     openSkuSummary();
     expect(spies.fetchSkuReturnSummary).toHaveBeenCalledWith(expect.objectContaining({ _refresh: 7 }), 'listing');
+  });
+
+  it('opens a Master SKU row with the master view, so its orders are matched through the SKU mapping', async () => {
+    spies.fetchSkuOrders.mockResolvedValue({ sku: 'x', data: [], total: 0, totalOrders: 0, totalInvoice: 0, totalMyShare: 0, returnCount: 0, customerReturns: 0, courierReturns: 0, returnRate: 0 });
+    spies.fetchSkuReturnSummary.mockResolvedValueOnce(SUMMARY('SKU-LISTING-1'));
+    const region = openSkuSummary();
+    fireEvent.click(await within(region).findByRole('button', { name: /SKU-LISTING-1/ }));
+    expect(spies.fetchSkuOrders).toHaveBeenLastCalledWith('SKU-LISTING-1', 1, 'listing');
+    fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
+
+    spies.fetchSkuReturnSummary.mockResolvedValueOnce(SUMMARY('EJ1201-16001'));
+    fireEvent.click(within(region).getByRole('button', { name: 'Master SKU' }));
+    fireEvent.click(await within(region).findByRole('button', { name: /EJ1201-16001/ }));
+    expect(spies.fetchSkuOrders).toHaveBeenLastCalledWith('EJ1201-16001', 1, 'master');
   });
 });

@@ -657,7 +657,7 @@ Any order row where `orders.vb_export_sku` is NULL or `orders.sku` does not have
 Analytics → Profit & Loss (`/profit-analysis`, the only P&L page; `/profit-loss` redirects to it) strictly maintains 6 top-level tabs:
 1. `Overview`: profit flow (Net Bank Receipt deducts only Myntra refunds), trend with an in-tab Profit / Settlement toggle, marketplace fee breakdown (hidden fees dropped, custom charges added), and a link to Outstanding Payments for unsettled orders and ageing.
 2. `By category`: Breakdown grouped by the master category (`backend/services/categorySql.js`), with Refunds, Net bank, Net %, a return-risk Return % and a totals row; Gross Profit = Net Bank Receipt (`NET_CASH_SQL`) − COGS, as in every other grouping.
-3. `By SKU`: Master product profitability with in-tab toggle between `⭐ Master SKU (VB EXPORT)` and `Marketplace Listing SKU`.
+3. `By SKU`: Master product profitability with in-tab toggle between `Master SKU (VB EXPORT)` and `Listing SKUs`.
 4. `By account`: Brand and seller account comparison (e.g. Myntra VB vs Myntra EJ).
 5. `By zone`: Shipping zone profitability.
 6. `COGS & weight slabs`: Master Catalog configuration, Listing Mappings, and Unmerged Listings trigger.

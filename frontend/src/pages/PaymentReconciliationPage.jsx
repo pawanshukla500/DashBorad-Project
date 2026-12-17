@@ -25,6 +25,8 @@ import { MyntraReconciliationPanel } from './MyntraReconciliationPanel';
 import { MeeshoReconciliationPanel } from './MeeshoReconciliationPanel';
 import { rateCardConfigHref } from '../utils/rateCardLinks';
 import { FEE_AUDIT_STATUSES, FEE_AUDIT_VIEWS } from '../utils/paymentCheckLinks';
+import { hasRole } from '../utils/roles';
+import { OPS_ROLES } from '../navigation';
 
 // Rate Cards is an admin-only route; for anyone else the link would bounce to
 // the Dashboard, so it is not shown.
@@ -413,6 +415,9 @@ function SetupPanel({ market }) {
 }
 
 function SettlementBenchmarkPanel() {
+  const { user } = useAuth();
+  // POST /api/export/sku-settlement/notify is operator / admin only; others would get a 403.
+  const canSend = hasRole(user?.role, OPS_ROLES);
   const [marketplace, setMarketplace] = useState('flipkart');
   const [month, setMonth] = useState('');
   const [notice, setNotice] = useState('');
@@ -476,8 +481,8 @@ function SettlementBenchmarkPanel() {
         <Metric label="Change alerts" value={report.summary?.alerts || 0} sub="Representative settlement moved > ₹2" tone={(report.summary?.alerts || 0) ? 'amber' : 'emerald'} />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-3">
-        <p className="text-xs text-secondary">Alerts compare {report.month} with {report.previousMonth}. A new settlement import automatically queues one email when Resend is configured; use this button to send the reviewed list manually.</p>
-        <button type="button" disabled={!report.summary?.alerts || sending} onClick={sendAlerts} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 disabled:cursor-not-allowed disabled:opacity-50">{sending ? 'Sending…' : `Email ${report.summary?.alerts || 0} alert${report.summary?.alerts === 1 ? '' : 's'}`}</button>
+        <p className="text-xs text-secondary">Alerts compare {report.month} with {report.previousMonth}. A new settlement import automatically queues one email when Resend is configured{canSend ? '; use this button to send the reviewed list manually.' : '.'}</p>
+        {canSend && <button type="button" disabled={!report.summary?.alerts || sending} onClick={sendAlerts} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 disabled:cursor-not-allowed disabled:opacity-50">{sending ? 'Sending…' : `Email ${report.summary?.alerts || 0} alert${report.summary?.alerts === 1 ? '' : 's'}`}</button>}
       </div>
       {notice && <p className={`rounded-lg px-3 py-2 text-xs ${notice.includes('Could not') ? 'bg-rose-50 text-rose-700' : 'bg-surface-container text-secondary'}`}>{notice}</p>}
       <div className="overflow-x-auto rounded-xl border border-border bg-surface"><table className="w-full min-w-[880px] text-xs tabular-nums"><thead className="bg-surface-container-low text-left text-secondary"><tr>{['SKU', 'Account', 'Delivered sale lines', 'Units', 'Median price / unit', 'Previous month', 'Change', 'Status'].map(label => <th key={label} className="px-3 py-2.5 font-medium">{label}</th>)}</tr></thead><tbody className="divide-y divide-border">{rows.map(row => <tr key={`${row.seller_account}:${row.sku}`} className={row.has_change_alert ? 'bg-amber-50/60' : ''}><td className="px-3 py-2.5 font-medium text-ink">{row.sku}</td><td className="px-3 py-2.5 text-secondary">{row.seller_account || 'default'}</td><td className="px-3 py-2.5 text-right">{row.delivered_orders}</td><td className="px-3 py-2.5 text-right">{row.units}</td><td className="px-3 py-2.5 text-right font-semibold text-ink">{money(row.representative_settlement)}</td><td className="px-3 py-2.5 text-right">{row.previous_representative_settlement === null ? '—' : money(row.previous_representative_settlement)}</td><td className={`px-3 py-2.5 text-right font-medium ${row.has_change_alert ? 'text-amber-800' : 'text-secondary'}`}>{row.change_from_previous === null ? '—' : `${row.change_from_previous > 0 ? '+' : ''}${money(row.change_from_previous)}`}</td><td className="px-3 py-2.5">{row.has_change_alert ? <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800">Review</span> : <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-medium text-emerald-700">Normal</span>}</td></tr>)}</tbody></table></div>

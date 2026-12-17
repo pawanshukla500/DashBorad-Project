@@ -427,7 +427,7 @@ function SkuSummaryView({ filters, dep }) {
                 <tr key={row.sku} className={`hover:bg-primary-container/20 ${ri % 2 === 0 ? '' : 'bg-surface-container-low/40'}`}>
                   <td className="sticky left-0 z-10 bg-inherit px-3 py-2.5 border-r border-border whitespace-nowrap max-w-[240px]">
                     <button
-                      onClick={() => setSelectedSku(row.sku)}
+                      onClick={() => setSelectedSku({ sku: row.sku, skuView })}
                       title={`View all orders for ${row.sku}`}
                       className="flex items-center gap-1.5 group w-full text-left"
                     >
@@ -489,14 +489,14 @@ function SkuSummaryView({ filters, dep }) {
       </div>
 
       {selectedSku && (
-        <SkuDrawer sku={selectedSku} onClose={() => setSelectedSku(null)} />
+        <SkuDrawer sku={selectedSku.sku} skuView={selectedSku.skuView} onClose={() => setSelectedSku(null)} />
       )}
     </div>
   );
 }
 
 // ── SKU Drawer ───────────────────────────────────────────────────────────────
-function SkuDrawer({ sku, onClose }) {
+function SkuDrawer({ sku, skuView, onClose }) {
   const [page, setPage] = useState(1);
   const [drawerData, setDrawerData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -505,10 +505,10 @@ function SkuDrawer({ sku, onClose }) {
 
   const load = useCallback((pg) => {
     setLoading(true); setError(null);
-    fetchSkuOrders(sku, pg)
+    fetchSkuOrders(sku, pg, skuView)
       .then(d => { setDrawerData(d); setLoading(false); })
       .catch(e => { setError(e?.response?.data?.error || e.message); setLoading(false); });
-  }, [sku]);
+  }, [sku, skuView]);
 
   useEffect(() => { load(page); }, [load, page]);
 
