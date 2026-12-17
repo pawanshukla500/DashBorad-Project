@@ -222,9 +222,11 @@ export async function loadFromDb(marketplace = 'flipkart', sellerAccount = 'defa
     // pre-migration DB reads as empty, like the franchise table above).
     let myntraLogisticsFees = [];
     if (marketplace === 'myntra') {
+      // Exact account only: the default-account fallback that serves the
+      // other tables must never mix another account's logistics rows in.
       const logRes = await pool.query(
-        `SELECT fee_family, level_label, level_min, level_max, is_fallback, zone, amount, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, conditions FROM rc_myntra_logistics_fee WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY fee_family, level_label, zone NULLS LAST`,
-        [marketplace, accounts]
+        `SELECT fee_family, level_label, level_min, level_max, is_fallback, zone, amount, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, conditions FROM rc_myntra_logistics_fee WHERE marketplace = $1 AND seller_account = $2 ORDER BY fee_family, level_label, zone NULLS LAST`,
+        [marketplace, sellerAccount]
       ).catch(error => { if (error.code === '42P01') return { rows: [] }; throw error; });
       myntraLogisticsFees = logRes.rows.map(r => ({
         feeFamily: r.fee_family, levelLabel: r.level_label,

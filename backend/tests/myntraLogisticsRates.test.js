@@ -76,6 +76,13 @@ describe('parseFixedFeeBands', () => {
     expect(at(1000)).toBe(45);
     expect(at(5000)).toBe(61);
   });
+  it('rejects reversed, duplicate, gapped and non-zero-starting bands instead of extending them', () => {
+    const meta = { sellerAccount: 'myntra_vb', verifiedSellerId: '10708', effectiveFrom: '2026-04-13', effectiveTo: null };
+    expect(() => parseFixedFeeBands([{ band: '500-300', rate: 27 }], meta)).toThrow(/Reversed/);
+    expect(() => parseFixedFeeBands([{ band: '0-300', rate: 27 }, { band: '0-500', rate: 27 }], meta)).toThrow(/Duplicate/);
+    expect(() => parseFixedFeeBands([{ band: '0-300', rate: 27 }, { band: '500-1000', rate: 27 }], meta)).toThrow(/Gap/);
+    expect(() => parseFixedFeeBands([{ band: '100-300', rate: 27 }], meta)).toThrow(/must start at 0/);
+  });
 });
 
 describe('selectApplicableLogisticsDoc', () => {
@@ -136,6 +143,14 @@ describe('parseLogisticsPdfText', () => {
     expect(parsed.forward).toHaveLength(2);
     expect(parsed.unparsedLevelLines).toBe(1);
   });
+  it('keeps partially listed zoned rows for the normalizer to skip cell-wise', () => {
+    const parsed = parseLogisticsPdfText(['Reverse Logistics', 'Level 2 Not listed 168 233'].join('\n'));
+    expect(parsed.reverse).toEqual([{ level: 'Level 2', L: 'Not listed', Z: '168', N: '233', remarks: null }]);
+    expect(parsed.unparsedLevelLines).toBe(0);
+    const { rows, skipped } = normalizeMyntraLogisticsRows({ ...META, reverse: parsed.reverse });
+    expect(rows.map(r => r.zone)).toEqual(['Z', 'N']);
+    expect(skipped).toEqual([expect.objectContaining({ zone: 'L', reason: 'not_listed' })]);
+  });
 });
 
 describe('expectedLogisticsFee', () => {
@@ -156,6 +171,7 @@ describe('expectedLogisticsFee', () => {
     expect(at({ level: 999 })).toMatchObject({ expected: 209, status: 'priced', reason: 'any_other_level_fallback' });
   });
   it('stays unpriced with explicit reasons instead of inventing inputs', () => {
+    expect(at({ date: null })).toMatchObject({ expected: null, status: 'unpriced', reason: 'date_missing' });
     expect(at({ level: null })).toMatchObject({ expected: null, status: 'unpriced', reason: 'level_missing' });
     expect(at({ zone: null })).toMatchObject({ expected: null, status: 'unpriced', reason: 'zone_missing' });
     expect(at({ date: '2027-06-01' })).toMatchObject({ expected: null, status: 'unpriced', reason: 'no_rule' });

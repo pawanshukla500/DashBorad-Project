@@ -145,11 +145,23 @@ export function parseFixedFeeBands(bands, meta = {}) {
     const rate = amountOrNull(band.rate ?? band.amount);
     if (rate === null) throw new Error(`Fixed fee band ${label} has no listed fee.`);
     const open = /^>\s*(\d+(?:\.\d+)?)$/.exec(label);
-    if (open) return { min: Number(open[1]) + 0.01, rate, label };
+    if (open) return { min: Number(open[1]) + 0.01, printedMin: Number(open[1]), printedMax: null, rate, label };
     const range = /^(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)$/.exec(label);
     if (!range) throw new Error(`Unrecognized fixed fee band: ${band.band}`);
-    return { min: Number(range[1]), rate, label };
-  }).sort((a, b) => a.min - b.min);
+    const printedMin = Number(range[1]);
+    const printedMax = Number(range[2]);
+    if (printedMax < printedMin) throw new Error(`Reversed fixed fee band: ${label}`);
+    return { min: printedMin, printedMin, printedMax, rate, label };
+  }).sort((a, b) => a.printedMin - b.printedMin);
+  if (!parsed.length) throw new Error('No fixed fee bands to publish.');
+  if (parsed[0].printedMin !== 0) throw new Error(`Fixed fee bands must start at 0; first band starts at ${parsed[0].printedMin}.`);
+  for (let i = 1; i < parsed.length; i++) {
+    if (parsed[i].printedMin === parsed[i - 1].printedMin) throw new Error(`Duplicate fixed fee band starting at ${parsed[i].printedMin}.`);
+    const prevMax = parsed[i - 1].printedMax;
+    if (prevMax != null && parsed[i].printedMin > prevMax + 0.01) {
+      throw new Error(`Gap between fixed fee bands ${parsed[i - 1].label} and ${parsed[i].label}.`);
+    }
+  }
   return parsed.map((band, index) => ({
     category: 'ALL', fulfilmentType: 'ALL',
     priceMin: band.min,
@@ -182,7 +194,8 @@ export function selectApplicableLogisticsDoc(docs, businessDate) {
 }
 
 const LEVEL_LABEL = String.raw`(?:Any\s+Other\s+Level|\d+(?:\s*[-–—]\s*\d+)?)`;
-const ZONED_LINE = new RegExp(`^(?:Level\\s+)?(${LEVEL_LABEL})\\s+(-?[\\d,]+(?:\\.\\d+)?)\\s+(-?[\\d,]+(?:\\.\\d+)?)\\s+(-?[\\d,]+(?:\\.\\d+)?)\\s*(.*)$`, 'i');
+const ZONE_VALUE = String.raw`(?:Not\s+listed|-?[\d,]+(?:\.\d+)?)`;
+const ZONED_LINE = new RegExp(`^(?:Level\\s+)?(${LEVEL_LABEL})\\s+(${ZONE_VALUE})\\s+(${ZONE_VALUE})\\s+(${ZONE_VALUE})\\s*(.*)$`, 'i');
 const SINGLE_LINE = new RegExp(`^(?:Level\\s+)?(${LEVEL_LABEL})\\s+(Not\\s+listed|[\\d,]+(?:\\.\\d+)?)\\s*(.*)$`, 'i');
 const BAND_LINE = /^(>?)\s*(\d+(?:\.\d+)?)(?:\s*[-–—]\s*(\d+(?:\.\d+)?))?\s+(\d+(?:\.\d+)?)\s*$/;
 const COLLECTION_LINE = /collection fee\s*[-–—:]\s*(\d+(?:\.\d+)?)\s*[-–—]\s*(\d+(?:\.\d+)?)\s*%/i;
@@ -251,6 +264,7 @@ export function expectedLogisticsFee(rows, { feeFamily, level, zone, date, quant
   const lvl = Number(level);
   if (!Number.isInteger(lvl) || lvl <= 0) return unpriced('level_missing');
   const onDate = date ? String(date).slice(0, 10) : null;
+  if (!onDate) return unpriced('date_missing');
   const zoned = feeFamily === 'reverse' || feeFamily === 'forward' || feeFamily === 'air' || feeFamily === 'recall' || feeFamily === 'iwit' || feeFamily === 'sjit_incentive';
   const z = zone ? String(zone).toUpperCase() : null;
   if (zoned && !ZONES.includes(z)) return unpriced('zone_missing');

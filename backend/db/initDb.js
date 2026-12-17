@@ -2381,6 +2381,9 @@ export async function ensureMyntraLogisticsSchema(pool) {
       ON rc_myntra_logistics_fee (marketplace, seller_account, fee_family, level_label, (COALESCE(zone, '')))
       WHERE end_date IS NULL`);
     await client.query(`
+      CREATE UNIQUE INDEX IF NOT EXISTS rc_myntra_logistics_uniq_period
+      ON rc_myntra_logistics_fee (marketplace, seller_account, fee_family, level_label, (COALESCE(zone, '')), (COALESCE(start_date, DATE '1970-01-01')))`);
+    await client.query(`
       CREATE INDEX IF NOT EXISTS rc_myntra_logistics_match
       ON rc_myntra_logistics_fee (marketplace, seller_account, fee_family, start_date DESC NULLS LAST, end_date DESC NULLS LAST)`);
   });

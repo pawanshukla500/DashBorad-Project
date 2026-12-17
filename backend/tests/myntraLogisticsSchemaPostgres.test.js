@@ -106,6 +106,11 @@ describe.skipIf(!url)('Myntra logistics fee schema (PostgreSQL)', () => {
     await expect(client.query(
       `INSERT INTO rc_myntra_logistics_fee (seller_account, fee_family, level_label, zone, amount) VALUES ('myntra_vb','bogus_family','Level 9','L',10)`,
     )).rejects.toThrow(/check constraint/i);
+    // Closed-period duplicates are rejected too (identity + period unique),
+    // so historical pricing can never be ambiguous.
+    const closed = { ...vb[0], sellerAccount: 'myntra_ej', startDate: '2026-01-01', endDate: '2026-01-31' };
+    await insertRow(client, closed);
+    await expect(insertRow(client, closed)).rejects.toThrow(/duplicate key|unique/i);
   });
 
   it('loadFromDb returns the account-scoped logistics rows', async () => {
