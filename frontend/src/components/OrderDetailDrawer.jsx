@@ -280,12 +280,17 @@ function NeftCycleTable({ rows }) {
   const sellerPrice = r => val(r, 'saleAmount') + val(r, 'totalOfferAmount') + val(r, 'myShare');
   const mpFeeSum    = r => feeLines.reduce((s, f) => s + val(r, f.key), 0);
   const taxSum      = r => taxLines.reduce((s, t) => s + val(r, t.key), 0);
+  // Per cycle: did any of these lines carry a value?
+  const linesIn     = keys => rows.map(r => keys.some(k => Math.abs(val(r, k)) > 0.005));
 
-  // fmt: show "—" only when value is zero AND no cycle contributed to this row
-  // fmtTotal: always show a value if any cycle was non-zero (shows ₹0.00 for nets)
-  // Group rows (inactive=false) only render when the group has lines, so their zero is a real ₹0.00 (lines can cancel).
-  const fmtV = (v, inactive) => {
-    if (Math.abs(v) < 0.005) return inactive ? <span className="text-surface">—</span> : <span className="text-secondary">₹0.00</span>;
+  // fmtV: a zero is "—" (invisible on data rows) unless the group's lines cancel in that cycle (₹0.00)
+  // fmtTotal: always show a value if any cycle had a line (shows ₹0.00 for nets)
+  // linesCancel: a group cell whose cycle had non-zero lines that net to zero shows ₹0.00; a cycle with no lines shows —.
+  const fmtV = (v, inactive, linesCancel = false) => {
+    if (Math.abs(v) < 0.005) {
+      if (linesCancel) return <span className="text-secondary">₹0.00</span>;
+      return <span className={inactive ? 'text-surface' : 'text-secondary'}>—</span>;
+    }
     const cls = v >= 0 ? 'text-emerald-700' : 'text-rose-600';
     return <span className={cls}>{v >= 0 ? '+' : '−'}₹{Math.abs(v).toFixed(2)}</span>;
   };
@@ -331,6 +336,7 @@ function NeftCycleTable({ rows }) {
           {/* ── Seller Price ── */}
           <GroupRow label="Seller price" icon="arrow_upward"
             values={rows.map(sellerPrice)} total={sum('saleAmount') + sum('totalOfferAmount') + sum('myShare')}
+            activeCycles={linesIn(['saleAmount', 'totalOfferAmount', 'myShare'])}
             n={n} green fmtV={fmtV} fmtTotal={fmtTotal}
           />
           <DataRow label="Sale amount" indent
@@ -370,6 +376,7 @@ function NeftCycleTable({ rows }) {
           {feeLines.length > 0 && <>
             <GroupRow label="Marketplace fees" icon="arrow_downward"
               values={rows.map(mpFeeSum)} total={feeLines.reduce((s, f) => s + sum(f.key), 0)}
+              activeCycles={linesIn(feeLines.map(f => f.key))}
               n={n} fmtV={fmtV} fmtTotal={fmtTotal}
             />
             {feeLines.map(f => {
@@ -388,6 +395,7 @@ function NeftCycleTable({ rows }) {
           {taxLines.length > 0 && <>
             <GroupRow label="Taxes" icon="arrow_downward"
               values={rows.map(taxSum)} total={taxLines.reduce((s, t) => s + sum(t.key), 0)}
+              activeCycles={linesIn(taxLines.map(t => t.key))}
               n={n} fmtV={fmtV} fmtTotal={fmtTotal}
             />
             {taxLines.map(t => (
@@ -405,7 +413,7 @@ function NeftCycleTable({ rows }) {
               const v = val(r, 'bankSettlement');
               return (
                 <td key={i} className="px-3 py-3 text-right border-l border-primary">
-                  <span className={v >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
+                  <span className={v >= 0 ? 'text-emerald-300' : 'text-rose-200'}>
                     {v >= 0 ? '+' : '−'}₹{Math.abs(v).toFixed(2)}
                   </span>
                 </td>
@@ -415,7 +423,7 @@ function NeftCycleTable({ rows }) {
               const t = sum('bankSettlement');
               return (
                 <td className="px-3 py-3 text-right border-l border-primary bg-primary">
-                  <span className={t >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
+                  <span className={t >= 0 ? 'text-emerald-300' : 'text-rose-200'}>
                     {t >= 0 ? '+' : '−'}₹{Math.abs(t).toFixed(2)}
                   </span>
                 </td>
@@ -464,8 +472,8 @@ function NeftCycleTable({ rows }) {
   );
 }
 
-function GroupRow({ label, icon, values, total, n, green, fmtV, fmtTotal }) {
-  const active = values.some(v => Math.abs(v) > 0.005);
+function GroupRow({ label, icon, values, total, n, green, fmtV, fmtTotal, activeCycles }) {
+  const active = activeCycles.some(Boolean);
   return (
     <tr className="bg-surface-container border-t-2 border-border">
       <td className="px-4 py-2.5 font-medium text-ink border-r border-border">
@@ -474,7 +482,7 @@ function GroupRow({ label, icon, values, total, n, green, fmtV, fmtTotal }) {
       </td>
       {values.map((v, i) => (
         <td key={i} className="px-3 py-2.5 text-right border-l border-border font-medium">
-          {fmtV(v, false)}
+          {fmtV(v, false, activeCycles[i])}
         </td>
       ))}
       {n > 1 && (

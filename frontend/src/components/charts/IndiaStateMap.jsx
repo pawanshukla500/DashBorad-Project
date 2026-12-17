@@ -171,26 +171,26 @@ export default function IndiaStateMap({ data = [], title, sub }) {
             {hoveredRow ? (
               <div className="space-y-0.5">
                 <div className="flex justify-between gap-4">
-                  <span className="text-outline">Return rate</span>
-                  <span className={`font-medium tabular-nums ${+hoveredRow.return_rate >= 20 ? 'text-red-400' : +hoveredRow.return_rate >= 10 ? 'text-amber-400' : 'text-green-400'}`}>
+                  <span className="text-white/80">Return rate</span>
+                  <span className={`font-medium tabular-nums ${+hoveredRow.return_rate >= 20 ? 'text-red-200' : +hoveredRow.return_rate >= 10 ? 'text-amber-300' : 'text-green-300'}`}>
                     {(+hoveredRow.return_rate).toFixed(1)}%
                   </span>
                 </div>
                 <div className="flex justify-between gap-4">
-                  <span className="text-outline">Returns</span>
+                  <span className="text-white/80">Returns</span>
                   <span className="text-white font-medium tabular-nums">{(+hoveredRow.returns).toLocaleString('en-IN')}</span>
                 </div>
                 <div className="flex justify-between gap-4">
-                  <span className="text-outline">Orders</span>
+                  <span className="text-white/80">Orders</span>
                   <span className="text-white font-medium tabular-nums">{(+hoveredRow.orders).toLocaleString('en-IN')}</span>
                 </div>
               </div>
             ) : (
-              <p className="text-outline">No delivery data</p>
+              <p className="text-white/80">No delivery data</p>
             )}
           </div>
           {/* Tooltip arrow */}
-          <div className="w-0 h-0 ml-3 border-l-4 border-r-4 border-t-4 border-l-transparent border-r-transparent border-t-slate-800/95" />
+          <div className="w-0 h-0 ml-3 border-l-4 border-r-4 border-t-4 border-l-transparent border-r-transparent border-t-primary/95" />
         </div>
       )}
 

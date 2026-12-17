@@ -303,6 +303,25 @@ describe('Tables', () => {
     expect(header.getAttribute('aria-sort')).toBe('ascending');
   });
 
+  it('sorts COGS / unit by the per-unit cost it shows, not total COGS', async () => {
+    const base = report().byVbSku[0];
+    spies.fetchProfitAnalysis.mockResolvedValue({
+      ...report(),
+      byVbSku: [
+        { ...base, vbExportSku: 'EJ1201-16001', units: 60, cogs: 18000, cogsPerUnit: 300 },
+        { ...base, vbExportSku: 'EJ1201-16002', units: 10, cogs: 5000, cogsPerUnit: 500 },
+      ],
+    });
+    renderPage();
+    await settlementKpis();
+    fireEvent.click(screen.getByRole('tab', { name: 'By SKU' }));
+    const header = screen.getByRole('columnheader', { name: 'COGS / unit' });
+    const order = () => within(header.closest('table')).getAllByText(/^EJ1201-1600[12]$/).map(el => el.textContent);
+    fireEvent.click(within(header).getByRole('button', { name: 'COGS / unit' }));
+    expect(header.getAttribute('aria-sort')).toBe('descending');
+    expect(order()).toEqual(['EJ1201-16002', 'EJ1201-16001']);
+  });
+
   it('colours margins with 700 shades that keep 4.5:1 contrast', async () => {
     renderPage();
     await settlementKpis();

@@ -1,0 +1,69 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+// Returns › SKU summary: a failed request is an error with Retry, not "upload data first".
+const spies = vi.hoisted(() => ({ fetchSkuReturnSummary: vi.fn() }));
+vi.mock('../api/client', () => new Proxy({}, {
+  get(_target, name) {
+    if (name === '__esModule') return true;
+    if (name === 'then') return undefined;
+    if (name in spies) return spies[name];
+    return () => Promise.resolve(null);
+  },
+  has: () => true,
+}));
+vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: 'admin', email: 'admin@example.test' } }) }));
+vi.mock('../context/FilterContext', () => ({ useFilters: () => ({ filters: {}, refreshKey: 0 }) }));
+vi.mock('../hooks/useAnimatedDisplayValue', () => ({ useAnimatedDisplayValue: value => value }));
+vi.mock('recharts', async () => {
+  const { createElement: h } = await import('react');
+  const Wrap = ({ children }) => h('div', null, children);
+  const Nothing = () => null;
+  return new Proxy({ ResponsiveContainer: Wrap }, {
+    get: (target, name) => (name in target ? target[name] : name === '__esModule' ? true : name === 'then' ? undefined : Nothing),
+    has: () => true,
+  });
+});
+
+const { default: ReturnsPage } = await import('../pages/ReturnsPage');
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+const openSkuSummary = () => {
+  render(<MemoryRouter useTransitions={false}><ReturnsPage /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: 'SKU summary' }));
+  return screen.getByRole('region', { name: 'SKU summary' });
+};
+
+describe('Returns SKU summary', () => {
+  it('shows a failed request with Retry instead of the upload hint, and keeps focus on Retry', async () => {
+    spies.fetchSkuReturnSummary
+      .mockRejectedValueOnce(new Error('summary unavailable'))
+      .mockResolvedValueOnce({
+        months: ['2026-11'],
+        data: [{ sku: 'SKU-RET-1', masterSku: 'EJ1201-16001', month: '2026-11', gross: 10, returns: 2, rto: 1, net: 7, returnPct: 30 }],
+      });
+    const region = openSkuSummary();
+    const alert = await within(region).findByRole('alert');
+    expect(within(alert).getByText('summary unavailable')).toBeTruthy();
+    expect(screen.queryByText('Upload orders and returns data first')).toBeNull();
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(document.activeElement).toBe(region);
+    expect(await within(region).findByText('SKU-RET-1')).toBeTruthy();
+    expect(within(region).queryByRole('alert')).toBeNull();
+    expect(document.activeElement).toBe(region);
+  });
+
+  it('still shows the upload hint when the summary answers with no months', async () => {
+    spies.fetchSkuReturnSummary.mockResolvedValueOnce({ months: [], data: [] });
+    const region = openSkuSummary();
+    expect(await within(region).findByText('Upload orders and returns data first')).toBeTruthy();
+    expect(within(region).queryByRole('alert')).toBeNull();
+  });
+});

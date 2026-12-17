@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useFilters } from '../context/FilterContext';
 import useFetch from '../hooks/useFetch';
 import useResettingPage from '../hooks/useResettingPage';
@@ -8,6 +8,7 @@ import {
 } from '../api/client';
 import ExportButton from '../components/ExportButton';
 import PageHeader from '../components/PageHeader';
+import ReportError from '../components/ReportError';
 import TabGroup from '../components/TabGroup';
 import { buildReturnsExport } from '../utils/exportXlsx';
 import KPICard from '../components/KPICard';
@@ -265,8 +266,9 @@ function SkuSummaryView({ filters, dep }) {
   const [topN, setTopN]       = useState(50);
   const [selectedSku, setSelectedSku] = useState(null);
   const [skuView, setSkuView] = useState('listing'); // 'listing' | 'master' | 'both'
+  const regionRef = useRef(null);
 
-  const { data, loading } = useFetch(
+  const { data, loading, stale, error, errorStatus, refetch } = useFetch(
     () => fetchSkuReturnSummary(filters, skuView),
     [...dep, skuView]
   );
@@ -312,16 +314,23 @@ function SkuSummaryView({ filters, dep }) {
     [pivot, search, topN]
   );
 
-  if (loading) return <div className="space-y-3 animate-pulse">{Array.from({length:8}).map((_,i) => <div key={i} className="h-8 bg-surface-container rounded" />)}</div>;
-  if (!months.length) return (
+  // Every state renders in one region, so Retry keeps focus here instead of dropping to <body>.
+  const region = body => <section ref={regionRef} tabIndex={-1} aria-label="SKU summary">{body}</section>;
+  // A failed request is not "no data": it shows the error, never the upload hint. A failed
+  // refresh of the same selection keeps the table it already shows under the error.
+  const reportError = error && <ReportError msg={error} status={errorStatus} onRetry={refetch} focusRef={regionRef} />;
+  if (error && (stale || !months.length)) return region(reportError);
+  if (loading) return region(<div className="space-y-3 animate-pulse">{Array.from({length:8}).map((_,i) => <div key={i} className="h-8 bg-surface-container rounded" />)}</div>);
+  if (!months.length) return region(
     <div className="bg-surface-container-low rounded-xl border border-border p-10 text-center">
       <p className="text-secondary font-medium">No data available</p>
       <p className="text-secondary text-sm mt-1">Upload orders and returns data first</p>
     </div>
   );
 
-  return (
+  return region(
     <div className="space-y-3">
+      {reportError}
       {/* Controls */}
       <div className="flex items-center gap-3 flex-wrap">
         <div className="relative">

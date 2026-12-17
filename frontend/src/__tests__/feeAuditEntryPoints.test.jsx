@@ -160,7 +160,7 @@ describe('Order drawer', () => {
     expect(screen.getByText('₹1000.00')).toBeTruthy();
   });
 
-  it('shows a cycle whose fee lines cancel as a real ₹0.00 in the group row', async () => {
+  it('shows ₹0.00 for a cycle whose lines cancel and — for a cycle with no lines in the group', async () => {
     api.fetchOrderDetail.mockResolvedValue({
       order: { orderItemId: 'OI-TEST-3', category: 'Kurta Sets', qty: 1, finalInvoiceAmount: 1000, marketplace: 'flipkart' },
       returnInfo: null, bankReceived: 0, refundAmount: 0, settlementStatus: 'Settled', rcAudit: null,
@@ -170,9 +170,11 @@ describe('Order drawer', () => {
       ],
     });
     renderPage(<OrderDetailDrawer orderItemId="OI-TEST-3" onClose={() => {}} />);
-    const group = (await screen.findByText('Marketplace fees')).closest('tr');
-    const cells = Array.from(group.querySelectorAll('td')).map(td => td.textContent.trim());
-    expect(cells.slice(1)).toEqual(['₹0.00', '−₹20.00', '−₹20.00']);
+    const cells = async label => Array.from((await screen.findByText(label)).closest('tr').querySelectorAll('td'))
+      .slice(1).map(td => td.textContent.trim());
+    expect(await cells('Marketplace fees')).toEqual(['₹0.00', '−₹20.00', '−₹20.00']);
+    // The reverse cycle has no sale, offer or share, so Seller price is a dash, not ₹0.00.
+    expect(await cells('Seller price')).toEqual(['+₹1000.00', '—', '+₹1000.00']);
   });
 
   it('says so when the rate card is not configured', async () => {

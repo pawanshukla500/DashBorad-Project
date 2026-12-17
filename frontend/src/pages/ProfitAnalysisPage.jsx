@@ -788,7 +788,7 @@ function VbSkuTable({ data = [], onEditSku }) {
               <Th onClick={() => handleSort('fkTotalFees')} sorted={sortBy==='fkTotalFees'} sortDir={sortDir} right>Fees</Th>
               <Th onClick={() => handleSort('refunds')} sorted={sortBy==='refunds'} sortDir={sortDir} right title={NET_BANK_NOTE}>Refunds</Th>
               <Th onClick={() => handleSort('netBank')} sorted={sortBy==='netBank'} sortDir={sortDir} right title={NET_BANK_NOTE}>Net bank</Th>
-              <Th onClick={() => handleSort('cogs')} sorted={sortBy==='cogs'} sortDir={sortDir} right>COGS / unit</Th>
+              <Th onClick={() => handleSort('cogsPerUnit')} sorted={sortBy==='cogsPerUnit'} sortDir={sortDir} right>COGS / unit</Th>
               <Th onClick={() => handleSort('grossProfit')} sorted={sortBy==='grossProfit'} sortDir={sortDir} right>Gross profit</Th>
               <Th onClick={() => handleSort('returnRate')} sorted={sortBy==='returnRate'} sortDir={sortDir} right>Ret. %</Th>
               <Th onClick={() => handleSort('marginPct')} sorted={sortBy==='marginPct'} sortDir={sortDir} right>Margin %</Th>

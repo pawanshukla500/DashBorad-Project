@@ -586,7 +586,8 @@ bullet here.
   server's message; the connectivity hint only for a network error or a 5xx,
   from `useFetch` `errorStatus`) when it fails, never ₹0 / 0 / 0.0 %. Brand
   performance and Top 25 SKUs by brand show the same `ReportError` with Retry
-  when their report fails, never an endless skeleton. In the Orders table, Sale
+  when their report fails, never an endless skeleton; a failed refresh of the
+  same filters keeps the report already shown under the error. In the Orders table, Sale
   amt is `settledSaleAmount` (the invoice until the order settles) and Offer amt
   is blank on Myntra rows, whose `total_share_amount` is the seller price. The
   subtitle comes from `marketplaceLabel()`
@@ -779,7 +780,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
   4. Merge with `gh pr merge <n> --squash` once all of these hold: every check passes, CodeAnt has reviewed the PR and rates it low risk or every finding is fixed or answered, no human review comment is unanswered, and the branch is mergeable. Stacked PRs merge bottom-up, each after the one below it.
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging is not deploying**: a push to `master` only runs CI. Production (Hostinger) deploys only through a manual `workflow_dispatch` of `.github/workflows/deploy-hostinger.yml`.
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-16 with the Amazon SP-API sync PR: 156 files, 1399 tests, of which 7 files / 101 tests are skipped locally (149 files / 1298 tests pass; `backend/vitest.config.js` runs the files one at a time when `RATECARD_TEST_DATABASE_URL` is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 27 files, 304 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-16 with the Amazon SP-API sync PR: 156 files, 1399 tests, of which 7 files / 101 tests are skipped locally (149 files / 1298 tests pass; `backend/vitest.config.js` runs the files one at a time when `RATECARD_TEST_DATABASE_URL` is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 29 files, 311 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 

@@ -248,7 +248,7 @@ function SaleStatementView({ data, marketplace }) {
                 <td className="px-4 py-3 text-surface">Total</td>
                 <td className="px-4 py-3 text-right text-primary-fixed-dim">{totals.orderCount}</td>
                 <td className="px-4 py-3 text-right">{currencyFull(totals.grossSale)}</td>
-                <td className="px-4 py-3 text-right text-rose-300">−{currencyFull(totals.returnAmount)}</td>
+                <td className="px-4 py-3 text-right text-rose-200">−{currencyFull(totals.returnAmount)}</td>
                 <td className="px-4 py-3 text-right text-amber-300">−{currencyFull(totals.totalMpFees)}</td>
                 <td className="px-4 py-3 text-right text-emerald-300">{currencyFull(totals.bankReceived)}</td>
                 <td className="px-4 py-3 text-right text-amber-300">{currencyFull(totals.pendingNet)}</td>

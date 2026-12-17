@@ -286,6 +286,26 @@ describe('Test 2b: Sales orders table and brand reports read what /orders and th
     expect(orderCell('MY-1', 'Offer amt')).toBe('—');
   });
 
+  it('a failed refresh of the same filters keeps the brand report under the error', async () => {
+    api.fetchBrandSales
+      .mockResolvedValueOnce({ combined: [{ brand: 'Youthnic', orders: 3, revenue: 900, myShare: 600, returns: 1, returnRate: 33.3 }], byMarketplace: [] })
+      .mockRejectedValueOnce(new Error('brand sales unavailable'));
+    renderAt('/sales', <SalesPage />);
+    const brands = screen.getByRole('region', { name: 'Brand performance' });
+    expect(await within(brands).findByText('Youthnic')).toBeTruthy();
+
+    // Returning to the tab after 30 s re-fetches every report with the same filters.
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+    try {
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+      const alert = await within(brands).findByRole('alert');
+      expect(within(alert).getByText('brand sales unavailable')).toBeTruthy();
+      expect(within(brands).getByText('Youthnic')).toBeTruthy();
+    } finally {
+      later.mockRestore();
+    }
+  });
+
   it('a failed brand report shows ReportError with Retry, not an endless skeleton', async () => {
     api.fetchBrandSales
       .mockRejectedValueOnce(new Error('brand sales unavailable'))

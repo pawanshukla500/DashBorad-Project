@@ -420,16 +420,17 @@ function BrandTopSkusSection({ data }) {
   );
 }
 
-// A failed report shows ReportError, never an endless skeleton. Error, skeleton and
-// report share one focusable region so Retry keeps focus off <body>; empty:hidden
-// keeps a report with no rows out of the page spacing.
+// A failed report shows ReportError, never an endless skeleton. A failed refresh of the
+// same filters keeps the verified report under the error (useFetch keeps its data); a
+// report for other filters (stale) is not shown. Error, skeleton and report share one
+// focusable region so Retry keeps focus off <body>; empty:hidden keeps a report with no
+// rows out of the page spacing.
 function ReportRegion({ label, report, children }) {
   const regionRef = useRef(null);
   return (
     <section ref={regionRef} tabIndex={-1} aria-label={label} className="empty:hidden">
-      {report.error
-        ? <ReportError msg={report.error} status={report.errorStatus} onRetry={report.refetch} focusRef={regionRef} />
-        : children}
+      {report.error && <ReportError msg={report.error} status={report.errorStatus} onRetry={report.refetch} focusRef={regionRef} className="mb-4" />}
+      {(!report.error || (report.data != null && !report.stale)) && children}
     </section>
   );
 }

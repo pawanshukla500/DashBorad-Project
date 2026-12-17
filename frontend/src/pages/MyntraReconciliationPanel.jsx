@@ -585,7 +585,8 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
                       {money(monthlyTotals.split_nod_deductions)}
                     </td>
                     <td className="px-3 py-2.5 text-right text-emerald-700">
-                      +{money(monthlyTotals.spf_reimbursements + monthlyTotals.credit_notes)}
+                      {monthlyTotals.spf_reimbursements + monthlyTotals.credit_notes > 0 ? '+' : ''}
+                      {money(monthlyTotals.spf_reimbursements + monthlyTotals.credit_notes)}
                     </td>
                     <td className="px-3 py-2.5 text-right font-semibold text-blue-800">
                       {money(monthlyTotals.total_bank_settled)}
@@ -753,7 +754,8 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
             <div className="rounded-xl border border-border bg-surface p-3 shadow-xs">
               <div className="text-2xs font-medium text-emerald-700">SPF claim reimbursements</div>
               <div className="mt-1 text-base font-semibold text-emerald-900 tabular-nums">
-                +{money(nodSummary.spfTotal || 0)}
+                {(nodSummary.spfTotal || 0) > 0 ? '+' : ''}
+                {money(nodSummary.spfTotal || 0)}
               </div>
               <div className="mt-0.5 text-2xs text-emerald-700 tabular-nums">
                 {nodSummary.spfCount || 0} approved claims
@@ -763,7 +765,8 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
             <div className="rounded-xl border border-border bg-surface p-3 shadow-xs">
               <div className="text-2xs font-medium text-blue-700">Credit notes (CN)</div>
               <div className="mt-1 text-base font-semibold text-blue-900 tabular-nums">
-                +{money(nodSummary.creditNotesTotal || 0)}
+                {(nodSummary.creditNotesTotal || 0) > 0 ? '+' : ''}
+                {money(nodSummary.creditNotesTotal || 0)}
               </div>
               <div className="mt-0.5 text-2xs text-blue-700 tabular-nums">
                 {nodSummary.creditNotesCount || 0} credit adjustments

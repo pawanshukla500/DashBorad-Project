@@ -413,7 +413,7 @@ export default function UploadPage() {
                 }`}>
                 <div className="flex justify-between items-center">
                   <span>{dt.label}</span>
-                  {dataType === dt.key && <span className="text-outline">✓</span>}
+                  {dataType === dt.key && <span>✓</span>}
                 </div>
               </button>
             ))}
