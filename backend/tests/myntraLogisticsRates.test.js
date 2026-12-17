@@ -82,6 +82,8 @@ describe('parseFixedFeeBands', () => {
     expect(() => parseFixedFeeBands([{ band: '0-300', rate: 27 }, { band: '0-500', rate: 27 }], meta)).toThrow(/Duplicate/);
     expect(() => parseFixedFeeBands([{ band: '0-300', rate: 27 }, { band: '500-1000', rate: 27 }], meta)).toThrow(/Gap/);
     expect(() => parseFixedFeeBands([{ band: '100-300', rate: 27 }], meta)).toThrow(/must start at 0/);
+    expect(() => parseFixedFeeBands([{ band: '0-500', rate: 27 }, { band: '300-600', rate: 27 }], meta)).toThrow(/Overlap/);
+    expect(() => parseFixedFeeBands([{ band: '0-150', rate: 27 }, { band: '>150', rate: 45 }, { band: '200-300', rate: 61 }], meta)).toThrow(/must be the final band/);
   });
 });
 
@@ -143,6 +145,11 @@ describe('parseLogisticsPdfText', () => {
     expect(parsed.forward).toHaveLength(2);
     expect(parsed.unparsedLevelLines).toBe(1);
   });
+  it('counts level lines outside any known section as unparsed', () => {
+    const parsed = parseLogisticsPdfText(['Level 1 10 20 30', 'Some other table heading', 'Level 2 40'].join('\n'));
+    expect(parsed.unparsedLevelLines).toBe(2);
+    expect(parsed.reverse).toEqual([]);
+  });
   it('keeps partially listed zoned rows for the normalizer to skip cell-wise', () => {
     const parsed = parseLogisticsPdfText(['Reverse Logistics', 'Level 2 Not listed 168 233'].join('\n'));
     expect(parsed.reverse).toEqual([{ level: 'Level 2', L: 'Not listed', Z: '168', N: '233', remarks: null }]);
@@ -165,6 +172,14 @@ describe('expectedLogisticsFee', () => {
   });
   const at = (overrides) => expectedLogisticsFee(rows, { feeFamily: 'reverse', level: 1, zone: 'Z', date: '2026-06-01', ...overrides });
 
+  it('prices overlapping periods deterministically by latest effective start', () => {
+    const newer = rows.map(r => ({ ...r, startDate: '2026-11-01', endDate: null, amount: r.amount == null ? null : Number(r.amount) + 1000 }));
+    const merged = [...rows, ...newer];
+    expect(expectedLogisticsFee(merged, { feeFamily: 'reverse', level: 1, zone: 'Z', date: '2026-12-01' }))
+      .toMatchObject({ expected: 1127, status: 'priced' });
+    expect(expectedLogisticsFee(merged, { feeFamily: 'reverse', level: 1, zone: 'Z', date: '2026-06-01' }))
+      .toMatchObject({ expected: 127, status: 'priced' });
+  });
   it('prices exact levels, ranges and the fallback, per unit times quantity', () => {
     expect(at({})).toMatchObject({ expected: 127, status: 'priced' });
     expect(at({ level: 47, zone: 'L', quantity: 2 })).toMatchObject({ expected: 212, status: 'priced' });

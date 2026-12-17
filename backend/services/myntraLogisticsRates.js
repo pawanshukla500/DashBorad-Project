@@ -158,7 +158,11 @@ export function parseFixedFeeBands(bands, meta = {}) {
   for (let i = 1; i < parsed.length; i++) {
     if (parsed[i].printedMin === parsed[i - 1].printedMin) throw new Error(`Duplicate fixed fee band starting at ${parsed[i].printedMin}.`);
     const prevMax = parsed[i - 1].printedMax;
-    if (prevMax != null && parsed[i].printedMin > prevMax + 0.01) {
+    if (prevMax == null) throw new Error(`Open-ended fixed fee band ${parsed[i - 1].label} must be the final band.`);
+    if (parsed[i].printedMin < prevMax) {
+      throw new Error(`Overlapping fixed fee bands ${parsed[i - 1].label} and ${parsed[i].label}.`);
+    }
+    if (parsed[i].printedMin > prevMax + 0.01) {
       throw new Error(`Gap between fixed fee bands ${parsed[i - 1].label} and ${parsed[i].label}.`);
     }
   }
@@ -228,6 +232,10 @@ export function parseLogisticsPdfText(text) {
     if (/^fixed fee\b/i.test(line)) { section = 'fixed'; continue; }
     if (/^collection fee\b/i.test(line)) { section = 'collection'; continue; }
     if (/^(level|any other level)\b/i.test(line)) {
+      if (!['reverse', 'forward', 'pick_pack'].includes(section)) {
+        result.unparsedLevelLines++;
+        continue;
+      }
       if (section === 'pick_pack') {
         const m = SINGLE_LINE.exec(line);
         if (!m) { result.unparsedLevelLines++; continue; }
@@ -272,8 +280,13 @@ export function expectedLogisticsFee(rows, { feeFamily, level, zone, date, quant
   const applicable = (rows || []).filter(r => r.feeFamily === feeFamily
     && r.startDate && (!onDate || (String(r.startDate).slice(0, 10) <= onDate && (!r.endDate || String(r.endDate).slice(0, 10) >= onDate))));
   const zoneMatches = r => (zoned ? r.zone === z : r.zone == null);
-  const exact = applicable.find(r => !r.isFallback && r.levelMin != null && lvl >= r.levelMin && lvl <= r.levelMax && zoneMatches(r));
-  const fallback = applicable.find(r => r.isFallback && zoneMatches(r));
+  // Overlapping periods can exist across documents (a newer card listing
+  // beside the one it supersedes). The latest effective start wins, so
+  // pricing is deterministic instead of depending on loader row order;
+  // the identity+period unique index prevents same-period duplicates.
+  const byLatestStart = (a, b) => String(b.startDate).localeCompare(String(a.startDate));
+  const exact = applicable.filter(r => !r.isFallback && r.levelMin != null && lvl >= r.levelMin && lvl <= r.levelMax && zoneMatches(r)).sort(byLatestStart)[0];
+  const fallback = applicable.filter(r => r.isFallback && zoneMatches(r)).sort(byLatestStart)[0];
   const row = exact || fallback;
   if (!row) return unpriced(applicable.length ? 'level_not_listed' : 'no_rule');
   if (row.amount == null) return unpriced('amount_unverified');
