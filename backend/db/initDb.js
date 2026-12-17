@@ -63,6 +63,7 @@ const MYNTRA_PARTNER_WH_SCHEMA_VERSION = '2026.09.myntra-partner-warehouse-1';
 const MYNTRA_BLANK_TRACKING_RTO_SCHEMA_VERSION = '2026.09.myntra-blank-tracking-rto-1';
 const MYNTRA_BLANK_TRACKING_CANCELLED_SCHEMA_VERSION = '2026.09.myntra-blank-tracking-cancelled-2';
 const MYNTRA_EJ_RATE_CARDS_SCHEMA_VERSION = '2026.09.myntra-ej-rate-cards-1';
+const MYNTRA_LOGISTICS_FEES_SCHEMA_VERSION = '2026.12.myntra-logistics-fees-1';
 const DB_CONNECTION_OPTIMIZATION_SCHEMA_VERSION = '2026.09.db-connection-optimization-1';
 const LOOKUP_INDEXES_SCHEMA_VERSION = '2026.09.lookup-indexes-1';
 const SEARCH_TRGM_SCHEMA_VERSION = '2026.11.search-trgm-1';
@@ -1130,6 +1131,7 @@ export async function initDb() {
       await ensureMyntraEjRateCardsSeed(db);
       await ensureSorSchema(pool);
       await ensureMarketplaceAnalysisSchema(pool);
+      await ensureMyntraLogisticsSchema(pool);
       await ensureDbConnectionOptimization(db);
       await ensureRedundantIndexCleanup(pool);
       scheduleBackgroundIndexBuilds(pool);
@@ -1835,6 +1837,7 @@ export async function initDb() {
     await ensureMyntraEjRateCardsSeed(db);
     await ensureSorSchema(pool);
     await ensureMarketplaceAnalysisSchema(pool);
+    await ensureMyntraLogisticsSchema(pool);
     await ensureDbConnectionOptimization(db);
     await ensureRedundantIndexCleanup(pool);
     scheduleBackgroundIndexBuilds(pool);
@@ -2335,6 +2338,52 @@ export async function ensureMarketplaceAnalysisSearchIndex(pool) {
     console.warn('[db] Non-critical: Marketplace Analysis row-search index build failed:', error.message);
     return false;
   }
+}
+
+/**
+ * Myntra level-based logistics fees (reverse / forward / pick & pack and
+ * the other printed families) from the portal "Logistics & Other Charges
+ * Rate Card". Additive and self-versioned like Marketplace Analysis: it
+ * never bumps CURRENT_SCHEMA_VERSION, and a failure is logged and retried
+ * on the next start. Levels are seller levels, never weight slabs, so
+ * these rows deliberately do not live in the weight-based rc_reverse_shipping.
+ */
+export async function ensureMyntraLogisticsSchema(pool) {
+  return runVersionedMigration(pool, MYNTRA_LOGISTICS_FEES_SCHEMA_VERSION, async client => {
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS rc_myntra_logistics_fee (
+        id              BIGSERIAL PRIMARY KEY,
+        marketplace     TEXT NOT NULL DEFAULT 'myntra',
+        seller_account  TEXT NOT NULL,
+        fee_family      TEXT NOT NULL,
+        level_label     TEXT NOT NULL,
+        level_min       INT,
+        level_max       INT,
+        is_fallback     BOOLEAN NOT NULL DEFAULT false,
+        zone            TEXT,
+        amount          NUMERIC(12,2),
+        start_date      DATE,
+        end_date        DATE,
+        source_title    TEXT,
+        source_page     INT,
+        source_checksum TEXT,
+        conditions      TEXT,
+        created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        CONSTRAINT rc_myntra_logistics_family_ok CHECK (fee_family IN ('reverse','forward','pick_pack','air','recall','iwit','sjit_incentive','collection')),
+        CONSTRAINT rc_myntra_logistics_zone_ok CHECK (zone IS NULL OR zone IN ('L','Z','N')),
+        CONSTRAINT rc_myntra_logistics_amount_ok CHECK (amount IS NULL OR amount >= 0),
+        CONSTRAINT rc_myntra_logistics_level_ok CHECK (level_min IS NULL OR level_max IS NULL OR level_max >= level_min),
+        CONSTRAINT rc_myntra_logistics_dates_ok CHECK (start_date IS NULL OR end_date IS NULL OR end_date >= start_date)
+      )`);
+    await client.query(`
+      CREATE UNIQUE INDEX IF NOT EXISTS rc_myntra_logistics_uniq_active
+      ON rc_myntra_logistics_fee (marketplace, seller_account, fee_family, level_label, (COALESCE(zone, '')))
+      WHERE end_date IS NULL`);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS rc_myntra_logistics_match
+      ON rc_myntra_logistics_fee (marketplace, seller_account, fee_family, start_date DESC NULLS LAST, end_date DESC NULLS LAST)`);
+  });
 }
 
 /**

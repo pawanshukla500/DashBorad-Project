@@ -1,0 +1,205 @@
+import { describe, expect, it } from 'vitest';
+import {
+  expectedLogisticsFee,
+  normalizeMyntraLogisticsRows,
+  parseFixedFeeBands,
+  parseLevelLabel,
+  parseLogisticsPdfText,
+  selectApplicableLogisticsDoc,
+} from '../services/myntraLogisticsRates.js';
+import { auditOrder } from '../services/feeAudit.js';
+
+// Fixture values are the supplied sample PDF tables (effective 13 April
+// 2026) transcribed in the coding brief. They exercise the parser only;
+// production seeding waits for the current per-account portal capture.
+const META = {
+  sellerAccount: 'myntra_vb', verifiedSellerId: '10708',
+  effectiveFrom: '2026-04-13', effectiveTo: '2026-10-31',
+  sourceTitle: 'Logistics & Other Charges Rate Card', sourcePage: 1, sourceChecksum: 'sample-checksum',
+};
+
+describe('parseLevelLabel', () => {
+  it('parses singles, ranges and the explicit fallback', () => {
+    expect(parseLevelLabel('Level 1')).toEqual({ levelLabel: 'Level 1', levelMin: 1, levelMax: 1, isFallback: false });
+    expect(parseLevelLabel('Level 6–47')).toEqual({ levelLabel: 'Level 6-47', levelMin: 6, levelMax: 47, isFallback: false });
+    expect(parseLevelLabel('Any Other Level')).toEqual({ levelLabel: 'Any Other Level', levelMin: null, levelMax: null, isFallback: true });
+    expect(() => parseLevelLabel('Level 47-6')).toThrow(/Reversed/);
+    expect(() => parseLevelLabel('Zone A')).toThrow(/Unrecognized/);
+  });
+});
+
+describe('normalizeMyntraLogisticsRows', () => {
+  const input = {
+    ...META,
+    reverse: [
+      { level: 'Level 1', L: 106, Z: 127, N: 182, remarks: '10' },
+      { level: 'Level 6–47', L: 106, Z: 127, N: 182, remarks: 'Same as Level 1' },
+      { level: 'Any Other Level', L: 157, Z: 209, N: 274 },
+    ],
+    forward: [{ level: 'Level 1', L: 48, Z: 48, N: 48 }],
+    pickPack: [
+      { level: 'Level 1', amount: 17 },
+      { level: 'Level 91', amount: 'Not listed' },
+    ],
+  };
+
+  it('expands zones, preserves remarks, and skips unlisted cells without zeroing them', () => {
+    const { rows, skipped } = normalizeMyntraLogisticsRows(input);
+    const rev1z = rows.find(r => r.feeFamily === 'reverse' && r.levelLabel === 'Level 1' && r.zone === 'Z');
+    expect(rev1z).toMatchObject({ sellerAccount: 'myntra_vb', amount: 127, conditions: '10', startDate: '2026-04-13', endDate: '2026-10-31' });
+    expect(rows.find(r => r.levelLabel === 'Level 6-47' && r.zone === 'L')?.conditions).toBe('Same as Level 1');
+    expect(rows.find(r => r.isFallback)?.levelLabel).toBe('Any Other Level');
+    expect(rows.some(r => r.feeFamily === 'forward' && r.amount === 48)).toBe(true);
+    expect(rows.find(r => r.feeFamily === 'pick_pack')).toMatchObject({ levelLabel: 'Level 1', amount: 17, zone: null });
+    expect(skipped).toEqual([expect.objectContaining({ feeFamily: 'pick_pack', levelLabel: 'Level 91', reason: 'not_listed' })]);
+  });
+
+  it('rejects a seller-ID mismatch and duplicate identities', () => {
+    expect(() => normalizeMyntraLogisticsRows({ ...input, verifiedSellerId: '45833' })).toThrow(/Seller ID mismatch.*10708/);
+    expect(() => normalizeMyntraLogisticsRows({ ...input, reverse: [...input.reverse, input.reverse[0]] })).toThrow(/Duplicate/);
+    expect(() => normalizeMyntraLogisticsRows({ ...input, sellerAccount: 'myntra_ej', verifiedSellerId: '10708' })).toThrow(/45833/);
+  });
+});
+
+describe('parseFixedFeeBands', () => {
+  it('stores the printed bands half-open so shared endpoints belong to the upper band', () => {
+    const rows = parseFixedFeeBands([
+      { band: '0–300', rate: 27 }, { band: '300–500', rate: 27 }, { band: '500–1000', rate: 27 },
+      { band: '1000–2000', rate: 45 }, { band: '>2000', rate: 61 },
+    ], { sellerAccount: 'myntra_ej', verifiedSellerId: '45833', effectiveFrom: '2026-04-13', effectiveTo: null });
+    expect(rows.map(r => [r.priceMin, r.priceMax, r.rate])).toEqual([
+      [0, 299.99, 27], [300, 499.99, 27], [500, 999.99, 27], [1000, 2000, 45], [2000.01, 999999, 61],
+    ]);
+    expect(rows.every(r => r.category === 'ALL' && r.fulfilmentType === 'ALL')).toBe(true);
+    const at = (price) => rows.find(r => price >= r.priceMin && price <= r.priceMax)?.rate;
+    expect(at(300)).toBe(27);
+    expect(at(1000)).toBe(45);
+    expect(at(5000)).toBe(61);
+  });
+});
+
+describe('selectApplicableLogisticsDoc', () => {
+  const docs = [
+    { title: 'Logistics & Other Charges Rate Card', effectiveFrom: '2026-04-13', effectiveTo: '2026-10-31', uploadedOn: '2026-11-03' },
+    { title: 'Logistics & Other Charges Rate Card', effectiveFrom: '2026-11-01', effectiveTo: null, uploadedOn: '2026-11-02' },
+  ];
+  it('selects by effective interval, not upload date', () => {
+    expect(selectApplicableLogisticsDoc(docs, '2026-12-17').effectiveFrom).toBe('2026-11-01');
+    expect(selectApplicableLogisticsDoc(docs, '2026-06-01').effectiveFrom).toBe('2026-04-13');
+    expect(selectApplicableLogisticsDoc(docs, '2026-10-31').effectiveFrom).toBe('2026-04-13');
+    expect(selectApplicableLogisticsDoc(docs, '2026-11-01').effectiveFrom).toBe('2026-11-01');
+  });
+  it('rejects uncovered dates, overlaps and unknown-date documents', () => {
+    expect(() => selectApplicableLogisticsDoc(docs, '2026-01-01')).toThrow(/No applicable/);
+    const overlapping = [...docs, { title: 'Duplicate listing', effectiveFrom: '2026-11-01', effectiveTo: null }];
+    expect(() => selectApplicableLogisticsDoc(overlapping, '2026-12-17')).toThrow(/Ambiguous/);
+    const unknown = [{ title: 'Undated', effectiveFrom: null, effectiveTo: null }];
+    expect(() => selectApplicableLogisticsDoc(unknown, '2026-12-17')).toThrow(/No applicable/);
+  });
+});
+
+describe('parseLogisticsPdfText', () => {
+  const text = [
+    'Forward and Reverse Logistics | Effective the 13th April’26',
+    'Reverse Logistics',
+    'Level 1 106 127 182 10',
+    'Level 6-47 106 127 182 Same as Level 1',
+    'Level 94 831 1191 1823 10',
+    'Any Other Level 157 209 274',
+    'Level broken row',
+    'Pick & Pack',
+    'Level 1 17',
+    'Level 91 Not listed',
+    'Collection Fee - 0 -2%',
+    'Fixed Fee (Applicable to sellers where the Fixed Fee is not a part of the CTA)',
+    '0 – 300 27',
+    '1000 – 2000 45',
+    '>2000 61',
+    'Forward Logistic (Only applicable for M-Now Orders and Orders where Customer Logistics Fees are not charged)',
+    'Level 1 48 48 48',
+    'Level 91 991 991 991',
+  ].join('\n');
+
+  it('extracts sectioned tables, band lines and the collection range', () => {
+    const parsed = parseLogisticsPdfText(text);
+    expect(parsed.reverse).toHaveLength(4);
+    expect(parsed.reverse[0]).toEqual({ level: 'Level 1', L: '106', Z: '127', N: '182', remarks: '10' });
+    expect(parsed.reverse[1].remarks).toBe('Same as Level 1');
+    expect(parsed.pickPack).toEqual([
+      { level: 'Level 1', amount: '17', remarks: null },
+      { level: 'Level 91', amount: 'Not listed', remarks: null },
+    ]);
+    expect(parsed.collectionRange).toMatchObject({ minPct: 0, maxPct: 0.02 });
+    expect(parsed.fixedFeeBands).toEqual([
+      { band: '0-300', rate: '27' }, { band: '1000-2000', rate: '45' }, { band: '>2000', rate: '61' },
+    ]);
+    expect(parsed.forward).toHaveLength(2);
+    expect(parsed.unparsedLevelLines).toBe(1);
+  });
+});
+
+describe('expectedLogisticsFee', () => {
+  const { rows } = normalizeMyntraLogisticsRows({
+    ...META,
+    reverse: [
+      { level: 'Level 1', L: 106, Z: 127, N: 182 },
+      { level: 'Level 6–47', L: 106, Z: 127, N: 182 },
+      { level: 'Any Other Level', L: 157, Z: 209, N: 274 },
+    ],
+    pickPack: [{ level: 'Level 1', amount: 17 }],
+  });
+  const at = (overrides) => expectedLogisticsFee(rows, { feeFamily: 'reverse', level: 1, zone: 'Z', date: '2026-06-01', ...overrides });
+
+  it('prices exact levels, ranges and the fallback, per unit times quantity', () => {
+    expect(at({})).toMatchObject({ expected: 127, status: 'priced' });
+    expect(at({ level: 47, zone: 'L', quantity: 2 })).toMatchObject({ expected: 212, status: 'priced' });
+    expect(at({ level: 999 })).toMatchObject({ expected: 209, status: 'priced', reason: 'any_other_level_fallback' });
+  });
+  it('stays unpriced with explicit reasons instead of inventing inputs', () => {
+    expect(at({ level: null })).toMatchObject({ expected: null, status: 'unpriced', reason: 'level_missing' });
+    expect(at({ zone: null })).toMatchObject({ expected: null, status: 'unpriced', reason: 'zone_missing' });
+    expect(at({ date: '2027-06-01' })).toMatchObject({ expected: null, status: 'unpriced', reason: 'no_rule' });
+    expect(expectedLogisticsFee(rows, { feeFamily: 'pick_pack', level: 91, date: '2026-06-01' }))
+      .toMatchObject({ expected: null, status: 'unpriced', reason: 'level_not_listed' });
+    expect(expectedLogisticsFee([...rows, { ...rows[0], feeFamily: 'air', amount: null }], { feeFamily: 'air', level: 1, zone: 'L', date: '2026-06-01' }))
+      .toMatchObject({ expected: null, status: 'unpriced', reason: 'amount_unverified' });
+  });
+});
+
+describe('feeAudit Myntra logistics attachment', () => {
+  const { rows } = normalizeMyntraLogisticsRows({
+    ...META,
+    reverse: [{ level: 'Level 1', L: 106, Z: 127, N: 182 }],
+    forward: [{ level: 'Level 1', L: 48, Z: 48, N: 48 }],
+    pickPack: [{ level: 'Level 1', amount: 17 }],
+  });
+  const rc = {
+    commission: [{ category: 'kurta', brandName: null, startDate: '2026-01-01', endDate: null, priceMin: 0, priceMax: 999999, rate: 0.1 }],
+    fixedFee: [{ category: 'kurta', fulfilmentType: 'ALL', startDate: '2026-01-01', endDate: null, priceMin: 0, priceMax: 999999, rate: 27 }],
+    collectionFee: [], pickAndPack: [], reverseShipping: [], franchiseFee: [],
+    myntraLogisticsFees: rows, sellerAccount: 'myntra_vb',
+  };
+  const myntraRow = (overrides = {}) => ({
+    order_item_id: 'OI-M1', order_date: '2026-06-05', marketplace: 'myntra', seller_account: 'myntra_vb',
+    rate_category: 'Kurta', master_category: 'Kurta Sets', fulfilment_type: 'PPMP', order_type: 'prepaid',
+    qty: 1, final_invoice_amount: 1000, total_share_amount: 1000, has_settlement: true, settled_row_count: 1,
+    settled_sale_amount: 1000, settled_quantity: 1,
+    commission: -100, fixed_fee: -27, collection_fee: 0, pick_pack_fee: 0, franchise_fee: 0,
+    shipping_fee: 0, reverse_shipping: -127, gst_on_mp_fees: 0, tcs: 0, tds: 0, net_bank: 873, refund_amount: 0,
+    dispute_statuses: null, ...overrides,
+  });
+
+  it('prices logistics only with level+zone, and never for other marketplaces', () => {
+    const withLevel = auditOrder(rc, myntraRow({ myntra_level: 1, myntra_zone: 'Z' }));
+    expect(withLevel.logistics.reverse).toMatchObject({ expected: 127, status: 'priced' });
+    expect(withLevel.logistics.forward).toMatchObject({ expected: 48, status: 'priced' });
+    expect(withLevel.logistics.pick_pack).toMatchObject({ expected: 17, status: 'priced' });
+    expect(withLevel.logistics.collection).toMatchObject({ expected: null, status: 'unpriced', reason: 'collection_range_unverified' });
+
+    const withoutLevel = auditOrder(rc, myntraRow());
+    expect(withoutLevel.logistics.reverse).toMatchObject({ expected: null, status: 'unpriced', reason: 'level_missing' });
+
+    const flipkart = auditOrder(rc, myntraRow({ marketplace: 'flipkart', seller_account: 'default', myntra_level: 1, myntra_zone: 'Z' }));
+    expect(flipkart.logistics).toBeUndefined();
+  });
+});

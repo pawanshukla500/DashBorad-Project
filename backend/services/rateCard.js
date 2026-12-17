@@ -218,7 +218,23 @@ export async function loadFromDb(marketplace = 'flipkart', sellerAccount = 'defa
     const pickAndPack     = ppRes.rows.map(r   => ({ category: normalizeCategory(r.category), startDate: r.start_date, endDate: r.end_date, fulfilmentType: r.fulfilment_type || 'ALL', priceMin: +r.price_min, priceMax: +r.price_max, rate: +r.rate, allPrices: r.price_scope === 'all', local: +(r.local_fee ?? r.rate), zonal: +(r.zonal_fee ?? r.rate), national: +(r.national_fee ?? r.rate), ...dimensions(r) }));
     const reverseShipping = revRes.rows.map(r  => ({ category: normalizeCategory(r.category), sellerAccount: r.seller_account, startDate: r.start_date, endDate: r.end_date, priceMin: Number(r.price_min ?? 0), priceMax: Number(r.price_max ?? 999999), weightSlab: r.weight_slab, local: +r.local_fee, zonal: +r.zonal_fee, national: +r.national_fee, ...dimensions(r) }));
     const franchiseFee    = franRes.rows.map(r => ({ category: normalizeCategory(r.category) || 'all', brandName: r.brand_name || null, startDate: r.start_date, endDate: r.end_date, priceMin: +r.price_min, priceMax: +r.price_max, rate: +r.rate }));
-    return { commission, fixedFee, collectionFee, pickAndPack, reverseShipping, franchiseFee, sellerAccount };
+    // Myntra level-based logistics fees (additive table; missing table on a
+    // pre-migration DB reads as empty, like the franchise table above).
+    let myntraLogisticsFees = [];
+    if (marketplace === 'myntra') {
+      const logRes = await pool.query(
+        `SELECT fee_family, level_label, level_min, level_max, is_fallback, zone, amount, TO_CHAR(start_date,'YYYY-MM-DD') AS start_date, TO_CHAR(end_date,'YYYY-MM-DD') AS end_date, conditions FROM rc_myntra_logistics_fee WHERE marketplace = $1 AND ${accountSql} = ANY($2) ORDER BY fee_family, level_label, zone NULLS LAST`,
+        [marketplace, accounts]
+      ).catch(error => { if (error.code === '42P01') return { rows: [] }; throw error; });
+      myntraLogisticsFees = logRes.rows.map(r => ({
+        feeFamily: r.fee_family, levelLabel: r.level_label,
+        levelMin: r.level_min == null ? null : +r.level_min, levelMax: r.level_max == null ? null : +r.level_max,
+        isFallback: Boolean(r.is_fallback), zone: r.zone || null,
+        amount: r.amount == null ? null : +r.amount,
+        startDate: r.start_date, endDate: r.end_date, conditions: r.conditions || null,
+      }));
+    }
+    return { commission, fixedFee, collectionFee, pickAndPack, reverseShipping, franchiseFee, myntraLogisticsFees, sellerAccount };
   } catch (error) {
     // Keep the null contract (callers surface "could not be loaded"), but
     // never fail silently: the underlying query error is the diagnosis.
