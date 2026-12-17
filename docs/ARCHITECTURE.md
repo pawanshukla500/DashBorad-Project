@@ -252,9 +252,13 @@ The **Outstanding Payments** workspace (`/outstanding-payments`) provides an aud
 
 ## Amazon SP-API sync
 
-Automated weekly sync of Amazon orders, FBA returns, reimbursements, settlements and COD/prepaid method through the
-existing importers, with Secret Manager credentials, resumable chunks and a guarded reset script. Full design:
-[`AMAZON_SPAPI_SYNC.md`](AMAZON_SPAPI_SYNC.md).
+Automatic fetch of Amazon orders, warehouse (QWHF) per line, FBA returns, reimbursements, settlements and COD/prepaid
+method: a first fetch from 1 April that resumes and catches up by itself, then weekly increments. The orders, FBA-return and
+settlement importers are the existing ones; credentials come from Secret Manager; chunks are resumable; a guarded script
+resets history. Seller Flex (QWHF) returns stay a manual upload. Everything is linked by the Amazon order id and shown
+per order (`GET /api/amazon-sync/order/:orderId`, "Amazon order trail" in the order drawer) and as progress on Uploads →
+Amazon (`GET /api/amazon-sync/status` → `firstFetch`). Full design: [`AMAZON_SPAPI_SYNC.md`](AMAZON_SPAPI_SYNC.md); data
+layout, keys and the multi-SKU rules: [`AMAZON_SPAPI_DATA_STRUCTURE.md`](AMAZON_SPAPI_DATA_STRUCTURE.md).
 
 ## Agent Tooling (graphify + ponytail)
 

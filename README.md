@@ -78,7 +78,7 @@ must use the importer for its own source layout.
 | Selection | Buttons shown, in upload order |
 |---|---|
 | **Flipkart** | Sales / orders → Returns → FK settlement report |
-| **Amazon** | Weekly SP-API sync ([`docs/AMAZON_SPAPI_SYNC.md`](docs/AMAZON_SPAPI_SYNC.md)); manual: Sale orders → FBA returns → Flex returns → Settlement (payment) |
+| **Amazon** | Sale orders → FBA returns → Flex returns → Settlement (payment). The API fetches orders, FBA returns, payments and settlements automatically from 1 April, with a progress card on this page ([`docs/AMAZON_SPAPI_SYNC.md`](docs/AMAZON_SPAPI_SYNC.md), data layout in [`docs/AMAZON_SPAPI_DATA_STRUCTURE.md`](docs/AMAZON_SPAPI_DATA_STRUCTURE.md)); Flex returns always stay a manual upload, the other uploads only backfill |
 | **Myntra (EJ)** | Sales / orders → Returns → Invoice / payment |
 | **Myntra (VB)** | Sales / orders → Returns → Invoice / payment |
 | **Meesho** | Sales / orders → Returns → Settlement (payment) |

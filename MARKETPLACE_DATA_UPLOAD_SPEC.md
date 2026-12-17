@@ -243,7 +243,7 @@ Amazon uses a multi-source pipeline with **Zero Synthetic Keys**. Natural keys a
 ### 4.1 Zero Synthetic Keys Policy
 Previous migrations attempted to synthesize composite keys like `AMZ-{order_id}-{sku}`. **This is deprecated and strictly forbidden.**
 - Natural keys from Amazon Seller Central exports are stored directly.
-- The weekly SP-API sync (`docs/AMAZON_SPAPI_SYNC.md`) downloads the same reports and passes them through these importers unchanged; it adds no second writer for any table.
+- The SP-API sync (`docs/AMAZON_SPAPI_SYNC.md`, first fetch from 1 April then weekly) downloads the same reports and passes the orders, FBA-return and settlement files through these importers; it adds no second writer for any table. Differences from a manual upload: the orders report loses lines before the floor (1 April) and unshipped lines (order-item-id 0 or quantity 0) first; settlements older than the 90-day report retention are built from Finances events (`settlements_history`) until a real V2 report for the period replaces them. The shipments (warehouse), payments (COD / prepaid) and reimbursements streams have no upload of their own: shipments sets the same order columns (`warehouse_id`, `fulfilment_type`, `shipping_zone`) as the manual Sale Orders upload, while payments and reimbursements are written only by the sync. Flex returns (QWHF) remain a manual upload: Amazon gives this app no report or API for them. An order report re-fetch never overwrites the zone and fulfilment type that the shipments stream or a manual upload placed. Layout and keys: `docs/AMAZON_SPAPI_DATA_STRUCTURE.md`.
 - Cross-table linkages happen at query time using indexed natural columns.
 
 ### 4.1.1 Natural Uniqueness: Order ID + SKU Invariant
@@ -297,7 +297,7 @@ Previous migrations attempted to synthesize composite keys like `AMZ-{order_id}-
 - **Headers**: `return-date`, `order-id`, `sku`, `asin`, `fnsku`, `product-name`, `quantity`, `fulfillment-center-id`, `detailed-disposition`, `reason`, `license-plate-number`, `customer-comments`.
 - **Query Join**: Links to `orders` on `(order_id, sku)`.
 - **Customer Return vs. RTO (Undelivered) Classification**:
-  - **RTO / Courier Return (`return_type = 'RTO'`)**: Triggered when `reason` starts with `UNDELIVERABLE` (e.g. `UNDELIVERABLE_REFUSED`, `UNDELIVERABLE_UNKNOWN`) or `UNDELIVERED`. Amazon courier failed delivery or customer refused delivery before receipt. In settlements, Amazon refunds 100% of FBA fulfillment and closing fees via `Item Fee Adjustment`.
+  - **RTO / Courier Return (`return_type = 'RTO'`)**: Triggered when `reason` starts with `UNDELIVERABLE` or `UNDELIVERED`, in any letter case (e.g. `UNDELIVERABLE_REFUSED`, `UNDELIVERABLE_UNKNOWN`). Amazon courier failed delivery or customer refused delivery before receipt. In settlements, Amazon refunds 100% of FBA fulfillment and closing fees via `Item Fee Adjustment`.
   - **Customer Return (`return_type = 'CUSTOMER_RETURN'`)**: Triggered for all buyer-initiated reasons (`QUALITY_UNACCEPTABLE`, `APPAREL_TOO_SMALL`, `POOR_FIT`, `APPAREL_STYLE`, `APPAREL_TOO_LARGE`, `DID_NOT_LIKE_COLOR`, `DEFECTIVE`, `SWITCHEROO`, etc.). Buyer received item and returned it. In settlements, Amazon retains fulfillment fees and charges `Refund commission` (20% fee + GST).
 - **QC Disposition Mapping (`final_condition`)**:
   - `detailed-disposition` is mapped directly to `returns.final_condition`.
@@ -310,7 +310,7 @@ Previous migrations attempted to synthesize composite keys like `AMZ-{order_id}-
 
 ### 4.5 Amazon Flex Returns (Seller Fulfilled)
 - **Route**: `POST /api/upload/amazon-flex-returns`
-- **Natural Key**: **RMA ID** (`RMA ID`). If RMA ID is missing, falls back to `FLEX-TRACK-{reverse_tracking_id}-{sku}` or `{forward_tracking_id}-{sku}`. Stored directly in `returns.order_item_id`.
+- **Natural Key**: `<RMA ID>-<mSKU>` (`flexReturnItemKey`). If RMA ID is missing, falls back to `FLEX-TRACK-{reverse tracking, else forward tracking, else shipment id}-{sku}`, (a row with neither an RMA ID nor a tracking or shipment id is rejected: 'RMA ID or a tracking/shipment ID is required for a stable return identity'; the `FLEX-NORMA-…` key exists in the key helper only and is unreachable through the importer). Stored in `returns.order_item_id`.
 - **CRITICAL COLUMN SWAP**:
   - In Amazon Flex exports, the column header `SKU` contains the Amazon FNSKU barcode.
   - The column header `mSKU` contains the actual merchant seller SKU.
@@ -355,9 +355,9 @@ Previous migrations attempted to synthesize composite keys like `AMZ-{order_id}-
   - `amazon_settlement_lines`: Granular transaction line items (15,000 to 40,000+ rows per weekly cycle).
   - `amazon_order_settlement_rollups`: Precomputed read model at `(settlement_id, posted_month, order_id, sku)`.
 - **Query-Time Linkage Rules**:
-  1. If `order_item_code` is present -> `JOIN orders ON orders.order_item_id = lines.order_item_code` (exact item match).
-  2. If only `order_id` is present (e.g. Fulfillment Fee Refunds) -> `JOIN orders ON orders.order_id = lines.order_id`.
-  3. If neither `order_item_code` nor `order_id` is present -> categorized as **Non-Order Deductions** (storage fees, subscription fees, coupon redemption fees, Amazon Advertising).
+  1. If `order_id` and `sku` are present -> `JOIN orders ON orders.order_id = lines.order_id AND orders.sku = lines.sku` (indexed `IX_amzn_lines_order_sku`; several SKUs in one order stay on their own lines). `order_item_code` is stored as an exact-match fallback (`orders.order_item_id`), not the primary key.
+  2. If only `order_id` is present (e.g. Fulfillment Fee Refunds, before `resolveOrphanSkus` assigns the SKU) -> `JOIN orders ON orders.order_id = lines.order_id`.
+  3. If no `order_id` is present -> categorized as **Non-Order Deductions** (storage fees, subscription fees, coupon redemption fees, Amazon Advertising).
 - **Orphan SKU Resolution (`resolveOrphanSkus`)**:
   - Amazon Fulfillment Fee Refund rows lack a SKU. The resolver pairs each refund row to its original order charge row by `(order_id, amount_description, ABS(amount))` to assign the Merchant SKU.
 - **Row-to-Column Aggregation Bridge (`backfillOrdersFromSettlement`)**:
@@ -493,10 +493,10 @@ Meesho processing handles Orders, Returns, and the consolidated Payments Excel e
 | **Myntra Orders** | `marketplace, seller_account, order_line_id` | `myntra_order_details` & `orders` | `order_item_id = order_line_id` | `order_line_id` |
 | **Myntra Returns** | `marketplace, seller_account, order_line_id` | `myntra_return_details` & `returns` | `order_item_id = order_line_id` | `order_line_id` |
 | **Myntra Invoices / NOD**| `source_fingerprint` | `mp_invoices` | `order_line_id` or `order_release_id` | `payment_reference` (NEFT) |
-| **Amazon Sale Orders** | `order_id, sku` | `orders` | `order_id, sku` | `order_item_code` or `order_id` |
+| **Amazon Sale Orders** | `order_id, sku` | `orders` | `order_id, sku` | `order_id, sku` |
 | **Amazon FBA Returns** | `license-plate-number` | `returns` | `order_id, sku` | `order_id` |
 | **Amazon Flex Returns**| `RMA ID` | `returns` | `order_id, sku = mSKU` | `order_id` |
-| **Amazon Settlement** | `settlement_id` + line | `amazon_settlements` & `_lines` | `order_item_code` or `order_id` | `settlement_id` |
+| **Amazon Settlement** | `settlement_id` + line | `amazon_settlements` & `_lines` | `order_id, sku` (`order_id` alone without a SKU) | `settlement_id` |
 | **Meesho Settlement** | `settlement_id, order_item_id` | `meesho_settlement_items` | `order_item_id` | `settlement_id` |
 
 ---
