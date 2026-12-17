@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
   fetchSaleStatement: vi.fn(), fetchMonthlyStatement: vi.fn(),
   fetchOutstandingSummary: vi.fn(), fetchOutstandingOrders: vi.fn(), fetchOutstandingInvoices: vi.fn(),
   fetchReturnHeatmap: vi.fn(), fetchRtoRisk: vi.fn(), fetchFulfilmentPl: vi.fn(), fetchInsightsMarketplaceSummary: vi.fn(),
+  fetchExceptions: vi.fn(),
 }));
 const session = vi.hoisted(() => ({ filters: {} }));
 
@@ -43,6 +44,7 @@ const { default: CashFlowPage } = await import('../pages/CashFlowPage');
 const { default: StatementPage } = await import('../pages/StatementPage');
 const { default: OutstandingPaymentsPage } = await import('../pages/OutstandingPaymentsPage');
 const { default: InsightsPage } = await import('../pages/InsightsPage');
+const { default: ExceptionInboxPage } = await import('../pages/ExceptionInboxPage');
 const { currencyCompact } = await import('../utils/format');
 
 const page = ui => <MemoryRouter useTransitions={false}>{ui}</MemoryRouter>;
@@ -298,5 +300,42 @@ describe('Seller Intelligence', () => {
     const alert = await refetchOnFocus(() => alertIn('RTO risk'));
     expect(within(alert).getByText('RTO risk unavailable')).toBeTruthy();
     expect(screen.getByText('SKU-RTO-1')).toBeTruthy();
+  });
+});
+
+describe('Exception Inbox', () => {
+  const ITEM = { key: 'failed_upload:1', type: 'failed_upload', severity: 'critical', title: 'Flipkart settlement upload failed', detail: 'Row 4: bad date', route: '/upload', marketplace: 'flipkart' };
+  const RESOLVED = { ...ITEM, key: 'failed_upload:2', title: 'Myntra returns upload failed', resolution: { status: 'resolved' } };
+
+  it('a failed request shows ReportError with Retry, never "Inbox is clear" or zero counts', async () => {
+    api.fetchExceptions
+      .mockRejectedValueOnce(failure('exceptions unavailable'))
+      .mockResolvedValueOnce({ summary: { total: 1, critical: 1 }, items: [ITEM] });
+    renderPage(<ExceptionInboxPage />);
+    const alert = await alertIn('Exceptions');
+    expect(within(alert).getByText('exceptions unavailable')).toBeTruthy();
+    expect(screen.queryByText('Inbox is clear')).toBeNull();
+    expect(screen.queryByText('0')).toBeNull();
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText(ITEM.title)).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('"Show resolved" hides the previous list and counts until the new view answers', async () => {
+    let answer;
+    api.fetchExceptions
+      .mockResolvedValueOnce({ summary: { total: 1, critical: 1 }, items: [ITEM] })
+      .mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+    renderPage(<ExceptionInboxPage />);
+    expect(await screen.findByText(ITEM.title)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show resolved' }));
+    await waitFor(() => expect(api.fetchExceptions).toHaveBeenLastCalledWith(true));
+    expect(screen.queryByText(ITEM.title)).toBeNull();
+    expect(screen.getByText('Loading exceptions…')).toBeTruthy();
+
+    await act(async () => { answer({ summary: { total: 2, critical: 2 }, items: [ITEM, RESOLVED] }); });
+    expect(await screen.findByText(RESOLVED.title)).toBeTruthy();
   });
 });

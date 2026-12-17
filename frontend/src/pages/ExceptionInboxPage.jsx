@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { OPS_ROLES } from '../navigation';
 import { hasRole } from '../utils/roles';
 import useFetch from '../hooks/useFetch';
+import ReportRegion from '../components/ReportRegion';
 
 const TYPE_LABELS = {
   failed_upload: 'Failed uploads',
@@ -22,16 +23,19 @@ export default function ExceptionInboxPage() {
   const [busyKey, setBusyKey] = useState('');
   const [actionError, setActionError] = useState('');
   const canResolve = hasRole(user?.role, OPS_ROLES);
-  const { data: response, loading, error: reportError, refetch } = useFetch(
+  const report = useFetch(
     () => fetchExceptions(includeResolved),
     [includeResolved],
   );
-  const data = response || { summary: {}, items: [] };
-  const error = actionError || reportError;
+  const { refetch } = report;
+  // Only the answer for this view: a failed or pending request is never "Inbox is clear"
+  // or zero counts, and the list fetched before "Show resolved" changed is not shown.
+  const current = report.stale ? null : report.data;
+  const summary = current?.summary || {};
 
   const items = useMemo(
-    () => type === 'all' ? data.items : data.items.filter(item => item.type === type),
-    [data.items, type]
+    () => !current ? [] : type === 'all' ? current.items : current.items.filter(item => item.type === type),
+    [current, type]
   );
 
   const resolve = async (item, status) => {
@@ -60,14 +64,14 @@ export default function ExceptionInboxPage() {
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
-          ['Open issues', data.summary.total || 0, 'text-ink'],
-          ['Critical', data.summary.critical || 0, 'text-rose-600'],
-          ['Warnings', data.summary.warning || 0, 'text-amber-600'],
-          ['Rate gaps', data.summary.missing_rate_card || 0, 'text-primary'],
+          ['Open issues', summary.total || 0, 'text-ink'],
+          ['Critical', summary.critical || 0, 'text-rose-600'],
+          ['Warnings', summary.warning || 0, 'text-amber-600'],
+          ['Rate gaps', summary.missing_rate_card || 0, 'text-primary'],
         ].map(([label, value, color]) => (
           <div key={label} className="rounded-xl border border-border bg-surface p-4 shadow-sm">
             <p className="text-2xs font-medium text-secondary">{label}</p>
-            <p className={`mt-2 text-financial-lg tabular-nums ${color}`}>{value}</p>
+            <p className={`mt-2 text-financial-lg tabular-nums ${current ? color : 'text-secondary'}`}>{current ? value : '—'}</p>
           </div>
         ))}
       </div>
@@ -94,60 +98,64 @@ export default function ExceptionInboxPage() {
         </label>
       </div>
 
-      {error && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm font-medium text-rose-700">
-          <span>{response ? `Showing the last verified exceptions. ${error}` : error}</span>
+      {actionError && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm font-medium text-rose-700">
+          <span>{actionError}</span>
           <button onClick={() => { setActionError(''); refetch(); }} className="shrink-0 rounded-lg border border-rose-200 bg-surface px-3 py-1.5 text-xs font-medium text-rose-700">Retry</button>
         </div>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-border bg-surface">
-        {loading && !response ? (
-          <div className="p-10 text-center text-sm text-secondary">Loading exceptions…</div>
-        ) : items.length === 0 ? (
-          <div className="p-12 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">✓</div>
-            <p className="mt-3 font-semibold text-ink">Inbox is clear</p>
-            <p className="mt-1 text-sm text-secondary">No issues match this view.</p>
-          </div>
-        ) : (
-          <div className="divide-y divide-border">
-            {items.map(item => {
-              const resolved = item.resolution?.status === 'resolved';
-              return (
-                <div key={item.key} className={`flex flex-col gap-4 p-4 md:flex-row md:items-center ${resolved ? 'bg-surface-container-low/70 opacity-65' : ''}`}>
-                  <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${item.severity === 'critical' ? 'bg-rose-500' : 'bg-amber-400'}`} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-medium text-ink">{item.title}</p>
-                      {item.marketplace && <span className="rounded-full bg-surface-container px-2 py-0.5 text-2xs font-medium uppercase text-secondary">{item.marketplace}</span>}
-                      <span className="rounded-full bg-primary-container px-2 py-0.5 text-2xs font-medium text-primary">{TYPE_LABELS[item.type]}</span>
+      <ReportRegion label="Exceptions" report={report}>
+        {view => (
+          <div className="overflow-hidden rounded-xl border border-border bg-surface">
+            {view == null ? (
+              <div className="p-10 text-center text-sm text-secondary">Loading exceptions…</div>
+            ) : items.length === 0 ? (
+              <div className="p-12 text-center">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">✓</div>
+                <p className="mt-3 font-semibold text-ink">Inbox is clear</p>
+                <p className="mt-1 text-sm text-secondary">No issues match this view.</p>
+              </div>
+            ) : (
+              <div className="divide-y divide-border">
+                {items.map(item => {
+                  const resolved = item.resolution?.status === 'resolved';
+                  return (
+                    <div key={item.key} className={`flex flex-col gap-4 p-4 md:flex-row md:items-center ${resolved ? 'bg-surface-container-low/70 opacity-65' : ''}`}>
+                      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${item.severity === 'critical' ? 'bg-rose-500' : 'bg-amber-400'}`} />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-medium text-ink">{item.title}</p>
+                          {item.marketplace && <span className="rounded-full bg-surface-container px-2 py-0.5 text-2xs font-medium uppercase text-secondary">{item.marketplace}</span>}
+                          <span className="rounded-full bg-primary-container px-2 py-0.5 text-2xs font-medium text-primary">{TYPE_LABELS[item.type]}</span>
+                        </div>
+                        <p className="mt-1 text-sm text-secondary">{item.detail}</p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <Link to={item.route} className="rounded-lg border border-border px-3 py-2 text-xs font-medium text-secondary hover:bg-surface-container-low">
+                          Open
+                        </Link>
+                        {canResolve && (
+                          <button
+                            disabled={busyKey === item.key}
+                            onClick={() => resolve(item, resolved ? 'open' : 'resolved')}
+                            className={`rounded-lg px-3 py-2 text-xs font-medium ${
+                              resolved ? 'bg-surface-container-high text-ink' : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                            }`}
+                          >
+                            {resolved ? 'Reopen' : 'Resolve'}
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <p className="mt-1 text-sm text-secondary">{item.detail}</p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <Link to={item.route} className="rounded-lg border border-border px-3 py-2 text-xs font-medium text-secondary hover:bg-surface-container-low">
-                      Open
-                    </Link>
-                    {canResolve && (
-                      <button
-                        disabled={busyKey === item.key}
-                        onClick={() => resolve(item, resolved ? 'open' : 'resolved')}
-                        className={`rounded-lg px-3 py-2 text-xs font-medium ${
-                          resolved ? 'bg-surface-container-high text-ink' : 'bg-emerald-600 text-white hover:bg-emerald-700'
-                        }`}
-                      >
-                        {resolved ? 'Reopen' : 'Resolve'}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+                  );
+                })}
+              </div>
+            )}
+            {view != null && report.refreshing && <div className="border-t border-border p-3 text-center text-xs font-medium text-secondary">Refreshing exceptions…</div>}
           </div>
         )}
-        {loading && response && <div className="border-t border-border p-3 text-center text-xs font-medium text-secondary">Refreshing exceptions…</div>}
-      </div>
+      </ReportRegion>
     </div>
   );
 }
