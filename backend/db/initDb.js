@@ -2376,7 +2376,7 @@ export async function ensureMyntraLogisticsSchema(pool) {
           OR (NOT is_fallback AND level_min IS NOT NULL AND level_max IS NOT NULL)),
         CONSTRAINT rc_myntra_logistics_zone_ok CHECK (
           (fee_family = 'pick_pack' AND zone IS NULL)
-          OR (fee_family <> 'pick_pack' AND zone IN ('L','Z','N'))),
+          OR (fee_family <> 'pick_pack' AND zone IS NOT NULL AND zone IN ('L','Z','N'))),
         CONSTRAINT rc_myntra_logistics_amount_ok CHECK (amount IS NULL OR amount >= 0),
         CONSTRAINT rc_myntra_logistics_level_ok CHECK (level_min IS NULL OR level_max IS NULL OR level_max >= level_min),
         CONSTRAINT rc_myntra_logistics_dates_ok CHECK (start_date IS NULL OR end_date IS NULL OR end_date >= start_date)
