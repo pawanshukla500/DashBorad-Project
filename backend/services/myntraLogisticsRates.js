@@ -57,7 +57,8 @@ function assertDate(value, name, { required = false } = {}) {
     return null;
   }
   const date = String(value).slice(0, 10);
-  if (!ISO_DATE.test(date) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) {
+  const parsed = ISO_DATE.test(date) ? new Date(`${date}T00:00:00Z`) : null;
+  if (!parsed || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
     throw new Error(`Invalid ${name}: ${value}`);
   }
   return date;
@@ -165,6 +166,9 @@ export function parseFixedFeeBands(bands, meta = {}) {
     if (parsed[i].printedMin > prevMax + 0.01) {
       throw new Error(`Gap between fixed fee bands ${parsed[i - 1].label} and ${parsed[i].label}.`);
     }
+  }
+  if (parsed[parsed.length - 1].printedMax != null) {
+    throw new Error(`Final fixed fee band ${parsed[parsed.length - 1].label} must be open-ended; a closed final band would silently price higher orders.`);
   }
   return parsed.map((band, index) => ({
     category: 'ALL', fulfilmentType: 'ALL',

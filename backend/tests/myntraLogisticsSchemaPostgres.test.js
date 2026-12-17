@@ -107,8 +107,10 @@ describe.skipIf(!url)('Myntra logistics fee schema (PostgreSQL)', () => {
       `INSERT INTO rc_myntra_logistics_fee (seller_account, fee_family, level_label, zone, amount) VALUES ('myntra_vb','bogus_family','Level 9','L',10)`,
     )).rejects.toThrow(/check constraint/i);
     // Closed-period duplicates are rejected too (identity + period unique),
-    // so historical pricing can never be ambiguous.
-    const closed = { ...vb[0], sellerAccount: 'myntra_ej', startDate: '2026-01-01', endDate: '2026-01-31' };
+    // so historical pricing can never be ambiguous. This row's period
+    // genuinely overlaps the open EJ row (starts 2026-04-13): successive
+    // documents may coexist, and pricing picks the latest effective start.
+    const closed = { ...vb[0], sellerAccount: 'myntra_ej', startDate: '2026-05-01', endDate: '2026-05-31' };
     await insertRow(client, closed);
     await expect(insertRow(client, closed)).rejects.toThrow(/duplicate key|unique/i);
   });

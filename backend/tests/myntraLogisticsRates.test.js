@@ -84,6 +84,8 @@ describe('parseFixedFeeBands', () => {
     expect(() => parseFixedFeeBands([{ band: '100-300', rate: 27 }], meta)).toThrow(/must start at 0/);
     expect(() => parseFixedFeeBands([{ band: '0-500', rate: 27 }, { band: '300-600', rate: 27 }], meta)).toThrow(/Overlap/);
     expect(() => parseFixedFeeBands([{ band: '0-150', rate: 27 }, { band: '>150', rate: 45 }, { band: '200-300', rate: 61 }], meta)).toThrow(/must be the final band/);
+    expect(() => parseFixedFeeBands([{ band: '0-300', rate: 27 }, { band: '300-500', rate: 45 }], meta)).toThrow(/must be open-ended/);
+    expect(() => parseLevelLabel('Level 1') && parseFixedFeeBands([{ band: '0-300', rate: 27 }, { band: '>300', rate: 45 }], { ...meta, effectiveFrom: '2026-13-01' })).toThrow(/Invalid effectiveFrom/);
   });
 });
 
