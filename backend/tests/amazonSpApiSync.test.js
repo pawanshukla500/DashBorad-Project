@@ -342,6 +342,28 @@ describe('settlement history from Finances events', () => {
   });
 });
 
+describe('settlements cursor', () => {
+  const REPORT = { reportId: 'R9', reportDocumentId: 'D9', dataStartTime: '2026-04-02T05:00:00+00:00', dataEndTime: '2026-04-09T05:00:00+00:00' };
+  const run = async (reports, processAmazonSettlementWorkbook = vi.fn(async () => ({ linesInserted: 1, total: 1 }))) => {
+    const pool = fakePool();
+    const client = { reports: { list: vi.fn(async () => ({ reports })) }, downloadReport: vi.fn(async () => Buffer.from('x')) };
+    const engine = createSyncEngine({ pool, client, handlers: { processAmazonSettlementWorkbook }, log: { error() {} }, env: { AMAZON_SYNC_FLOOR: '2026-04-01' }, now: () => new Date('2026-12-16T12:00:00Z') });
+    await engine.run({ streams: ['settlements'] });
+    return pool;
+  };
+
+  it('moves to "now minus 3 h" once every published report is stored, even when the last report ended long ago', async () => {
+    const pool = await run([REPORT]);
+    expect(pool.cursors.get('settlements').toISOString()).toBe('2026-12-16T09:00:00.000Z');
+  });
+
+  it('stays on the last finished report when one fails, and does not move on an empty listing', async () => {
+    const failing = await run([REPORT], vi.fn(async () => { throw new Error('boom'); }));
+    expect(failing.cursors.has('settlements')).toBe(false);
+    expect((await run([])).cursors.has('settlements')).toBe(false);
+  });
+});
+
 describe('scheduler', () => {
   const poolWith = rows => ({ query: vi.fn(async () => ({ rows })) });
   const now = new Date('2026-12-16T12:00:00Z'); // after Monday 03:00 IST of that week
@@ -430,6 +452,11 @@ describe('first fetch progress and catch-up', () => {
 
   it('is not_started with no cursors, and shows a failing stream with its last error', async () => {
     expect((await firstFetchProgress(poolWith({ cursors: {} }), now)).state).toBe('not_started');
+    // the very first window failed (or a run is working on it) before any cursor exists: already in progress
+    const first = await firstFetchProgress(poolWith({ cursors: {}, chunks: { orders: { done: 0, unresolved: 1, last_error: 'quota' } } }), now);
+    expect(first.state).toBe('in_progress');
+    expect(first.streams[0]).toMatchObject({ state: 'failing', lastError: 'quota' });
+    expect((await firstFetchProgress(poolWith({ cursors: {}, running: 1 }), now)).state).toBe('in_progress');
     const p = await firstFetchProgress(poolWith({ cursors: { ...CAUGHT_UP, returns_fba: ago(20 * DAY) }, chunks: { returns_fba: { done: 3, unresolved: 1, last_error: 'quota' } } }), now);
     expect(p.streams.find(x => x.stream === 'returns_fba')).toMatchObject({ state: 'failing', lastError: 'quota', chunksDone: 3, chunksFailing: 1 });
   });

@@ -41,7 +41,7 @@ One row per `(order_id, sku)` (`uq_orders_amazon_natural`, `marketplace = 'amazo
 | purchase-date | `order_date`, `purchase_date_time` | |
 | last-updated-date | `last_updated_date` | |
 | order-status / item-status | `order_status`, `item_status` | |
-| fulfillment-channel | `fulfilment_type` | AFN / Amazon → `FBA`, MFN / Merchant → `Flex`, anything else stored as sent. The shipments stream then types the line from the centre (QWHF per `amazon_fc_master`) |
+| fulfillment-channel | `fulfilment_type` | AFN / Amazon → `FBA`, MFN / Merchant → `Flex`, anything else stored as sent (the manual importer's rule, kept as is). The Flex *warehouse* orders of this app are AFN lines shipped from QWHF: the shipments stream types each line from its centre (`amazon_fc_master`; QWHF is seeded `FBA` until an admin sets it to `Flex`) |
 | sales-channel / order-channel | `selling_channel`, `order_channel` | |
 | ship-service-level | `ship_service_level` | |
 | quantity | `qty` | |
@@ -155,8 +155,9 @@ Lines (`amazon_settlement_lines`), one row per fee or amount:
 | posted-date / posted-date-time | `posted_date`, `posted_at` |
 | marketplace-name | `marketplace_name` |
 
-Join to orders at query time on `(order_id, sku)` (index `IX_amzn_lines_order_sku`); `order_item_code` is stored but is
-not the join key. A line with no order id is a non-order deduction (storage, ads, removal, and SAFE-T or other-transaction
+Join to orders at query time on `(order_id, sku)` (index `IX_amzn_lines_order_sku`); a line without a SKU (a Fulfillment Fee
+Refund) joins on `order_id` alone, and `resolveOrphanSkus` assigns its SKU when the original charge row is found; `order_item_code`
+is stored but is not the join key. A line with no order id is a non-order deduction (storage, ads, removal, and SAFE-T or other-transaction
 lines that carry no order id); those that do carry one appear in the order trail. Several SKUs in one order give several `order_item_code`s, so
 each item's principal, tax and fees stay on its own line; several refunds on one order are several
 `Refund` lines. After every write `refreshOrderSettlementTotals(pool)` rebuilds the per-order totals.

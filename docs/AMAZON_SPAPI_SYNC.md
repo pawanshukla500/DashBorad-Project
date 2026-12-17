@@ -73,17 +73,19 @@ that throws is recorded as failed (`partial` run) and the streams after it still
 
 **Progress** (`GET /api/amazon-sync/status` → `firstFetch`, shown on Uploads → Amazon): per stream `syncedThrough`,
 `percent` (cursor position between the floor and now), `state` and the last chunk error; overall `percent` and `state`
-(`not_started`, `in_progress`, `complete`; the overall percent is 100 only when every stream is complete). Stream states:
+(`not_started`, `in_progress`, `complete`; `in_progress` as soon as any stream has a cursor, a failing window or a run, even before the first cursor exists; the overall percent is 100 only when every stream is complete). Stream states:
 
 | State | Meaning |
 |---|---|
-| `complete` | the cursor is within the stream's tolerance of now (orders, shipments, returns, reimbursements 9 days; settlements 21 days, because Amazon publishes them about every two weeks; payments 4 days; `settlements_history` 30 days: a full pass moves its cursor to now, a pass cut short leaves it at the last finished group so it is run again) and no window is failing |
+| `complete` | the cursor is within the stream's tolerance of now (orders, shipments, returns, reimbursements, settlements 9 days; payments 4 days; `settlements_history` 30 days: a full pass moves its cursor to now, a pass cut short leaves it at the last finished group so it is run again) and no window is failing |
 | `running` | a run is in progress |
 | `failing` | at least one window ahead of the cursor is in error (or stuck running for 12 h); it is retried, the cursor never skips it. A failed window the cursor has since passed is not counted: windows end at "now minus 3 h", so each run uses new keys. A window with several error rows counts once |
 | `behind` | has data but is not caught up and nothing is running |
 | `waiting` | nothing fetched yet |
 
 A stream shows the first state that applies, in this order: `complete`, `failing`, `running`, `behind`, `waiting`.
+
+The settlements cursor moves to "now minus 3 h" once every report Amazon has published is stored (an empty listing leaves it alone). Amazon issues a V2 report only when a settlement period closes, so the last report's end can lag weeks behind, and a cursor that followed it would keep the catch-up re-running the stream with nothing new.
 
 **Catch-up.** A first fetch needs many passes (report quotas, and `searchOrders` allows about 100 orders per 3 minutes).
 Once the orders stream has synced once (the weekly run, or the first manual run), the scheduler starts a pass whenever a

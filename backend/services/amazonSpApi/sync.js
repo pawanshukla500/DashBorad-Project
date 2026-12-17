@@ -37,7 +37,7 @@ export const ALL_STREAMS = [...DEFAULT_STREAM_ORDER, 'settlements_history'];
 export const FIRST_FETCH_STREAMS = ['orders', 'shipments', 'returns_fba', 'reimbursements', 'settlements', 'payments', 'settlements_history'];
 // A stream is caught up when its cursor is within this many days of now (a weekly run leaves it up to 7 days + 3 h behind).
 // settlements_history only matters for periods older than the V2 window and is not in the weekly run: a full pass moves its cursor to now.
-const CAUGHT_UP_WITHIN_DAYS = { orders: 9, shipments: 9, returns_fba: 9, reimbursements: 9, settlements: 21, payments: 4, settlements_history: 30 };
+const CAUGHT_UP_WITHIN_DAYS = { orders: 9, shipments: 9, returns_fba: 9, reimbursements: 9, settlements: 9, payments: 4, settlements_history: 30 };
 
 export const floorDate = (env = process.env) => new Date(`${env.AMAZON_SYNC_FLOOR || '2026-04-01'}T00:00:00${IST_OFFSET}`);
 
@@ -307,12 +307,17 @@ export function createSyncEngine({ pool, client, handlers, log = console, env = 
     });
     const todo = reports.filter(r => r.reportDocumentId && new Date(r.dataEndTime) > floor).sort((a, b) => a.dataStartTime.localeCompare(b.dataStartTime));
     const windows = todo.map(r => ({ start: new Date(r.dataStartTime), end: new Date(r.dataEndTime), report: r }));
-    return runWindows('settlements', windows, runId, async w => {
+    const result = await runWindows('settlements', windows, runId, async w => {
       const buffer = await client.downloadReport(w.report.reportDocumentId);
       await dropFinancesBuiltSettlement(w.start);
       const body = await processAmazonSettlementWorkbook({ buffer, filename: `spapi-settlement-${w.report.reportId}.tsv` });
       return { reportId: w.report.reportId, rowsIn: body.total, rowsOut: body.linesInserted, skipped: body.skipped || 0 };
     });
+    // The listing is every report Amazon has published, and all are stored. Amazon issues a report only when a settlement period closes,
+    // so the last report's end can lag weeks behind; without this the catch-up would re-run this stream for ever with nothing new.
+    // An empty listing proves nothing (a permission problem looks the same), so it leaves the cursor alone.
+    if (!result.failed && reports.length) await advanceCursor('settlements', new Date(+now() - 3 * 3_600_000));
+    return result;
   }
 
   /**
@@ -510,7 +515,8 @@ export async function firstFetchProgress(pool, now = new Date(), env = process.e
     return { stream, label: STREAM_LABELS[stream], syncedThrough: through ? through.toISOString() : null, lastSuccessAt: c?.last_success_at ?? null,
       percent, state, chunksDone: k.done, chunksFailing: k.unresolved, lastError: k.unresolved ? k.last_error : null };
   });
-  const state = streams.every(x => x.state === 'complete') ? 'complete' : cursors.size ? 'in_progress' : 'not_started';
+  // A first window that fails (or is running) before any cursor exists is already in progress.
+  const state = streams.every(x => x.state === 'complete') ? 'complete' : streams.some(x => x.state !== 'waiting') ? 'in_progress' : 'not_started';
   // Rounding down: a stream that is not caught up must never lift the total to 100 %.
   const percent = state === 'complete' ? 100 : Math.min(99, Math.floor(streams.reduce((n, x) => n + x.percent, 0) / streams.length));
   return { floor: floor.toISOString(), state, percent, running, streams };
