@@ -7,7 +7,7 @@ export const MARKETPLACE_LOGOS = {
   flipkart: {
     name: 'Flipkart',
     logo: 'https://cdn.brandfetch.io/idWdImNSUt/w/128/h/128/fallback/lettermark/icon.webp?c=1ax1793177459816idZyD0yYjDWqQ88x6B',
-    bgColor: '#2874F0',
+    bgColor: '#1F63D6',
     textColor: '#FFFFFF',
     short: 'FK',
   },
@@ -21,14 +21,14 @@ export const MARKETPLACE_LOGOS = {
   myntra: {
     name: 'Myntra',
     logo: 'https://cdn.brandfetch.io/idDW82Qwj2/w/128/h/128/fallback/lettermark/icon.webp?c=1ax1793177484037idZyD0yYjDtAenWdeL',
-    bgColor: '#F13AB1',
+    bgColor: '#C8237F',
     textColor: '#FFFFFF',
     short: 'MYN',
   },
   myntra_vb: {
     name: 'Myntra (VB)',
     logo: 'https://cdn.brandfetch.io/idDW82Qwj2/w/128/h/128/fallback/lettermark/icon.webp?c=1ax1793177484037idZyD0yYjDtAenWdeL',
-    bgColor: '#F13AB1',
+    bgColor: '#C8237F',
     textColor: '#FFFFFF',
     short: 'VB',
   },
@@ -70,7 +70,7 @@ export const MARKETPLACE_LOGOS = {
   shopsy: {
     name: 'Shopsy',
     logo: 'https://cdn.brandfetch.io/idWdImNSUt/w/128/h/128/fallback/lettermark/icon.webp?c=1ax1793177459816idZyD0yYjDWqQ88x6B',
-    bgColor: '#FF5722',
+    bgColor: '#BF360C',
     textColor: '#FFFFFF',
     short: 'SHP',
   },
