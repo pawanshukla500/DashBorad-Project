@@ -77,12 +77,12 @@ must use the importer for its own source layout.
 
 | Selection | Buttons shown, in upload order |
 |---|---|
-| **Flipkart** | Sales / Orders → Returns → FK Settlement Report |
-| **Amazon** | Sale Orders → FBA Returns → Flex Returns → Settlement (Payment). The API fetches orders, FBA returns, payments and settlements automatically from 1 April, with a progress card on this page ([`docs/AMAZON_SPAPI_SYNC.md`](docs/AMAZON_SPAPI_SYNC.md), data layout in [`docs/AMAZON_SPAPI_DATA_STRUCTURE.md`](docs/AMAZON_SPAPI_DATA_STRUCTURE.md)); Flex Returns always stay a manual upload, the other uploads only backfill |
-| **Myntra (EJ)** | Sales / Orders → Returns → Invoice / Payment |
-| **Myntra (VB)** | Sales / Orders → Returns → Invoice / Payment |
-| **Meesho** | Sales / Orders → Returns → Settlement (Payment) |
-| **AJIO** | AJIO Invoices (also refreshes the SOR ledger for Reliance Retail Ltd (AJIO)) |
+| **Flipkart** | Sales / orders → Returns → FK settlement report |
+| **Amazon** | Sale orders → FBA returns → Flex returns → Settlement (payment). The API fetches orders, FBA returns, payments and settlements automatically from 1 April, with a progress card on this page ([`docs/AMAZON_SPAPI_SYNC.md`](docs/AMAZON_SPAPI_SYNC.md), data layout in [`docs/AMAZON_SPAPI_DATA_STRUCTURE.md`](docs/AMAZON_SPAPI_DATA_STRUCTURE.md)); Flex Returns always stay a manual upload, the other uploads only backfill |
+| **Myntra (EJ)** | Sales / orders → Returns → Invoice / payment |
+| **Myntra (VB)** | Sales / orders → Returns → Invoice / payment |
+| **Meesho** | Sales / orders → Returns → Settlement (payment) |
+| **AJIO** | AJIO invoices (also refreshes the SOR ledger for Reliance Retail Ltd (AJIO)) |
 
 Payment Check and SOR link here; they do not upload these files themselves.
 The links (`/upload?marketplace=&account=&dataset=`) are shown only to
@@ -96,7 +96,7 @@ Center links here instead of keeping its own counts.
 
 For Myntra, select the correct account before upload. Every Order and Return
 row validates its seller ID before any data is saved: EJ is `45833`; VB is
-`10708`. The third Myntra step is its account-scoped Invoice / Payment importer,
+`10708`. The third Myntra step is its account-scoped Invoice / payment importer,
 not a Flipkart settlement file.
 
 After every successful upload, the operator can save an optional batch remark.
@@ -107,7 +107,7 @@ history views after refresh.
 Clearing a dataset requires an administrator-provided reason. It removes the
 imported business rows but retains the filename, counts, remark, clearing user,
 time, reason, and deleted-row counts in **All upload history** under **Cleared
-data**. The Upload Status Board's clear button acts on the clicked card's
+data**. The Upload status board's clear button acts on the clicked card's
 marketplace, never on the source selected at the top of the page.
 
 See [docs/DATA_CENTER_UPLOADS.md](docs/DATA_CENTER_UPLOADS.md) for the UI,
@@ -135,7 +135,7 @@ For automated rate card scraping and live portal extraction without browser exte
 - **Documentation:** Complete setup and authorization guide in [`released/INSTALLATION_AND_AUTHORIZATION_GUIDE.md`](released/INSTALLATION_AND_AUTHORIZATION_GUIDE.md).
 - **Authentication:** Authenticates securely against Firebase Auth and PostgreSQL role claims. Zero administrative secrets or raw database credentials are stored in the client binary.
 - **Fee monitoring:** extraction, anomaly detection, approval, rate card versioning, rollback and Email/WhatsApp alerts are one audited chain, documented in [`docs/RATE_CARD_FEE_MONITORING.md`](docs/RATE_CARD_FEE_MONITORING.md).
-- **Marketplace Accounts:** Administration → Marketplace Accounts (`/admin-center?tab=marketplace`) is the single seller-account registry: add, deactivate (soft, never deleted) and restore accounts there, with AES-256-GCM encrypted portal credentials. Rate Cards only picks an account and links back ("Manage accounts"). The desktop worker reads the list through `GET /api/marketplace-accounts`, which needs an analyst, operator or admin role.
+- **Marketplace Accounts:** Administration → Marketplace accounts (`/admin-center?tab=marketplace`) is the single seller-account registry: add, deactivate (soft, never deleted) and restore accounts there, with AES-256-GCM encrypted portal credentials. Rate Cards only picks an account and links back ("Manage accounts"). The desktop worker reads the list through `GET /api/marketplace-accounts`, which needs an analyst, operator or admin role.
 
 ## AI Agents & Contributor Tooling (mandatory)
 

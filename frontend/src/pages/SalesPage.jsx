@@ -30,8 +30,8 @@ export default function SalesPage() {
   const summaryLoading = summaryFirstLoad || summaryStale;
   const { data: trend }      = useFetch(() => fetchSalesTrend(reportFilters), dep);
   const { data: products }   = useFetch(() => fetchTopProducts(reportFilters, 10), dep);
-  const { data: brandSales } = useFetch(() => fetchBrandSales(reportFilters), dep);
-  const { data: brandSkus }  = useFetch(() => fetchBrandTopSkus(reportFilters), dep);
+  const brandSalesReport = useFetch(() => fetchBrandSales(reportFilters), dep);
+  const brandSkusReport  = useFetch(() => fetchBrandTopSkus(reportFilters), dep);
   const { data: orders, loading: lo } = useFetch(() => fetchOrders(reportFilters, page), [...dep, page]);
   const kpiRegionRef = useRef(null);
 
@@ -51,10 +51,10 @@ export default function SalesPage() {
               Array.from({ length: 4 }).map((_, i) => <SkeletonKpiCard key={i} />)
             ) : (
               <>
-                <KPICard title="Total Orders"    value={num(summary?.totalOrders)} sub={`Avg ₹${toNum(summary?.avgOrderValue).toFixed(0)} / order`} color="indigo" icon={<OrderIcon />} />
-                <KPICard title="Gross Revenue"   value={currency(summary?.totalRevenue)}  sub="Customer invoice total" color="sky"    icon={<RevIcon />} />
-                <KPICard title="Bank Received"   value={currency(summary?.bankReceived ?? summary?.myShare)} sub="Net settlement to bank"  color="emerald" icon={<ShareIcon />} />
-                <KPICard title="Return Rate"     value={pct(summary?.returnRate)}          sub={`${num(summary?.returnCount)} of ${num(summary?.totalOrders)} orders`} color="rose" icon={<RetIcon />} />
+                <KPICard title="Total orders"    value={num(summary?.totalOrders)} sub={`Avg ₹${toNum(summary?.avgOrderValue).toFixed(0)} / order`} color="indigo" icon={<OrderIcon />} />
+                <KPICard title="Gross revenue"   value={currency(summary?.totalRevenue)}  sub="Customer invoice total" color="sky"    icon={<RevIcon />} />
+                <KPICard title="Bank received"   value={currency(summary?.bankReceived ?? summary?.myShare)} sub="Net settlement to bank"  color="emerald" icon={<ShareIcon />} />
+                <KPICard title="Return rate"     value={pct(summary?.returnRate)}          sub={`${num(summary?.returnCount)} of ${num(summary?.totalOrders)} orders`} color="rose" icon={<RetIcon />} />
               </>
             )}
           </div>
@@ -66,15 +66,15 @@ export default function SalesPage() {
       <TopProductsChart data={products || []} />
 
       {/* Brand sections */}
-      <BrandSalesSection data={brandSales} />
-      <BrandTopSkusSection data={brandSkus} />
+      <ReportRegion label="Brand performance" report={brandSalesReport}>{data => <BrandSalesSection data={data} />}</ReportRegion>
+      <ReportRegion label="Top 25 SKUs by brand" report={brandSkusReport}>{data => <BrandTopSkusSection data={data} />}</ReportRegion>
 
       {/* Orders Table */}
       <div className="bg-surface rounded-xl border border-border overflow-hidden">
         <div className="px-5 py-4 border-b border-border flex items-center justify-between">
           <div>
             <h3 className="text-sm font-semibold text-ink">Orders</h3>
-            <p className="text-xs text-outline mt-0.5">{num(orders?.total)} total records</p>
+            <p className="text-xs text-secondary mt-0.5 tabular-nums">{num(orders?.total)} total records</p>
           </div>
           <div className="flex items-center gap-3 flex-wrap">
             <ExportButton
@@ -86,14 +86,14 @@ export default function SalesPage() {
               className={`px-3 py-1.5 text-xs rounded-lg border font-medium transition ${showRc ? 'bg-primary border-primary text-white' : 'border-border text-secondary hover:bg-surface-container-low'}`}
               title="Rate-card estimate"
             >
-              {showRc ? '✓ ' : ''}RC Fees
+              {showRc ? '✓ ' : ''}RC fees
             </button>
             {/* Charged vs expected fees are audited only in Payment Check. */}
             <Link to={paymentCheckHref(filters.marketplace, { view: 'issues' })} className="px-3 py-1.5 text-xs rounded-lg border border-border font-medium text-secondary transition-colors hover:bg-surface-container-low hover:text-primary">
               Audit fees
             </Link>
             <button onClick={() => setPage(p => Math.max(1, p-1))} disabled={page === 1} className="px-3 py-1.5 text-xs rounded-lg border border-border text-secondary disabled:opacity-40 hover:bg-surface-container-low">← Prev</button>
-            <span className="text-xs text-secondary">Page {page}</span>
+            <span className="text-xs text-secondary tabular-nums">Page {page}</span>
             <button onClick={() => setPage(p => p+1)} disabled={!orders || orders.data.length < 50} className="px-3 py-1.5 text-xs rounded-lg border border-border text-secondary disabled:opacity-40 hover:bg-surface-container-low">Next</button>
           </div>
         </div>
@@ -102,20 +102,22 @@ export default function SalesPage() {
             <table className="finance-table">
               <thead>
                 <tr className="bg-surface-container-low border-b border-border">
-                  {['Order Date','Order Item ID','Category','Fulfilment','State','Zone','QTY','Invoice Amt','Offer Amt','Sale Amt','My Share','Commission','Settlement','Status','Return Type'].map(h => (
+                  {['Order date','Order item ID','Category','Fulfilment','State','Zone','Qty','Invoice amt','Offer amt','Sale amt','My share','Commission','Settlement','Status','Return type'].map(h => (
                     <th key={h} className="text-left px-4 py-2.5 text-secondary font-medium whitespace-nowrap">{h}</th>
                   ))}
-                  {showRc && ['RC Commission','RC Fixed','RC Collection','RC Pick&Pack','RC GST','RC Total Fees','RC Net','COGS','RC Profit','Margin%'].map(h => (
-                    <th key={h} className="text-right px-3 py-2.5 text-indigo-dark font-semibold whitespace-nowrap bg-primary-container/70 text-2xs">{h}</th>
+                  {showRc && ['RC commission','RC fixed','RC collection','RC pick&pack','RC GST','RC total fees','RC net','COGS','RC profit','Margin%'].map(h => (
+                    <th key={h} className="text-right px-3 py-2.5 text-indigo-dark font-medium whitespace-nowrap bg-primary-container/70 text-2xs">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {(orders?.data || []).map((o, i) => {
                   const hasRc = o.rcTotalFees != null;
+                  // Myntra stores its seller price in total_share_amount (myntraUpload.js), not an offer amount.
+                  const offerAmount = o.marketplace === 'myntra' ? null : o.totalShareAmount;
                   return (
                   <tr key={i} className="hover:bg-surface-container-low/60 transition-colors">
-                    <td className="px-4 py-2.5 text-secondary whitespace-nowrap font-mono text-xs">{o.orderDate || '—'}</td>
+                    <td className="px-4 py-2.5 text-secondary whitespace-nowrap tabular-nums text-xs">{o.orderDate || '—'}</td>
                     <td className="px-4 py-2.5"><OrderIdCell id={o.orderItemId} onOpen={setSelectedId} /></td>
                     <td className="px-4 py-2.5"><CategoryBadge cat={o.category} /></td>
                     <td className="px-4 py-2.5 text-secondary">{o.fulfilmentType}</td>
@@ -129,37 +131,38 @@ export default function SalesPage() {
                         }`}>
                           {o.shippingZone}
                         </span>
-                      ) : <span className="text-outline">—</span>}
+                      ) : <span className="text-secondary">—</span>}
                     </td>
-                    <td className="px-4 py-2.5 text-ink font-medium text-center">{o.qty}</td>
-                    <td className="px-4 py-2.5 text-ink font-medium">₹{toNum(o.finalInvoiceAmount).toFixed(0)}</td>
-                    <td className="px-4 py-2.5 text-outline">{o.totalShareAmount != null ? `₹${toNum(o.totalShareAmount).toFixed(0)}` : '—'}</td>
-                    <td className="px-4 py-2.5 text-blue-700 font-semibold">₹{toNum(o.saleAmount ?? o.finalInvoiceAmount).toFixed(0)}</td>
-                    <td className="px-4 py-2.5 text-emerald-700 font-medium">₹{toNum(o.myShare).toFixed(0)}</td>
-                    <td className="px-4 py-2.5 text-rose-600">₹{toNum(o.commission).toFixed(0)}</td>
-                    <td className="px-4 py-2.5 text-primary font-medium">₹{toNum(o.settlementAmount).toFixed(0)}</td>
+                    <td className="px-4 py-2.5 text-ink font-medium text-center tabular-nums">{o.qty}</td>
+                    <td className="px-4 py-2.5 text-ink font-medium tabular-nums">₹{toNum(o.finalInvoiceAmount).toFixed(0)}</td>
+                    <td className="px-4 py-2.5 text-secondary tabular-nums">{offerAmount != null ? `₹${toNum(offerAmount).toFixed(0)}` : '—'}</td>
+                    {/* /orders sends the paid-row sale amount (settledSaleAmount); an unsettled order shows its invoice. */}
+                    <td className="px-4 py-2.5 text-blue-700 font-semibold tabular-nums">₹{toNum(+o.settledSaleAmount > 0 ? o.settledSaleAmount : o.finalInvoiceAmount).toFixed(0)}</td>
+                    <td className="px-4 py-2.5 text-emerald-700 font-medium tabular-nums">₹{toNum(o.myShare).toFixed(0)}</td>
+                    <td className="px-4 py-2.5 text-rose-600 tabular-nums">₹{toNum(o.commission).toFixed(0)}</td>
+                    <td className="px-4 py-2.5 text-primary font-medium tabular-nums">₹{toNum(o.settlementAmount).toFixed(0)}</td>
                     <td className="px-4 py-2.5"><StatusBadge status={o.ordersStatus} /></td>
                     <td className="px-4 py-2.5"><ReturnTypeBadge type={o.returnType} /></td>
                     {showRc && !hasRc && (
-                      <td colSpan={10} className="px-4 py-2.5 text-center text-outline text-2xs bg-primary-container/20">RC not configured</td>
+                      <td colSpan={10} className="px-4 py-2.5 text-center text-secondary text-2xs bg-primary-container/20">RC not configured</td>
                     )}
                     {showRc && hasRc && (
                       <>
-                        <td className="px-3 py-2.5 text-right text-2xs bg-primary-container/20 whitespace-nowrap">
-                          <span className="text-primary font-semibold">₹{toNum(o.rcCommission).toFixed(0)}</span>
-                          {o.rcCommissionRate != null && <span className="text-outline ml-1 text-2xs">({(+o.rcCommissionRate).toFixed(1)}%)</span>}
+                        <td className="px-3 py-2.5 text-right text-2xs tabular-nums bg-primary-container/20 whitespace-nowrap">
+                          <span className="text-primary font-medium">₹{toNum(o.rcCommission).toFixed(0)}</span>
+                          {o.rcCommissionRate != null && <span className="text-secondary ml-1 text-2xs">({(+o.rcCommissionRate).toFixed(1)}%)</span>}
                         </td>
-                        <td className="px-3 py-2.5 text-right text-2xs text-primary bg-primary-container/20 whitespace-nowrap">₹{toNum(o.rcFixedFee).toFixed(0)}</td>
-                        <td className="px-3 py-2.5 text-right text-2xs text-primary bg-primary-container/20 whitespace-nowrap">₹{toNum(o.rcCollectionFee).toFixed(0)}</td>
-                        <td className="px-3 py-2.5 text-right text-2xs text-primary bg-primary-container/20 whitespace-nowrap">{o.rcPickPack != null ? `₹${toNum(o.rcPickPack).toFixed(0)}` : '—'}</td>
-                        <td className="px-3 py-2.5 text-right text-2xs text-primary bg-primary-container/20 whitespace-nowrap">₹{toNum(o.rcGstOnFees).toFixed(0)}</td>
-                        <td className="px-3 py-2.5 text-right text-2xs font-semibold text-primary bg-primary-container/20 whitespace-nowrap">₹{toNum(o.rcTotalFees).toFixed(0)}</td>
-                        <td className="px-3 py-2.5 text-right text-2xs font-medium text-emerald-700 bg-primary-container/20 whitespace-nowrap">₹{toNum(o.rcNetToSeller).toFixed(0)}</td>
-                        <td className="px-3 py-2.5 text-right text-2xs text-orange-600 bg-primary-container/20 whitespace-nowrap">{+o.cogs > 0 ? `₹${toNum(o.cogs).toFixed(0)}` : <span className="text-outline">—</span>}</td>
-                        <td className={`px-3 py-2.5 text-right text-2xs font-semibold bg-primary-container/20 whitespace-nowrap ${+o.rcProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                        <td className="px-3 py-2.5 text-right text-2xs tabular-nums text-primary bg-primary-container/20 whitespace-nowrap">₹{toNum(o.rcFixedFee).toFixed(0)}</td>
+                        <td className="px-3 py-2.5 text-right text-2xs tabular-nums text-primary bg-primary-container/20 whitespace-nowrap">₹{toNum(o.rcCollectionFee).toFixed(0)}</td>
+                        <td className="px-3 py-2.5 text-right text-2xs tabular-nums text-primary bg-primary-container/20 whitespace-nowrap">{o.rcPickPack != null ? `₹${toNum(o.rcPickPack).toFixed(0)}` : '—'}</td>
+                        <td className="px-3 py-2.5 text-right text-2xs tabular-nums text-primary bg-primary-container/20 whitespace-nowrap">₹{toNum(o.rcGstOnFees).toFixed(0)}</td>
+                        <td className="px-3 py-2.5 text-right text-2xs font-medium tabular-nums text-primary bg-primary-container/20 whitespace-nowrap">₹{toNum(o.rcTotalFees).toFixed(0)}</td>
+                        <td className="px-3 py-2.5 text-right text-2xs font-medium tabular-nums text-emerald-700 bg-primary-container/20 whitespace-nowrap">₹{toNum(o.rcNetToSeller).toFixed(0)}</td>
+                        <td className="px-3 py-2.5 text-right text-2xs tabular-nums text-orange-600 bg-primary-container/20 whitespace-nowrap">{+o.cogs > 0 ? `₹${toNum(o.cogs).toFixed(0)}` : <span className="text-secondary">—</span>}</td>
+                        <td className={`px-3 py-2.5 text-right text-2xs font-medium tabular-nums bg-primary-container/20 whitespace-nowrap ${+o.rcProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
                           {+o.rcProfit < 0 ? '−' : ''}₹{Math.abs(toNum(o.rcProfit)).toFixed(0)}
                         </td>
-                        <td className={`px-3 py-2.5 text-right text-2xs font-semibold bg-primary-container/20 whitespace-nowrap ${+o.rcMarginPct >= 20 ? 'text-emerald-600' : +o.rcMarginPct >= 0 ? 'text-amber-600' : 'text-rose-600'}`}>
+                        <td className={`px-3 py-2.5 text-right text-2xs font-medium tabular-nums bg-primary-container/20 whitespace-nowrap ${+o.rcMarginPct >= 20 ? 'text-emerald-600' : +o.rcMarginPct >= 0 ? 'text-amber-600' : 'text-rose-600'}`}>
                           {toNum(o.rcMarginPct).toFixed(1)}%
                         </td>
                       </>
@@ -213,7 +216,7 @@ function BrandSalesSection({ data }) {
   const [view, setView] = useState('combined');
   const combined = data?.combined || [];
   const byMp     = data?.byMarketplace || [];
-  if (!data) return <SectionSkeleton title="Brand Performance" />;
+  if (!data) return <SectionSkeleton title="Brand performance" />;
   if (combined.length === 0) return null;
 
   const maxRev = Math.max(...combined.map(r => +r.revenue), 1);
@@ -222,14 +225,14 @@ function BrandSalesSection({ data }) {
     <div className="bg-surface rounded-xl border border-border overflow-hidden">
       <div className="px-5 py-4 border-b border-border flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-ink">Brand Performance</h3>
-          <p className="text-xs text-outline mt-0.5">{combined.length} brand{combined.length !== 1 ? 's' : ''} · sales &amp; return breakdown</p>
+          <h3 className="text-sm font-semibold text-ink">Brand performance</h3>
+          <p className="text-xs text-secondary mt-0.5 tabular-nums">{combined.length} brand{combined.length !== 1 ? 's' : ''} · sales &amp; return breakdown</p>
         </div>
         <div className="flex gap-1.5">
           {['combined', 'by-mp'].map(v => (
             <button key={v} onClick={() => setView(v)}
               className={`px-3 py-1.5 text-xs rounded-lg border font-medium transition ${view === v ? 'bg-primary border-primary text-white' : 'border-border text-secondary hover:bg-surface-container-low'}`}>
-              {v === 'combined' ? 'Combined' : 'By Marketplace'}
+              {v === 'combined' ? 'Combined' : 'By marketplace'}
             </button>
           ))}
         </div>
@@ -239,7 +242,7 @@ function BrandSalesSection({ data }) {
           <table className="finance-table">
             <thead>
               <tr className="bg-surface-container-low border-b border-border">
-                {['Brand','Orders','Revenue','My Share','Returns','Return Rate','Revenue Share'].map(h => (
+                {['Brand','Orders','Revenue','My share','Returns','Return rate','Revenue share'].map(h => (
                   <th key={h} className="text-left px-4 py-2.5 text-secondary font-medium whitespace-nowrap">{h}</th>
                 ))}
               </tr>
@@ -251,17 +254,17 @@ function BrandSalesSection({ data }) {
                 return (
                   <tr key={r.brand} className="hover:bg-surface-container-low/60 transition-colors">
                     <td className="px-4 py-3">
-                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-2xs font-semibold ${bc.bg} ${bc.text}`}>
+                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-2xs font-medium ${bc.bg} ${bc.text}`}>
                         <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${bc.dot}`} />
                         {r.brand}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-ink font-medium">{num(r.orders)}</td>
-                    <td className="px-4 py-3 text-ink font-semibold">&#8377;{fmtInr(r.revenue)}</td>
-                    <td className="px-4 py-3 text-emerald-700 font-medium">&#8377;{fmtInr(r.myShare)}</td>
-                    <td className="px-4 py-3 text-rose-600">{num(r.returns)}</td>
+                    <td className="px-4 py-3 text-ink font-medium tabular-nums">{num(r.orders)}</td>
+                    <td className="px-4 py-3 text-ink font-semibold tabular-nums">&#8377;{fmtInr(r.revenue)}</td>
+                    <td className="px-4 py-3 text-emerald-700 font-medium tabular-nums">&#8377;{fmtInr(r.myShare)}</td>
+                    <td className="px-4 py-3 text-rose-600 tabular-nums">{num(r.returns)}</td>
                     <td className="px-4 py-3">
-                      <span className={`font-semibold ${+r.returnRate > 20 ? 'text-rose-600' : +r.returnRate > 10 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                      <span className={`font-medium tabular-nums ${+r.returnRate > 20 ? 'text-rose-600' : +r.returnRate > 10 ? 'text-amber-600' : 'text-emerald-600'}`}>
                         {(+r.returnRate).toFixed(1)}%
                       </span>
                     </td>
@@ -270,7 +273,7 @@ function BrandSalesSection({ data }) {
                         <div className="flex-1 h-2 bg-surface-container rounded-full overflow-hidden">
                           <div className={`h-full rounded-full ${bc.bar}`} style={{ width: `${barPct}%` }} />
                         </div>
-                        <span className="text-outline text-2xs w-8 text-right">{barPct.toFixed(0)}%</span>
+                        <span className="text-secondary text-2xs tabular-nums w-8 text-right">{barPct.toFixed(0)}%</span>
                       </div>
                     </td>
                   </tr>
@@ -282,7 +285,7 @@ function BrandSalesSection({ data }) {
           <table className="finance-table">
             <thead>
               <tr className="bg-surface-container-low border-b border-border">
-                {['Marketplace','Brand','Orders','Revenue','My Share','Returns','Return Rate'].map(h => (
+                {['Marketplace','Brand','Orders','Revenue','My share','Returns','Return rate'].map(h => (
                   <th key={h} className="text-left px-4 py-2.5 text-secondary font-medium whitespace-nowrap">{h}</th>
                 ))}
               </tr>
@@ -299,17 +302,17 @@ function BrandSalesSection({ data }) {
                       </span>
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-2xs font-semibold ${bc.bg} ${bc.text}`}>
+                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-2xs font-medium ${bc.bg} ${bc.text}`}>
                         <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${bc.dot}`} />
                         {r.brand}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-ink">{num(r.orders)}</td>
-                    <td className="px-4 py-3 text-ink font-semibold">&#8377;{fmtInr(r.revenue)}</td>
-                    <td className="px-4 py-3 text-emerald-700">&#8377;{fmtInr(r.myShare)}</td>
-                    <td className="px-4 py-3 text-rose-600">{num(r.returns)}</td>
+                    <td className="px-4 py-3 text-ink tabular-nums">{num(r.orders)}</td>
+                    <td className="px-4 py-3 text-ink font-semibold tabular-nums">&#8377;{fmtInr(r.revenue)}</td>
+                    <td className="px-4 py-3 text-emerald-700 tabular-nums">&#8377;{fmtInr(r.myShare)}</td>
+                    <td className="px-4 py-3 text-rose-600 tabular-nums">{num(r.returns)}</td>
                     <td className="px-4 py-3">
-                      <span className={`font-semibold ${+r.returnRate > 20 ? 'text-rose-600' : +r.returnRate > 10 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                      <span className={`font-medium tabular-nums ${+r.returnRate > 20 ? 'text-rose-600' : +r.returnRate > 10 ? 'text-amber-600' : 'text-emerald-600'}`}>
                         {(+r.returnRate).toFixed(1)}%
                       </span>
                     </td>
@@ -335,7 +338,7 @@ function BrandTopSkusSection({ data }) {
     }
   }, [brands.join(',')]); // eslint-disable-line
 
-  if (!data) return <SectionSkeleton title="Top 25 SKUs by Brand" />;
+  if (!data) return <SectionSkeleton title="Top 25 SKUs by brand" />;
   if (brands.length === 0) return null;
 
   const rows   = (activeBrand && data[activeBrand]) || [];
@@ -346,8 +349,8 @@ function BrandTopSkusSection({ data }) {
     <div className="bg-surface rounded-xl border border-border overflow-hidden">
       <div className="px-5 py-4 border-b border-border flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-ink">Top 25 SKUs by Brand</h3>
-          <p className="text-xs text-outline mt-0.5">Best-selling listing SKUs ranked by gross revenue</p>
+          <h3 className="text-sm font-semibold text-ink">Top 25 SKUs by brand</h3>
+          <p className="text-xs text-secondary mt-0.5">Best-selling listing SKUs ranked by gross revenue</p>
         </div>
         <div className="flex gap-1.5 flex-wrap">
           {brands.map(brand => {
@@ -359,7 +362,7 @@ function BrandTopSkusSection({ data }) {
                   isActive ? `${p.bg} ${p.text} border-transparent shadow-sm` : 'border-border text-secondary hover:bg-surface-container-low'
                 }`}>
                 {brand}
-                <span className={`ml-1.5 text-2xs ${isActive ? 'opacity-70' : 'text-outline'}`}>
+                <span className={`ml-1.5 text-2xs tabular-nums ${isActive ? 'opacity-70' : 'text-secondary'}`}>
                   ({data[brand]?.length ?? 0})
                 </span>
               </button>
@@ -368,13 +371,13 @@ function BrandTopSkusSection({ data }) {
         </div>
       </div>
       {rows.length === 0 ? (
-        <div className="p-8 text-center text-sm text-outline">No SKU data for {activeBrand}</div>
+        <div className="p-8 text-center text-sm text-secondary">No SKU data for {activeBrand}</div>
       ) : (
         <div className="overflow-x-auto">
           <table className="finance-table">
             <thead>
               <tr className="bg-surface-container-low border-b border-border">
-                {['#','SKU','Product Title','Orders','Revenue','My Share','Returns','Ret%','Bar'].map(h => (
+                {['#','SKU','Product title','Orders','Revenue','My share','Returns','Ret%','Bar'].map(h => (
                   <th key={h} className={`text-left px-4 py-2.5 text-secondary font-medium whitespace-nowrap ${h === 'Bar' ? 'w-28' : ''}`}>{h}</th>
                 ))}
               </tr>
@@ -385,19 +388,19 @@ function BrandTopSkusSection({ data }) {
                 const hasTitle = r.title && r.title !== r.sku && r.title !== 'Unknown';
                 return (
                   <tr key={r.sku} className="hover:bg-surface-container-low/60 transition-colors">
-                    <td className="px-4 py-2.5 text-outline font-mono text-2xs">{i + 1}</td>
+                    <td className="px-4 py-2.5 text-secondary tabular-nums text-2xs">{i + 1}</td>
                     <td className="px-4 py-2.5 font-mono text-ink text-2xs whitespace-nowrap">{r.sku}</td>
                     <td className="px-4 py-2.5 text-secondary max-w-xs">
                       {hasTitle
                         ? <span className="block truncate" title={r.title}>{r.title}</span>
-                        : <span className="text-outline">—</span>}
+                        : <span className="text-secondary">—</span>}
                     </td>
-                    <td className="px-4 py-2.5 text-ink font-medium">{num(r.orders)}</td>
-                    <td className="px-4 py-2.5 text-ink font-semibold whitespace-nowrap">&#8377;{fmtInr(r.revenue)}</td>
-                    <td className="px-4 py-2.5 text-emerald-700 whitespace-nowrap">&#8377;{fmtInr(r.myShare)}</td>
-                    <td className="px-4 py-2.5 text-rose-600">{num(r.returnCount)}</td>
+                    <td className="px-4 py-2.5 text-ink font-medium tabular-nums">{num(r.orders)}</td>
+                    <td className="px-4 py-2.5 text-ink font-semibold tabular-nums whitespace-nowrap">&#8377;{fmtInr(r.revenue)}</td>
+                    <td className="px-4 py-2.5 text-emerald-700 tabular-nums whitespace-nowrap">&#8377;{fmtInr(r.myShare)}</td>
+                    <td className="px-4 py-2.5 text-rose-600 tabular-nums">{num(r.returnCount)}</td>
                     <td className="px-4 py-2.5">
-                      <span className={`font-semibold ${r.returnRate > 20 ? 'text-rose-600' : r.returnRate > 10 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                      <span className={`font-medium tabular-nums ${r.returnRate > 20 ? 'text-rose-600' : r.returnRate > 10 ? 'text-amber-600' : 'text-emerald-600'}`}>
                         {(+r.returnRate).toFixed(1)}%
                       </span>
                     </td>
@@ -414,6 +417,24 @@ function BrandTopSkusSection({ data }) {
         </div>
       )}
     </div>
+  );
+}
+
+// A failed report shows ReportError, never an endless skeleton. children(data) gets the
+// report only for the current filters: data fetched for other filters (stale) becomes
+// null, so the section shows its skeleton while the new selection loads, like the KPIs.
+// A failed refresh of the same filters keeps the verified report under the error
+// (useFetch keeps its data). Error, skeleton and report share one focusable region so
+// Retry keeps focus off <body>; empty:hidden keeps a report with no rows out of the
+// page spacing.
+function ReportRegion({ label, report, children }) {
+  const regionRef = useRef(null);
+  const data = report.stale ? null : report.data;
+  return (
+    <section ref={regionRef} tabIndex={-1} aria-label={label} className="empty:hidden">
+      {report.error && <ReportError msg={report.error} status={report.errorStatus} onRetry={report.refetch} focusRef={regionRef} className="mb-4" />}
+      {(!report.error || data != null) && children(data)}
+    </section>
   );
 }
 
@@ -436,21 +457,21 @@ function SectionSkeleton({ title }) {
 function CategoryBadge({ cat }) {
   if (!cat) return null;
   return (
-    <span className="inline-block bg-primary-container/40 text-primary border border-primary/20 px-2 py-0.5 rounded-full text-2xs font-semibold capitalize whitespace-nowrap">
+    <span className="inline-block bg-primary-container/40 text-primary border border-primary/20 px-2 py-0.5 rounded-full text-2xs font-medium capitalize whitespace-nowrap">
       {cat.replace(/_/g, ' ')}
     </span>
   );
 }
 
 function StatusBadge({ status }) {
-  if (!status) return <span className="text-outline">—</span>;
+  if (!status) return <span className="text-secondary">—</span>;
   const colors = { completed: 'bg-emerald-50 text-emerald-700', cancelled: 'bg-rose-50 text-rose-700', init: 'bg-amber-50 text-amber-700' };
   const cls = colors[status?.toLowerCase()] || 'bg-surface-container text-secondary';
   return <span className={`inline-block px-2 py-0.5 rounded-full text-2xs font-medium ${cls}`}>{status}</span>;
 }
 
 function ReturnTypeBadge({ type }) {
-  if (!type) return <span className="text-outline">—</span>;
+  if (!type) return <span className="text-secondary">—</span>;
   const isCust = type.toLowerCase().includes('customer') || type === 'Return';
   const isRto = type.toLowerCase().includes('courier') || type.toUpperCase().includes('RTO');
   const cls = isCust ? 'bg-orange-50 text-orange-700' : isRto ? 'bg-purple-50 text-purple-700' : 'bg-surface-container text-secondary';

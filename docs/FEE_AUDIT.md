@@ -15,11 +15,11 @@ replaced (duplicate set 2 of 11, 2026-12).
 | Marketplace | What Payment Check shows | Engine |
 |---|---|---|
 | Flipkart | `FeeAuditPanel` (Fee breakdown · By month · Order issues) with a seller-account picker; default is all accounts | `feeAudit.js` |
-| Myntra (VB / EJ) | Sub-tabs Month-Wise Settlement Summary (`monthly`) · Reconciled Orders (`orders`) · Non-Order Deductions & Credits (`nod`) · **Rate card check** (`rate`). The rate card check needs one account; on All Accounts it asks for one | `feeAudit.js` |
-| Meesho | Sub-tabs Sub-Orders (`orders`) · Claims & Compensations (`claims`) · **Rate card check** (`rate`) | `feeAudit.js` |
+| Myntra (VB / EJ) | Sub-tabs Month-wise settlement summary (`monthly`) · Reconciled orders (`orders`) · Non-order deductions & credits (`nod`) · **Rate card check** (`rate`). The rate card check needs one account; on All accounts it asks for one | `feeAudit.js` |
+| Meesho | Sub-tabs Sub-orders (`orders`) · Claims & compensations (`claims`) · **Rate card check** (`rate`) | `feeAudit.js` |
 | Amazon | `AmazonReconciliationPanel`: settlement charges vs `amazon_rate_card_rules`. The rules are edited on Rate Cards → Amazon, not here | Amazon rules engine (unchanged) |
-| Invoice marketplaces | Payment Exceptions · Rate Discrepancies · All Invoices: invoice-grain commission check | `auditInvoiceRow()` in `backend/routes/mpSettlement.js` |
-| Ledger marketplaces, SKU Benchmark | Unchanged | — |
+| Invoice marketplaces | Payment exceptions · Rate discrepancies · All invoices: invoice-grain commission check | `auditInvoiceRow()` in `backend/routes/mpSettlement.js` |
+| Ledger marketplaces, SKU benchmark | Unchanged | — |
 
 `FeeAuditPanel` is never rendered for Amazon or for invoice / ledger marketplaces.
 
@@ -263,13 +263,13 @@ page) that serves all three views. Payment Check owns `view`, `month` and
   tax lines and the statutory GST check.
 - **By month**: month chips (`aria-pressed`, `?month=`), KPIs, the month table
   (settled sale (fee base) kept apart from gross invoice, returns, effective
-  rate), "Export month", and the analyst+ "Detailed Monthly Report" for the
+  rate), "Export month", and the analyst+ "Detailed monthly report" for the
   selected chip (`GET /api/export/monthly-detailed` with `seller_account`, so
   Myntra VB and EJ never mix; its fee columns are labelled as raw settlement
   ledger values: signed, all rows). The report is enabled only for a listed
   month chip. Links go to Outstanding Payments (`outstandingHref()`) for
-  payments still due, to Cash Flow for SPF, and to Statements (Bank Receipts by
-  Payment Month) for storage and ads.
+  payments still due, to Cash Flow for SPF, and to Statements (Bank receipts by
+  payment month) for storage and ads.
 - **Order issues**: status filter (All issues, Overcharged, Undercharged, No
   rule) with counts, 50-row server paging, master category and rate-card key,
   invoice amount and "Sale price (fee base)", the order drawer on the order id,
@@ -304,14 +304,14 @@ re-auditing all invoices per page. `rate_status`
 filters the list server-side; `status` accepts a comma list. The panel reads its
 banner, KPI and tab counts from one overview request, pages each view 50 rows at
 a time, and "Download exception file" pages through every invoice
-(`fetchAllMpInvoices`, 500 per request). "Payment Exceptions" is
+(`fetchAllMpInvoices`, 500 per request). "Payment exceptions" is
 `status=Pending,Partial,Disputed`. The invoice check still loads its card with
 `getRateCard()`, which keeps the Excel fallback.
 
 ### Other entry points
 
 - **Statements** (`/statement`): the Reconciliation tab is gone. The Sale
-  Statement's MP Fees is `totalMpFees`, the paid-row fees of settled orders from
+  statement's MP fees is `totalMpFees`, the paid-row fees of settled orders from
   `order_settlement_totals`. Each Flipkart / Myntra account / Meesho row has a
   "Fee audit" link to `view=monthly&month=<monthKey>` (`monthKey` is `YYYY-MM`
   from SQL, so there is no client-side UTC month shift); the link is hidden for
@@ -345,7 +345,7 @@ All now answer 404 (API) or redirect (pages):
 
 - **% of sales** and the effective rate use the settled sale amount (fee base),
   not the invoice.
-- **Sale Statement MP Fees** sums paid-row fees from `order_settlement_totals`;
+- **Sale statement MP fees** sums paid-row fees from `order_settlement_totals`;
   the old `ABS()` over every ledger row counted a fee and its reversal twice.
 - **Myntra expected fees** use `total_share_amount` as the base.
 - **Multi-unit lines** look up bands on the unit price and multiply flat fees by
@@ -354,11 +354,11 @@ All now answer 404 (API) or redirect (pages):
 - **Flipkart** includes every seller account unless one is picked (the old
   report read the `default` account unless one was passed).
 - **Return orders** are a real count: orders with a refund above ₹0.01.
-- **Invoice marketplaces**: Payment Exceptions, Rate Discrepancies and the
+- **Invoice marketplaces**: Payment exceptions, Rate discrepancies and the
   export cover every invoice, not the first 500.
 - **Order drawer** flags a fee at more than ±₹2 (was ±₹0.5) and no longer shows
   Net to Seller or tax comparison rows.
-- **Detailed Monthly Report** for a Myntra account no longer includes the other
+- **Detailed monthly report** for a Myntra account no longer includes the other
   account.
 - Viewers lose the old Reconciliation-tab CSV; the fee-audit exports are
   analyst+.

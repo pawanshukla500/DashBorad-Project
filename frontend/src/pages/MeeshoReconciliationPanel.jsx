@@ -88,32 +88,32 @@ export function MeeshoReconciliationPanel({ market, embedded = false, sub, onSub
       {/* Top Banner */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
         <div>
-          <h2 className="text-base font-bold text-emerald-950 flex items-center gap-2">
+          <h2 className="text-base font-semibold text-emerald-950 flex items-center gap-2">
             
-            <span>Meesho Payment Reconciliation</span>
-            <span className="rounded-full bg-emerald-200/80 px-2.5 py-0.5 text-xs font-semibold text-emerald-900">
+            <span>Meesho payment reconciliation</span>
+            <span className="rounded-full bg-emerald-200/80 px-2.5 py-0.5 text-xs font-medium text-emerald-900">
               Order Payments
             </span>
           </h2>
           <p className="mt-1 text-xs text-emerald-800">
-            Reconciles Sub Order payments from multi-sheet remittance files, accounting for Sale Amount, Commission, Warehousing fees, Shipping & Reverse Shipping charges, and Claims.
+            Reconciles sub order payments from multi-sheet remittance files, accounting for sale amount, commission, warehousing fees, shipping & reverse shipping charges, and claims.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <UploadLink
             marketplace="meesho"
             dataset="meesho-settlement"
-            className="rounded-lg border border-emerald-400 bg-surface px-3 py-1.5 text-xs font-bold text-emerald-800 shadow-sm hover:bg-emerald-100/50 transition"
+            className="rounded-lg border border-emerald-400 bg-surface px-3 py-1.5 text-xs font-medium text-emerald-800 shadow-sm hover:bg-emerald-100/50 transition"
           >
-            Upload Payment File
+            Upload payment file
           </UploadLink>
           <button
             type="button"
             onClick={handleExport}
             disabled={!items.length}
-            className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-800 transition disabled:opacity-50"
+            className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-emerald-800 transition disabled:opacity-50"
           >
-            Export Report
+            Export report
           </button>
         </div>
       </div>
@@ -121,68 +121,68 @@ export function MeeshoReconciliationPanel({ market, embedded = false, sub, onSub
       {/* KPI Cards */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <div className="rounded-xl border border-border bg-surface p-3.5 shadow-xs">
-          <div className="text-2xs font-medium text-secondary">Gross Sales</div>
+          <div className="text-2xs font-medium text-secondary">Gross sales</div>
           <div className="mt-1 text-financial-md font-semibold text-ink tabular-nums">{money(summary?.total_sale)}</div>
-          <div className="mt-0.5 text-2xs text-secondary">{summary?.settled_items || 0} sub-orders</div>
+          <div className="mt-0.5 text-2xs text-secondary tabular-nums">{summary?.settled_items || 0} sub-orders</div>
         </div>
         <div className="rounded-xl border border-border bg-surface p-3.5 shadow-xs">
-          <div className="text-2xs font-medium text-secondary">Bank Settlement</div>
-          <div className="mt-1 text-financial-md font-semibold text-emerald-600 tabular-nums">{money(summary?.bank_received)}</div>
+          <div className="text-2xs font-medium text-secondary">Bank settlement</div>
+          <div className="mt-1 text-financial-md text-emerald-600 tabular-nums">{money(summary?.bank_received)}</div>
           <div className="mt-0.5 text-2xs text-emerald-700 font-medium">Final payout</div>
         </div>
         <div className="rounded-xl border border-border bg-surface p-3.5 shadow-xs">
-          <div className="text-2xs font-medium text-secondary">Total Deductions</div>
-          <div className="mt-1 text-financial-md font-semibold text-rose-600 tabular-nums">{money(summary?.total_deductions)}</div>
-          <div className="mt-0.5 text-2xs text-secondary">Fees + Shipping</div>
+          <div className="text-2xs font-medium text-secondary">Total deductions</div>
+          <div className="mt-1 text-financial-md text-rose-600 tabular-nums">{money(summary?.total_deductions)}</div>
+          <div className="mt-0.5 text-2xs text-secondary">Fees + shipping</div>
         </div>
         <div className="rounded-xl border border-border bg-surface p-3.5 shadow-xs">
-          <div className="text-2xs font-medium text-secondary">Returned Orders</div>
-          <div className="mt-1 text-financial-md font-semibold text-purple-700 tabular-nums">{summary?.returned_items || 0}</div>
+          <div className="text-2xs font-medium text-secondary">Returned orders</div>
+          <div className="mt-1 text-financial-md text-purple-700 tabular-nums">{summary?.returned_items || 0}</div>
           <div className="mt-0.5 text-2xs text-purple-600 font-medium">RVP + RTO</div>
         </div>
         <div className="rounded-xl border border-border bg-surface p-3.5 shadow-xs">
-          <div className="text-2xs font-medium text-secondary">Claims & Recovery</div>
-          <div className="mt-1 text-financial-md font-semibold text-emerald-700 tabular-nums">{money(totalClaims)}</div>
-          <div className="mt-0.5 text-2xs text-secondary">{nonOrderData.meeshoClaims?.length || 0} claims</div>
+          <div className="text-2xs font-medium text-secondary">Claims & recovery</div>
+          <div className="mt-1 text-financial-md text-emerald-700 tabular-nums">{money(totalClaims)}</div>
+          <div className="mt-0.5 text-2xs text-secondary tabular-nums">{nonOrderData.meeshoClaims?.length || 0} claims</div>
         </div>
         <div className="rounded-xl border border-border bg-surface p-3.5 shadow-xs">
-          <div className="text-2xs font-medium text-secondary">Unsettled Sub-Orders</div>
-          <div className="mt-1 text-financial-md font-semibold text-amber-600 tabular-nums">{summary?.unsettled_items || 0}</div>
-          <div className="mt-0.5 text-2xs text-amber-700 font-medium">{money(summary?.unsettled_amount)}</div>
+          <div className="text-2xs font-medium text-secondary">Unsettled sub-orders</div>
+          <div className="mt-1 text-financial-md text-amber-600 tabular-nums">{summary?.unsettled_items || 0}</div>
+          <div className="mt-0.5 text-2xs text-amber-700 font-medium tabular-nums">{money(summary?.unsettled_amount)}</div>
         </div>
       </div>
 
       {/* Sub-Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-border pb-2" role="group" aria-label="Meesho payment views">
+      <div className="flex flex-wrap gap-2 border-b border-border pb-2 tabular-nums" role="group" aria-label="Meesho payment views">
         <button
           type="button"
           aria-pressed={tab === 'orders'}
           onClick={() => setTab('orders')}
-          className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+          className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
             tab === 'orders'
               ? 'bg-emerald-700 text-white shadow-xs'
               : 'text-secondary hover:bg-surface-container-low'
           }`}
         >
-          Sub-Orders ({total})
+          Sub-orders ({total})
         </button>
         <button
           type="button"
           aria-pressed={tab === 'claims'}
           onClick={() => setTab('claims')}
-          className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+          className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
             tab === 'claims'
               ? 'bg-emerald-700 text-white shadow-xs'
               : 'text-secondary hover:bg-surface-container-low'
           }`}
         >
-          Claims & Compensations ({nonOrderData.meeshoClaims?.length || 0})
+          Claims & compensations ({nonOrderData.meeshoClaims?.length || 0})
         </button>
         <button
           type="button"
           aria-pressed={tab === 'rate'}
           onClick={() => setTab('rate')}
-          className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+          className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
             tab === 'rate'
               ? 'bg-emerald-700 text-white shadow-xs'
               : 'text-secondary hover:bg-surface-container-low'
@@ -196,20 +196,20 @@ export function MeeshoReconciliationPanel({ market, embedded = false, sub, onSub
         <FeeAuditPanel marketplace="meesho" {...feeAudit} />
       ) : tab === 'orders' ? (
         <div className="overflow-x-auto rounded-xl border border-border bg-surface shadow-xs">
-          <table className="w-full min-w-[1050px] text-left text-xs">
+          <table className="w-full min-w-[1050px] text-left text-xs tabular-nums">
             <thead className="bg-surface-container-low text-secondary border-b border-border">
               <tr>
-                <th className="px-3 py-2.5 font-semibold">Sub Order No</th>
-                <th className="px-3 py-2.5 font-semibold">Supplier SKU</th>
-                <th className="px-3 py-2.5 font-semibold">Payment Date</th>
-                <th className="px-3 py-2.5 font-semibold text-right">Sale Amount</th>
-                <th className="px-3 py-2.5 font-semibold text-right">Commission</th>
-                <th className="px-3 py-2.5 font-semibold text-right">Fixed Fee</th>
-                <th className="px-3 py-2.5 font-semibold text-right">Shipping</th>
-                <th className="px-3 py-2.5 font-semibold text-right">Rev. Shipping</th>
-                <th className="px-3 py-2.5 font-semibold text-right">TCS / TDS</th>
-                <th className="px-3 py-2.5 font-semibold text-right">Bank Settlement</th>
-                <th className="px-3 py-2.5 font-semibold text-center">Return Status</th>
+                <th className="px-3 py-2.5 font-medium">Sub order no</th>
+                <th className="px-3 py-2.5 font-medium">Supplier SKU</th>
+                <th className="px-3 py-2.5 font-medium">Payment date</th>
+                <th className="px-3 py-2.5 font-medium text-right">Sale amount</th>
+                <th className="px-3 py-2.5 font-medium text-right">Commission</th>
+                <th className="px-3 py-2.5 font-medium text-right">Fixed fee</th>
+                <th className="px-3 py-2.5 font-medium text-right">Shipping</th>
+                <th className="px-3 py-2.5 font-medium text-right">Rev. shipping</th>
+                <th className="px-3 py-2.5 font-medium text-right">TCS / TDS</th>
+                <th className="px-3 py-2.5 font-medium text-right">Bank settlement</th>
+                <th className="px-3 py-2.5 font-medium text-center">Return status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -241,7 +241,7 @@ export function MeeshoReconciliationPanel({ market, embedded = false, sub, onSub
                       <td className="px-3 py-2.5 text-secondary">
                         {row.payment_date || '—'}
                       </td>
-                      <td className="px-3 py-2.5 text-right font-semibold text-ink">
+                      <td className="px-3 py-2.5 text-right font-medium text-ink">
                         {money(row.sale_amount)}
                       </td>
                       <td className="px-3 py-2.5 text-right text-rose-700">
@@ -259,18 +259,18 @@ export function MeeshoReconciliationPanel({ market, embedded = false, sub, onSub
                       <td className="px-3 py-2.5 text-right text-secondary">
                         {money(tax)}
                       </td>
-                      <td className={`px-3 py-2.5 text-right font-bold ${
+                      <td className={`px-3 py-2.5 text-right font-semibold ${
                         Number(row.bank_settlement || 0) >= 0 ? 'text-emerald-700' : 'text-rose-700'
                       }`}>
                         {money(row.bank_settlement)}
                       </td>
                       <td className="px-3 py-2.5 text-center">
                         {isReturn ? (
-                          <span className="inline-flex items-center rounded-full bg-purple-100 px-2 py-0.5 text-2xs font-bold text-purple-800">
+                          <span className="inline-flex items-center rounded-full bg-purple-100 px-2 py-0.5 text-2xs font-medium text-purple-800">
                             {row.return_type || 'Return'}
                           </span>
                         ) : (
-                          <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-2xs font-bold text-emerald-800">
+                          <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-2xs font-medium text-emerald-800">
                             Delivered
                           </span>
                         )}
@@ -285,7 +285,7 @@ export function MeeshoReconciliationPanel({ market, embedded = false, sub, onSub
           {/* Pagination */}
           {total > pageSize && (
             <div className="flex items-center justify-between border-t border-border px-4 py-3 text-xs">
-              <span className="text-secondary">
+              <span className="text-secondary tabular-nums">
                 Showing {((page - 1) * pageSize) + 1} to {Math.min(page * pageSize, total)} of {total} sub-orders
               </span>
               <div className="flex gap-2">
@@ -312,15 +312,15 @@ export function MeeshoReconciliationPanel({ market, embedded = false, sub, onSub
       ) : (
         /* Claims Tab */
         <div className="overflow-x-auto rounded-xl border border-border bg-surface shadow-xs">
-          <table className="w-full min-w-[750px] text-left text-xs">
+          <table className="w-full min-w-[750px] text-left text-xs tabular-nums">
             <thead className="bg-surface-container-low text-secondary border-b border-border">
               <tr>
-                <th className="px-3 py-2.5 font-semibold">Settlement ID</th>
-                <th className="px-3 py-2.5 font-semibold">Payment Date</th>
-                <th className="px-3 py-2.5 font-semibold">Sub Order No</th>
-                <th className="px-3 py-2.5 font-semibold">SKU</th>
-                <th className="px-3 py-2.5 font-semibold">Type / Description</th>
-                <th className="px-3 py-2.5 font-semibold text-right">Claim Amount (₹)</th>
+                <th className="px-3 py-2.5 font-medium">Settlement ID</th>
+                <th className="px-3 py-2.5 font-medium">Payment date</th>
+                <th className="px-3 py-2.5 font-medium">Sub order no</th>
+                <th className="px-3 py-2.5 font-medium">SKU</th>
+                <th className="px-3 py-2.5 font-medium">Type / description</th>
+                <th className="px-3 py-2.5 font-medium text-right">Claim amount (₹)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -338,7 +338,7 @@ export function MeeshoReconciliationPanel({ market, embedded = false, sub, onSub
                     <td className="px-3 py-2.5 font-mono text-2xs text-secondary">{row.order_item_id || '—'}</td>
                     <td className="px-3 py-2.5 font-medium text-ink">{row.sku || '—'}</td>
                     <td className="px-3 py-2.5 font-medium text-ink">{row.description}</td>
-                    <td className="px-3 py-2.5 text-right font-bold text-emerald-700">
+                    <td className="px-3 py-2.5 text-right font-semibold text-emerald-700">
                       {money(row.settlement_value)}
                     </td>
                   </tr>

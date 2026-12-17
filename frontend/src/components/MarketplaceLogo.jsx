@@ -154,7 +154,7 @@ export default function MarketplaceLogo({
         />
       ) : (
         <span
-          className={`font-mono font-bold tracking-tight select-none ${sz.text}`}
+          className={`font-medium tracking-tight select-none ${sz.text}`}
           style={{ color: config.textColor }}
         >
           {config.short}
@@ -162,7 +162,7 @@ export default function MarketplaceLogo({
       )}
 
       {showAccountBadge && (
-        <span className="absolute -bottom-0.5 -right-0.5 rounded bg-ink px-0.5 text-2xs font-mono text-white leading-none">
+        <span className="absolute -bottom-0.5 -right-0.5 rounded bg-ink px-0.5 text-2xs text-white leading-none">
           {effectiveKey.includes('ej') ? 'EJ' : effectiveKey.includes('vb') ? 'VB' : ''}
         </span>
       )}

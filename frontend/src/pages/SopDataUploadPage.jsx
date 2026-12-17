@@ -189,7 +189,7 @@ export default function SopDataUploadPage() {
           <button
             type="button"
             onClick={() => setViewer(shot)}
-            className="min-h-10 px-3 py-1.5 rounded-lg border border-border bg-surface text-xs font-semibold text-secondary hover:text-ink transition-[transform,color] duration-150 active:scale-[0.97]"
+            className="min-h-10 px-3 py-1.5 rounded-lg border border-border bg-surface text-xs font-medium text-secondary hover:text-ink transition-[transform,color] duration-150 active:scale-[0.97]"
           >
             {t('Enlarge screenshot')}
           </button>
@@ -206,7 +206,7 @@ export default function SopDataUploadPage() {
         <table className="w-full text-xs">
           <thead>
             <tr className="bg-surface-container text-left">
-              {cols.map(c => <th key={c} scope="col" className="px-2 py-1.5 font-semibold text-secondary whitespace-nowrap">{c}</th>)}
+              {cols.map(c => <th key={c} scope="col" className="px-2 py-1.5 font-medium text-secondary whitespace-nowrap">{c}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -227,7 +227,7 @@ export default function SopDataUploadPage() {
         <dl className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[10rem_1fr] text-sm mt-3">
           {['report', 'format', 'dateBasis', 'access', 'destination'].map(k => (
             <div key={k} className="contents">
-              <dt className="font-semibold text-ink">{t({ report: 'Report', format: 'Format', dateBasis: 'Date basis', access: 'Access', destination: 'Destination' }[k])}</dt>
+              <dt className="font-medium text-ink">{t({ report: 'Report', format: 'Format', dateBasis: 'Date basis', access: 'Access', destination: 'Destination' }[k])}</dt>
               <dd className="text-secondary">{loc(flow.checklist)[k]}</dd>
             </div>
           ))}
@@ -243,11 +243,11 @@ export default function SopDataUploadPage() {
           <table className="w-full text-xs">
             <thead>
               <tr className="bg-surface-container text-left">
-                <th scope="col" className="px-2 py-1.5 font-semibold text-secondary">{t('Portal file header')}</th>
-                <th scope="col" className="px-2 py-1.5 font-semibold text-secondary">{t('ReconCentral field')}</th>
-                <th scope="col" className="px-2 py-1.5 font-semibold text-secondary">{t('Required')}</th>
-                <th scope="col" className="px-2 py-1.5 font-semibold text-secondary">{t('Type')}</th>
-                <th scope="col" className="px-2 py-1.5 font-semibold text-secondary">{t('Example value')}</th>
+                <th scope="col" className="px-2 py-1.5 font-medium text-secondary">{t('Portal file header')}</th>
+                <th scope="col" className="px-2 py-1.5 font-medium text-secondary">{t('ReconCentral field')}</th>
+                <th scope="col" className="px-2 py-1.5 font-medium text-secondary">{t('Required')}</th>
+                <th scope="col" className="px-2 py-1.5 font-medium text-secondary">{t('Type')}</th>
+                <th scope="col" className="px-2 py-1.5 font-medium text-secondary">{t('Example value')}</th>
               </tr>
             </thead>
             <tbody>
@@ -269,20 +269,20 @@ export default function SopDataUploadPage() {
       {flow.key === 'returns' && fixtureTable(flow.fixtures?.returnsRows, i => `ret-${i}`)}
       {flow.key === 'payment' && (flow.fixtures?.paymentSheets || []).map(sheet => (
         <div key={sheet.sheetKey}>
-          <h4 className="text-sm font-semibold text-ink mt-3">{sheet.sheet} → {sheet.targetTable}</h4>
+          <h4 className="text-sm font-medium text-ink mt-3">{sheet.sheet} → {sheet.targetTable}</h4>
           {fixtureTable([sheet.row], i => `${sheet.sheetKey}-${i}`)}
         </div>
       ))}
       {flow.remarksExample && (
         <p className="mt-3 text-sm">
-          <span className="font-semibold text-ink">{t('Remarks example')}: </span>
+          <span className="font-medium text-ink">{t('Remarks example')}: </span>
           <span className="text-secondary select-all">{loc(flow.remarksExample)}</span>
         </p>
       )}
       {flow.coverageNote && <p className="mt-2 text-sm text-secondary">{loc(flow.coverageNote)}</p>}
       {flow.downstream && (
         <p className="mt-2 text-sm text-secondary">
-          <span className="font-semibold text-ink">{t('Where the rows land')}: </span>
+          <span className="font-medium text-ink">{t('Where the rows land')}: </span>
           {loc(flow.downstream).page} ({loc(flow.downstream).path}) — {loc(flow.downstream).trace}
         </p>
       )}
@@ -295,7 +295,7 @@ export default function SopDataUploadPage() {
       type="button"
       onClick={() => setLang(code)}
       aria-pressed={lang === code}
-      className={`min-h-10 px-3 py-1.5 rounded-lg text-xs font-semibold transition-[transform,background-color,color] duration-150 active:scale-[0.97] ${
+      className={`min-h-10 px-3 py-1.5 rounded-lg text-xs font-medium transition-[transform,background-color,color] duration-150 active:scale-[0.97] ${
         lang === code ? 'bg-primary text-on-primary' : 'bg-surface-container text-secondary hover:text-ink'
       }`}
     >
@@ -329,7 +329,7 @@ export default function SopDataUploadPage() {
           <button
             type="button"
             onClick={() => window.print()}
-            className="min-h-10 px-3 py-1.5 rounded-lg border border-border bg-surface text-xs font-semibold text-secondary hover:text-ink transition-[transform,background-color,color] duration-150 active:scale-[0.97]"
+            className="min-h-10 px-3 py-1.5 rounded-lg border border-border bg-surface text-xs font-medium text-secondary hover:text-ink transition-[transform,background-color,color] duration-150 active:scale-[0.97]"
           >
             {t('Print / PDF')}
           </button>
@@ -350,7 +350,7 @@ export default function SopDataUploadPage() {
               {t('Data Upload SOP — Marketplace wise')}
             </h2>
             {sop.lastUpdated && (
-              <p className="text-xs text-secondary mt-0.5">
+              <p className="text-xs text-secondary mt-0.5 tabular-nums">
                 {t('Last updated:')} {sop.lastUpdated}
               </p>
             )}
@@ -362,7 +362,7 @@ export default function SopDataUploadPage() {
                 type="button"
                 onClick={() => { setMarketplaceKey(m.marketplace); setQuery(''); goTo(m.flows[0].key, 0); }}
                 aria-pressed={m.marketplace === sop.marketplace}
-                className={`min-h-10 px-3 py-1.5 rounded-lg text-xs font-semibold transition-[transform,background-color,color] duration-150 active:scale-[0.97] ${
+                className={`min-h-10 px-3 py-1.5 rounded-lg text-xs font-medium transition-[transform,background-color,color] duration-150 active:scale-[0.97] ${
                   m.marketplace === sop.marketplace
                     ? 'bg-primary text-on-primary'
                     : 'bg-surface-container text-secondary hover:text-ink'
@@ -382,7 +382,7 @@ export default function SopDataUploadPage() {
               role="tab"
               aria-selected={f.key === flow.key}
               onClick={() => { setQuery(''); goTo(f.key, 0); }}
-              className={`min-h-10 px-3 py-1.5 rounded-lg text-xs font-semibold transition-[transform,background-color,color] duration-150 active:scale-[0.97] ${
+              className={`min-h-10 px-3 py-1.5 rounded-lg text-xs font-medium transition-[transform,background-color,color] duration-150 active:scale-[0.97] ${
                 f.key === flow.key
                   ? 'bg-primary text-on-primary'
                   : 'bg-surface-container text-secondary hover:text-ink'
@@ -396,7 +396,7 @@ export default function SopDataUploadPage() {
         {/* Screen: guided stepper */}
         <div className="print:hidden" key={`${flow.key}-${lang}`}>
           <p className="text-xs text-secondary mt-4">
-            <span className="font-semibold text-ink">{t('Portal path:')}</span>{' '}
+            <span className="font-medium text-ink">{t('Portal path:')}</span>{' '}
             {portalPath.map((crumb, i) => (
               <span key={`${crumb}-${i}`}>
                 {i > 0 && <span aria-hidden="true"> › </span>}
@@ -408,7 +408,7 @@ export default function SopDataUploadPage() {
           {visibleSteps.length === 0 ? (
             <p className="mt-4 text-sm text-secondary">
               {t('No steps match your search')}
-              <button type="button" onClick={() => setQuery('')} className="ml-2 font-semibold text-primary hover:underline">
+              <button type="button" onClick={() => setQuery('')} className="ml-2 font-medium text-primary hover:underline">
                 {lang === 'hi' ? 'साफ़ करें' : 'Clear'}
               </button>
             </p>
@@ -424,7 +424,7 @@ export default function SopDataUploadPage() {
                         aria-current={i === stepIdx ? 'step' : undefined}
                         className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-[background-color,color] duration-150 ${
                           i === stepIdx
-                            ? 'bg-primary-container text-on-primary-container font-semibold'
+                            ? 'bg-primary-container text-on-primary-container font-medium'
                             : 'text-secondary hover:bg-surface-container hover:text-ink'
                         }`}
                       >
@@ -454,26 +454,26 @@ export default function SopDataUploadPage() {
                     <h3 className="font-display text-headline-md font-semibold text-ink [text-wrap:balance]">
                       <span data-numeric>{stepIdx + 1} / {flow.steps.length}</span> — {stepText(active)}
                     </h3>
-                    <span className={`inline-block px-2 py-0.5 rounded-md text-xs font-semibold ${TOOL_STYLES[active.tool] || 'bg-surface-container text-ink'}`}>
+                    <span className={`inline-block px-2 py-0.5 rounded-md text-xs font-medium ${TOOL_STYLES[active.tool] || 'bg-surface-container text-ink'}`}>
                       {active.tool}
                     </span>
                   </div>
                   {detailText(active) && <p className="text-sm text-secondary mt-2 leading-relaxed [text-wrap:pretty]">{detailText(active)}</p>}
                   {watchOutText(active) && (
                     <p className="text-sm mt-2 rounded-lg border border-amber-200 bg-amber-50 text-amber-900 px-3 py-2">
-                      <span className="font-semibold">{lang === 'hi' ? 'सावधान:' : 'Watch out:'}</span> {watchOutText(active)}
+                      <span className="font-medium">{lang === 'hi' ? 'सावधान:' : 'Watch out:'}</span> {watchOutText(active)}
                     </p>
                   )}
                   {noteText(active) && <p className="text-sm mt-2 text-secondary">{noteText(active)}</p>}
                   {extraText(active) && (
                     <p className="text-xs mt-1 text-secondary">
-                      <span className="font-semibold">{t('Additional info:')}</span> {extraText(active)}
+                      <span className="font-medium">{t('Additional info:')}</span> {extraText(active)}
                     </p>
                   )}
                   {activeShot && <div className="mt-4">{shotFigure(activeShot, { enlarge: true })}</div>}
 
                   <details className="mt-4">
-                    <summary className="cursor-pointer min-h-10 flex items-center text-sm font-semibold text-primary">
+                    <summary className="cursor-pointer min-h-10 flex items-center text-sm font-medium text-primary">
                       {t('Field map & example file')}
                     </summary>
                     {flowExtras}
@@ -484,7 +484,7 @@ export default function SopDataUploadPage() {
                       type="button"
                       disabled={stepIdx === 0}
                       onClick={() => goTo(flow.key, stepIdx - 1)}
-                      className="min-h-10 px-4 py-1.5 rounded-lg border border-border bg-surface text-xs font-semibold text-secondary hover:text-ink disabled:opacity-40 disabled:pointer-events-none transition-[transform,color] duration-150 active:scale-[0.97]"
+                      className="min-h-10 px-4 py-1.5 rounded-lg border border-border bg-surface text-xs font-medium text-secondary hover:text-ink disabled:opacity-40 disabled:pointer-events-none transition-[transform,color] duration-150 active:scale-[0.97]"
                     >
                       ← {t('Back')}
                     </button>
@@ -492,14 +492,14 @@ export default function SopDataUploadPage() {
                       <button
                         type="button"
                         onClick={() => goTo(flow.key, stepIdx + 1)}
-                        className="min-h-10 px-4 py-1.5 bg-primary text-on-primary rounded-lg text-xs font-semibold hover:bg-primary/90 transition-[transform,background-color] duration-150 active:scale-[0.97]"
+                        className="min-h-10 px-4 py-1.5 bg-primary text-on-primary rounded-lg text-xs font-medium hover:bg-primary/90 transition-[transform,background-color] duration-150 active:scale-[0.97]"
                       >
                         {t('Next')}
                       </button>
                     ) : canOpenUploads ? (
                       <Link
                         to={href}
-                        className="inline-flex items-center min-h-10 px-4 py-1.5 bg-primary text-on-primary rounded-lg text-xs font-semibold hover:bg-primary/90 transition-[transform,background-color] duration-150 active:scale-[0.97]"
+                        className="inline-flex items-center min-h-10 px-4 py-1.5 bg-primary text-on-primary rounded-lg text-xs font-medium hover:bg-primary/90 transition-[transform,background-color] duration-150 active:scale-[0.97]"
                       >
                         {t('Open Uploads')} ({flow.datasetLabel})
                       </Link>
@@ -517,7 +517,7 @@ export default function SopDataUploadPage() {
             {flowLabel(flow)} — {sop.label} ({t('Last updated:')} {sop.lastUpdated})
           </h3>
           <p className="text-xs text-secondary mt-1">
-            <span className="font-semibold text-ink">{t('Portal path:')}</span>{' '}
+            <span className="font-medium text-ink">{t('Portal path:')}</span>{' '}
             {portalPath.map((crumb, i) => (
               <span key={`${crumb}-${i}`}>{i > 0 && <span aria-hidden="true"> › </span>}{crumb}</span>
             ))}
@@ -526,11 +526,11 @@ export default function SopDataUploadPage() {
             {flow.steps.map((s, i) => (
               <li key={`print-${flow.key}-${i}`} className="sop-step-figure">
                 <p className="text-sm">
-                  <strong className="text-ink">{i + 1}. {stepText(s)}</strong>{' '}
+                  <strong className="font-medium text-ink">{i + 1}. {stepText(s)}</strong>{' '}
                   <span className="text-secondary">[{s.tool}]</span>
                 </p>
                 {detailText(s) && <p className="text-sm text-secondary mt-0.5">{detailText(s)}</p>}
-                {watchOutText(s) && <p className="text-sm text-amber-900 mt-0.5"><span className="font-semibold">{lang === 'hi' ? 'सावधान:' : 'Watch out:'}</span> {watchOutText(s)}</p>}
+                {watchOutText(s) && <p className="text-sm text-amber-900 mt-0.5"><span className="font-medium">{lang === 'hi' ? 'सावधान:' : 'Watch out:'}</span> {watchOutText(s)}</p>}
                 {noteText(s) && <p className="text-sm text-secondary mt-0.5">{noteText(s)}</p>}
               </li>
             ))}

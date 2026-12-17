@@ -493,7 +493,7 @@ export default function AdminCenterPage() {
       <button
         onClick={() => setSearchParams({ tab: id }, { replace: true })}
         className={`pb-3 border-b-2 font-sans font-medium shrink-0 transition-colors ${
-          active ? 'border-primary text-primary font-bold' : 'border-transparent text-secondary hover:text-ink'
+          active ? 'border-primary text-primary' : 'border-transparent text-secondary hover:text-ink'
         }`}
       >
         {label}
@@ -511,10 +511,10 @@ export default function AdminCenterPage() {
 
       {/* Tabs */}
       <div className="flex border-b border-border mb-8 gap-8 overflow-x-auto hide-scrollbar">
-        <TabButton id="user" label="User Management" />
-        <TabButton id="marketplace" label="Marketplace Accounts" />
-        <TabButton id="org" label="Organization Profile" />
-        <TabButton id="security" label="Security & Audit" />
+        <TabButton id="user" label="User management" />
+        <TabButton id="marketplace" label="Marketplace accounts" />
+        <TabButton id="org" label="Organization profile" />
+        <TabButton id="security" label="Security & audit" />
       </div>
 
       {/* Notifications */}
@@ -536,7 +536,7 @@ export default function AdminCenterPage() {
         <section className="bg-surface border border-border rounded-xl shadow-sm overflow-hidden mb-8">
           <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h2 className="font-display text-headline-md font-bold text-ink">Team Members</h2>
+              <h2 className="font-display text-headline-md text-ink">Team members</h2>
               <p className="font-sans text-body-sm text-secondary mt-1">Manage who has access to your organization.</p>
             </div>
             <button 
@@ -544,14 +544,14 @@ export default function AdminCenterPage() {
               className="bg-primary hover:bg-indigo-dark text-on-primary font-sans text-label-md py-2.5 px-4 rounded-DEFAULT transition-colors shadow-sm flex items-center gap-2 shrink-0"
             >
               <span className="material-symbols-outlined text-sm">add</span>
-              Invite User
+              Invite user
             </button>
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-y border-border bg-surface-container-lowest text-[12px] font-bold text-secondary uppercase tracking-wider">
+                <tr className="border-y border-border bg-surface-container-lowest text-[12px] text-secondary [&>th]:font-medium">
                   <th className="px-6 py-4">Name</th>
                   <th className="px-6 py-4">Email</th>
                   <th className="px-6 py-4">Role</th>
@@ -565,11 +565,11 @@ export default function AdminCenterPage() {
                   return (
                     <tr key={u.id} className="hover:bg-surface-container-lowest transition-colors">
                       <td className="px-6 py-4 flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center font-bold text-xs">
+                        <div className="w-8 h-8 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center font-medium text-xs">
                           {u.username?.charAt(0).toUpperCase()}
                         </div>
-                        <span className="font-semibold text-ink">
-                          {u.username} {isMe && <span className="ml-1 text-2xs text-outline font-normal">(You)</span>}
+                        <span className="font-medium text-ink">
+                          {u.username} {isMe && <span className="ml-1 text-2xs text-secondary font-normal">(You)</span>}
                         </span>
                       </td>
                       <td className="px-6 py-4 text-secondary">{u.email}</td>
@@ -590,23 +590,23 @@ export default function AdminCenterPage() {
                         {/* Only what the directory records: a Firebase login is linked or not.
                             Every row used to say "Active" and "Today"/"Yesterday". */}
                         {u.firebase_uid ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
                             <span className="material-symbols-outlined text-[14px]">check_circle</span> Login linked
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-surface-container-low text-secondary border border-border">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-surface-container-low text-secondary border border-border">
                             Not signed in yet
                           </span>
                         )}
                       </td>
-                      <td className="px-6 py-4 text-right text-secondary">
+                      <td className="px-6 py-4 text-right text-secondary tabular-nums">
                         {u.created_at ? new Date(u.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}
                       </td>
                     </tr>
                   );
                 }) : (
                   <tr>
-                    <td colSpan="5" className="px-6 py-12 text-center text-outline">
+                    <td colSpan="5" className="px-6 py-12 text-center text-secondary">
                       {loading ? 'Loading team members...' : 'No team members found.'}
                     </td>
                   </tr>
@@ -622,8 +622,8 @@ export default function AdminCenterPage() {
         <section className="mb-8 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h2 ref={accountsHeadingRef} tabIndex={-1} className="font-display text-headline-md font-bold text-ink mb-1">
-                Marketplace Accounts &amp; Credentials
+              <h2 ref={accountsHeadingRef} tabIndex={-1} className="font-display text-headline-md text-ink mb-1">
+                Marketplace accounts &amp; credentials
               </h2>
               <p className="text-body-sm text-secondary">
                 The one list of seller accounts: the Rate Cards account picker and the desktop RateCard Worker read it, and Outstanding Payments lists its marketplaces. Configure official seller portals, merchant IDs, and encrypted credentials (AES-256-GCM) for automated scrapers, rate cards, and financial reconciliations.
@@ -639,7 +639,7 @@ export default function AdminCenterPage() {
                 }}
                 aria-expanded={addOpen}
                 aria-controls={addOpen ? 'add-account-form' : undefined}
-                className="px-3.5 py-2 bg-primary hover:bg-indigo-dark text-on-primary rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors"
+                className="px-3.5 py-2 bg-primary hover:bg-indigo-dark text-on-primary rounded-lg text-xs font-medium flex items-center gap-1.5 shadow-xs transition-colors"
               >
                 <span className="material-symbols-outlined text-sm" aria-hidden="true">add</span>
                 Add account
@@ -647,10 +647,10 @@ export default function AdminCenterPage() {
               <button
                 onClick={() => loadMarketplaceAccounts()}
                 disabled={accountsLoading}
-                className="px-3.5 py-2 border border-border bg-surface hover:bg-surface-container rounded-lg text-xs font-semibold text-secondary hover:text-ink flex items-center gap-1.5 transition-colors"
+                className="px-3.5 py-2 border border-border bg-surface hover:bg-surface-container rounded-lg text-xs font-medium text-secondary hover:text-ink flex items-center gap-1.5 transition-colors"
               >
                 <span className={`material-symbols-outlined text-sm ${accountsLoading ? 'animate-spin' : ''}`}>refresh</span>
-                {accountsLoading ? 'Refreshing...' : 'Refresh Accounts'}
+                {accountsLoading ? 'Refreshing...' : 'Refresh accounts'}
               </button>
             </div>
           </div>
@@ -663,7 +663,7 @@ export default function AdminCenterPage() {
               className="bg-surface border border-border rounded-xl p-4 shadow-sm flex flex-col sm:flex-row sm:flex-wrap sm:items-end gap-3"
             >
               <div>
-                <label htmlFor="add-account-marketplace" className="block text-xs font-semibold text-secondary uppercase mb-1.5">
+                <label htmlFor="add-account-marketplace" className="block text-xs font-medium text-secondary mb-1.5">
                   Marketplace
                 </label>
                 <select
@@ -678,7 +678,7 @@ export default function AdminCenterPage() {
                 </select>
               </div>
               <div className="flex-1 min-w-[12rem]">
-                <label htmlFor="add-account-name" className="block text-xs font-semibold text-secondary uppercase mb-1.5">
+                <label htmlFor="add-account-name" className="block text-xs font-medium text-secondary mb-1.5">
                   Account name
                 </label>
                 <input
@@ -698,14 +698,14 @@ export default function AdminCenterPage() {
                 <button
                   type="submit"
                   disabled={adding}
-                  className="py-2 px-4 bg-primary hover:bg-indigo-dark disabled:opacity-50 text-on-primary rounded-xl font-semibold text-sm transition-colors"
+                  className="py-2 px-4 bg-primary hover:bg-indigo-dark disabled:opacity-50 text-on-primary rounded-xl font-medium text-sm transition-colors"
                 >
                   {adding ? 'Adding...' : 'Add'}
                 </button>
                 <button
                   type="button"
                   onClick={closeAddForm}
-                  className="py-2 px-4 border border-border hover:bg-surface-container text-secondary rounded-xl font-semibold text-sm transition-colors"
+                  className="py-2 px-4 border border-border hover:bg-surface-container text-secondary rounded-xl font-medium text-sm transition-colors"
                 >
                   Cancel
                 </button>
@@ -723,14 +723,14 @@ export default function AdminCenterPage() {
           <div className="bg-primary-container/40 border border-primary/20 rounded-xl p-4 flex items-start gap-3">
             <span className="material-symbols-outlined text-primary text-xl mt-0.5">verified_user</span>
             <div className="text-xs space-y-1">
-              <p className="font-bold text-ink">
-                Accounting & Channel Separation Standards:
+              <p className="font-medium text-ink">
+                Accounting & channel separation standards:
               </p>
               <p className="text-secondary">
-                • <strong className="text-ink">Myntra VB (Seller ID 10708)</strong> and <strong className="text-ink">Myntra EJ (Seller ID 45833)</strong> operate as completely segregated financial ledgers. Mismatched uploads are rejected automatically.
+                • <strong className="font-medium text-ink">Myntra VB (Seller ID 10708)</strong> and <strong className="font-medium text-ink">Myntra EJ (Seller ID 45833)</strong> operate as completely segregated financial ledgers. Mismatched uploads are rejected automatically.
               </p>
               <p className="text-secondary">
-                • Passwords are stored in PostgreSQL using <strong className="text-ink">AES-256-GCM authenticated encryption</strong> with unique initialization vectors (IVs). Plaintext credentials are never logged or exposed.
+                • Passwords are stored in PostgreSQL using <strong className="font-medium text-ink">AES-256-GCM authenticated encryption</strong> with unique initialization vectors (IVs). Plaintext credentials are never logged or exposed.
               </p>
             </div>
           </div>
@@ -772,12 +772,12 @@ export default function AdminCenterPage() {
                       </div>
                       <div className="flex flex-col items-end gap-1">
                         {isConfigured ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-2xs font-bold tracking-wider uppercase">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-2xs font-medium">
                             <span className="material-symbols-outlined text-[12px]">lock</span> Configured
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-2xs font-bold tracking-wider uppercase">
-                            <span className="material-symbols-outlined text-[12px]">key</span> Setup Needed
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-2xs font-medium">
+                            <span className="material-symbols-outlined text-[12px]">key</span> Setup needed
                           </span>
                         )}
                       </div>
@@ -785,7 +785,7 @@ export default function AdminCenterPage() {
 
                     {/* Title & Seller ID */}
                     <div className="mb-3">
-                      <h3 className="font-bold text-ink text-base flex items-center gap-1.5">
+                      <h3 className="font-semibold text-ink text-base flex items-center gap-1.5">
                         {card.display_name}
                       </h3>
                       {card.isExtra && (
@@ -795,11 +795,11 @@ export default function AdminCenterPage() {
                       )}
                       {card.seller_id ? (
                         <div className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-md bg-surface-container-low border border-border text-2xs font-mono text-secondary">
-                          <span className="text-outline text-2xs font-sans">Seller ID:</span>
-                          <span className="font-bold text-ink">{card.seller_id}</span>
+                          <span className="text-secondary text-2xs font-sans">Seller ID:</span>
+                          <span className="font-medium text-ink">{card.seller_id}</span>
                         </div>
                       ) : (
-                        <p className="text-2xs text-outline mt-1 italic">Seller ID: Not configured</p>
+                        <p className="text-2xs text-secondary mt-1 italic">Seller ID: Not configured</p>
                       )}
                     </div>
 
@@ -808,13 +808,13 @@ export default function AdminCenterPage() {
                       <div className="flex justify-between items-center">
                         <span className="text-secondary text-2xs">Login ID:</span>
                         <span className="font-mono text-ink text-2xs truncate max-w-[130px]">
-                          {card.login_id || <span className="text-outline italic">Empty</span>}
+                          {card.login_id || <span className="text-secondary italic">Empty</span>}
                         </span>
                       </div>
                       <div className="flex justify-between items-center">
                         <span className="text-secondary text-2xs">Password:</span>
                         <span className="font-mono text-ink text-2xs">
-                          {card.has_password ? '••••••••' : <span className="text-outline italic">Not set</span>}
+                          {card.has_password ? '••••••••' : <span className="text-secondary italic">Not set</span>}
                         </span>
                       </div>
                     </div>
@@ -824,10 +824,10 @@ export default function AdminCenterPage() {
                   <div className="space-y-2 mt-auto pt-2 border-t border-border">
                     <button
                       onClick={() => handleOpenAccountModal(card)}
-                      className="w-full py-2 bg-primary hover:bg-indigo-dark text-on-primary rounded-lg font-semibold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors"
+                      className="w-full py-2 bg-primary hover:bg-indigo-dark text-on-primary rounded-lg font-medium text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors"
                     >
                       <span className="material-symbols-outlined text-sm">tune</span>
-                      Configure Credentials
+                      Configure credentials
                     </button>
                     <div className="flex flex-wrap gap-2">
                       {card.portal_url && (
@@ -886,7 +886,7 @@ export default function AdminCenterPage() {
                 onClick={() => setShowInactive(open => !open)}
                 aria-expanded={showInactive}
                 aria-controls={showInactive ? 'deactivated-accounts' : undefined}
-                className="w-full px-4 py-3 flex items-center justify-between gap-2 text-sm font-semibold text-ink hover:bg-surface-container-lowest rounded-xl transition-colors"
+                className="w-full px-4 py-3 flex items-center justify-between gap-2 text-sm font-medium text-ink hover:bg-surface-container-lowest rounded-xl transition-colors"
               >
                 <span>Deactivated accounts ({inactiveAccounts.length})</span>
                 <span className="material-symbols-outlined text-base text-secondary" aria-hidden="true">
@@ -898,7 +898,7 @@ export default function AdminCenterPage() {
                   {inactiveAccounts.map(acc => (
                     <li key={acc.id} className="px-4 py-2.5 flex items-center justify-between gap-3">
                       <div className="min-w-0 text-sm">
-                        <span className="font-semibold text-ink">{acc.display_name}</span>
+                        <span className="font-medium text-ink">{acc.display_name}</span>
                         <span className="ml-2 text-2xs text-secondary">
                           {marketplaceLabel(acc.marketplace)} · <span className="font-mono break-all">{acc.account_id}</span>
                         </span>
@@ -908,7 +908,7 @@ export default function AdminCenterPage() {
                         onClick={() => handleRestore(acc)}
                         disabled={restoringId === acc.id}
                         aria-label={`Restore ${acc.display_name}`}
-                        className="shrink-0 py-1.5 px-3 border border-border rounded-lg text-xs font-semibold text-primary hover:bg-surface-container disabled:opacity-50 transition-colors"
+                        className="shrink-0 py-1.5 px-3 border border-border rounded-lg text-xs font-medium text-primary hover:bg-surface-container disabled:opacity-50 transition-colors"
                       >
                         {restoringId === acc.id ? 'Restoring...' : 'Restore'}
                       </button>
@@ -935,17 +935,17 @@ export default function AdminCenterPage() {
       {activeTab === 'org' && (
         <section className="mb-8 max-w-2xl">
           <div className="bg-surface rounded-xl border border-border shadow-sm p-6">
-            <h2 className="font-display text-headline-sm font-bold text-ink mb-4">Your Account Details</h2>
+            <h2 className="font-display text-headline-sm text-ink mb-4">Your account details</h2>
             <div className="flex items-center gap-4 mb-5">
-              <div className="w-16 h-16 rounded-full bg-primary-container flex items-center justify-center text-on-primary-container text-xl font-bold">
+              <div className="w-16 h-16 rounded-full bg-primary-container flex items-center justify-center text-on-primary-container text-xl font-medium">
                 {currentUser?.username?.charAt(0) || 'U'}
               </div>
               <div>
-                <div className="font-bold text-ink text-lg">{currentUser?.username || 'User'}</div>
+                <div className="font-medium text-ink text-lg">{currentUser?.username || 'User'}</div>
                 <div className="text-secondary">{currentUser?.email}</div>
               </div>
             </div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-primary-container border border-primary/20 rounded-full text-primary text-xs font-semibold capitalize">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-primary-container border border-primary/20 rounded-full text-primary text-xs font-medium capitalize">
               Role: {currentUser?.role || 'user'}
             </div>
           </div>
@@ -956,11 +956,11 @@ export default function AdminCenterPage() {
       {activeTab === 'security' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
           <section>
-            <h2 className="font-display text-headline-md font-bold text-ink mb-4">System Settings</h2>
+            <h2 className="font-display text-headline-md text-ink mb-4">System settings</h2>
             <div className="bg-surface border border-border rounded-xl shadow-sm divide-y divide-border">
               <div className="p-6 flex items-center justify-between">
                 <div>
-                  <h3 className="font-bold text-ink text-sm">Email Notifications</h3>
+                  <h3 className="font-semibold text-ink text-sm">Email notifications</h3>
                   <p className="text-secondary text-xs mt-1">Receive daily digests and critical alerts via email.</p>
                 </div>
                 <button 
@@ -972,7 +972,7 @@ export default function AdminCenterPage() {
               </div>
               <div className="p-6 flex items-center justify-between">
                 <div>
-                  <h3 className="font-bold text-ink text-sm">Two-Factor Authentication (2FA)</h3>
+                  <h3 className="font-semibold text-ink text-sm">Two-factor authentication (2FA)</h3>
                   <p className="text-secondary text-xs mt-1">Require a second form of authentication for all users.</p>
                 </div>
                 <button 
@@ -984,7 +984,7 @@ export default function AdminCenterPage() {
               </div>
               <div className="p-6 flex items-center justify-between">
                 <div>
-                  <h3 className="font-bold text-ink text-sm">Weekly Financial Reports</h3>
+                  <h3 className="font-semibold text-ink text-sm">Weekly financial reports</h3>
                   <p className="text-secondary text-xs mt-1">Automatically generate and email weekly P&L reports.</p>
                 </div>
                 <button 
@@ -999,13 +999,14 @@ export default function AdminCenterPage() {
 
           <section>
             <div className="bg-surface rounded-xl border border-border shadow-sm p-6 mb-8">
-              <h2 className="font-display text-headline-sm font-bold text-ink mb-2">Change Password</h2>
+              <h2 className="font-display text-headline-sm text-ink mb-2">Change password</h2>
               <p className="text-xs text-secondary mb-4">Update your login security credentials. Changes sync in local database and Firebase Auth.</p>
               
               <form onSubmit={handleSelfPasswordChange} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-semibold text-secondary uppercase mb-2">New Secure Password</label>
+                  <label htmlFor="self-new-password" className="block text-xs font-medium text-secondary mb-2">New secure password</label>
                   <input
+                    id="self-new-password"
                     type="password"
                     value={selfNewPassword}
                     onChange={(e) => setSelfNewPassword(e.target.value)}
@@ -1019,13 +1020,13 @@ export default function AdminCenterPage() {
                   disabled={passwordLoading}
                   className="w-full py-2.5 px-4 bg-ink hover:bg-ink/90 disabled:opacity-50 text-surface rounded-xl font-medium text-sm transition-colors flex items-center justify-center gap-2"
                 >
-                  {passwordLoading ? 'Updating...' : 'Update Password'}
+                  {passwordLoading ? 'Updating...' : 'Update password'}
                 </button>
               </form>
             </div>
 
             <p className="text-xs text-secondary">
-              Data coverage, row counts and upload status: <Link to="/upload" className="font-semibold text-primary underline hover:no-underline">Data &amp; Setup → Uploads</Link>
+              Data coverage, row counts and upload status: <Link to="/upload" className="font-medium text-primary underline hover:no-underline">Data &amp; Setup → Uploads</Link>
             </p>
           </section>
         </div>
@@ -1037,7 +1038,7 @@ export default function AdminCenterPage() {
           <div className="bg-surface rounded-xl border border-border shadow-lg w-full max-w-lg overflow-hidden animate-fade-in">
             <div className="p-6 border-b border-border flex items-center justify-between">
               <div>
-                <h2 className="font-display text-headline-sm font-bold text-ink mb-1">Add Team Member</h2>
+                <h2 className="font-display text-headline-sm text-ink mb-1">Add team member</h2>
                 <p className="font-sans text-body-sm text-secondary">Register a new team member.</p>
               </div>
               <button onClick={() => setShowInviteModal(false)} className="text-outline hover:text-ink">
@@ -1047,8 +1048,9 @@ export default function AdminCenterPage() {
             <form onSubmit={handleCreateUser} className="p-6 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-secondary uppercase mb-1.5">Full Name</label>
+                  <label htmlFor="invite-user-name" className="block text-xs font-medium text-secondary mb-1.5">Full name</label>
                   <input
+                    id="invite-user-name"
                     type="text"
                     value={newUsername}
                     onChange={(e) => setNewUsername(e.target.value)}
@@ -1058,8 +1060,9 @@ export default function AdminCenterPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-secondary uppercase mb-1.5">Email Address</label>
+                  <label htmlFor="invite-user-email" className="block text-xs font-medium text-secondary mb-1.5">Email address</label>
                   <input
+                    id="invite-user-email"
                     type="email"
                     value={newEmail}
                     onChange={(e) => setNewEmail(e.target.value)}
@@ -1069,8 +1072,9 @@ export default function AdminCenterPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-secondary uppercase mb-1.5">Initial Password</label>
+                  <label htmlFor="invite-user-password" className="block text-xs font-medium text-secondary mb-1.5">Initial password</label>
                   <input
+                    id="invite-user-password"
                     type="text"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
@@ -1081,16 +1085,17 @@ export default function AdminCenterPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-secondary uppercase mb-1.5">Permission Role</label>
+                  <label htmlFor="invite-user-role" className="block text-xs font-medium text-secondary mb-1.5">Permission role</label>
                   <select
+                    id="invite-user-role"
                     value={newRole}
                     onChange={(e) => setNewRole(e.target.value)}
                     className="w-full px-3.5 py-2 bg-surface-container-low border border-border rounded-xl text-ink focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 text-sm transition"
                   >
-                    <option value="viewer">Viewer (Read only)</option>
-                    <option value="analyst">Analyst (Reports and exports)</option>
-                    <option value="operator">Operator (Uploads and operations)</option>
-                    <option value="admin">Administrator (Configuration and users)</option>
+                    <option value="viewer">Viewer (read only)</option>
+                    <option value="analyst">Analyst (reports and exports)</option>
+                    <option value="operator">Operator (uploads and operations)</option>
+                    <option value="admin">Administrator (configuration and users)</option>
                   </select>
                 </div>
               </div>
@@ -1098,16 +1103,16 @@ export default function AdminCenterPage() {
                 <button
                   type="button"
                   onClick={() => setShowInviteModal(false)}
-                  className="py-2.5 px-5 hover:bg-surface-container-low text-secondary rounded-xl font-semibold text-sm transition-colors border border-border"
+                  className="py-2.5 px-5 hover:bg-surface-container-low text-secondary rounded-xl font-medium text-sm transition-colors border border-border"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={createLoading}
-                  className="py-2.5 px-5 bg-primary hover:bg-primary/90 disabled:opacity-50 text-surface rounded-xl font-semibold text-sm shadow-sm transition-colors"
+                  className="py-2.5 px-5 bg-primary hover:bg-primary/90 disabled:opacity-50 text-surface rounded-xl font-medium text-sm shadow-sm transition-colors"
                 >
-                  {createLoading ? 'Registering...' : 'Invite Member'}
+                  {createLoading ? 'Registering...' : 'Invite member'}
                 </button>
               </div>
             </form>
@@ -1133,11 +1138,11 @@ export default function AdminCenterPage() {
                   )}
                 </div>
                 <div>
-                  <h3 className="font-display text-lg font-bold text-ink">
+                  <h3 className="font-display text-lg font-semibold text-ink">
                     Configure {selectedAccount.display_name}
                   </h3>
                   <p className="text-xs text-secondary">
-                    Channel Key: <span className="font-mono text-ink font-semibold">{selectedAccount.marketplace}</span> • Account: <span className="font-mono text-ink font-semibold">{selectedAccount.account_id}</span>
+                    Channel key: <span className="font-mono text-ink font-medium">{selectedAccount.marketplace}</span> • Account: <span className="font-mono text-ink font-medium">{selectedAccount.account_id}</span>
                   </p>
                 </div>
               </div>
@@ -1155,12 +1160,12 @@ export default function AdminCenterPage() {
               <div className="bg-primary-container/30 border border-primary/20 rounded-xl p-3 text-xs flex items-start gap-2">
                 <span className="material-symbols-outlined text-primary text-base shrink-0 mt-0.5">info</span>
                 <div className="text-ink">
-                  <strong className="text-primary font-bold">Strict Myntra Invariant:</strong>
+                  <strong className="text-primary font-medium">Strict Myntra invariant:</strong>
                   {selectedAccount.account_id === 'myntra_vb' && (
-                    <span> Seller ID is strictly locked to <strong className="text-primary font-mono font-bold">10708</strong> for Myntra VB per accounting guidelines.</span>
+                    <span> Seller ID is strictly locked to <strong className="text-primary font-mono font-medium">10708</strong> for Myntra VB per accounting guidelines.</span>
                   )}
                   {selectedAccount.account_id === 'myntra_ej' && (
-                    <span> Seller ID is strictly locked to <strong className="text-primary font-mono font-bold">45833</strong> for Myntra EJ per accounting guidelines.</span>
+                    <span> Seller ID is strictly locked to <strong className="text-primary font-mono font-medium">45833</strong> for Myntra EJ per accounting guidelines.</span>
                   )}
                 </div>
               </div>
@@ -1168,10 +1173,11 @@ export default function AdminCenterPage() {
 
             <form onSubmit={handleSaveAccount} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-secondary uppercase mb-1.5">
-                  Display Name
+                <label htmlFor="account-display-name" className="block text-xs font-medium text-secondary mb-1.5">
+                  Display name
                 </label>
                 <input
+                  id="account-display-name"
                   type="text"
                   value={modalDisplayName}
                   onChange={(e) => setModalDisplayName(e.target.value)}
@@ -1183,10 +1189,11 @@ export default function AdminCenterPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-secondary uppercase mb-1.5">
-                  Seller / Merchant ID
+                <label htmlFor="account-seller-id" className="block text-xs font-medium text-secondary mb-1.5">
+                  Seller / merchant ID
                 </label>
                 <input
+                  id="account-seller-id"
                   type="text"
                   value={modalSellerId}
                   onChange={(e) => setModalSellerId(e.target.value)}
@@ -1197,15 +1204,16 @@ export default function AdminCenterPage() {
                   }`}
                 />
                 {selectedAccount.marketplace === 'myntra' && (
-                  <p className="text-2xs text-outline mt-1">Locked per Myntra legal entity accounting policy.</p>
+                  <p className="text-2xs text-secondary mt-1">Locked per Myntra legal entity accounting policy.</p>
                 )}
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-secondary uppercase mb-1.5">
-                  Login ID / Username / Email
+                <label htmlFor="account-login-id" className="block text-xs font-medium text-secondary mb-1.5">
+                  Login ID / username / email
                 </label>
                 <input
+                  id="account-login-id"
                   type="text"
                   value={modalLoginId}
                   onChange={(e) => setModalLoginId(e.target.value)}
@@ -1216,25 +1224,26 @@ export default function AdminCenterPage() {
 
               <div>
                 <div className="flex justify-between items-center mb-1.5">
-                  <label className="text-xs font-semibold text-secondary uppercase">
-                    Portal Password / Token
+                  <label htmlFor="account-password" className="text-xs font-medium text-secondary">
+                    Portal password / token
                   </label>
                   {selectedAccount.has_password && (
                     <button
                       type="button"
                       onClick={handleToggleRevealPassword}
                       disabled={revealingPassword}
-                      className="text-xs text-primary font-semibold hover:underline flex items-center gap-1"
+                      className="text-xs text-primary font-medium hover:underline flex items-center gap-1"
                     >
                       <span className="material-symbols-outlined text-[14px]">
                         {showPassword ? 'visibility_off' : 'visibility'}
                       </span>
-                      {revealingPassword ? 'Decrypting...' : showPassword ? 'Hide Password' : 'Show Current Password'}
+                      {revealingPassword ? 'Decrypting...' : showPassword ? 'Hide password' : 'Show current password'}
                     </button>
                   )}
                 </div>
                 <div className="relative">
                   <input
+                    id="account-password"
                     type={showPassword ? 'text' : 'password'}
                     value={modalPassword}
                     onChange={(e) => setModalPassword(e.target.value)}
@@ -1242,16 +1251,17 @@ export default function AdminCenterPage() {
                     className="w-full px-3.5 py-2 bg-surface-container-low border border-border rounded-xl text-ink focus:outline-none focus:border-primary text-sm font-mono"
                   />
                 </div>
-                <p className="text-2xs text-outline mt-1">
+                <p className="text-2xs text-secondary mt-1">
                   Stored securely using AES-256-GCM with distinct IVs. Never exposed in logs.
                 </p>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-secondary uppercase mb-1.5">
-                  Seller Portal URL
+                <label htmlFor="account-portal-url" className="block text-xs font-medium text-secondary mb-1.5">
+                  Seller portal URL
                 </label>
                 <input
+                  id="account-portal-url"
                   type="url"
                   value={modalPortalUrl}
                   onChange={(e) => setModalPortalUrl(e.target.value)}
@@ -1264,17 +1274,17 @@ export default function AdminCenterPage() {
                 <button
                   type="button"
                   onClick={() => setEditModalOpen(false)}
-                  className="py-2.5 px-5 hover:bg-surface-container text-secondary rounded-xl font-semibold text-sm transition-colors border border-border"
+                  className="py-2.5 px-5 hover:bg-surface-container text-secondary rounded-xl font-medium text-sm transition-colors border border-border"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={savingAccount}
-                  className="py-2.5 px-5 bg-primary hover:bg-indigo-dark disabled:opacity-50 text-on-primary rounded-xl font-semibold text-sm shadow-sm transition-colors flex items-center gap-2"
+                  className="py-2.5 px-5 bg-primary hover:bg-indigo-dark disabled:opacity-50 text-on-primary rounded-xl font-medium text-sm shadow-sm transition-colors flex items-center gap-2"
                 >
                   <span className="material-symbols-outlined text-sm">lock</span>
-                  {savingAccount ? 'Encrypting & Saving...' : 'Save Credentials'}
+                  {savingAccount ? 'Encrypting & saving...' : 'Save credentials'}
                 </button>
               </div>
             </form>

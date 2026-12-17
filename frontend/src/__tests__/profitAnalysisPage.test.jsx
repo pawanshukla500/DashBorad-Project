@@ -3,7 +3,10 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const spies = vi.hoisted(() => ({ fetchProfitAnalysis: vi.fn(), fetchCharges: vi.fn() }));
+const spies = vi.hoisted(() => ({
+  fetchProfitAnalysis: vi.fn(), fetchCharges: vi.fn(),
+  fetchVbExportSkus: vi.fn(), fetchSkuMaster: vi.fn(), fetchUnmergedSkus: vi.fn(),
+}));
 const session = vi.hoisted(() => ({ role: 'admin', filters: {} }));
 
 vi.mock('../api/client', () => new Proxy({}, {
@@ -84,6 +87,9 @@ beforeEach(() => {
   session.filters = {};
   spies.fetchProfitAnalysis.mockResolvedValue(report());
   spies.fetchCharges.mockResolvedValue([]);
+  spies.fetchVbExportSkus.mockResolvedValue({ data: [{ vb_export_sku: 'EJ1201-16001', category: 'Kurtas', cogs: 300, listings_count: 1 }], total: 1 });
+  spies.fetchSkuMaster.mockResolvedValue({ data: [{ id: 1, listing_sku: 'EJ1201-16001-M', master_sku: 'EJ1201-16001', marketplace: 'flipkart', cogs: 300 }], total: 1 });
+  spies.fetchUnmergedSkus.mockResolvedValue({ unmerged: [{ sku: 'NEW-LISTING-1', marketplace: 'flipkart', order_count: 3, total_revenue: 1500 }] });
 });
 
 afterEach(() => {
@@ -97,7 +103,7 @@ describe('Profit & Loss page layout', () => {
     await settlementKpis();
     const tablist = screen.getByRole('tablist', { name: 'Profit & Loss views' });
     expect(within(tablist).getAllByRole('tab').map(tab => tab.textContent)).toEqual([
-      'Overview', 'By Category', 'By SKU', 'By Account', 'By Zone', 'COGS & Weight Slabs',
+      'Overview', 'By category', 'By SKU', 'By account', 'By zone', 'COGS & weight slabs',
     ]);
     expect(screen.getByRole('heading', { name: 'Profit & Loss' })).toBeTruthy();
   });
@@ -119,13 +125,13 @@ describe('Profit & Loss page layout', () => {
 
     tab('Overview').focus();
     fireEvent.keyDown(tab('Overview'), { key: 'ArrowRight' });
-    expectSelected('By Category');
+    expectSelected('By category');
     fireEvent.keyDown(document.activeElement, { key: 'End' });
-    expectSelected('COGS & Weight Slabs');
+    expectSelected('COGS & weight slabs');
     fireEvent.keyDown(document.activeElement, { key: 'ArrowRight' });
     expectSelected('Overview');
     fireEvent.keyDown(document.activeElement, { key: 'ArrowLeft' });
-    expectSelected('COGS & Weight Slabs');
+    expectSelected('COGS & weight slabs');
     fireEvent.keyDown(document.activeElement, { key: 'Home' });
     expectSelected('Overview');
   });
@@ -136,8 +142,8 @@ describe('Profit & Loss page layout', () => {
     const profit = screen.getByRole('region', { name: 'Profit KPIs' });
     expect(settlement.children).toHaveLength(4);
     expect(profit.children).toHaveLength(3);
-    expect(within(settlement).getByText('Refund Debited')).toBeTruthy();
-    expect(within(settlement).getByText('Net Bank Receipt')).toBeTruthy();
+    expect(within(settlement).getByText('Refund debited')).toBeTruthy();
+    expect(within(settlement).getByText('Net bank receipt')).toBeTruthy();
     expect(within(settlement).getByText('₹90.0K')).toBeTruthy();
     expect(within(settlement).getByText(/Myntra refunds are deducted separately/)).toBeTruthy();
     expect(within(settlement).getByText('20.0% return rate · High')).toBeTruthy();
@@ -149,8 +155,8 @@ describe('Profit & Loss page layout', () => {
     await settlementKpis();
     expect(screen.getByText('− Myntra refunds')).toBeTruthy();
     expect(screen.getByText('−₹10,000')).toBeTruthy();
-    expect(screen.getByText('= Net Bank Receipt')).toBeTruthy();
-    expect(screen.queryByText('− Refund Debited')).toBeNull();
+    expect(screen.getByText('= Net bank receipt')).toBeTruthy();
+    expect(screen.queryByText('− Refund debited')).toBeNull();
   });
 });
 
@@ -196,14 +202,14 @@ describe('Role gates', () => {
   it('shows Configure Charges to admins only', async () => {
     renderPage();
     await settlementKpis();
-    expect(screen.getByRole('link', { name: 'Configure Charges' }).getAttribute('href')).toBe('/charges');
+    expect(screen.getByRole('link', { name: 'Configure charges' }).getAttribute('href')).toBe('/charges');
     cleanup();
 
     session.role = 'analyst';
     spies.fetchProfitAnalysis.mockResolvedValue(report(ADJUSTMENT));
     renderPage();
     await settlementKpis();
-    expect(screen.queryByRole('link', { name: 'Configure Charges' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Configure charges' })).toBeNull();
     expect(screen.queryByRole('link', { name: /hidden · Configure/ })).toBeNull();
     expect(screen.getByText('1 fee type hidden')).toBeTruthy();
   });
@@ -220,6 +226,51 @@ describe('Role gates', () => {
     await settlementKpis();
     expect(screen.queryByRole('button', { name: 'Export P&L' })).toBeNull();
     expect(screen.getByText('Export (analyst+)')).toBeTruthy();
+  });
+
+  // /api/upload lets operator+ POST/PUT and only admins DELETE.
+  const cogsWriteControls = async () => {
+    fireEvent.click(screen.getByRole('tab', { name: 'By SKU' }));
+    const skuEdit = screen.queryAllByRole('button', { name: /Edit/ }).length;
+    const skuConfigColumn = !!screen.queryByRole('columnheader', { name: 'Config' });
+    fireEvent.click(screen.getByRole('tab', { name: 'COGS & weight slabs' }));
+    await screen.findByText('EJ1201-16001');
+    const catalogEdit = screen.queryAllByRole('button', { name: /Edit/ }).length;
+    const upload = !!screen.queryByText(/or click to browse/);
+    fireEvent.click(screen.getByRole('button', { name: 'Marketplace SKU mappings' }));
+    await screen.findByText('EJ1201-16001-M');
+    const addMapping = !!screen.queryByRole('button', { name: '+ Add mapping' });
+    const removeMapping = !!screen.queryByRole('button', { name: '✕' });
+    fireEvent.click(screen.getByRole('button', { name: 'Unmerged listings (trigger)' }));
+    await screen.findAllByText('NEW-LISTING-1');
+    const merge = !!screen.queryByRole('button', { name: 'Merge now' });
+    return { skuEdit, skuConfigColumn, catalogEdit, upload, addMapping, removeMapping, merge };
+  };
+
+  it.each(['viewer', 'analyst'])('hides every COGS write control from a %s', async role => {
+    session.role = role;
+    spies.fetchProfitAnalysis.mockResolvedValue({ ...report(), summary: { ...report().summary, cogsConfigured: false } });
+    renderPage();
+    await settlementKpis();
+    expect(screen.queryByText('Upload SKU master')).toBeNull();
+    expect(await cogsWriteControls()).toEqual({
+      skuEdit: 0, skuConfigColumn: false, catalogEdit: 0, upload: false, addMapping: false, removeMapping: false, merge: false,
+    });
+  });
+
+  it('shows operators the COGS write controls but not the admin-only mapping delete', async () => {
+    session.role = 'operator';
+    renderPage();
+    await settlementKpis();
+    expect(await cogsWriteControls()).toEqual({
+      skuEdit: 1, skuConfigColumn: true, catalogEdit: 1, upload: true, addMapping: true, removeMapping: false, merge: true,
+    });
+  });
+
+  it('shows admins the mapping delete', async () => {
+    renderPage();
+    await settlementKpis();
+    expect((await cogsWriteControls()).removeMapping).toBe(true);
   });
 });
 
@@ -250,7 +301,7 @@ describe('Overview links and trend', () => {
     expect(settlementButton.getAttribute('aria-pressed')).toBe('true');
     expect(series('bar')).toEqual(['revenue', 'bankReceived', 'refunds']);
     expect(series('line')).toEqual(['netBank']);
-    expect(screen.getByText('Trend — Revenue / Bank Received / Refunds / Net Bank')).toBeTruthy();
+    expect(screen.getByText('Trend — Revenue / bank received / refunds / net bank')).toBeTruthy();
   });
 });
 
@@ -258,8 +309,8 @@ describe('Tables', () => {
   it('shows refunds, net bank and net margin by category with a total row', async () => {
     renderPage();
     await settlementKpis();
-    fireEvent.click(screen.getByRole('tab', { name: 'By Category' }));
-    for (const header of ['Refunds', 'Net Bank', 'Net %', 'Return %', 'Gross Profit']) {
+    fireEvent.click(screen.getByRole('tab', { name: 'By category' }));
+    for (const header of ['Refunds', 'Net bank', 'Net %', 'Return %', 'Gross profit']) {
       expect(screen.getByRole('columnheader', { name: header })).toBeTruthy();
     }
     const total = screen.getByText('Total').closest('tr');
@@ -275,16 +326,27 @@ describe('Tables', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'By SKU' }));
     expect(screen.getByText('EJ1201-16001')).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Refunds' })).toBeTruthy();
-    expect(screen.getByRole('columnheader', { name: 'Net Bank' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Net bank' })).toBeTruthy();
+  });
+
+  it('names every field of the VB EXPORT SKU edit form by its visible label', async () => {
+    renderPage();
+    await settlementKpis();
+    fireEvent.click(screen.getByRole('tab', { name: 'By SKU' }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Edit/ })[0]);
+    for (const label of ['COGS (₹ / unit)', 'Weight slab', 'Product category', 'Product name / title']) {
+      expect(screen.getByLabelText(label), label).toBeTruthy();
+    }
+    expect(screen.getByLabelText('Weight slab').tagName).toBe('SELECT');
   });
 
   it('sorts VB EXPORT SKU columns with header buttons and announces the sort', async () => {
     renderPage();
     await settlementKpis();
     fireEvent.click(screen.getByRole('tab', { name: 'By SKU' }));
-    const header = screen.getByRole('columnheader', { name: 'Net Bank' });
+    const header = screen.getByRole('columnheader', { name: 'Net bank' });
     expect(header.hasAttribute('aria-sort')).toBe(false);
-    const sortButton = within(header).getByRole('button', { name: 'Net Bank' });
+    const sortButton = within(header).getByRole('button', { name: 'Net bank' });
     expect(sortButton.getAttribute('type')).toBe('button');
     fireEvent.click(sortButton);
     expect(header.getAttribute('aria-sort')).toBe('descending');
@@ -292,10 +354,29 @@ describe('Tables', () => {
     expect(header.getAttribute('aria-sort')).toBe('ascending');
   });
 
+  it('sorts COGS / unit by the per-unit cost it shows, not total COGS', async () => {
+    const base = report().byVbSku[0];
+    spies.fetchProfitAnalysis.mockResolvedValue({
+      ...report(),
+      byVbSku: [
+        { ...base, vbExportSku: 'EJ1201-16001', units: 60, cogs: 18000, cogsPerUnit: 300 },
+        { ...base, vbExportSku: 'EJ1201-16002', units: 10, cogs: 5000, cogsPerUnit: 500 },
+      ],
+    });
+    renderPage();
+    await settlementKpis();
+    fireEvent.click(screen.getByRole('tab', { name: 'By SKU' }));
+    const header = screen.getByRole('columnheader', { name: 'COGS / unit' });
+    const order = () => within(header.closest('table')).getAllByText(/^EJ1201-1600[12]$/).map(el => el.textContent);
+    fireEvent.click(within(header).getByRole('button', { name: 'COGS / unit' }));
+    expect(header.getAttribute('aria-sort')).toBe('descending');
+    expect(order()).toEqual(['EJ1201-16002', 'EJ1201-16001']);
+  });
+
   it('colours margins with 700 shades that keep 4.5:1 contrast', async () => {
     renderPage();
     await settlementKpis();
-    fireEvent.click(screen.getByRole('tab', { name: 'By Category' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'By category' }));
     const total = screen.getByText('Total').closest('tr');
     const netPct = within(total).getByText('60.0%');
     expect(netPct.className).toContain('text-emerald-700');
@@ -312,11 +393,11 @@ describe('Return risk', () => {
       const cell = within(screen.getByText(rowText).closest('tr')).getByText('20.0%');
       return [cell.getAttribute('title'), cell.className];
     };
-    const category = band('By Category', 'Kurtas');
+    const category = band('By category', 'Kurtas');
     expect(category).toEqual(['High', expect.stringContaining('bg-orange-100 text-orange-800')]);
     expect(band('By SKU', 'EJ1201-16001')).toEqual(category);
-    expect(band('By Account', 'default')).toEqual(category);
-    expect(band('By Zone', 'Local')).toEqual(category);
+    expect(band('By account', 'default')).toEqual(category);
+    expect(band('By zone', 'Local')).toEqual(category);
   });
 });
 

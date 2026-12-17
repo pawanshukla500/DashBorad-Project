@@ -60,7 +60,8 @@ here instead of in CSS.
   AGENTS.md UI Gates §5 explicitly allows. Keep. Not a code defect.
 - **67 (90×)** — uppercase `finance-table` heads and small caps labels are
   the locked table system in `index.css`. Keep until an approved
-  sentence-case restyle batch. This is the largest count and mostly one
+  sentence-case restyle batch. Resolved 2026-12-16: the taste-skill pass made
+  `finance-table` heads sentence case in `text-secondary`. This is the largest count and mostly one
   system, not 90 separate designs.
 - **19 (16×)** — `—`/`–` are empty-value placeholders in tables and drawers,
   not prose dashes. Keep.

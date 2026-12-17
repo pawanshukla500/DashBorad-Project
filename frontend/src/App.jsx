@@ -45,8 +45,9 @@ function FullScreenLoader() {
     <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-background text-on-surface" role="status" aria-live="polite" aria-busy="true">
       <div className="h-10 w-10 animate-spin rounded-full border-4 border-primary/20 border-t-primary" aria-hidden="true" />
       <div className="text-center">
-        <p className="text-sm font-semibold">ReconCentral</p>
-        <p className="mt-1 text-xs text-outline">Loading workspace...</p>
+        <p className="text-sm font-medium">ReconCentral</p>
+        {/* Shown before sign-in is known and while the login page loads, so it names no workspace. */}
+        <p className="mt-1 text-xs text-secondary">Loading…</p>
       </div>
     </div>
   );
@@ -59,13 +60,13 @@ function AccessNotGranted({ email, onSignOut }) {
         <span className="material-symbols-outlined text-[32px] text-outline" aria-hidden="true">lock</span>
         <h1 className="mt-2 font-display text-lg font-semibold text-ink">Access not granted yet</h1>
         <p className="mt-2 text-sm text-secondary">
-          <span className="font-semibold text-ink">{email}</span> is signed in but is not in the ReconCentral team directory.
+          <span className="font-medium text-ink">{email}</span> is signed in but is not in the ReconCentral team directory.
           Ask an administrator to add this account in Admin Center, then sign in again.
         </p>
         <button
           type="button"
           onClick={onSignOut}
-          className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-on-primary hover:bg-indigo-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
+          className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-indigo-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
         >
           Sign out
         </button>
@@ -125,12 +126,12 @@ function UserMenu({ user, onLogout }) {
         aria-label="Open user menu"
         className="flex items-center gap-2 rounded-lg py-1 pl-1 pr-2 transition-colors hover:bg-surface-container-low focus-visible:ring-2 focus-visible:ring-primary/40"
       >
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-container text-on-primary-container font-sans text-body-sm font-semibold">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-container text-on-primary-container font-sans text-body-sm font-medium">
           {user?.username?.charAt(0).toUpperCase() || 'U'}
         </div>
         <div className="hidden md:block text-left">
           <p className="font-sans text-body-sm font-medium text-ink leading-4">{user?.username || 'User'}</p>
-          <p className="font-sans text-2xs capitalize text-outline leading-4">{user?.role || 'viewer'}</p>
+          <p className="font-sans text-2xs capitalize text-secondary leading-4">{user?.role || 'viewer'}</p>
         </div>
       </button>
       {open && (
@@ -278,7 +279,7 @@ function AppContent() {
 
   return (
     <div className="bg-canvas text-ink h-screen flex overflow-hidden font-sans selection:bg-primary-container selection:text-on-primary-container">
-      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-lg focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-on-primary">
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-lg focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-on-primary">
         Skip to content
       </a>
       <RefreshingBanner />

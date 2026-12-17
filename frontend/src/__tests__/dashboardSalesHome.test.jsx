@@ -45,7 +45,7 @@ const SUMMARY = {
   returnCount: 100, returnRate: 8.1, customerReturns: 60, courierReturns: 40, totalRefunds: 12000,
   goodReturns: 3, badReturns: 1, totalFees: 5000, totalCommission: 2000, unsettledCount: 7, unsettledAmount: 21000, pendingCondition: 9,
 };
-const SNAPSHOT_TITLES = ['Total Orders', 'Gross Revenue', 'Bank Received'];
+const SNAPSHOT_TITLES = ['Total orders', 'Gross revenue', 'Bank received'];
 
 const renderAt = (url, page) => render(
   <MemoryRouter useTransitions={false} initialEntries={[url]}>{page}</MemoryRouter>,
@@ -87,7 +87,7 @@ describe('Test 1: the Dashboard keeps a values-only sales snapshot and returns h
   it('reads only /summary and links to Sales Analysis for the sales reports', async () => {
     renderAt('/', <Dashboard />);
     const snapshot = await screen.findByRole('region', { name: 'Sales snapshot' });
-    await within(snapshot).findByRole('group', { name: 'Total Orders' });
+    await within(snapshot).findByRole('group', { name: 'Total orders' });
     expect(screen.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeTruthy();
 
     expect(api.fetchSummary).toHaveBeenCalledTimes(1);
@@ -96,12 +96,12 @@ describe('Test 1: the Dashboard keeps a values-only sales snapshot and returns h
     expect(api.fetchReturnReasons).not.toHaveBeenCalled();
 
     for (const title of SNAPSHOT_TITLES) expect(within(snapshot).getByRole('group', { name: title })).toBeTruthy();
-    expect(within(snapshot).queryByRole('group', { name: 'Return Rate' })).toBeNull();
+    expect(within(snapshot).queryByRole('group', { name: 'Return rate' })).toBeNull();
     expect(within(snapshot).getByRole('link', { name: 'Open Sales Analysis' }).getAttribute('href')).toBe('/sales');
 
     const returns = screen.getByRole('region', { name: 'Returns health' });
-    expect(within(returns).getByRole('group', { name: 'Return Rate' })).toBeTruthy();
-    expect(within(within(returns).getByRole('group', { name: 'Recovery Rate' })).getByText('75.0%')).toBeTruthy();
+    expect(within(returns).getByRole('group', { name: 'Return rate' })).toBeTruthy();
+    expect(within(within(returns).getByRole('group', { name: 'Recovery rate' })).getByText('75.0%')).toBeTruthy();
 
     for (const gone of ['Sales Trend', 'Top Products', 'Category Breakdown', 'Return Reasons', 'Fees Paid']) {
       expect(screen.queryByText(new RegExp(gone, 'i')), gone).toBeNull();
@@ -112,11 +112,11 @@ describe('Test 1: the Dashboard keeps a values-only sales snapshot and returns h
   it('shows KPI sub-lines, Money flow and Needs attention from the same /summary', async () => {
     renderAt('/', <Dashboard />);
     const snapshot = await screen.findByRole('region', { name: 'Sales snapshot' });
-    await within(snapshot).findByRole('group', { name: 'Total Orders' });
-    expect(within(within(snapshot).getByRole('group', { name: 'Total Orders' })).getByText('100 returns')).toBeTruthy();
-    expect(within(within(snapshot).getByRole('group', { name: 'Gross Revenue' })).getByText('Avg ₹370 per order')).toBeTruthy();
+    await within(snapshot).findByRole('group', { name: 'Total orders' });
+    expect(within(within(snapshot).getByRole('group', { name: 'Total orders' })).getByText('100 returns')).toBeTruthy();
+    expect(within(within(snapshot).getByRole('group', { name: 'Gross revenue' })).getByText('Avg ₹370 per order')).toBeTruthy();
     // Marketplace fees include commission: /summary totalFees (₹5.0K) + totalCommission (₹2.0K).
-    expect(within(within(snapshot).getByRole('group', { name: 'Bank Received' })).getByText('₹7.0K in marketplace fees')).toBeTruthy();
+    expect(within(within(snapshot).getByRole('group', { name: 'Bank received' })).getByText('₹7.0K in marketplace fees')).toBeTruthy();
 
     const flow = screen.getByRole('region', { name: 'Money flow' });
     expect(within(flow).getByText('Gross revenue')).toBeTruthy();
@@ -187,7 +187,7 @@ describe('Test 1: the Dashboard keeps a values-only sales snapshot and returns h
     expect(screen.getByRole('combobox', { name: 'Search order by ID or item ID' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open Sales Analysis' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Outstanding Payments' })).toBeTruthy();
-    expect(screen.queryByRole('group', { name: 'Total Orders' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Total orders' })).toBeNull();
 
     // A keyboard user activates the focused Retry; the skeleton replaces the
     // button, so focus must land on the snapshot heading, never <body>.
@@ -196,7 +196,7 @@ describe('Test 1: the Dashboard keeps a values-only sales snapshot and returns h
     fireEvent.click(retry);
     const heading = screen.getByRole('heading', { name: 'Sales snapshot' });
     expect(document.activeElement).toBe(heading);
-    await screen.findByRole('group', { name: 'Total Orders' });
+    await screen.findByRole('group', { name: 'Total orders' });
     expect(api.fetchSummary).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(document.activeElement).toBe(heading);
@@ -206,14 +206,14 @@ describe('Test 1: the Dashboard keeps a values-only sales snapshot and returns h
 describe('Test 2: Sales Analysis owns the KPIs, with loading and error states', () => {
   it('shows the same Total Orders, Gross Revenue and Bank Received strings as the Dashboard snapshot', async () => {
     renderAt('/sales', <SalesPage />);
-    await screen.findByRole('group', { name: 'Total Orders' });
+    await screen.findByRole('group', { name: 'Total orders' });
     const sales = snapshotValues();
     cleanup();
 
     renderAt('/', <Dashboard />);
-    await screen.findByRole('group', { name: 'Total Orders' });
+    await screen.findByRole('group', { name: 'Total orders' });
     expect(snapshotValues()).toEqual(sales);
-    expect(sales).toEqual({ 'Total Orders': '1,234', 'Gross Revenue': '₹4.57L', 'Bank Received': '₹3.21L' });
+    expect(sales).toEqual({ 'Total orders': '1,234', 'Gross revenue': '₹4.57L', 'Bank received': '₹3.21L' });
   });
 
   it('shows a 4-card skeleton while /summary is pending, never zeros', async () => {
@@ -223,7 +223,7 @@ describe('Test 2: Sales Analysis owns the KPIs, with loading and error states', 
 
     const busy = container.querySelector('[aria-busy="true"]');
     expect(busy.children).toHaveLength(4);
-    expect(screen.queryByRole('group', { name: 'Total Orders' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Total orders' })).toBeNull();
     expect(document.body.textContent).not.toMatch(/₹0(?![\d.])/);
     expect(document.body.textContent).not.toContain('0.0%');
   });
@@ -234,7 +234,7 @@ describe('Test 2: Sales Analysis owns the KPIs, with loading and error states', 
 
     const alert = await screen.findByRole('alert');
     expect(within(alert).getByRole('button', { name: 'Retry' })).toBeTruthy();
-    expect(screen.queryByRole('group', { name: 'Total Orders' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Total orders' })).toBeNull();
     expect(document.body.textContent).not.toMatch(/₹0(?![\d.])/);
     expect(document.body.textContent).not.toContain('0.0%');
   });
@@ -261,14 +261,91 @@ describe('Test 2: Sales Analysis owns the KPIs, with loading and error states', 
   });
 });
 
+describe('Test 2b: Sales orders table and brand reports read what /orders and the brand reports send', () => {
+  const orderCell = (id, head) => {
+    const row = screen.getByText(id).closest('tr');
+    const heads = within(row.closest('table')).getAllByRole('columnheader').map(th => th.textContent);
+    return within(row).getAllByRole('cell')[heads.indexOf(head)].textContent;
+  };
+
+  it('Sale amt is the settled sale amount, else the invoice; Myntra has no offer amount', async () => {
+    api.fetchOrders.mockResolvedValue({ total: 3, data: [
+      // pg NUMERIC arrives as strings; /orders has no saleAmount field.
+      { orderItemId: 'FK-SETTLED', marketplace: 'flipkart', qty: 1, finalInvoiceAmount: '1155.00', totalShareAmount: '-50.00', settledSaleAmount: '1100.00' },
+      { orderItemId: 'FK-UNSETTLED', marketplace: 'flipkart', qty: 1, finalInvoiceAmount: '999.00', totalShareAmount: '0.00', settledSaleAmount: null },
+      // myntraUpload.js writes the seller price into total_share_amount.
+      { orderItemId: 'MY-1', marketplace: 'myntra', qty: 1, finalInvoiceAmount: '416.00', totalShareAmount: '416.00', settledSaleAmount: null },
+    ] });
+    renderAt('/sales', <SalesPage />);
+    await screen.findByText('FK-SETTLED');
+
+    expect(orderCell('FK-SETTLED', 'Sale amt')).toBe('₹1100');
+    expect(orderCell('FK-SETTLED', 'Offer amt')).toBe('₹-50');
+    expect(orderCell('FK-UNSETTLED', 'Sale amt')).toBe('₹999');
+    expect(orderCell('MY-1', 'Invoice amt')).toBe('₹416');
+    expect(orderCell('MY-1', 'Offer amt')).toBe('—');
+  });
+
+  it('a failed refresh of the same filters keeps the brand report under the error', async () => {
+    api.fetchBrandSales
+      .mockResolvedValueOnce({ combined: [{ brand: 'Youthnic', orders: 3, revenue: 900, myShare: 600, returns: 1, returnRate: 33.3 }], byMarketplace: [] })
+      .mockRejectedValueOnce(new Error('brand sales unavailable'));
+    renderAt('/sales', <SalesPage />);
+    const brands = screen.getByRole('region', { name: 'Brand performance' });
+    expect(await within(brands).findByText('Youthnic')).toBeTruthy();
+
+    // Returning to the tab after 30 s re-fetches every report with the same filters.
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+    try {
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+      const alert = await within(brands).findByRole('alert');
+      expect(within(alert).getByText('brand sales unavailable')).toBeTruthy();
+      expect(within(brands).getByText('Youthnic')).toBeTruthy();
+    } finally {
+      later.mockRestore();
+    }
+  });
+
+  it('a failed brand report shows ReportError with Retry, not an endless skeleton', async () => {
+    api.fetchBrandSales
+      .mockRejectedValueOnce(new Error('brand sales unavailable'))
+      .mockResolvedValueOnce({ combined: [{ brand: 'Youthnic', orders: 3, revenue: 900, myShare: 600, returns: 1, returnRate: 33.3 }], byMarketplace: [] });
+    api.fetchBrandTopSkus.mockRejectedValueOnce(Object.assign(new Error('Request failed with status code 503'), {
+      response: { status: 503, data: { error: 'Report busy' } },
+    }));
+    renderAt('/sales', <SalesPage />);
+
+    const skus = screen.getByRole('region', { name: 'Top 25 SKUs by brand' });
+    const skusAlert = await within(skus).findByRole('alert');
+    expect(within(skusAlert).getByText('Report busy')).toBeTruthy();
+    expect(skusAlert.textContent).toMatch(/database is reachable/i);
+    expect(skus.querySelector('.animate-pulse')).toBeNull();
+
+    const brands = screen.getByRole('region', { name: 'Brand performance' });
+    const alert = await within(brands).findByRole('alert');
+    expect(within(alert).getByText('brand sales unavailable')).toBeTruthy();
+    expect(brands.querySelector('.animate-pulse')).toBeNull();
+
+    // Retry swaps the alert for the skeleton, then the report; focus stays on the region.
+    const retry = within(alert).getByRole('button', { name: 'Retry' });
+    retry.focus();
+    fireEvent.click(retry);
+    expect(document.activeElement).toBe(brands);
+    expect(await within(brands).findByText('Youthnic')).toBeTruthy();
+    expect(within(brands).queryByRole('alert')).toBeNull();
+    expect(document.activeElement).toBe(brands);
+    expect(api.fetchBrandSales).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('Test 3: a filter change never shows the previous selection\'s totals', () => {
   it.each([
     ['Dashboard snapshot', '/', () => <Dashboard />],
     ['Sales Analysis KPIs', '/sales', () => <SalesPage />],
   ])('%s: skeleton while the new selection loads, then its values', async (_name, url, page) => {
     const view = renderAt(url, page());
-    await screen.findByRole('group', { name: 'Total Orders' });
-    expect(kpiValue('Total Orders')).toBe('1,234');
+    await screen.findByRole('group', { name: 'Total orders' });
+    expect(kpiValue('Total orders')).toBe('1,234');
 
     let resolveNext;
     api.fetchSummary.mockReturnValueOnce(new Promise(resolve => { resolveNext = resolve; }));
@@ -277,13 +354,34 @@ describe('Test 3: a filter change never shows the previous selection\'s totals',
 
     expect(await screen.findByText('Showing data for Flipkart')).toBeTruthy();
     expect(api.fetchSummary).toHaveBeenLastCalledWith(expect.objectContaining({ marketplace: 'flipkart' }));
-    expect(screen.queryByRole('group', { name: 'Total Orders' })).toBeNull();
-    expect(screen.queryByRole('group', { name: 'Return Rate' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Total orders' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Return rate' })).toBeNull();
     expect(screen.queryByText('1,234')).toBeNull();
     expect(document.querySelector('[aria-busy="true"]')).toBeTruthy();
 
     await act(async () => { resolveNext({ ...SUMMARY, totalOrders: 42 }); });
-    await waitFor(() => expect(kpiValue('Total Orders')).toBe('42'));
+    await waitFor(() => expect(kpiValue('Total orders')).toBe('42'));
+  });
+});
+
+describe('Test 3a: a filter change never shows the previous selection\'s brand reports', () => {
+  it('Brand performance shows its skeleton while the new selection loads, then its rows', async () => {
+    api.fetchBrandSales.mockResolvedValueOnce({ combined: [{ brand: 'Youthnic', orders: 3, revenue: 900, myShare: 600, returns: 1, returnRate: 33.3 }], byMarketplace: [] });
+    const view = renderAt('/sales', <SalesPage />);
+    const brands = screen.getByRole('region', { name: 'Brand performance' });
+    expect(await within(brands).findByText('Youthnic')).toBeTruthy();
+
+    let resolveNext;
+    api.fetchBrandSales.mockReturnValueOnce(new Promise(resolve => { resolveNext = resolve; }));
+    session.filters = { marketplace: 'flipkart' };
+    view.rerender(<MemoryRouter useTransitions={false} initialEntries={['/sales']}><SalesPage /></MemoryRouter>);
+
+    await waitFor(() => expect(api.fetchBrandSales).toHaveBeenLastCalledWith(expect.objectContaining({ marketplace: 'flipkart' })));
+    expect(within(brands).queryByText('Youthnic')).toBeNull();
+    expect(brands.querySelector('.animate-pulse')).toBeTruthy();
+
+    await act(async () => { resolveNext({ combined: [{ brand: 'Ethnic Junction', orders: 5, revenue: 1500, myShare: 900, returns: 0, returnRate: 0 }], byMarketplace: [] }); });
+    expect(await within(brands).findByText('Ethnic Junction')).toBeTruthy();
   });
 });
 

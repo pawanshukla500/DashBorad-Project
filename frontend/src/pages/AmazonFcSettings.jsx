@@ -74,16 +74,16 @@ export default function AmazonFcSettings() {
         </div>
         <button
           onClick={openNew}
-          className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2 rounded-lg hover:bg-indigo-dark transition-colors"
+          className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2 rounded-lg font-medium hover:bg-indigo-dark transition-colors"
         >
-          <Plus size={18} /> Add New FC
+          <Plus size={18} /> Add new FC
         </button>
       </div>
 
       {error && (
         <div className="bg-red-50 text-red-600 p-4 rounded-lg border border-red-100 flex justify-between items-center">
           <span>{error}</span>
-          <button onClick={() => setError(null)}><X size={18} /></button>
+          <button type="button" aria-label="Dismiss error" onClick={() => setError(null)}><X size={18} aria-hidden="true" /></button>
         </div>
       )}
 
@@ -92,21 +92,21 @@ export default function AmazonFcSettings() {
           <table className="w-full text-left text-sm text-secondary">
             <thead className="bg-surface-container-low text-ink border-b border-border">
               <tr>
-                <th className="px-6 py-4 font-semibold">FC Code</th>
-                <th className="px-6 py-4 font-semibold">City</th>
-                <th className="px-6 py-4 font-semibold">State</th>
-                <th className="px-6 py-4 font-semibold">FC Type</th>
-                <th className="px-6 py-4 font-semibold text-right">Actions</th>
+                <th className="px-6 py-4 font-medium">FC code</th>
+                <th className="px-6 py-4 font-medium">City</th>
+                <th className="px-6 py-4 font-medium">State</th>
+                <th className="px-6 py-4 font-medium">FC type</th>
+                <th className="px-6 py-4 font-medium text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {loading ? (
                 <tr>
-                  <td colSpan="5" className="px-6 py-8 text-center text-outline">Loading...</td>
+                  <td colSpan="5" className="px-6 py-8 text-center text-secondary">Loading...</td>
                 </tr>
               ) : fcs.length === 0 ? (
                 <tr>
-                  <td colSpan="5" className="px-6 py-8 text-center text-outline">No FCs found. Add one to get started.</td>
+                  <td colSpan="5" className="px-6 py-8 text-center text-secondary">No FCs found. Add one to get started.</td>
                 </tr>
               ) : (
                 fcs.map((fc) => (
@@ -153,37 +153,41 @@ export default function AmazonFcSettings() {
           <div className="bg-surface rounded-xl shadow-xl w-full max-w-md overflow-hidden flex flex-col">
             <div className="px-6 py-4 border-b border-border flex justify-between items-center bg-surface-container-low/50">
               <h2 className="text-lg font-semibold text-ink">
-                {isEditing ? 'Edit Fulfillment Center' : 'Add New Fulfillment Center'}
+                {isEditing ? 'Edit fulfillment center' : 'Add new fulfillment center'}
               </h2>
               <button
+                type="button"
+                aria-label="Close"
                 onClick={() => setIsModalOpen(false)}
                 className="text-outline hover:text-secondary transition-colors"
               >
-                <X size={20} />
+                <X size={20} aria-hidden="true" />
               </button>
             </div>
             
             <form onSubmit={handleSubmit} className="flex-1 flex flex-col p-6 space-y-4">
               <div>
-                <label className="block text-sm font-medium text-ink mb-1">
-                  FC Code (e.g. BOM5)
+                <label htmlFor="fc-code" className="block text-sm font-medium text-ink mb-1">
+                  FC code (e.g. BOM5)
                 </label>
                 <input
+                  id="fc-code"
                   type="text"
                   required
                   disabled={isEditing}
                   value={formData.fc_code}
                   onChange={e => setFormData({ ...formData, fc_code: e.target.value })}
                   className="w-full px-4 py-2 bg-surface-container-low border border-border rounded-lg focus:bg-surface focus:ring-2 focus:ring-primary/30 focus:border-transparent outline-none transition disabled:opacity-50"
-                  placeholder="FC Code"
+                  placeholder="FC code"
                 />
               </div>
               
               <div>
-                <label className="block text-sm font-medium text-ink mb-1">
-                  Ship From City (e.g. Bhiwandi)
+                <label htmlFor="fc-city" className="block text-sm font-medium text-ink mb-1">
+                  Ship from city (e.g. Bhiwandi)
                 </label>
                 <input
+                  id="fc-city"
                   type="text"
                   required
                   value={formData.city}
@@ -194,10 +198,11 @@ export default function AmazonFcSettings() {
               </div>
               
               <div>
-                <label className="block text-sm font-medium text-ink mb-1">
-                  Ship From State (e.g. MAHARASHTRA)
+                <label htmlFor="fc-state" className="block text-sm font-medium text-ink mb-1">
+                  Ship from state (e.g. MAHARASHTRA)
                 </label>
                 <input
+                  id="fc-state"
                   type="text"
                   required
                   value={formData.state}
@@ -211,16 +216,17 @@ export default function AmazonFcSettings() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-ink mb-1">
-                  FC Type (FBA or Flex)
+                <label htmlFor="fc-type" className="block text-sm font-medium text-ink mb-1">
+                  FC type (FBA or Flex)
                 </label>
                 <select
+                  id="fc-type"
                   value={formData.fc_type || 'FBA'}
                   onChange={e => setFormData({ ...formData, fc_type: e.target.value })}
                   className="w-full px-4 py-2 bg-surface-container-low border border-border rounded-lg focus:bg-surface focus:ring-2 focus:ring-primary/30 focus:border-transparent outline-none transition"
                 >
-                  <option value="FBA">FBA (Amazon Fulfillment)</option>
-                  <option value="Flex">Flex (Merchant Fulfillment)</option>
+                  <option value="FBA">FBA (Amazon fulfillment)</option>
+                  <option value="Flex">Flex (merchant fulfillment)</option>
                 </select>
               </div>
 
@@ -236,7 +242,7 @@ export default function AmazonFcSettings() {
                   type="submit"
                   className="px-4 py-2 text-sm font-medium text-on-primary bg-primary hover:bg-indigo-dark rounded-lg transition-colors shadow-sm"
                 >
-                  {isEditing ? 'Save Changes' : 'Add FC'}
+                  {isEditing ? 'Save changes' : 'Add FC'}
                 </button>
               </div>
             </form>

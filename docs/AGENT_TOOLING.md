@@ -323,8 +323,7 @@ agents use the rules below, which are what this repo takes from it.
 
 Its page builder (dealt hero layouts, photographs, shader effects, the
 `start.mjs` / `gate.mjs` finish gate) is for marketing sites and is not used on
-ReconCentral's data pages. Its type rules are, for every page restyled with it
-(Analytics stays on the project tokens until it is):
+ReconCentral's data pages. Its type rules apply to every page:
 
 - Figures (money, counts, dates, ageing) in the text face (Inter) with tabular
   lining numerals; monospace only for identifiers people copy (order, invoice
@@ -334,15 +333,22 @@ ReconCentral's data pages. Its type rules are, for every page restyled with it
   `font-bold` / `font-extrabold`. A `<th>` needs its weight set on the cell
   (`[&>th]:font-medium`), because the browser bolds header cells.
 - Sentence case for labels, headers, tabs and buttons; no tracked capitals.
-- One size per kind of element: 13px for every table cell, header and control,
-  12px for sub-lines, badges and monospace identifier cells (the shared
-  `OrderIdCell` stays 11px until its other pages are restyled); a number never
-  breaks from its unit (`whitespace-nowrap` on the figure, not the label).
+  The shared `.finance-table th` (`frontend/src/index.css`) renders heads as
+  written, in `text-secondary`; do not add `uppercase` back. Page titles,
+  navigation labels and names users must match in their files (template and
+  export columns, backend statement lines) keep their own case.
+- One size per kind of element: 13px for every table cell and control; the
+  shared `.finance-table th` heads are 11px (`text-label-md`), and a size
+  utility on one `<th>` does not override that rule; 12px for sub-lines,
+  badges and monospace identifier cells (the shared `OrderIdCell` included);
+  a number never breaks from its unit (`whitespace-nowrap` on the figure, not
+  the label).
 - Small text (12-13px) uses `text-secondary` or darker; `text-outline` is
   4.49:1 on white, so it is for icons and placeholders only.
 
-Outstanding Payments (`frontend/src/pages/OutstandingPaymentsPage.jsx`) is the
-first page restyled this way.
+Outstanding Payments (`frontend/src/pages/OutstandingPaymentsPage.jsx`) was the
+first page restyled this way and is the reference; every other page followed
+on 2026-12-16.
 
 Its skill frontmatter declares a `Stop` hook that runs `scripts/gate.mjs --hook
 claude` (audited 2026-12-16 at the pinned commit): with no

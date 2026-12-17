@@ -160,9 +160,9 @@ export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown'
 
       {!stale && data && data.rulesConfigured === false && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <span><b>Rate card not configured.</b> No {scopeLabel} rule is set up, so every settled order is listed under No rule and nothing is called an overcharge.</span>
+          <span><b className="font-medium">Rate card not configured.</b> No {scopeLabel} rule is set up, so every settled order is listed under No rule and nothing is called an overcharge.</span>
           {user?.role === 'admin' && rateCardConfigHref(marketplace, account !== 'all' ? account : '') && (
-            <Link to={rateCardConfigHref(marketplace, account !== 'all' ? account : '')} className="rounded-lg border border-amber-300 bg-surface px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100">
+            <Link to={rateCardConfigHref(marketplace, account !== 'all' ? account : '')} className="rounded-lg border border-amber-300 bg-surface px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-100">
               Configure rate card
             </Link>
           )}
@@ -172,7 +172,7 @@ export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown'
       {!stale && error && data && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
           <span>Showing the last verified report. Refresh failed: {error}</span>
-          <button type="button" onClick={refetch} className="rounded-md border border-amber-300 bg-surface px-2.5 py-1 font-semibold text-amber-900 hover:bg-amber-100">Retry</button>
+          <button type="button" onClick={refetch} className="rounded-md border border-amber-300 bg-surface px-2.5 py-1 font-medium text-amber-900 hover:bg-amber-100">Retry</button>
         </div>
       )}
 
@@ -236,7 +236,7 @@ function BreakdownView({ summary, byFee, statutoryGst }) {
       {composition.length > 0 && (
         <div className="rounded-xl border border-border bg-surface p-5">
           <h3 className="text-sm font-semibold text-ink">Deduction composition</h3>
-          <p className="mb-4 text-xs text-outline">Share of everything deducted from these orders&apos; settlements</p>
+          <p className="mb-4 text-xs text-secondary">Share of everything deducted from these orders&apos; settlements</p>
           <div className="flex h-6 gap-px overflow-hidden rounded-lg" role="img" aria-label="Deduction composition by fee">
             {composition.map((line, index) => {
               const width = summary.totalDeducted > 0 ? (line.charged / summary.totalDeducted) * 100 : 0;
@@ -252,7 +252,7 @@ function BreakdownView({ summary, byFee, statutoryGst }) {
                 <li key={line.key} className="flex items-center gap-1.5 text-2xs text-secondary">
                   <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: colors[index % colors.length] }} aria-hidden="true" />
                   {line.label}
-                  <span className="tabular-nums text-outline">{pct(line.pctOfTotal)}</span>
+                  <span className="tabular-nums text-secondary">{pct(line.pctOfTotal)}</span>
                 </li>
               );
             })}
@@ -272,21 +272,21 @@ function FeeLineTable({ title, lines, statutoryGst }) {
     <div className="overflow-hidden rounded-xl border border-border bg-surface">
       <div className="border-b border-border px-5 py-3">
         <h3 className="text-sm font-semibold text-ink">{title}</h3>
-        <p className="text-xs text-outline">Charged covers every order with a settlement; expected and variance cover orders the rate card could check.</p>
+        <p className="text-xs text-secondary">Charged covers every order with a settlement; expected and variance cover orders the rate card could check.</p>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-xs tabular-nums">
           <thead className="bg-surface-container-low text-secondary">
             <tr>
               {['Fee', 'Charged', '% of fee base', 'Expected', 'Charged on checked orders', 'Variance', 'Coverage'].map(label => (
-                <th key={label} scope="col" className={`px-4 py-2.5 font-semibold ${label === 'Fee' ? 'text-left' : 'text-right'}`}>{label}</th>
+                <th key={label} scope="col" className={`px-4 py-2.5 font-medium ${label === 'Fee' ? 'text-left' : 'text-right'}`}>{label}</th>
               ))}
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
             {lines.map(line => (
               <tr key={line.key}>
-                <th scope="row" className="px-4 py-2.5 text-left font-semibold text-ink">{line.label}</th>
+                <th scope="row" className="px-4 py-2.5 text-left font-medium text-ink">{line.label}</th>
                 <td className="px-4 py-2.5 text-right text-ink">{currencyFull(line.charged)}</td>
                 <td className="px-4 py-2.5 text-right text-secondary">{pct(line.pctOfSales)}</td>
                 {line.compared ? (
@@ -297,13 +297,13 @@ function FeeLineTable({ title, lines, statutoryGst }) {
                     <td className="px-4 py-2.5 text-right text-secondary">{pct(line.coveragePct)}</td>
                   </>
                 ) : (
-                  <td colSpan={4} className="px-4 py-2.5 text-right text-outline">Charged only: no comparable rate-card rule</td>
+                  <td colSpan={4} className="px-4 py-2.5 text-right text-secondary">Charged only: no comparable rate-card rule</td>
                 )}
               </tr>
             ))}
             {statutoryGst && (
               <tr className="bg-surface-container-low/60">
-                <th scope="row" className="px-4 py-2.5 text-left font-semibold text-ink">{statutoryGst.label}</th>
+                <th scope="row" className="px-4 py-2.5 text-left font-medium text-ink">{statutoryGst.label}</th>
                 <td className="px-4 py-2.5 text-right text-ink">{currencyFull(statutoryGst.charged)}</td>
                 <td className="px-4 py-2.5" />
                 <td className="px-4 py-2.5 text-right text-secondary">{currencyFull(statutoryGst.expected)}</td>
@@ -351,7 +351,7 @@ function MonthlyView({ byMonth, byFee, month, onMonthChange, marketplace, accoun
           <ExportButton label="Export month" disabled={!rows.length} buildExport={() => buildMonthExport(rows, byFee, fileLabel, month)} />
           {canExport && (
             <ExportButton
-              label="Detailed Monthly Report"
+              label="Detailed monthly report"
               disabled={!selected}
               buildExport={async () => {
                 const res = await fetchMonthlyDetailedReport(month, marketplace, account, { startDate, endDate });
@@ -378,21 +378,21 @@ function MonthlyView({ byMonth, byFee, month, onMonthChange, marketplace, accoun
       <div className="overflow-hidden rounded-xl border border-border bg-surface">
         <div className="border-b border-border px-5 py-3">
           <h3 className="text-sm font-semibold text-ink">{scopeLabel} by order month</h3>
-          <p className="text-xs text-outline">Expected net = net settled + fee variance (overcharges the marketplace would refund).</p>
+          <p className="text-xs text-secondary">Expected net = net settled + fee variance (overcharges the marketplace would refund).</p>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1100px] text-xs tabular-nums">
             <thead className="bg-surface-container-low text-secondary">
               <tr>
                 {['Month', 'Orders', 'Settled', 'Checked', 'Issues', 'Returns', 'Return amount', 'Settled sale (fee base)', 'Gross invoice', 'Net settled', 'Deducted', 'Fee variance', 'Expected net', 'Effective rate'].map(label => (
-                  <th key={label} scope="col" className={`px-3 py-2.5 font-semibold ${label === 'Month' ? 'text-left' : 'text-right'}`}>{label}</th>
+                  <th key={label} scope="col" className={`px-3 py-2.5 font-medium ${label === 'Month' ? 'text-left' : 'text-right'}`}>{label}</th>
                 ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {rows.map(row => (
                 <tr key={row.month} className={row.month === month ? 'bg-primary-container/30' : ''}>
-                  <th scope="row" className="px-3 py-2 text-left font-semibold text-ink">{monthLabel(row.month)}</th>
+                  <th scope="row" className="px-3 py-2 text-left font-medium text-ink">{monthLabel(row.month)}</th>
                   <td className="px-3 py-2 text-right">{num(row.orders)}</td>
                   <td className="px-3 py-2 text-right">{num(row.settledOrders)}</td>
                   <td className="px-3 py-2 text-right">{num(row.checkedOrders)}</td>
@@ -410,7 +410,7 @@ function MonthlyView({ byMonth, byFee, month, onMonthChange, marketplace, accoun
               ))}
             </tbody>
             {rows.length > 0 && (
-              <tfoot className="border-t border-border bg-surface-container-low font-semibold text-ink">
+              <tfoot className="border-t border-border bg-surface-container-low font-medium text-ink">
                 <tr>
                   <th scope="row" className="px-3 py-2 text-left">Total</th>
                   <td className="px-3 py-2 text-right">{num(sumBy(rows, 'orders'))}</td>
@@ -435,10 +435,10 @@ function MonthlyView({ byMonth, byFee, month, onMonthChange, marketplace, accoun
 
       <p className="text-xs text-secondary">
         Payments still due carry forward in{' '}
-        <Link to={outstanding} className="font-semibold text-primary hover:underline">Outstanding Payments</Link>.
+        <Link to={outstanding} className="font-medium text-primary hover:underline">Outstanding Payments</Link>.
         SPF claims, storage and ads are not order fees: SPF is in{' '}
-        <Link to="/cash-flow" className="font-semibold text-primary hover:underline">Cash Flow</Link>, storage and ads in{' '}
-        <Link to="/statement" className="font-semibold text-primary hover:underline">Statements</Link> (Bank Receipts by Payment Month).
+        <Link to="/cash-flow" className="font-medium text-primary hover:underline">Cash Flow</Link>, storage and ads in{' '}
+        <Link to="/statement" className="font-medium text-primary hover:underline">Statements</Link> (Bank receipts by payment month).
       </p>
     </div>
   );
@@ -450,7 +450,7 @@ function MonthChip({ pressed, onClick, children }) {
       type="button"
       aria-pressed={pressed}
       onClick={onClick}
-      className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${pressed ? 'border-primary bg-primary text-on-primary' : 'border-border bg-surface text-secondary hover:text-ink'}`}
+      className={`rounded-full border px-3 py-1 text-xs font-medium tabular-nums transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${pressed ? 'border-primary bg-primary text-on-primary' : 'border-border bg-surface text-secondary hover:text-ink'}`}
     >
       {children}
     </button>
@@ -485,7 +485,7 @@ function IssuesView({ data, summary, status, onStatusChange, page, setPage, onOp
               type="button"
               aria-pressed={status === filter.id}
               onClick={() => onStatusChange(filter.id)}
-              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${status === filter.id ? 'border-primary bg-primary text-on-primary' : 'border-border bg-surface text-secondary hover:bg-surface-container-low'}`}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-medium tabular-nums transition-colors ${status === filter.id ? 'border-primary bg-primary text-on-primary' : 'border-border bg-surface text-secondary hover:bg-surface-container-low'}`}
             >
               {filter.label} ({num(filter.count(summary))})
             </button>
@@ -498,7 +498,7 @@ function IssuesView({ data, summary, status, onStatusChange, page, setPage, onOp
 
       <div className="overflow-hidden rounded-xl border border-border bg-surface">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3">
-          <p className="text-xs text-outline">{num(issues.total)} orders · largest discrepancy first</p>
+          <p className="text-xs text-secondary tabular-nums">{num(issues.total)} orders · largest discrepancy first</p>
           <div className="flex items-center gap-2">
             <button type="button" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page <= 1} className="rounded-lg border border-border px-3 py-1.5 text-xs text-secondary hover:bg-surface-container-low disabled:opacity-40">Previous</button>
             <span className="text-xs tabular-nums text-secondary">Page {page} of {pages}</span>
@@ -523,7 +523,7 @@ function IssuesView({ data, summary, status, onStatusChange, page, setPage, onOp
               <thead className="bg-surface-container-low text-secondary">
                 <tr>
                   {['Order ID', 'Date', 'Category', 'Invoice amount', 'Sale price (fee base)', 'Status', 'Fee', 'Expected', 'Charged', 'Difference', 'Dispute'].map(label => (
-                    <th key={label} scope="col" className={`whitespace-nowrap px-3 py-2.5 font-semibold ${['Invoice amount', 'Sale price (fee base)', 'Expected', 'Charged', 'Difference'].includes(label) ? 'text-right' : 'text-left'}`}>{label}</th>
+                    <th key={label} scope="col" className={`whitespace-nowrap px-3 py-2.5 font-medium ${['Invoice amount', 'Sale price (fee base)', 'Expected', 'Charged', 'Difference'].includes(label) ? 'text-right' : 'text-left'}`}>{label}</th>
                   ))}
                 </tr>
               </thead>
@@ -538,15 +538,15 @@ function IssuesView({ data, summary, status, onStatusChange, page, setPage, onOp
                           <td className="whitespace-nowrap px-3 py-2 text-secondary" rowSpan={lines.length}>{row.orderDate || '—'}</td>
                           <td className="px-3 py-2" rowSpan={lines.length}>
                             <span className="text-ink">{row.masterCategory || 'Uncategorized'}</span>
-                            <span className="block text-2xs text-outline">Rate card: {row.rateCategoryKey || 'none'}</span>
+                            <span className="block text-2xs text-secondary">Rate card: {row.rateCategoryKey || 'none'}</span>
                           </td>
                           <td className="px-3 py-2 text-right text-secondary" rowSpan={lines.length}>{currencyFull(row.invoiceAmount)}</td>
                           <td className="px-3 py-2 text-right text-ink" rowSpan={lines.length}>
                             {currencyFull(row.feeBase)}
-                            {row.quantity > 1 && <span className="block text-2xs text-outline">{row.quantity} units</span>}
+                            {row.quantity > 1 && <span className="block text-2xs text-secondary">{row.quantity} units</span>}
                           </td>
                           <td className="px-3 py-2" rowSpan={lines.length}>
-                            <span className={`rounded-full border px-2 py-0.5 text-2xs font-semibold ${STATUS_STYLES[row.status] || STATUS_STYLES.no_rule}`}>{STATUS_LABELS[row.status] || row.status}</span>
+                            <span className={`rounded-full border px-2 py-0.5 text-2xs font-medium ${STATUS_STYLES[row.status] || STATUS_STYLES.no_rule}`}>{STATUS_LABELS[row.status] || row.status}</span>
                           </td>
                         </>
                       )}
@@ -578,7 +578,7 @@ function IssuesView({ data, summary, status, onStatusChange, page, setPage, onOp
 function DisputeCell({ row, issue, canDispute, value, onDispute }) {
   const label = value ? value.replace(/_/g, ' ') : 'Not disputed';
   if (!canDispute) {
-    return <span className="rounded-full border border-border bg-surface-container px-2 py-0.5 text-2xs font-semibold capitalize text-secondary">{label}</span>;
+    return <span className="rounded-full border border-border bg-surface-container px-2 py-0.5 text-2xs font-medium capitalize text-secondary">{label}</span>;
   }
   return (
     <select

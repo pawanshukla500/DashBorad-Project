@@ -23,7 +23,7 @@ const EMPTY_RULE = {
 
 function Field({ label, children, flex }) {
   return (
-    <label className="flex flex-col gap-1 text-xs font-bold text-ink/80" style={{ flex }}>
+    <label className="flex flex-col gap-1 text-xs font-medium text-ink/80" style={{ flex }}>
       {label}
       {children}
     </label>
@@ -56,7 +56,7 @@ function RuleForm({ catalog, tab, tabLabel, initialRule, onSave, onCancel, savin
     <form onSubmit={submit} className="rounded-xl border border-primary/20 bg-primary-container/30 p-4 mb-4">
       <div className="mb-3 flex items-start justify-between gap-4">
         <div>
-          <h3 className="text-sm font-bold text-ink">{initialRule?.id ? 'Edit rate parameter' : 'Add rate parameter'}</h3>
+          <h3 className="text-sm font-semibold text-ink">{initialRule?.id ? 'Edit rate parameter' : 'Add rate parameter'}</h3>
           <p className="mt-0.5 text-xs text-secondary">Settings for {tabLabel}</p>
         </div>
       </div>
@@ -90,7 +90,7 @@ function RuleForm({ catalog, tab, tabLabel, initialRule, onSave, onCancel, savin
           <select value={form.calculation_basis} onChange={e => patch('calculation_basis', e.target.value)} className="input bg-white">
             <option value="per_unit">Flat ₹ per unit</option>
             <option value="per_order_line">Flat ₹ per line</option>
-            <option value="percent_of_sale">% of Sale Amount</option>
+            <option value="percent_of_sale">% of sale amount</option>
           </select>
         </Field>
         <Field label="From ₹" flex="1 1 80px">
@@ -100,7 +100,7 @@ function RuleForm({ catalog, tab, tabLabel, initialRule, onSave, onCancel, savin
           <input min="0" step="1" type="number" value={form.price_max} onChange={e => patch('price_max', e.target.value)} className="input bg-white" />
         </Field>
         <Field label={form.calculation_basis === 'percent_of_sale' ? 'Rate (0.15 = 15%)' : 'Fee rate (₹)'} flex="1 1 100px">
-          <input required min="0" step="0.0001" type="number" value={form.rate} onChange={e => patch('rate', e.target.value)} className="input bg-white font-mono text-primary" />
+          <input required min="0" step="0.0001" type="number" value={form.rate} onChange={e => patch('rate', e.target.value)} className="input bg-white tabular-nums text-primary" />
         </Field>
       </div>
       <div className="mt-4 flex flex-wrap gap-4 border-t border-border pt-4">
@@ -120,8 +120,8 @@ function RuleForm({ catalog, tab, tabLabel, initialRule, onSave, onCancel, savin
           <input value={form.notes || ''} onChange={e => patch('notes', e.target.value)} placeholder="Rate card reference" className="input bg-white" />
         </Field>
         <div className="flex-1 flex justify-end items-end gap-3 min-w-[200px]">
-          <button type="button" onClick={onCancel} className="rounded-lg px-3 py-1.5 text-xs font-bold text-secondary hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">Cancel</button>
-          <button type="submit" disabled={saving} aria-busy={saving} className="rounded-lg bg-primary px-5 py-2 text-xs font-bold text-white hover:bg-primary/90 disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2">
+          <button type="button" onClick={onCancel} className="rounded-lg px-3 py-1.5 text-xs font-medium text-secondary hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">Cancel</button>
+          <button type="submit" disabled={saving} aria-busy={saving} className="rounded-lg bg-primary px-5 py-2 text-xs font-medium text-white hover:bg-primary/90 disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2">
             {saving ? 'Saving…' : initialRule?.id ? 'Save change' : 'Add rate parameter'}
           </button>
         </div>
@@ -136,45 +136,45 @@ function RuleTable({ rules, onEdit, onDelete, deleting, loading }) {
     <div className="overflow-x-auto">
       <table className="w-full min-w-[1000px] text-xs">
         <thead className="border-b border-border bg-surface-container-low text-left text-secondary">
-          <tr>
+          <tr className="[&>th]:font-medium">
             <th className="px-4 py-2.5">Program</th>
-            <th className="px-4 py-2.5">Category / Brand</th>
-            <th className="px-4 py-2.5">Sale Value / Weight</th>
+            <th className="px-4 py-2.5">Category / brand</th>
+            <th className="px-4 py-2.5">Sale value / weight</th>
             <th className="px-4 py-2.5">Basis</th>
-            <th className="px-4 py-2.5 text-right font-bold text-ink">Rate</th>
+            <th className="px-4 py-2.5 text-right text-ink">Rate</th>
             <th className="px-4 py-2.5">Valid from</th>
             <th className="px-4 py-2.5">Valid to</th>
             <th className="px-4 py-2.5 text-right">Priority</th>
             <th className="px-4 py-2.5" />
           </tr>
         </thead>
-        <tbody className="divide-y divide-border font-medium">
+        <tbody className="divide-y divide-border">
           {rules.map(rule => (
             <tr key={rule.id} className={!rule.is_active ? 'opacity-50 bg-surface-container-lowest' : 'hover:bg-surface-container-low'}>
-              <td className="px-4 py-3 text-ink font-bold">{rule.program}</td>
+              <td className="px-4 py-3 text-ink font-medium">{rule.program}</td>
               <td className="px-4 py-3">
                 <div className="text-ink uppercase">{rule.category}</div>
-                {rule.brand_name && <div className="text-2xs text-secondary font-mono">{rule.brand_name}</div>}
+                {rule.brand_name && <div className="text-2xs text-secondary">{rule.brand_name}</div>}
               </td>
-              <td className="px-4 py-3 text-secondary">
+              <td className="px-4 py-3 text-secondary tabular-nums">
                 {rule.price_min > 0 || rule.price_max < 999999 ? `₹${rule.price_min} - ₹${rule.price_max}` : 'Any price'}
                 {rule.weight_slab && <div className="text-xs text-ink">{rule.weight_slab}kg slab</div>}
               </td>
               <td className="px-4 py-3 text-secondary">{rule.calculation_basis}</td>
-              <td className="px-4 py-3 text-right text-ink font-bold font-mono">
+              <td className="px-4 py-3 text-right text-ink font-semibold tabular-nums">
                 {rule.calculation_basis === 'percent_of_sale' ? `${(Number(rule.rate) * 100).toFixed(2)}%` : amount(rule.rate)}
                 <div className="text-2xs text-secondary font-sans font-normal">+{(Number(rule.tax_rate) * 100).toFixed(0)}% GST</div>
               </td>
-              <td className="px-4 py-3 text-secondary">
+              <td className="px-4 py-3 text-secondary tabular-nums">
                 {rule.start_date ? rule.start_date.slice(0,10) : 'Always'}
               </td>
-              <td className="px-4 py-3 text-secondary">
+              <td className="px-4 py-3 text-secondary tabular-nums">
                 {rule.end_date ? rule.end_date.slice(0,10) : 'Ongoing'}
               </td>
               <td className="px-4 py-3 text-right tabular-nums text-secondary">{Number(rule.priority || 0)}</td>
               <td className="px-4 py-3 text-right">
-                <button type="button" onClick={() => onEdit(rule)} disabled={loading} className="mr-2 rounded px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-surface-container disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40">Edit</button>
-                <button type="button" onClick={() => onDelete(rule)} disabled={loading || deleting === rule.id} className="rounded px-3 py-1.5 text-xs font-semibold text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-rose-400">Del</button>
+                <button type="button" onClick={() => onEdit(rule)} disabled={loading} className="mr-2 rounded px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-surface-container disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40">Edit</button>
+                <button type="button" onClick={() => onDelete(rule)} disabled={loading || deleting === rule.id} className="rounded px-3 py-1.5 text-xs font-medium text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-rose-400">Del</button>
               </td>
             </tr>
           ))}
@@ -287,7 +287,7 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
             const isAct = tab === t.id;
             return (
               <button key={t.id} type="button" aria-pressed={isAct} onClick={() => { setTab(t.id); setEditing(null); }}
-                className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold rounded-t-xl transition focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium rounded-t-xl transition focus-visible:ring-2 focus-visible:ring-primary/40 ${
                   isAct
                     ? 'bg-primary text-on-primary -mb-px border border-b-white border-border'
                     : 'text-secondary hover:text-ink hover:bg-surface-container-low'
@@ -313,11 +313,11 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
                     <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-orange-500 text-white shadow-sm">
                       <span className="material-symbols-outlined text-[18px]" aria-hidden="true">{activeTabConfig.icon}</span>
                     </div>
-                  <h3 className="text-sm font-bold text-orange-950">
+                  <h3 className="text-sm font-semibold text-orange-950">
                     {missingCategories.length} categories missing {activeTabConfig.label}
                   </h3>
                 </div>
-                <span className="text-xs font-bold text-orange-600">{showMissing ? 'Hide' : 'Show'}</span>
+                <span className="text-xs font-medium text-orange-600">{showMissing ? 'Hide' : 'Show'}</span>
               </button>
               
               {showMissing && (
@@ -334,8 +334,8 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
                           onClick={() => { setEditing({ ...EMPTY_RULE, fee_code: tab, category: cat }); setShowMissing(false); }}
                           className="group flex w-full items-center justify-between gap-2 text-left disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40"
                         >
-                          <span className="text-xs font-semibold text-ink truncate uppercase">{cat}</span>
-                          <span className="shrink-0 text-2xs font-bold text-primary bg-primary-container px-2 py-0.5 rounded-md group-hover:bg-primary-container">
+                          <span className="text-xs font-medium text-ink truncate uppercase">{cat}</span>
+                          <span className="shrink-0 text-2xs font-medium text-primary bg-primary-container px-2 py-0.5 rounded-md group-hover:bg-primary-container">
                             + Add
                           </span>
                         </button>
@@ -348,16 +348,16 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
           )}
 
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-base font-bold text-ink">{activeTabConfig.label} Rates</h2>
+            <h2 className="text-base font-semibold text-ink">{activeTabConfig.label} rates</h2>
             {isAdmin && !editing && (
-              <button type="button" onClick={() => setEditing({ ...EMPTY_RULE, fee_code: tab })} className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-xs font-bold text-white hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2">
+              <button type="button" onClick={() => setEditing({ ...EMPTY_RULE, fee_code: tab })} className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-xs font-medium text-white hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2">
                 <span className="material-symbols-outlined text-[16px]" aria-hidden="true">add</span>
                 Add {activeTabConfig.label}
               </button>
             )}
           </div>
 
-          {error && <div className="mb-4 rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700" role="alert">{error}</div>}
+          {error && <div className="mb-4 rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700" role="alert">{error}</div>}
 
           {isAdmin && editing && (
             <RuleForm catalog={data.feeCatalog} tab={tab} tabLabel={activeTabConfig.label} initialRule={editing} onSave={saveRule} onCancel={() => setEditing(null)} saving={saving} />

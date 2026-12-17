@@ -19,7 +19,7 @@ export default function OrderLifecyclePage() {
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-500">
       <PageHeader 
         title="Unified Linkup" 
-        subtitle="Complete linkage of Sales, Returns, and Payments across all marketplaces"
+        subtitle="Complete linkage of sales, returns, and payments across all marketplaces"
       />
 
       <div className="bg-surface border border-border rounded-xl shadow-sm overflow-hidden flex flex-col">
@@ -32,15 +32,15 @@ export default function OrderLifecyclePage() {
         ) : (
           <div className="overflow-x-auto min-h-[500px]">
             <table className="min-w-full text-left text-sm border-collapse">
-              <thead className="bg-surface-container text-secondary text-xs uppercase tracking-wider sticky top-0 z-10">
+              <thead className="bg-surface-container text-secondary text-xs sticky top-0 z-10">
                 <tr>
-                  <th className="px-5 py-3.5 border-b border-border font-semibold">Order ID</th>
-                  <th className="px-5 py-3.5 border-b border-border font-semibold">Marketplace</th>
-                  <th className="px-5 py-3.5 border-b border-border font-semibold">Date</th>
-                  <th className="px-5 py-3.5 border-b border-border font-semibold text-right">Invoice Amt</th>
-                  <th className="px-5 py-3.5 border-b border-border font-semibold">Return Status</th>
-                  <th className="px-5 py-3.5 border-b border-border font-semibold text-right">Settlements</th>
-                  <th className="px-5 py-3.5 border-b border-border font-semibold text-right">Bank Received</th>
+                  <th className="px-5 py-3.5 border-b border-border font-medium">Order ID</th>
+                  <th className="px-5 py-3.5 border-b border-border font-medium">Marketplace</th>
+                  <th className="px-5 py-3.5 border-b border-border font-medium">Date</th>
+                  <th className="px-5 py-3.5 border-b border-border font-medium text-right">Invoice amt</th>
+                  <th className="px-5 py-3.5 border-b border-border font-medium">Return status</th>
+                  <th className="px-5 py-3.5 border-b border-border font-medium text-right">Settlements</th>
+                  <th className="px-5 py-3.5 border-b border-border font-medium text-right">Bank received</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -50,21 +50,21 @@ export default function OrderLifecyclePage() {
                     className="hover:bg-surface-container-low transition-colors cursor-pointer"
                     onClick={() => setOrderDrawerId(row.order_item_id)}
                   >
-                    <td className="px-5 py-3.5 font-mono text-xs font-semibold text-primary">{row.order_id}</td>
+                    <td className="px-5 py-3.5 font-mono text-xs font-medium text-primary">{row.order_id}</td>
                     <td className="px-5 py-3.5 capitalize">{row.marketplace}</td>
-                    <td className="px-5 py-3.5 whitespace-nowrap">{formatDateShort(row.order_date)}</td>
-                    <td className="px-5 py-3.5 text-right font-medium">{currency(row.final_invoice_amount)}</td>
+                    <td className="px-5 py-3.5 whitespace-nowrap tabular-nums">{formatDateShort(row.order_date)}</td>
+                    <td className="px-5 py-3.5 text-right font-medium tabular-nums">{currency(row.final_invoice_amount)}</td>
                     <td className="px-5 py-3.5">
                       {row.return_status ? (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-2xs font-bold bg-rose-100 text-rose-700 uppercase">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-2xs font-medium bg-rose-100 text-rose-700 uppercase">
                           {row.return_status}
                         </span>
                       ) : (
                         <span className="text-secondary/50">—</span>
                       )}
                     </td>
-                    <td className="px-5 py-3.5 text-right font-medium">{row.settlement_count}</td>
-                    <td className={`px-5 py-3.5 text-right font-bold ${row.total_bank_settlement > 0 ? 'text-emerald-600' : row.total_bank_settlement < 0 ? 'text-rose-600' : 'text-secondary'}`}>
+                    <td className="px-5 py-3.5 text-right font-medium tabular-nums">{row.settlement_count}</td>
+                    <td className={`px-5 py-3.5 text-right font-semibold tabular-nums ${row.total_bank_settlement > 0 ? 'text-emerald-600' : row.total_bank_settlement < 0 ? 'text-rose-600' : 'text-secondary'}`}>
                       {currency(row.total_bank_settlement)}
                     </td>
                   </tr>
@@ -76,7 +76,7 @@ export default function OrderLifecyclePage() {
         
         {data?.total > 0 && (
           <div className="px-5 py-3 border-t border-border bg-surface flex justify-between items-center text-xs">
-            <span className="text-secondary font-medium">Total {data.total.toLocaleString()} linked orders</span>
+            <span className="text-secondary font-medium tabular-nums">Total {data.total.toLocaleString()} linked orders</span>
             <div className="flex items-center gap-2">
               <button 
                 onClick={() => setPage(p => Math.max(1, p - 1))}

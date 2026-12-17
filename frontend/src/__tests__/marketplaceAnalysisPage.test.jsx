@@ -194,6 +194,36 @@ describe('MarketplaceAnalysisPage', () => {
     expect(screen.getByRole('button', { name: 'Clear period' })).toBeTruthy();
   });
 
+  it('never labels the previous rows or total as matching a new row search while it loads or after it fails', async () => {
+    let answer;
+    api.fetchMpAnalysisRows
+      .mockResolvedValueOnce({ rows: [{ row_no: 1, data: { SKU: 'ROW-OLD' } }], total: 12 })
+      .mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }))
+      .mockRejectedValueOnce(new Error('rows unavailable'));
+    renderAt('/marketplace-analysis?report=7');
+    expect(await screen.findByText('ROW-OLD')).toBeTruthy();
+    expect(screen.getByText(/12 rows · 4 columns/)).toBeTruthy();
+
+    const search = screen.getByLabelText('Search rows in this report');
+    const find = within(search.closest('form')).getByRole('button', { name: 'Find' });
+    fireEvent.change(search, { target: { value: 'KURTA' } });
+    fireEvent.click(find);
+    await waitFor(() => expect(api.fetchMpAnalysisRows).toHaveBeenLastCalledWith(7, expect.objectContaining({ q: 'KURTA' })));
+    expect(screen.queryByText(/matching "KURTA"/)).toBeNull();
+    expect(screen.queryByText('ROW-OLD')).toBeNull();
+
+    await act(async () => { answer({ rows: [{ row_no: 3, data: { SKU: 'ROW-NEW' } }], total: 1 }); });
+    expect(await screen.findByText(/1 rows matching "KURTA"/)).toBeTruthy();
+    expect(screen.getByText('ROW-NEW')).toBeTruthy();
+
+    fireEvent.change(search, { target: { value: 'SAREE' } });
+    fireEvent.click(find);
+    expect(await screen.findByText('rows unavailable')).toBeTruthy();
+    expect(screen.queryByText('ROW-NEW')).toBeNull();
+    expect(screen.queryByText(/rows matching/)).toBeNull();
+    expect(screen.queryByText('No rows found.')).toBeNull();
+  });
+
   it('shows every stored column in the row viewer', async () => {
     const headers = Array.from({ length: 55 }, (_, i) => `Col ${i + 1}`);
     api.fetchMpAnalysisReport.mockResolvedValue({ ...REPORT, headers });

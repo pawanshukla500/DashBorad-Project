@@ -88,13 +88,13 @@ export default function StatementPdfUpload() {
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h2 id="statement-pdf-heading" className="text-sm font-semibold text-ink">Settlement statement PDF</h2>
-          <p className="text-xs text-outline mt-0.5">
+          <p className="text-xs text-secondary mt-0.5">
             Read a Flipkart monthly settlement statement, check the extracted lines, then save them.
           </p>
         </div>
         {step === 'review' || step === 'saving' || step === 'saved' ? (
           <button type="button" onClick={reset} disabled={step === 'saving'}
-            className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs font-semibold text-secondary hover:text-ink disabled:opacity-50">
+            className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs font-medium text-secondary hover:text-ink disabled:opacity-50">
             {step === 'saved' ? 'Upload another' : 'Discard'}
           </button>
         ) : null}
@@ -108,10 +108,10 @@ export default function StatementPdfUpload() {
             accept="application/pdf,.pdf"
             disabled={step === 'parsing'}
             onChange={e => { setFile(e.target.files?.[0] || null); setError(null); }}
-            className="text-xs text-secondary file:mr-3 file:rounded-lg file:border file:border-stone-200 file:bg-stone-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold"
+            className="text-xs text-secondary file:mr-3 file:rounded-lg file:border file:border-stone-200 file:bg-stone-50 file:px-3 file:py-1.5 file:text-xs file:font-medium"
           />
           <button type="button" onClick={handleRead} disabled={!file || step === 'parsing'}
-            className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50">
+            className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50">
             {step === 'parsing' ? 'Reading PDF…' : 'Read statement'}
           </button>
         </div>
@@ -134,7 +134,7 @@ export default function StatementPdfUpload() {
             <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
               <input type="checkbox" checked={replace} onChange={e => setReplace(e.target.checked)} className="mt-0.5" />
               <span>
-                A statement for <strong>{preview.month}</strong> is already saved ({preview.existingRows} rows).
+                A statement for <strong className="font-medium">{preview.month}</strong> is already saved ({preview.existingRows} rows).
                 Replace it with these {preview.items.length} lines.
               </span>
             </label>
@@ -152,21 +152,21 @@ export default function StatementPdfUpload() {
 
           <div className="overflow-x-auto rounded-lg border border-stone-200">
             <table className="w-full text-xs">
-              <thead className="bg-stone-50 text-left text-2xs uppercase tracking-wide text-outline">
+              <thead className="bg-stone-50 text-left text-2xs text-secondary">
                 <tr>
-                  <th scope="col" className="px-3 py-2 font-semibold">Description</th>
-                  <th scope="col" className="px-3 py-2 font-semibold">Category</th>
-                  <th scope="col" className="px-3 py-2 font-semibold text-right">Credits</th>
-                  <th scope="col" className="px-3 py-2 font-semibold text-right">Debits</th>
-                  <th scope="col" className="px-3 py-2 font-semibold text-right">Net</th>
-                  <th scope="col" className="px-3 py-2 font-semibold text-right">% of sales</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Description</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Category</th>
+                  <th scope="col" className="px-3 py-2 font-medium text-right">Credits</th>
+                  <th scope="col" className="px-3 py-2 font-medium text-right">Debits</th>
+                  <th scope="col" className="px-3 py-2 font-medium text-right">Net</th>
+                  <th scope="col" className="px-3 py-2 font-medium text-right">% of sales</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100">
                 {preview.items.map((item, i) => {
                   const issues = item.issues || [];
                   return (
-                    <tr key={i} className={issues.length ? 'bg-rose-50/70' : item.category === 'Total' ? 'bg-stone-50 font-semibold' : ''}>
+                    <tr key={i} className={issues.length ? 'bg-rose-50/70' : item.category === 'Total' ? 'bg-stone-50 font-medium' : ''}>
                       <td className="px-3 py-1.5 text-ink">
                         {item.description}
                         {issues.length > 0 && (
@@ -189,10 +189,10 @@ export default function StatementPdfUpload() {
 
           <div className="flex items-center justify-end gap-3">
             {!canSave && step === 'review' && (
-              <span className="text-2xs text-outline">Tick the confirmation{needsReplace && flagged ? 's' : ''} above to save.</span>
+              <span className="text-2xs text-secondary">Tick the confirmation{needsReplace && flagged ? 's' : ''} above to save.</span>
             )}
             <button type="button" onClick={handleSave} disabled={!canSave}
-              className="rounded-lg bg-primary px-4 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50">
+              className="rounded-lg bg-primary px-4 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50">
               {step === 'saving' ? 'Saving…' : needsReplace ? `Replace ${preview.month}` : `Save ${preview.month}`}
             </button>
           </div>
@@ -200,7 +200,7 @@ export default function StatementPdfUpload() {
       )}
 
       {step === 'saved' && saved && (
-        <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+        <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 tabular-nums">
           Saved {saved.rowsWritten} lines for {saved.month} ({saved.period})
           {saved.replacedRows ? `, replacing ${saved.replacedRows} earlier lines` : ''}.
         </p>
@@ -212,8 +212,8 @@ export default function StatementPdfUpload() {
 function Fact({ label, value }) {
   return (
     <div className="rounded-lg bg-stone-50 px-3 py-2">
-      <dt className="text-2xs font-semibold uppercase tracking-wide text-outline">{label}</dt>
-      <dd className="mt-0.5 font-semibold text-ink">{value}</dd>
+      <dt className="text-2xs font-medium text-secondary">{label}</dt>
+      <dd className="mt-0.5 font-semibold text-ink tabular-nums">{value}</dd>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 /* Hallmark · v2.0.0 · audit 2026-12-12 · genre modern-minimal · brand burgundy #902A4A locked in tailwind tokens, no theme deal */
 /* Hallmark · pre-emit critique: P4 H3 E4 S3 R4 V4 · weakest: E, emoji-as-icon and bare svg on dense finance pages; project table system kept, see docs/HALLMARK_AUDIT_2026-12-12.md */
-/* Hallmark exponent: Floor 10a/67 conflict with locked project recipes (progress-bar width, finance-table heads); project invariants win per AGENTS.md §0.3, recorded in docs/HALLMARK_AUDIT_2026-12-12.md */
+/* Hallmark exponent: Floor 10a/67 conflict with locked project recipes (progress-bar width); finance-table heads are sentence case in text-secondary since the 2026-12-16 taste-skill pass; project invariants win per AGENTS.md §0.3, recorded in docs/HALLMARK_AUDIT_2026-12-12.md */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -66,7 +66,7 @@
   }
 
   .finance-table th {
-    @apply h-9 px-4 text-left font-sans text-label-md text-outline uppercase;
+    @apply h-9 px-4 text-left font-sans text-label-md text-secondary;
   }
 
   .finance-table td {

@@ -7,12 +7,18 @@ const MARKETPLACE_LABELS = {
   myntra_vb: 'Myntra (VB)',
   myntra_ej: 'Myntra (EJ)',
   meesho: 'Meesho',
-  ajio: 'Ajio',
+  ajio: 'AJIO',
 };
+
+/** Display name for one marketplace id (myntra_vb -> "Myntra (VB)"); unknown ids as given. */
+export function marketplaceName(id) {
+  const name = String(id ?? '').trim();
+  return MARKETPLACE_LABELS[name.toLowerCase()] || name;
+}
 
 /** Page subtitle for the current marketplace filter. */
 export function marketplaceLabel(id) {
   const key = String(id ?? '').trim().toLowerCase();
   if (!key || key === 'all') return 'Combined view across all marketplaces';
-  return `Showing data for ${MARKETPLACE_LABELS[key] || String(id).trim()}`;
+  return `Showing data for ${marketplaceName(id)}`;
 }

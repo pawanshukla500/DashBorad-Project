@@ -155,13 +155,13 @@ describe('Payment Check rate-card link', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Myntra' }));
     // The remounted panel shows, and loads, the account the link opens.
     expect(await screen.findByRole('button', { name: 'Myntra (EJ)', pressed: true })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'All Accounts', pressed: false })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'All accounts', pressed: false })).toBeTruthy();
     expect(headerLinkHref()).toBe('/rate-card-config?marketplace=myntra&account=myntra_ej');
     await waitFor(() => expect(api.fetchReconciliationSummary).toHaveBeenCalledWith({ marketplace: 'myntra', sellerAccount: 'myntra_ej' }));
 
     // Back to all accounts: the link drops the account (default VB card).
-    fireEvent.click(screen.getByRole('button', { name: 'All Accounts' }));
-    expect(screen.getByRole('button', { name: 'All Accounts', pressed: true })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'All accounts' }));
+    expect(screen.getByRole('button', { name: 'All accounts', pressed: true })).toBeTruthy();
     expect(headerLinkHref()).toBe('/rate-card-config?marketplace=myntra');
   });
 });

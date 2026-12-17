@@ -9,7 +9,7 @@ export default function SalesTrendChart({ data = [] }) {
     <MultiSeriesTrendChart
       data={data}
       series={['revenue', 'bank', 'returns', 'orders']}
-      title="Sales Trend"
+      title="Sales trend"
       subtitle="Gross sales · bank received · returns · orders"
       showHeaderStats
       variant="bar"

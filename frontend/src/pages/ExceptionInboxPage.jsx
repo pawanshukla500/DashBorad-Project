@@ -53,7 +53,7 @@ export default function ExceptionInboxPage() {
         title="Exception Inbox"
         subtitle="A single queue for financial and operational issues that need attention"
       >
-        <button onClick={() => { setActionError(''); refetch(); }} className="rounded-lg border border-border bg-surface px-3 py-2 text-xs font-bold text-secondary hover:bg-surface-container-low">
+        <button onClick={() => { setActionError(''); refetch(); }} className="rounded-lg border border-border bg-surface px-3 py-2 text-xs font-medium text-secondary hover:bg-surface-container-low">
           Refresh
         </button>
       </PageHeader>
@@ -66,8 +66,8 @@ export default function ExceptionInboxPage() {
           ['Rate gaps', data.summary.missing_rate_card || 0, 'text-primary'],
         ].map(([label, value, color]) => (
           <div key={label} className="rounded-xl border border-border bg-surface p-4 shadow-sm">
-            <p className="text-2xs font-bold uppercase tracking-wider text-outline">{label}</p>
-            <p className={`mt-2 text-financial-lg font-semibold tabular-nums ${color}`}>{value}</p>
+            <p className="text-2xs font-medium text-secondary">{label}</p>
+            <p className={`mt-2 text-financial-lg tabular-nums ${color}`}>{value}</p>
           </div>
         ))}
       </div>
@@ -75,7 +75,7 @@ export default function ExceptionInboxPage() {
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface p-3">
         <button
           onClick={() => setType('all')}
-          className={`rounded-lg px-3 py-1.5 text-xs font-bold ${type === 'all' ? 'bg-primary text-white' : 'text-secondary hover:bg-surface-container-low'}`}
+          className={`rounded-lg px-3 py-1.5 text-xs font-medium ${type === 'all' ? 'bg-primary text-white' : 'text-secondary hover:bg-surface-container-low'}`}
         >
           All
         </button>
@@ -83,32 +83,32 @@ export default function ExceptionInboxPage() {
           <button
             key={key}
             onClick={() => setType(key)}
-            className={`rounded-lg px-3 py-1.5 text-xs font-bold ${type === key ? 'bg-primary text-white' : 'text-secondary hover:bg-surface-container-low'}`}
+            className={`rounded-lg px-3 py-1.5 text-xs font-medium ${type === key ? 'bg-primary text-white' : 'text-secondary hover:bg-surface-container-low'}`}
           >
             {label}
           </button>
         ))}
-        <label className="ml-auto flex items-center gap-2 text-xs font-semibold text-secondary">
+        <label className="ml-auto flex items-center gap-2 text-xs font-medium text-secondary">
           <input type="checkbox" checked={includeResolved} onChange={event => setIncludeResolved(event.target.checked)} />
           Show resolved
         </label>
       </div>
 
       {error && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm font-semibold text-rose-700">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm font-medium text-rose-700">
           <span>{response ? `Showing the last verified exceptions. ${error}` : error}</span>
-          <button onClick={() => { setActionError(''); refetch(); }} className="shrink-0 rounded-lg border border-rose-200 bg-surface px-3 py-1.5 text-xs font-bold text-rose-700">Retry</button>
+          <button onClick={() => { setActionError(''); refetch(); }} className="shrink-0 rounded-lg border border-rose-200 bg-surface px-3 py-1.5 text-xs font-medium text-rose-700">Retry</button>
         </div>
       )}
 
       <div className="overflow-hidden rounded-xl border border-border bg-surface">
         {loading && !response ? (
-          <div className="p-10 text-center text-sm text-outline">Loading exceptions…</div>
+          <div className="p-10 text-center text-sm text-secondary">Loading exceptions…</div>
         ) : items.length === 0 ? (
           <div className="p-12 text-center">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">✓</div>
-            <p className="mt-3 font-bold text-ink">Inbox is clear</p>
-            <p className="mt-1 text-sm text-outline">No issues match this view.</p>
+            <p className="mt-3 font-semibold text-ink">Inbox is clear</p>
+            <p className="mt-1 text-sm text-secondary">No issues match this view.</p>
           </div>
         ) : (
           <div className="divide-y divide-border">
@@ -119,21 +119,21 @@ export default function ExceptionInboxPage() {
                   <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${item.severity === 'critical' ? 'bg-rose-500' : 'bg-amber-400'}`} />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-bold text-ink">{item.title}</p>
-                      {item.marketplace && <span className="rounded-full bg-surface-container px-2 py-0.5 text-2xs font-bold uppercase text-secondary">{item.marketplace}</span>}
-                      <span className="rounded-full bg-primary-container px-2 py-0.5 text-2xs font-bold text-primary">{TYPE_LABELS[item.type]}</span>
+                      <p className="font-medium text-ink">{item.title}</p>
+                      {item.marketplace && <span className="rounded-full bg-surface-container px-2 py-0.5 text-2xs font-medium uppercase text-secondary">{item.marketplace}</span>}
+                      <span className="rounded-full bg-primary-container px-2 py-0.5 text-2xs font-medium text-primary">{TYPE_LABELS[item.type]}</span>
                     </div>
                     <p className="mt-1 text-sm text-secondary">{item.detail}</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
-                    <Link to={item.route} className="rounded-lg border border-border px-3 py-2 text-xs font-bold text-secondary hover:bg-surface-container-low">
+                    <Link to={item.route} className="rounded-lg border border-border px-3 py-2 text-xs font-medium text-secondary hover:bg-surface-container-low">
                       Open
                     </Link>
                     {canResolve && (
                       <button
                         disabled={busyKey === item.key}
                         onClick={() => resolve(item, resolved ? 'open' : 'resolved')}
-                        className={`rounded-lg px-3 py-2 text-xs font-bold ${
+                        className={`rounded-lg px-3 py-2 text-xs font-medium ${
                           resolved ? 'bg-surface-container-high text-ink' : 'bg-emerald-600 text-white hover:bg-emerald-700'
                         }`}
                       >
@@ -146,7 +146,7 @@ export default function ExceptionInboxPage() {
             })}
           </div>
         )}
-        {loading && response && <div className="border-t border-border p-3 text-center text-xs font-semibold text-outline">Refreshing exceptions…</div>}
+        {loading && response && <div className="border-t border-border p-3 text-center text-xs font-medium text-secondary">Refreshing exceptions…</div>}
       </div>
     </div>
   );

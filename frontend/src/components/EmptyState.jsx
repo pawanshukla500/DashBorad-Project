@@ -4,7 +4,7 @@ import UploadLink, { useCanOpenUploads } from './UploadLink';
 const UPLOADS_PATH = '/upload';
 
 /**
- * Marketplace-aware empty state with optional deep-link to Data Hub.
+ * Marketplace-aware empty state with optional deep-link to Uploads.
  * Pass `actionTo={null}` to omit the link (e.g. for roles that cannot upload).
  * The default link opens Uploads for `marketplace` and is shown only to the
  * roles that can open Uploads (UploadLink).
@@ -15,18 +15,18 @@ export default function EmptyState({
   marketplace,
   uploadHint,
   actionTo = UPLOADS_PATH,
-  actionLabel = 'Open Data Hub',
+  actionLabel = 'Open Uploads',
 }) {
   const canOpenUploads = useCanOpenUploads();
   const mp = (marketplace || '').toLowerCase();
   const hint = uploadHint || (
     mp === 'amazon'
-      ? 'Upload Amazon Sale Orders → Returns → Settlement in Data Hub.'
+      ? 'Upload Amazon sale orders → returns → settlement in Uploads.'
       : mp === 'flipkart'
-        ? 'Upload Flipkart Sales/Orders → Returns → FK Settlement Report in Data Hub.'
-        : 'Upload marketplace order and settlement files in Data Hub to populate this view.'
+        ? 'Upload Flipkart sales/orders → returns → FK settlement report in Uploads.'
+        : 'Upload marketplace order and settlement files in Uploads to populate this view.'
   );
-  const actionClass = 'mt-4 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-bold text-on-primary transition-colors hover:bg-indigo-dark focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2';
+  const actionClass = 'mt-4 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-medium text-on-primary transition-colors hover:bg-indigo-dark focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2';
   const actionContent = (
     <>
       {actionLabel}

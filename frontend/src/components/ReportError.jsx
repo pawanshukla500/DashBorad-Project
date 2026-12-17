@@ -13,14 +13,14 @@ export default function ReportError({ msg, status, onRetry, focusRef, className 
   };
   return (
     <div role="alert" className={`rounded-xl border border-rose-200 bg-rose-50 p-4 ${className}`}>
-      <p className="text-rose-700 font-semibold mb-1">Could not load this report.</p>
-      {msg && <p className="text-rose-700 text-sm font-mono break-words">{msg}</p>}
+      <p className="text-rose-700 font-medium mb-1">Could not load this report.</p>
+      {msg && <p className="text-rose-700 text-sm break-words">{msg}</p>}
       {connectivity && <p className="text-rose-700 text-xs mt-2">Check your connection, then make sure the backend is running and the Hostinger PostgreSQL database is reachable.</p>}
       {onRetry && (
         <button
           type="button"
           onClick={retry}
-          className="mt-3 rounded-lg bg-rose-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-rose-800 focus-visible:ring-2 focus-visible:ring-rose-400"
+          className="mt-3 rounded-lg bg-rose-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-rose-800 focus-visible:ring-2 focus-visible:ring-rose-400"
         >
           Retry
         </button>

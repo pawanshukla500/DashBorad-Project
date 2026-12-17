@@ -270,7 +270,7 @@ describe('Order drawer', () => {
     spies.fetchAmazonOrderTrail.mockClear();
     spies.fetchOrderDetail.mockResolvedValueOnce(detail('flipkart', 'OD123'));
     render(<OrderDetailDrawer orderItemId="9002" onClose={() => {}} />);
-    await screen.findByText('Order Information');
+    await screen.findByText('Order information');
     expect(screen.queryByText('Amazon order trail')).toBeNull();
     expect(spies.fetchAmazonOrderTrail).not.toHaveBeenCalled();
     cleanup();
@@ -278,7 +278,7 @@ describe('Order drawer', () => {
     spies.fetchOrderDetail.mockResolvedValueOnce(detail('amazon', '171-9999999-9999999'));
     spies.fetchAmazonOrderTrail.mockRejectedValueOnce({ response: { status: 404 } });
     render(<OrderDetailDrawer orderItemId="9003" onClose={() => {}} />);
-    await screen.findByText('Order Information');
+    await screen.findByText('Order information');
     await waitFor(() => expect(spies.fetchAmazonOrderTrail).toHaveBeenCalledWith('171-9999999-9999999'));
     await waitFor(() => expect(screen.queryByText('Amazon order trail')).toBeNull());
   });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildSkuReturnSummaryQuery } from '../routes/data.js';
+import fs from 'fs';
+import { buildSkuOrdersFilter, buildSkuReturnSummaryQuery } from '../routes/data.js';
 
 describe('sku-return-summary query builder', () => {
   it.each(['listing', 'master', 'both'])(
@@ -40,4 +41,23 @@ describe('sku-return-summary query builder', () => {
       }
     },
   );
+
+  it('drills a Master SKU row down through the same mapping the summary groups by', () => {
+    const summary = buildSkuReturnSummaryQuery('master');
+    const filter = buildSkuOrdersFilter('master');
+    expect(filter.match).toBe(`${summary.groupBySku} = $1`);
+    expect(filter.join).toBe(summary.skuJoin);
+    for (const view of [undefined, '', 'listing', 'both']) {
+      expect(buildSkuOrdersFilter(view)).toEqual({ join: '', match: 'o.sku = $1' });
+    }
+  });
+
+  it('applies that filter to every /sku-orders query', () => {
+    const source = fs.readFileSync(new URL('../routes/data.js', import.meta.url), 'utf8');
+    const start = source.indexOf("router.get('/sku-orders'");
+    const route = source.slice(start, source.indexOf('router.', start + 10));
+    expect(route).not.toContain('o.sku = $1');
+    expect(route.match(/\$\{skuFilter\.join\}/g)).toHaveLength(3);
+    expect(route.match(/WHERE \$\{skuFilter\.match\}/g)).toHaveLength(3);
+  });
 });

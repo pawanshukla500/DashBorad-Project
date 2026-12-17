@@ -576,7 +576,7 @@ ReconCentral manages automated rate card scraping and ledger ingestion across 7 
 The labels above are channel names. Stored accounts are `marketplace` /
 `account_id` pairs in `marketplace_accounts` (for example `amazon` / `default`,
 `myntra` / `myntra_vb`), added, deactivated and restored only under
-Administration → Marketplace Accounts; see
+Administration → Marketplace accounts; see
 [`MARKETPLACE_DATA_UPLOAD_SPEC.md` §11.5](../MARKETPLACE_DATA_UPLOAD_SPEC.md).
 
 > [!IMPORTANT]
