@@ -297,7 +297,7 @@ function NeftCycleTable({ rows }) {
       if (linesCancel) return <span className="text-secondary">₹0.00</span>;
       return <span className={inactive ? 'text-surface' : 'text-secondary'}>—</span>;
     }
-    const cls = v >= 0 ? 'text-emerald-700' : 'text-rose-600';
+    const cls = v >= 0 ? 'text-emerald-700' : 'text-rose-700';
     return <span className={cls}>{v >= 0 ? '+' : '−'}₹{Math.abs(v).toFixed(2)}</span>;
   };
   const fmtTotal = (total, anyActive) => {
@@ -305,7 +305,8 @@ function NeftCycleTable({ rows }) {
     if (Math.abs(total) < 0.005) {
       return <span className="text-secondary font-semibold">₹0.00</span>;
     }
-    const cls = total >= 0 ? 'text-emerald-700 font-semibold' : 'text-rose-600 font-semibold';
+    // The Till date column is tinted, so the total takes the darker shades to keep 4.5:1.
+    const cls = total >= 0 ? 'text-emerald-800 font-semibold' : 'text-rose-800 font-semibold';
     return <span className={cls}>{total >= 0 ? '+' : '−'}₹{Math.abs(total).toFixed(2)}</span>;
   };
   // Bank settlement sits on the burgundy row: a zero (or sub-paisa float residue) is unsigned and white.
