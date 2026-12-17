@@ -87,6 +87,12 @@ let lastAutoSyncedFingerprint = null;
 async function checkAuthSession() {
   // The network is often not ready in the first seconds after boot or wake;
   // retry before concluding the saved login is gone and showing sign-in.
+  const restoringEl = document.getElementById('dash-session-status');
+  if (restoringEl) {
+    restoringEl.setAttribute('role', 'status');
+    restoringEl.setAttribute('aria-live', 'polite');
+    restoringEl.innerText = 'Restoring your sign-in…';
+  }
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const res = await window.ratecardAPI.authGetSession();
