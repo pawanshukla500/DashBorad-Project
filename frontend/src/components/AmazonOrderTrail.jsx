@@ -23,7 +23,7 @@ function Table({ head, rows }) {
     <div className="overflow-x-auto">
       <table className="w-full text-2xs">
         <thead>
-          <tr className="text-left text-secondary">{head.map(h => <th key={h} className="py-1 pr-3 font-medium whitespace-nowrap">{h}</th>)}</tr>
+          <tr className="text-left text-secondary">{head.map(h => <th key={h} scope="col" className="py-1 pr-3 font-medium whitespace-nowrap">{h}</th>)}</tr>
         </thead>
         <tbody className="divide-y divide-border text-ink">
           {rows.map((cells, i) => (

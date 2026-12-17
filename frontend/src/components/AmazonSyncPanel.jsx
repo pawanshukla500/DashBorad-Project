@@ -55,7 +55,8 @@ export default function AmazonSyncPanel({ linkage }) {
   }, []);
 
   useEffect(() => { load(); }, [load]);
-  useEffect(() => () => clearTimeout(awaitTimer.current), []);
+  const refreshTimer = useRef(null); // the follow-up refresh after a start, cleared with the card
+  useEffect(() => () => { clearTimeout(awaitTimer.current); clearTimeout(refreshTimer.current); }, []);
   const running = Boolean(status?.firstFetch?.running);
   const behind = Boolean(status) && status.firstFetch.state !== 'complete';
   // Keep the card live while a run is going, and slowly while anything is behind (a catch-up pass can start while the page is open).
@@ -81,7 +82,8 @@ export default function AmazonSyncPanel({ linkage }) {
     } finally {
       setStarting(false);
       load();
-      setTimeout(load, 3000); // the run row appears a moment after the 202
+      clearTimeout(refreshTimer.current);
+      refreshTimer.current = setTimeout(load, 3000); // the run row appears a moment after the 202
     }
   };
 
@@ -168,7 +170,7 @@ export default function AmazonSyncPanel({ linkage }) {
       {notes.map(note => <p key={note} className="text-2xs text-amber-700">{note}</p>)}
       {failingChunks.length > 0 && (
         <details className="text-2xs text-secondary">
-          <summary className="cursor-pointer font-semibold text-ink">{failingChunks.length} fetch window(s) failed and will be retried</summary>
+          <summary className="flex min-h-6 cursor-pointer items-center font-semibold text-ink">{failingChunks.length} fetch window(s) failed and will be retried</summary>
           <ul className="mt-1 space-y-0.5">
             {failingChunks.map(c => (
               <li key={`${c.stream}-${c.window_start}-${c.window_end}`} className="break-words">{c.stream} {istDay(c.window_start)} → {istDay(c.window_end)}: {c.last_error}</li>
