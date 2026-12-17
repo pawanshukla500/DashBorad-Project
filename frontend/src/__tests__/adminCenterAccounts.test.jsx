@@ -10,6 +10,7 @@ const spies = vi.hoisted(() => ({
   fetchMarketplaceCredentialAccounts: vi.fn(),
   saveMarketplaceAccount: vi.fn(),
   deactivateMarketplaceAccount: vi.fn(),
+  updateMarketplaceAccount: vi.fn(),
 }));
 vi.mock('../api/client', () => new Proxy({}, {
   get(_target, name) {
@@ -65,6 +66,7 @@ beforeEach(() => {
   spies.fetchMarketplaceCredentialAccounts.mockResolvedValue({ accounts: ACCOUNTS });
   spies.saveMarketplaceAccount.mockResolvedValue({ success: true });
   spies.deactivateMarketplaceAccount.mockResolvedValue({ success: true });
+  spies.updateMarketplaceAccount.mockResolvedValue({ success: true });
 });
 
 afterEach(() => {
@@ -283,5 +285,31 @@ describe('Invite user form', () => {
     await waitFor(() => expect(spies.createUser).toHaveBeenCalledWith({
       username: 'Test User', email: 'test@example.test', password: 'Secret123', role: 'analyst',
     }));
+  });
+});
+
+// Regression: these labels had no htmlFor and their inputs no id, so screen
+// readers announced unnamed edit fields and a label click focused nothing.
+describe('Credentials and password forms', () => {
+  it('names every credentials field by its visible label and saves what was typed there', async () => {
+    renderAt('/admin-center');
+    let card = await screen.findByRole('heading', { name: 'FK Outlet' });
+    while (!within(card).queryByRole('button', { name: /Configure credentials$/ })) card = card.parentElement;
+    fireEvent.click(within(card).getByRole('button', { name: /Configure credentials$/ }));
+    fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'FK Outlet Store' } });
+    fireEvent.change(screen.getByLabelText('Seller / merchant ID'), { target: { value: 'SELLER-1' } });
+    fireEvent.change(screen.getByLabelText('Login ID / username / email'), { target: { value: 'ops@example.test' } });
+    fireEvent.change(screen.getByLabelText('Portal password / token'), { target: { value: 'Secret123' } });
+    fireEvent.change(screen.getByLabelText('Seller portal URL'), { target: { value: 'https://seller.example.test/' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save credentials/ }));
+    await waitFor(() => expect(spies.updateMarketplaceAccount).toHaveBeenCalledWith(9, {
+      marketplace: 'flipkart', account_id: 'FK Outlet', display_name: 'FK Outlet Store', seller_id: 'SELLER-1',
+      login_id: 'ops@example.test', portal_url: 'https://seller.example.test/', password: 'Secret123',
+    }));
+  });
+
+  it('names the new password field on Security & audit', async () => {
+    renderAt('/admin-center?tab=security');
+    expect((await screen.findByLabelText('New secure password')).getAttribute('type')).toBe('password');
   });
 });

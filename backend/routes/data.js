@@ -773,12 +773,17 @@ router.get('/profit-analysis/unmerged-skus', async (req, res) => {
   }
 });
 
+// The marketplace mapping wins over the 'all' mapping. One OR-join matched
+// both when both existed and doubled every order, unit and return.
+// sku_master is UNIQUE (marketplace, listing_sku), so each join adds at most one row.
+const SKU_SUMMARY_MASTER_SKU = `COALESCE(sm_mp.master_sku, sm_all.master_sku, o.sku, 'Unknown')`;
+const SKU_SUMMARY_MASTER_JOINS = `LEFT JOIN sku_master sm_mp ON sm_mp.listing_sku = o.sku AND sm_mp.marketplace = o.marketplace
+      LEFT JOIN sku_master sm_all ON sm_all.listing_sku = o.sku AND sm_all.marketplace = 'all'`;
+
 export function buildSkuReturnSummaryQuery(skuView = 'listing', where = '') {
   const normalizedSkuView = (skuView || 'listing').toLowerCase();
   let selectSku, groupBySku;
-  // The marketplace mapping wins over the 'all' mapping. One OR-join matched
-  // both when both existed and doubled every order, unit and return.
-  const masterSku = `COALESCE(sm_mp.master_sku, sm_all.master_sku, o.sku, 'Unknown')`;
+  const masterSku = SKU_SUMMARY_MASTER_SKU;
   if (normalizedSkuView === 'master') {
     selectSku   = `${masterSku} AS sku, NULL::text AS listing_sku`;
     groupBySku  = masterSku;
@@ -791,10 +796,7 @@ export function buildSkuReturnSummaryQuery(skuView = 'listing', where = '') {
     groupBySku  = `COALESCE(o.sku, 'Unknown')`;
   }
 
-  const skuJoin = normalizedSkuView !== 'listing'
-    ? `LEFT JOIN sku_master sm_mp ON sm_mp.listing_sku = o.sku AND sm_mp.marketplace = o.marketplace
-      LEFT JOIN sku_master sm_all ON sm_all.listing_sku = o.sku AND sm_all.marketplace = 'all'`
-    : '';
+  const skuJoin = normalizedSkuView !== 'listing' ? SKU_SUMMARY_MASTER_JOINS : '';
 
   const sql = `
       SELECT
@@ -983,10 +985,19 @@ router.get('/orders', async (req, res) => {
 
 // ── GET /api/sku-orders ───────────────────────────────────────────────────────
 // All orders + return info for a specific SKU, paginated
+// The SKU summary's Master SKU rows carry the master SKU, so their drill-down
+// matches through the same sku_master mapping the summary groups by.
+export function buildSkuOrdersFilter(skuView) {
+  return String(skuView || '').toLowerCase() === 'master'
+    ? { join: SKU_SUMMARY_MASTER_JOINS, match: `${SKU_SUMMARY_MASTER_SKU} = $1` }
+    : { join: '', match: 'o.sku = $1' };
+}
+
 router.get('/sku-orders', async (req, res) => {
   try {
     const pool     = getPool();
     const sku      = req.query.sku || '';
+    const skuFilter = buildSkuOrdersFilter(req.query.skuView);
     const { page, offset } = pagination(req.query, { defaultPageSize: 50, maxPageSize: 50 });
     const pageSize = 50;
 
@@ -1008,11 +1019,12 @@ router.get('/sku-orders', async (req, res) => {
         FROM orders o
         LEFT JOIN order_settlement_totals ost ON ost.order_item_id = o.order_item_id
         LEFT JOIN order_returns ret ON ret.order_item_id = o.order_item_id
-        WHERE o.sku = $1
+        ${skuFilter.join}
+        WHERE ${skuFilter.match}
         ORDER BY o.order_date DESC NULLS LAST, o.order_item_id
         LIMIT $2 OFFSET $3
       `, [sku, pageSize, offset]),
-      pool.query(`SELECT COUNT(*) AS total FROM orders o WHERE o.sku = $1`, [sku]),
+      pool.query(`SELECT COUNT(*) AS total FROM orders o ${skuFilter.join} WHERE ${skuFilter.match}`, [sku]),
       pool.query(`
         SELECT
           COUNT(*)                                                                    AS "totalOrders",
@@ -1023,7 +1035,8 @@ router.get('/sku-orders', async (req, res) => {
           COUNT(CASE WHEN ret.return_type ILIKE '%courier%' OR ret.return_type ILIKE '%rto%' THEN 1 END) AS "courierReturns"
         FROM orders o
         LEFT JOIN order_returns ret ON ret.order_item_id = o.order_item_id
-        WHERE o.sku = $1
+        ${skuFilter.join}
+        WHERE ${skuFilter.match}
       `, [sku]),
     ]);
 

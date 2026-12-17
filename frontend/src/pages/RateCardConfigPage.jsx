@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, useId } from 'react';
 import { Percent, Tag, CreditCard, Package, RotateCcw, Building2, Lightbulb, Pencil, Copy, Search, Zap, ShoppingCart, Sparkles, Save, Truck, X, Download, TriangleAlert } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { RATE_CARD_MARKETPLACES, rateCardSelectionFromParams, withRateCardSelection } from '../utils/rateCardLinks';
@@ -547,7 +547,7 @@ function CategoryCard({ category, allRows, config, onEdit, onEditPeriod, onCopyP
                     <span className="text-surface">|</span>
                     <button
                       onClick={() => onDelete(pRows.map(r => r.id))}
-                      className="text-2xs text-rose-400 hover:text-rose-600 font-medium transition-colors"
+                      className="text-2xs text-rose-700 hover:text-rose-800 font-medium transition-colors"
                       title="Delete this period from database"
                     >
                       Delete
@@ -779,7 +779,7 @@ function FormHintTip({ hint }) {
    Searchable dropdown backed by live brand list from orders.
    Typing filters the list; chevron opens full list; × clears.
 ──────────────────────────────────────────────────────────────────── */
-function BrandCombobox({ value, onChange, brandList, onRefreshBrands, placeholder }) {
+function BrandCombobox({ id, value, onChange, brandList, onRefreshBrands, placeholder }) {
   const [open, setOpen]       = useState(false);
   const [query, setQuery]     = useState('');
   const [syncing, setSyncing] = useState(false);
@@ -851,6 +851,7 @@ function BrandCombobox({ value, onChange, brandList, onRefreshBrands, placeholde
         open ? 'border-primary ring-2 ring-primary' : 'border-primary hover:border-primary'
       }`}>
         <input
+          id={id}
           ref={inputRef}
           type="text"
           value={open ? query : (value || '')}
@@ -961,7 +962,7 @@ function BrandCombobox({ value, onChange, brandList, onRefreshBrands, placeholde
    Like BrandCombobox but allows selecting multiple brands.
    Saves as chips; on form-save each brand becomes its own DB row.
 ──────────────────────────────────────────────────────────────────── */
-function MultiBrandSelect({ value = [], onChange, brandList, onRefreshBrands, placeholder }) {
+function MultiBrandSelect({ id, value = [], onChange, brandList, onRefreshBrands, placeholder }) {
   const [open, setOpen]       = useState(false);
   const [query, setQuery]     = useState('');
   const [syncing, setSyncing] = useState(false);
@@ -1071,6 +1072,7 @@ function MultiBrandSelect({ value = [], onChange, brandList, onRefreshBrands, pl
           </span>
         ))}
         <input
+          id={id}
           ref={inputRef}
           type="text"
           value={query}
@@ -1201,6 +1203,7 @@ function RatePeriodDrawer({
 }) {
   const isEditPeriod  = !!editPeriodIds?.length;   // editing an existing period
   const isEditing     = !!initialCategory;          // category is locked (not copy/add)
+  const slabFieldId   = useId();
 
   const [category, setCategory]         = useState(initialCategory || '');
   const [extraCategories, setExtraCats] = useState([]);  // multi-apply
@@ -1715,7 +1718,7 @@ function RatePeriodDrawer({
               <div className="text-center py-8 border-2 border-dashed border-border rounded-2xl">
                 <Copy className="w-8 h-8 mx-auto mb-2 text-outline" aria-hidden="true" />
                 <p className="text-secondary font-medium text-sm">No slabs yet</p>
-                <p className="text-secondary text-xs mt-1">Click "+ Add slab" above to start</p>
+                <p className="text-secondary text-xs mt-1">Click "+ Add another slab" below to start</p>
               </div>
             )}
 
@@ -1732,7 +1735,7 @@ function RatePeriodDrawer({
                     <span className="text-2xs font-medium text-secondary tabular-nums">Slab {i + 1}</span>
                     <button
                       onClick={() => removeSlab(i)}
-                      className="flex items-center gap-1 text-2xs text-rose-400 hover:text-rose-600 transition-colors font-medium"
+                      className="flex items-center gap-1 text-2xs text-rose-700 hover:text-rose-800 transition-colors font-medium"
                     >
                       <svg aria-hidden="true" className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
@@ -1743,21 +1746,23 @@ function RatePeriodDrawer({
                   {/* Slab fields */}
                   <div className="px-4 py-3 flex items-end gap-2 flex-wrap">
                     {config.formFields.map(field => {
+                      const fid = `${slabFieldId}-slab${i}-${field.key}`;
                       // ── ₹/% toggle ──
                       if (field.type === 'rate_type') {
                         const cur = slab[field.key] || 'pct';
                         return (
                           <div key={field.key} className="flex flex-col" style={{ flex: field.flex || '0 0 60px' }}>
-                            <label className="text-2xs text-secondary font-medium mb-1.5">{field.label}</label>
-                            <div className="flex rounded-lg overflow-hidden border-2 border-border bg-surface" style={{ height: 34 }}>
+                            <span id={fid} className="text-2xs text-secondary font-medium mb-1.5">{field.label}</span>
+                            <div role="group" aria-labelledby={fid} className="flex rounded-lg overflow-hidden border-2 border-border bg-surface" style={{ height: 34 }}>
                               {[['pct', '%'], ['flat', '₹']].map(([val, lbl]) => (
                                 <button key={val} type="button"
+                                  aria-pressed={cur === val}
                                   onClick={() => setSlabField(i, field.key, val)}
                                   className={`flex-1 text-[12px] font-medium transition-colors ${
                                     cur === val
                                       ? val === 'pct'
                                         ? 'bg-primary text-on-primary'
-                                        : 'bg-emerald-500 text-white'
+                                        : 'bg-emerald-700 text-white'
                                       : 'text-secondary hover:bg-surface-container-low'
                                   }`}
                                 >{lbl}</button>
@@ -1774,7 +1779,7 @@ function RatePeriodDrawer({
                         : isPct ? '%' : isFlat ? '₹' : null;
                       return (
                         <div key={field.key} className="flex flex-col min-w-0" style={{ flex: field.flex || '1 1 80px' }}>
-                          <label className="text-2xs font-medium text-secondary mb-1.5 flex items-center gap-1">
+                          <label htmlFor={fid} className="text-2xs font-medium text-secondary mb-1.5 flex items-center gap-1">
                             {field.label}
                             {badge && (
                               <span className={`px-1 py-0.5 rounded text-2xs font-medium ${badge === '%' ? 'bg-primary-container text-primary' : 'bg-emerald-100 text-emerald-700'}`}>
@@ -1784,6 +1789,7 @@ function RatePeriodDrawer({
                           </label>
                           {field.type === 'multi_brand' ? (
                             <MultiBrandSelect
+                              id={fid}
                               value={Array.isArray(slab[field.key]) ? slab[field.key] : (slab[field.key] ? [slab[field.key]] : [])}
                               onChange={v => setSlabField(i, field.key, v)}
                               brandList={brandList}
@@ -1792,6 +1798,7 @@ function RatePeriodDrawer({
                             />
                           ) : field.key === 'brand_name' ? (
                             <BrandCombobox
+                              id={fid}
                               value={slab[field.key] ?? ''}
                               onChange={v => setSlabField(i, field.key, v)}
                               brandList={brandList}
@@ -1800,6 +1807,7 @@ function RatePeriodDrawer({
                             />
                           ) : field.type === 'select' ? (
                             <select
+                              id={fid}
                               value={slab[field.key] ?? ''}
                               onChange={e => setSlabField(i, field.key, e.target.value)}
                               className="w-full text-xs border-2 border-border rounded-lg px-2 py-2 bg-surface focus:ring-2 focus:ring-primary focus:border-primary outline-none"
@@ -1808,6 +1816,7 @@ function RatePeriodDrawer({
                             </select>
                           ) : (
                             <input
+                              id={fid}
                               type={field.type}
                               step={field.step}
                               value={slab[field.key] ?? ''}
@@ -2617,7 +2626,7 @@ function MarketplaceCoverageSummary({ coverage, marketplace }) {
             <cfg.icon className="w-3.5 h-3.5" aria-hidden="true" />
             {cfg.title}
             <span className={`min-w-[18px] h-[18px] px-1 rounded-full text-2xs flex items-center justify-center tabular-nums ${
-              count > 0 ? 'bg-orange-500 text-white' : 'bg-emerald-500 text-white'
+              count > 0 ? 'bg-orange-700 text-white' : 'bg-emerald-700 text-white'
             }`}>
               {count > 0 ? count : '✓'}
             </span>
@@ -3033,7 +3042,7 @@ function FlipkartAutomationPanel({ onSyncComplete }) {
                   type="button"
                   onClick={() => handlePublishJob(activeJob.id)}
                   disabled={publishing}
-                  className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-medium text-xs hover:bg-emerald-700 active:scale-95 transition-colors shadow-sm flex items-center gap-1 disabled:opacity-50"
+                  className="px-3 py-1 rounded-lg bg-emerald-700 text-white font-medium text-xs hover:bg-emerald-800 active:scale-95 transition-colors shadow-sm flex items-center gap-1 disabled:opacity-50"
                 >
                   {publishing ? 'Publishing...' : 'Approve & publish to PostgreSQL'}
                 </button>
@@ -3575,7 +3584,7 @@ export default function RateCardConfigPage() {
                 {coverage && (
                   gapCnt > 0 ? (
                     <span className={`ml-1 min-w-[20px] h-[20px] px-1 text-2xs font-medium tabular-nums rounded-full leading-none flex items-center justify-center ${
-                      isAct ? 'bg-white/20 text-on-primary' : 'bg-amber-500 text-white'
+                      isAct ? 'bg-white/20 text-on-primary' : 'bg-amber-700 text-white'
                     }`}>
                       {gapCnt}
                     </span>

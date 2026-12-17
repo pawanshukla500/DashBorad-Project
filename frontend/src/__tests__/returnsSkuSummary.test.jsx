@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // Returns › SKU summary: a failed request is an error with Retry, not "upload data first".
-const spies = vi.hoisted(() => ({ fetchSkuReturnSummary: vi.fn() }));
+const spies = vi.hoisted(() => ({ fetchSkuReturnSummary: vi.fn(), fetchSkuOrders: vi.fn() }));
 const session = vi.hoisted(() => ({ refreshKey: 0 }));
 vi.mock('../api/client', () => new Proxy({}, {
   get(_target, name) {
@@ -97,5 +97,38 @@ describe('Returns SKU summary', () => {
     spies.fetchSkuReturnSummary.mockResolvedValueOnce(SUMMARY('SKU-RET-1'));
     openSkuSummary();
     expect(spies.fetchSkuReturnSummary).toHaveBeenCalledWith(expect.objectContaining({ _refresh: 7 }), 'listing');
+  });
+
+  it('opens a Master SKU row with the master view, so its orders are matched through the SKU mapping', async () => {
+    spies.fetchSkuOrders.mockResolvedValue({ sku: 'x', data: [], total: 0, totalOrders: 0, totalInvoice: 0, totalMyShare: 0, returnCount: 0, customerReturns: 0, courierReturns: 0, returnRate: 0 });
+    spies.fetchSkuReturnSummary.mockResolvedValueOnce(SUMMARY('SKU-LISTING-1'));
+    const region = openSkuSummary();
+    fireEvent.click(await within(region).findByRole('button', { name: /SKU-LISTING-1/ }));
+    expect(spies.fetchSkuOrders).toHaveBeenLastCalledWith('SKU-LISTING-1', 1, 'listing');
+    fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
+
+    spies.fetchSkuReturnSummary.mockResolvedValueOnce(SUMMARY('EJ1201-16001'));
+    fireEvent.click(within(region).getByRole('button', { name: 'Master SKU' }));
+    fireEvent.click(await within(region).findByRole('button', { name: /EJ1201-16001/ }));
+    expect(spies.fetchSkuOrders).toHaveBeenLastCalledWith('EJ1201-16001', 1, 'master');
+  });
+
+  // Regression: the legend skipped the 8–15% amber band and drew its bands in other shades.
+  it('explains every Return% colour with the same boundaries and shade as the cells', async () => {
+    const row = (sku, returnPct) => ({ sku, masterSku: null, month: '2026-11', gross: 100, returns: returnPct, rto: 0, net: 100 - returnPct, returnPct });
+    spies.fetchSkuReturnSummary.mockResolvedValueOnce({
+      months: ['2026-11'],
+      data: [row('SKU-30', 30), row('SKU-25', 25), row('SKU-15', 15), row('SKU-8', 8)],
+    });
+    const region = openSkuSummary();
+    await within(region).findByText('SKU-30');
+    const colourOf = el => el.className.match(/\btext-(rose|orange|amber|emerald)-\d+/)?.[0];
+    const cell = pct => colourOf(within(region).getByText(`${pct.toFixed(1)}%`));
+    const legend = text => colourOf(screen.getByText(text));
+    expect(cell(30)).toBe(legend('Return% >25% = high risk'));
+    expect(cell(25)).toBe(legend('Return% >15–25% = watch'));
+    expect(cell(15)).toBe(legend('Return% >8–15% = moderate'));
+    expect(cell(8)).toBe(legend('Return% ≤8% = healthy'));
+    expect(new Set([cell(30), cell(25), cell(15), cell(8)]).size).toBe(4);
   });
 });

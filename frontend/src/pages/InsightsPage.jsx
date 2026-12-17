@@ -12,6 +12,7 @@ import {
 import { useFilters } from '../context/FilterContext';
 import useFetch from '../hooks/useFetch';
 import { matchesMarketplace } from '../utils/marketplace';
+import { marketplaceName } from '../utils/marketplaceLabels';
 import IndiaStateMap from '../components/charts/IndiaStateMap';
 import PageHeader from '../components/PageHeader';
 import ReportRegion from '../components/ReportRegion';
@@ -41,9 +42,9 @@ const MP_COLORS = { flipkart: '#f59e0b', amazon: '#f97316', myntra: '#ec4899', m
 // ── Risk heat color ───────────────────────────────────────────────────────────
 function heatBg(rate) {
   const r = +rate || 0;
-  if (r >= 35) return 'bg-red-600 text-white font-medium';
-  if (r >= 25) return 'bg-red-400 text-white font-medium';
-  if (r >= 15) return 'bg-orange-400 text-white';
+  if (r >= 35) return 'bg-red-700 text-white font-medium';
+  if (r >= 25) return 'bg-red-600 text-white font-medium';
+  if (r >= 15) return 'bg-orange-700 text-white';
   if (r >= 10) return 'bg-amber-300 text-amber-900';
   if (r >= 5)  return 'bg-yellow-100 text-yellow-800';
   if (r > 0)   return 'bg-emerald-100 text-emerald-700';
@@ -327,17 +328,21 @@ function RtoRisk({ mp, filters }) {
   const { data, loading, stale } = report;
   const [search, setSearch] = useState('');
 
-  const skus = useMemo(() => {
+  // The KPIs read every row the API sent; the search box narrows only the table.
+  const allSkus = useMemo(() => {
     if (!data?.bySku) return [];
     const mp2 = mp === 'all' ? null : mp;
-    return (mp2 ? data.bySku.filter(r => matchesMarketplace(r.marketplace, mp2)) : data.bySku)
-      .filter(r => !search || r.sku?.toLowerCase().includes(search.toLowerCase()))
+    return data.bySku.filter(r => !mp2 || matchesMarketplace(r.marketplace, mp2))
       .sort((a, b) => b.return_rate - a.return_rate);
-  }, [data, mp, search]);
+  }, [data, mp]);
+  const skus = useMemo(
+    () => allSkus.filter(r => !search || r.sku?.toLowerCase().includes(search.toLowerCase())),
+    [allSkus, search],
+  );
 
-  const critical = skus.filter(r => +r.return_rate >= 25).length;
-  const highRisk  = skus.filter(r => +r.return_rate >= 15).length;
-  const totalLost = skus.reduce((s, r) => s + +r.return_value, 0);
+  const critical = allSkus.filter(r => +r.return_rate >= 25).length;
+  const highRisk  = allSkus.filter(r => +r.return_rate >= 15).length;
+  const totalLost = allSkus.reduce((s, r) => s + +r.return_value, 0);
 
   const stateData = useMemo(() => {
     if (!data?.byStateCategory) return [];
@@ -358,15 +363,16 @@ function RtoRisk({ mp, filters }) {
   return region(
     <div className="space-y-5">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiCard label="Critical SKUs"   value={fmt(critical)}  sub="≥ 25% return rate"  color="rose"    icon={OctagonAlert} />
-        <KpiCard label="High-risk SKUs"  value={fmt(highRisk)}  sub="≥ 15% return rate"  color="orange"  icon={CircleAlert} />
-        <KpiCard label="Revenue at risk" value={fmtK(totalLost)} sub="value returned"    color="amber"   icon={IndianRupee} />
-        <KpiCard label="SKUs tracked"    value={fmt(skus.length)} sub="with ≥ 3 orders"  color="slate"   icon={ClipboardList} />
+        {/* /api/insights/rto-risk sends only the 50 highest-rate SKUs with ≥ 3 orders, so every KPI says so. */}
+        <KpiCard label="Critical SKUs"   value={fmt(critical)}  sub="≥ 25% return rate · top 50 SKUs"  color="rose"    icon={OctagonAlert} />
+        <KpiCard label="High-risk SKUs"  value={fmt(highRisk)}  sub="≥ 15% return rate · top 50 SKUs"  color="orange"  icon={CircleAlert} />
+        <KpiCard label="Revenue at risk" value={fmtK(totalLost)} sub="value returned · top 50 SKUs"    color="amber"   icon={IndianRupee} />
+        <KpiCard label="SKUs tracked"    value={fmt(allSkus.length)} sub="top 50 by return rate, ≥ 3 orders"  color="slate"   icon={ClipboardList} />
       </div>
 
       <div className="grid lg:grid-cols-3 gap-5">
         <div className="lg:col-span-2">
-          <SectionCard title="SKU risk table" sub="Ranked by return rate — only SKUs with 3+ orders shown">
+          <SectionCard title="SKU risk table" sub="Top 50 SKUs by return rate, 3+ orders each">
             <div className="mb-3">
               <input
                 value={search} onChange={e => setSearch(e.target.value)}
@@ -423,7 +429,7 @@ function RtoRisk({ mp, filters }) {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between mb-0.5">
                       <span className="text-xs font-medium text-ink truncate">{r.state}</span>
-                      <span className={`text-2xs font-medium tabular-nums ml-2 shrink-0 ${+r.return_rate >= 25 ? 'text-red-600' : +r.return_rate >= 15 ? 'text-orange-500' : 'text-amber-600'}`}>{pct(r.return_rate)}</span>
+                      <span className={`text-2xs font-medium tabular-nums ml-2 shrink-0 ${+r.return_rate >= 25 ? 'text-red-700' : +r.return_rate >= 15 ? 'text-orange-700' : 'text-amber-700'}`}>{pct(r.return_rate)}</span>
                     </div>
                     <div className="h-1.5 bg-surface-container rounded-full overflow-hidden">
                       <div
@@ -456,7 +462,6 @@ function FulfilmentPL({ mp, filters }) {
       if (ex) {
         // A merged row spans marketplaces; keep every name, not just the first.
         if (r.marketplace && !ex.marketplaces.includes(r.marketplace)) ex.marketplaces.push(r.marketplace);
-        ex.marketplace = ex.marketplaces.join(', ');
         ex.orders = +ex.orders + +r.orders;
         ex.revenue = +ex.revenue + +r.revenue;
         ex.total_fees = +ex.total_fees + +r.total_fees;
@@ -470,6 +475,7 @@ function FulfilmentPL({ mp, filters }) {
     return rows.map(r => ({
       ...r,
       fee_rate: +r.revenue ? +((+r.total_fees / +r.revenue) * 100).toFixed(1) : 0,
+      // Invoice revenue less listed fees, not the payout: actual settlement is r.settlement.
       net: +r.revenue - +r.total_fees,
       margin: +r.revenue ? +((1 - +r.total_fees / +r.revenue) * 100).toFixed(1) : 0,
       return_rate: +r.orders ? +((+r.returns / +r.orders) * 100).toFixed(1) : 0,
@@ -500,13 +506,13 @@ function FulfilmentPL({ mp, filters }) {
             <div className="flex items-center gap-2 mb-3">
               <span className="h-3 w-3 rounded-full shrink-0" style={{ background: FT_COLORS[r.ft] || 'var(--chart-muted)' }} />
               <span className="text-xs font-semibold text-ink">{r.ft}</span>
-              {mp === 'all' && <span className="ml-auto text-2xs text-secondary">{r.marketplace}</span>}
+              {mp === 'all' && <span className="ml-auto text-2xs text-secondary">{r.marketplaces.map(marketplaceName).join(', ')}</span>}
             </div>
             <div className="space-y-1.5 tabular-nums">
               <div className="flex justify-between text-xs"><span className="text-secondary">Revenue</span><span className="font-medium text-ink">{fmtK(r.revenue)}</span></div>
-              <div className="flex justify-between text-xs"><span className="text-secondary">Total fees</span><span className="font-medium text-orange-600">{fmtK(r.total_fees)}</span></div>
-              <div className="flex justify-between text-xs"><span className="text-secondary">Net to you</span><span className="font-semibold text-emerald-700">{fmtK(r.net)}</span></div>
-              <div className="flex justify-between text-xs"><span className="text-secondary">Fee %</span><span className={`font-medium ${r.fee_rate > 30 ? 'text-red-600' : r.fee_rate > 20 ? 'text-amber-600' : 'text-emerald-600'}`}>{pct(r.fee_rate)}</span></div>
+              <div className="flex justify-between text-xs"><span className="text-secondary">Total fees</span><span className="font-medium text-orange-700">{fmtK(r.total_fees)}</span></div>
+              <div className="flex justify-between text-xs"><span className="text-secondary">Revenue less fees</span><span className="font-semibold text-emerald-700">{fmtK(r.net)}</span></div>
+              <div className="flex justify-between text-xs"><span className="text-secondary">Fee %</span><span className={`font-medium ${r.fee_rate > 30 ? 'text-red-700' : r.fee_rate > 20 ? 'text-amber-700' : 'text-emerald-700'}`}>{pct(r.fee_rate)}</span></div>
               <div className="flex justify-between text-xs"><span className="text-secondary">Return rate</span><span className={`font-medium ${+r.return_rate > 20 ? 'text-red-600' : 'text-secondary'}`}>{pct(r.return_rate)}</span></div>
               <div className="mt-2 pt-2 border-t border-border flex justify-between text-xs">
                 <span className="text-secondary">Orders</span>
@@ -529,7 +535,7 @@ function FulfilmentPL({ mp, filters }) {
               <Legend wrapperStyle={{ fontSize: 11 }} />
               <Bar dataKey="revenue" name="Revenue" fill="#902A4A" radius={[4, 4, 0, 0]} />
               <Bar dataKey="fees"    name="Fees"    fill="#f97316" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="net"     name="Net"     fill="#10b981" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="net"     name="Revenue less fees" fill="#10b981" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         )}
@@ -561,10 +567,10 @@ function FulfilmentPL({ mp, filters }) {
                         <span className="text-secondary">{r.ft}</span>
                       </span>
                     </td>
-                    {mp === 'all' && <td className="py-2 text-secondary">{r.marketplace}</td>}
+                    {mp === 'all' && <td className="py-2 text-secondary">{marketplaceName(r.marketplace)}</td>}
                     <td className="py-2 text-right text-secondary">{fmt(r.orders)}</td>
                     <td className="py-2 text-right text-ink font-medium">{fmtK(r.revenue)}</td>
-                    <td className="py-2 text-right text-emerald-600">{fmtK(r.settlement)}</td>
+                    <td className="py-2 text-right text-emerald-700">{fmtK(r.settlement)}</td>
                     <td className="py-2 text-right text-rose-500">{fmt(r.returns)}</td>
                   </tr>
                 ))}
@@ -597,13 +603,13 @@ function MarketplaceOverview({ filters }) {
             <div className="p-4">
               <div className="flex items-center gap-2 mb-3">
                 <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: color }} />
-                <span className="text-sm font-semibold text-ink capitalize">{r.marketplace}</span>
+                <span className="text-sm font-semibold text-ink capitalize">{marketplaceName(r.marketplace)}</span>
               </div>
               <div className="space-y-1.5 tabular-nums">
                 <div className="flex justify-between text-xs"><span className="text-secondary">Revenue</span><span className="font-semibold text-ink">{fmtK(r.revenue)}</span></div>
                 <div className="flex justify-between text-xs"><span className="text-secondary">Orders</span><span className="font-medium text-secondary">{fmt(r.orders)}</span></div>
                 <div className="flex justify-between text-xs"><span className="text-secondary">Return rate</span><span className={`font-medium ${+r.return_rate > 20 ? 'text-red-600' : 'text-secondary'}`}>{pct(r.return_rate)}</span></div>
-                <div className="flex justify-between text-xs"><span className="text-secondary">Fee %</span><span className={`font-medium ${feeRate > 30 ? 'text-orange-600' : 'text-secondary'}`}>{pct(feeRate)}</span></div>
+                <div className="flex justify-between text-xs"><span className="text-secondary">Fee %</span><span className={`font-medium ${feeRate > 30 ? 'text-orange-700' : 'text-secondary'}`}>{pct(feeRate)}</span></div>
               </div>
             </div>
           </div>

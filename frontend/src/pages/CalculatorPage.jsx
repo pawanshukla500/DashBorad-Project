@@ -1,5 +1,5 @@
 ﻿import { useState, useEffect, useCallback, useRef, useId } from 'react';
-import { calculateRateCardFees, compareMarketplaceFees, fetchRateCardCategories, refreshRateCard } from '../api/client';
+import { calculateRateCardFees, compareMarketplaceFees, fetchRateCardCategories } from '../api/client';
 import { currencyFull, pct } from '../utils/format';
 
 const ZONES       = ['local', 'zonal', 'national'];
@@ -100,7 +100,6 @@ export default function CalculatorPage() {
   async function handleRefresh() {
     setRefreshing(true);
     try {
-      await refreshRateCard();
       const d = await fetchRateCardCategories();
       setCategories(d?.categories || []);
       setCategoriesError(null);
@@ -292,6 +291,9 @@ function FeeResult({ result, loading, price, error }) {
   // the result visible (so users do not lose their work) but flag the failure
   // at the top of the panel.
   const staleError = error ? <AlertBanner tone="danger" message={`Latest recalculation failed; showing previous result. ${error}`} /> : null;
+  // The price these fees were calculated for: while a recalculation is pending or has
+  // failed, the form price is newer than the result and would not match its fees.
+  const salePrice = result.price || 0;
 
   const fees = [
     { key: 'commission',     label: FEE_LABELS.commission,     value: result.commission,    extra: result.commissionRate ? `${(result.commissionRate*100).toFixed(1)}% of price` : null, meta: result.commissionMeta },
@@ -313,7 +315,7 @@ function FeeResult({ result, loading, price, error }) {
           <div className="flex items-start justify-between">
             <div>
               <p className="text-on-primary text-xs font-medium opacity-90">Sale price</p>
-              <p className="text-3xl font-semibold mt-0.5 tabular-nums">{currencyFull(price)}</p>
+              <p className="text-3xl font-semibold mt-0.5 tabular-nums">{currencyFull(salePrice)}</p>
             </div>
             <div className="text-right">
               <p className="text-on-primary text-xs font-medium opacity-90">Net to you</p>
@@ -325,7 +327,7 @@ function FeeResult({ result, loading, price, error }) {
         <div className="mt-4 h-3 bg-primary/40 rounded-full overflow-hidden flex">
           {fees.map(f => (
             <div key={f.key} className="h-full transition-[width] duration-300"
-              style={{ width: `${price > 0 ? (Math.abs(f.value) / price * 100) : 0}%`, backgroundColor: FEE_COLORS[f.key]?.bar }} />
+              style={{ width: `${salePrice > 0 ? (Math.abs(f.value) / salePrice * 100) : 0}%`, backgroundColor: FEE_COLORS[f.key]?.bar }} />
           ))}
           <div className="h-full flex-1 bg-emerald-400/80 rounded-r-full" />
         </div>
@@ -335,7 +337,7 @@ function FeeResult({ result, loading, price, error }) {
       <div className="p-5 space-y-3">
         <h3 className="text-xs font-semibold text-secondary">Fee breakdown</h3>
         {fees.map(f => (
-          <FeeRow key={f.key} label={f.label} value={f.value} price={price} colorKey={f.key} extra={f.extra} meta={f.meta} />
+          <FeeRow key={f.key} label={f.label} value={f.value} price={salePrice} colorKey={f.key} extra={f.extra} meta={f.meta} />
         ))}
 
         {/* Divider */}
@@ -344,7 +346,7 @@ function FeeResult({ result, loading, price, error }) {
             <span className="text-sm font-medium text-rose-700">Total Flipkart fees</span>
             <div className="text-right">
               <span className="text-lg font-semibold text-rose-700 tabular-nums">{currencyFull(totalFees)}</span>
-              <span className="text-xs text-rose-500 ml-2 tabular-nums">{price > 0 ? pct(totalFees / price * 100) : '—'}</span>
+              <span className="text-xs text-rose-700 ml-2 tabular-nums">{salePrice > 0 ? pct(totalFees / salePrice * 100) : '—'}</span>
             </div>
           </div>
         </div>
@@ -352,12 +354,12 @@ function FeeResult({ result, loading, price, error }) {
         {/* Net */}
         <div className="bg-emerald-50 rounded-xl p-4 flex items-center justify-between border border-emerald-100">
           <div>
-            <p className="text-xs font-medium text-emerald-600">Net to you</p>
-            <p className="text-xs text-emerald-500 mt-0.5">Sale price − total fees</p>
+            <p className="text-xs font-medium text-emerald-700">Net to you</p>
+            <p className="text-xs text-emerald-700 mt-0.5">Sale price − total fees</p>
           </div>
           <div className="text-right">
             <p className="text-financial-lg text-emerald-700 tabular-nums">{currencyFull(net)}</p>
-            <p className="text-xs text-emerald-500 tabular-nums">{result.marginPct?.toFixed(1)}% margin</p>
+            <p className="text-xs text-emerald-700 tabular-nums">{result.marginPct?.toFixed(1)}% margin</p>
           </div>
         </div>
 
@@ -369,7 +371,7 @@ function FeeResult({ result, loading, price, error }) {
         )}
 
         {result.commission === null && (
-          <p className="text-2xs text-amber-600 bg-amber-50 rounded-lg px-3 py-2">
+          <p className="text-2xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2">
             Commission rate not found in rate card for this category/price/date combination.
           </p>
         )}
@@ -462,7 +464,7 @@ function CmpCell({ value, bold, isMarg, extra, color, price }) {
   return (
     <div className="px-5 py-3 text-center">
       <span className={`text-sm tabular-nums ${bold ? 'font-semibold' : 'font-medium'} ${
-        isMarg ? (value >= 20 ? 'text-emerald-600' : value >= 0 ? 'text-amber-600' : 'text-rose-600') :
+        isMarg ? (value >= 20 ? 'text-emerald-700' : value >= 0 ? 'text-amber-700' : 'text-rose-600') :
         isNeg ? 'text-rose-600' : `text-${color}-700`
       }`}>
         {isMarg ? `${value.toFixed(1)}%` : currencyFull(value)}

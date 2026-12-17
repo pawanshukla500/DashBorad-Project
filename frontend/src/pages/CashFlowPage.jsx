@@ -7,6 +7,7 @@ import {
 } from 'recharts';
 import { fetchCashFlow } from '../api/client';
 import { matchesMarketplace } from '../utils/marketplace';
+import { marketplaceName } from '../utils/marketplaceLabels';
 import useFetch from '../hooks/useFetch';
 import { useFilters } from '../context/FilterContext';
 import PageHeader from '../components/PageHeader';
@@ -354,11 +355,11 @@ function SpfRecovery({ spfTotals, spfReasons, orderSpfSummary, orderSpfDetail, m
         <>
           <div className="grid grid-cols-2 gap-4 mb-5">
             <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4">
-              <p className="text-2xs font-medium text-emerald-500 mb-1">
+              <p className="text-2xs font-medium text-emerald-700 mb-1">
                 {mp === 'amazon' ? 'Total FBA & standalone reimbursements' : 'Total recovered (non-order / standalone)'}
               </p>
               <p className="text-2xl font-semibold text-emerald-700 tabular-nums">{fmtK(nonOrderTotals.recovered)}</p>
-              <p className="text-xs text-emerald-500 mt-0.5 tabular-nums">{fmt(nonOrderTotals.claims)} claims & reimbursements</p>
+              <p className="text-xs text-emerald-700 mt-0.5 tabular-nums">{fmt(nonOrderTotals.claims)} claims & reimbursements</p>
             </div>
             <div className="rounded-xl bg-surface-container-low border border-border p-4">
               <p className="text-2xs font-medium text-secondary mb-1">Avg per claim</p>
@@ -415,12 +416,12 @@ function UnsettledOrders({ unsettled, mp }) {
       sub="Orders shipped but not yet reflected in any settlement report"
     >
       {rows.length === 0 ? (
-        <div className="py-6 text-center text-emerald-500 text-sm font-medium">All orders settled</div>
+        <div className="py-6 text-center text-emerald-700 text-sm font-medium">All orders settled</div>
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 mb-4">
             <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-center">
-              <p className="text-2xs font-medium text-amber-500 mb-1">Pending value</p>
+              <p className="text-2xs font-medium text-amber-700 mb-1">Pending value</p>
               <p className="text-xl font-semibold text-amber-700 tabular-nums">{fmtK(totalVal)}</p>
             </div>
             <div className="rounded-xl bg-surface-container-low border border-border p-3 text-center">
@@ -639,7 +640,7 @@ export default function CashFlowPage() {
                 color="violet"
                 icon={Shield}
               />
-              <KpiCard label="Settlement cycle"     value={`${MP_CYCLE[mp] ?? 10}d`} sub={`expected for ${mp === 'all' ? 'all platforms' : mp}`} color="indigo" icon={RefreshCw} />
+              <KpiCard label="Settlement cycle"     value={`${MP_CYCLE[mp] ?? 10}d`} sub={`expected for ${mp === 'all' ? 'all platforms' : marketplaceName(mp)}`} color="indigo" icon={RefreshCw} />
             </div>
 
             {/* Settlement timeline */}

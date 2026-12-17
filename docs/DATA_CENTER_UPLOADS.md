@@ -149,9 +149,11 @@ without a manual page reload.
 
 ## Clearing imported data: retain the evidence
 
-The trash action is restricted to administrators. It removes the selected
-business data so a corrected file can be imported, but it **must not delete the
-upload-history record**.
+The trash action is restricted to administrators (`DELETE` needs `admin`), so
+the status board shows the trash button, and the "click the trash icon" hint in
+its subtitle, only to admins; operators see the cards without it. It removes
+the selected business data so a corrected file can be imported, but it **must
+not delete the upload-history record**.
 
 Before the clear is confirmed, the UI requires a reason. In one transaction the
 backend deletes the scoped business rows and marks each affected `upload_log`
@@ -273,11 +275,12 @@ settled state.
 ### What reads `dataCoverage`
 
 - **Current data coverage** shows the tiles of the selected source: Flipkart
-  Orders, Returns and FK settlement report; Amazon Sale orders, FBA returns,
-  Flex returns and Settlement; the selected Myntra EJ or VB account's Orders,
-  Returns and Invoice / payment; Meesho Orders, Returns and Settlement; AJIO
-  invoices. Any other source says *Coverage is not tracked for this source*;
-  it never falls back to the Flipkart tiles. Each tile shows the date range,
+  Sales / orders, Returns and FK settlement report; Amazon Sale orders, FBA
+  returns, Flex returns and Settlement (payment); the selected Myntra EJ or VB
+  account's Sales / orders, Returns and Invoice / payment; Meesho Sales /
+  orders, Returns and Settlement (payment); AJIO invoices. Any other source
+  says *Coverage is not tracked for this source*; it never falls back to the
+  Flipkart tiles. Each tile shows the date range,
   *`<rows>` rows in database* and *Last successful upload dd Mon yyyy, hh:mm
   (x h ago)* (`formatUploadTime` in `frontend/src/utils/format.js`), or *No
   active successful upload (cleared uploads excluded)*. Until the first answer
@@ -294,7 +297,9 @@ settled state.
 - **Recon health checklist** (Flipkart and Amazon): a step is done when its
   coverage entry has a `lastUploadedAt` (`fk-settlement` reads
   `fk_settlement_orders`; other step keys map `-` to `_`). It no longer scans
-  the latest 50 upload logs.
+  the latest 50 upload logs. Each step label in `GET /api/upload/linkage-health`
+  (`backend/routes/uploadHealth.js`) is the label of its Uploads dataset button
+  (`backend/tests/uploadChecklistLabels.test.js`).
 - **Amazon API sync card** (`AmazonSyncPanel`, Amazon only, below the checklist): progress of the automatic fetch from
   1 April per stream (`GET /api/amazon-sync/status` → `firstFetch`), a note that Flex returns stay a manual upload, the order
   link metrics (`linkage-health` → `amazonLinks`: COD / prepaid, warehouse, reimbursements matched) and, for operator /
@@ -356,8 +361,9 @@ the loading / failed / not-configured states, the Meesho and AJIO tiles,
 Status Board chips per card marketplace (and the FK Google Ads count), the
 Meesho settlement and AJIO invoice cards and their clears, an older `/status`
 answer or the previous source's linkage arriving late, the checklist read from
-coverage, the trash button clearing the card's marketplace, and Admin Center reading no
-upload status while linking each card to its own uploader. Run them and build
+coverage, the trash button clearing the card's marketplace and showing only to
+admins, and Admin Center reading no upload status while linking each card to
+its own uploader. Run them and build
 the UI after any Uploads-page change:
 
 ```powershell

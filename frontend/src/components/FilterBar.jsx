@@ -18,10 +18,10 @@ const MP_ACTIVE = {
   '':          'bg-ink text-surface border-ink shadow-sm',
   flipkart:    'bg-[#0456C8] text-white border-[#0456C8] shadow-sm',
   amazon:      'bg-[#FF9900] text-black border-[#FF9900] shadow-sm',
-  myntra:      'bg-[#F13AB1] text-white border-[#F13AB1] shadow-sm',
-  myntra_vb:   'bg-[#F13AB1] text-white border-[#F13AB1] shadow-sm',
+  myntra:      'bg-[#F13AB1] text-ink border-[#F13AB1] shadow-sm',
+  myntra_vb:   'bg-[#F13AB1] text-ink border-[#F13AB1] shadow-sm',
   myntra_ej:   'bg-[#BE185D] text-white border-[#BE185D] shadow-sm',
-  meesho:      'bg-[#F43397] text-white border-[#F43397] shadow-sm',
+  meesho:      'bg-[#F43397] text-ink border-[#F43397] shadow-sm',
   ajio:        'bg-[#2C4152] text-white border-[#2C4152] shadow-sm',
 };
 

@@ -20,8 +20,9 @@ vi.mock('../api/client', () => new Proxy({}, {
   has: () => true,
 }));
 vi.mock('../components/DataHealthPanel', () => ({ default: () => null }));
+const auth = vi.hoisted(() => ({ role: 'admin' }));
 vi.mock('../context/AuthContext', () => ({
-  useAuth: () => ({ user: { role: 'admin', email: 'admin@example.test' }, changePassword: vi.fn() }),
+  useAuth: () => ({ user: { role: auth.role, email: 'admin@example.test' }, changePassword: vi.fn() }),
 }));
 
 const { default: UploadPage } = await import('../pages/UploadPage');
@@ -61,6 +62,7 @@ const renderAt = (url, page = <UploadPage />) => render(
 );
 
 beforeEach(() => {
+  auth.role = 'admin';
   spies.fetchUploadStatus.mockResolvedValue(status());
   spies.fetchLinkageHealth.mockResolvedValue({ configured: false });
   spies.clearUploadData.mockResolvedValue({ retainedUploadLogs: [] });
@@ -161,9 +163,9 @@ describe('Uploads: status board and checklist', () => {
     spies.fetchLinkageHealth.mockResolvedValue({
       configured: true, orders: 0, settledPct: 0, returnsMatchedPct: 0,
       checklist: [
-        { key: 'orders', label: 'Sales / Orders', required: true },
+        { key: 'orders', label: 'Sales / orders', required: true },
         { key: 'returns', label: 'Returns', required: true },
-        { key: 'fk-settlement', label: 'FK Settlement Report', required: true },
+        { key: 'fk-settlement', label: 'FK settlement report', required: true },
       ],
     });
     renderAt('/upload');
@@ -220,6 +222,20 @@ describe('Uploads: status board and checklist', () => {
     await waitFor(() => expect(spies.clearUploadData).toHaveBeenCalledWith('orders', 'meesho', 'Wrong Meesho file'));
     expect(confirm.mock.calls[0][0]).toContain('for meesho');
     expect(spies.clearUploadData).toHaveBeenCalledTimes(1);
+  });
+
+  // DELETE /api/upload/clear/:type is admin only (mutationAccessGuard).
+  it('offers the clear button and its hint only to admins', async () => {
+    spies.fetchUploadStatus.mockResolvedValue(status({ logs: [ordersLog(1, 'flipkart')] }));
+    renderAt('/upload');
+    expect(await screen.findByRole('button', { name: 'Clear Sales / orders data for flipkart' })).toBeTruthy();
+    expect(screen.getByText(/^Latest upload per data type/).textContent).toContain('click the trash icon');
+    cleanup();
+    auth.role = 'operator';
+    renderAt('/upload');
+    expect(await screen.findByText('DB: 1,234 rows')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Clear .* data for / })).toBeNull();
+    expect(screen.getByText(/^Latest upload per data type/).textContent).toBe('Latest upload per data type');
   });
 });
 

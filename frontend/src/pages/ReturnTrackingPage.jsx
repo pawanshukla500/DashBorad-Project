@@ -144,7 +144,7 @@ export default function ReturnTrackingPage() {
         <span>
           Download the Excel template pre-filled with all return orders → fill columns O–R (Received?, Condition, Date, Notes) →
           upload back. <strong className="font-medium">Condition: Good</strong> = no issue. <strong className="font-medium">Bad</strong> = damaged; system will auto-check if SPF
-          (seller protection fund) was received in <code>fk_settlement_orders.protection_fund</code>.
+          (seller protection fund) was received in the Flipkart settlement report.
         </span>
       </div>
 

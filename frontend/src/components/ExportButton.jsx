@@ -31,7 +31,7 @@ export default function ExportButton({ buildExport, label = 'Export XLSX', disab
 
   if (!allowed) {
     return (
-      <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border text-2xs text-outline" title="Analyst role or higher required">
+      <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border text-2xs text-secondary" title="Analyst role or higher required">
         Export (analyst+)
       </span>
     );

@@ -51,8 +51,8 @@ export default function TopProductsChart({ data = [] }) {
             <Tooltip
               formatter={(v, name) => [currency(v), name === 'revenue' ? 'Gross revenue' : 'My share']}
               contentStyle={TOOLTIP_STYLE}
-              labelStyle={{ color: 'var(--color-surface)', fontWeight: 600, marginBottom: 6 }}
-              itemStyle={{ color: 'var(--chart-muted)' }}
+              labelStyle={{ color: '#0F172A', fontWeight: 600, marginBottom: 6 }}
+              itemStyle={{ color: '#515f74' }}
               cursor={{ fill: 'rgba(241, 245, 249, 0.4)' }}
             />
             <Legend wrapperStyle={LEGEND_STYLE} formatter={v => (v === 'revenue' ? 'Gross revenue' : 'My share')} />

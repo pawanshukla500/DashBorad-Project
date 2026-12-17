@@ -18,6 +18,7 @@ vi.mock('../api/client', () => new Proxy({}, {
   has: () => true,
 }));
 vi.mock('../components/DataHealthPanel', () => ({ default: () => null }));
+vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: 'operator', email: 'u@example.test' } }) }));
 
 const { default: UploadPage } = await import('../pages/UploadPage');
 

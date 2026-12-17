@@ -15,11 +15,15 @@ vi.mock('../api/client', () => new Proxy({}, {
   },
   has: () => true,
 }));
-vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: 'operator', email: 'u@example.test' } }) }));
+const auth = vi.hoisted(() => ({ role: 'operator' }));
+vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: auth.role, email: 'u@example.test' } }) }));
 
 const { MyntraReconciliationPanel } = await import('../pages/MyntraReconciliationPanel');
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  auth.role = 'operator';
+});
 
 const renderPanel = () => render(
   <MemoryRouter useTransitions={false}>
@@ -52,5 +56,35 @@ describe('Myntra month-wise totals', () => {
     expect(card('SPF claim reimbursements').textContent).not.toMatch(/\+\s*[-−]/);
     expect(within(card('SPF claim reimbursements')).getByText(/500/).textContent.trim().startsWith('+')).toBe(false);
     expect(within(card('Credit notes (CN)')).getByText(/200/).textContent.trim().startsWith('+')).toBe(true);
+  });
+});
+
+describe('Myntra panel controls', () => {
+  // The backfill POST is operator/admin only (protectMutations('/api/mp-settlement')).
+  it.each([
+    ['viewer', false],
+    ['analyst', false],
+    ['operator', true],
+    ['admin', true],
+  ])('shows Sync order statuses to a %s: %s', async (role, shown) => {
+    monthly.rows = [];
+    auth.role = role;
+    renderPanel();
+    await screen.findByRole('button', { name: 'Export report' });
+    expect(screen.queryByRole('button', { name: /Sync order statuses/ }) !== null).toBe(shown);
+  });
+
+  it('marks the selected non-order category pill as pressed', async () => {
+    monthly.rows = [];
+    monthly.nodSummary = { spfCount: 2 };
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: /Non-order deductions/ }));
+    const all = screen.getByRole('button', { name: /^All \(/ });
+    const spf = screen.getByRole('button', { name: /^SPF claims \(/ });
+    expect(all.getAttribute('aria-pressed')).toBe('true');
+    expect(spf.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(spf);
+    expect(spf.getAttribute('aria-pressed')).toBe('true');
+    expect(all.getAttribute('aria-pressed')).toBe('false');
   });
 });

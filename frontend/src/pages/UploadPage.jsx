@@ -3,6 +3,8 @@ import { BarChart3, ClipboardList, FolderOpen, Settings, TriangleAlert, XCircle 
 import { Link, useSearchParams } from 'react-router-dom';
 import AmazonSyncPanel from '../components/AmazonSyncPanel';
 import DataHealthPanel from '../components/DataHealthPanel';
+import { useAuth } from '../context/AuthContext';
+import { hasRole } from '../utils/roles';
 import { fetchUploadStatus, fetchUploadHistory, downloadTemplate, uploadDataFile, uploadFkSettlement, pollFkProgress, saveUploadRemark, clearUploadData, fetchSkippedRows, pushSettlementReport, uploadAmazonSettlement, pollAmazonSettlementProgress, uploadMeeshoSettlement, fetchLinkageHealth, downloadMpInvoiceTemplate, uploadMpInvoices, downloadMyntraTemplate, uploadMyntraData, invalidateApiReadCache } from '../api/client';
 import { DATA_TYPE_KEYS_BY_MARKETPLACE } from '../utils/uploadLinks';
 import { pollJob } from '../utils/pollJob';
@@ -363,11 +365,11 @@ export default function UploadPage() {
                 <li key={step.key}
                   className={`rounded-lg border px-3 py-2 text-xs ${done ? 'border-emerald-200 bg-emerald-50' : 'border-slate-150 bg-surface-container-low'}`}>
                   <div className="flex items-center gap-2">
-                    <span className={`w-5 h-5 rounded-full flex items-center justify-center text-2xs font-medium tabular-nums ${done ? 'bg-emerald-600 text-white' : 'bg-surface-container-high text-secondary'}`}>
+                    <span className={`w-5 h-5 rounded-full flex items-center justify-center text-2xs font-medium tabular-nums ${done ? 'bg-emerald-700 text-white' : 'bg-surface-container-high text-secondary'}`}>
                       {done ? '✓' : i + 1}
                     </span>
                     <span className="font-medium text-ink">{step.label}</span>
-                    {step.required && !done && <span className="text-2xs text-amber-600 font-medium ml-auto">Req</span>}
+                    {step.required && !done && <span className="text-2xs text-amber-700 font-medium ml-auto">Req</span>}
                   </div>
                 </li>
               );
@@ -1155,8 +1157,8 @@ function SkippedRowsPanel({ logId, total, compact = false }) {
     <div className={`rounded-xl border border-amber-200 bg-amber-50 overflow-hidden ${compact ? '' : 'w-full max-w-3xl'}`}>
       <div className="flex items-center justify-between px-4 py-2.5">
         <div className="flex items-center gap-2">
-          <span className="text-amber-600 text-xs font-medium tabular-nums whitespace-nowrap">{total.toLocaleString()} rows skipped</span>
-          {!compact && <span className="text-amber-500 text-xs">— missing required ID field</span>}
+          <span className="text-amber-700 text-xs font-medium tabular-nums whitespace-nowrap">{total.toLocaleString()} rows skipped</span>
+          {!compact && <span className="text-amber-700 text-xs">— missing required ID field</span>}
         </div>
         <div className="flex items-center gap-2">
           <button onClick={downloadAll}
@@ -1189,7 +1191,7 @@ function SkippedRowsPanel({ logId, total, compact = false }) {
                     {rows.map(r => (
                       <tr key={r.rowNum} className="hover:bg-amber-50/40">
                         <td className="px-3 py-1.5 text-secondary">{r.rowNum}</td>
-                        <td className="px-3 py-1.5 text-red-500">{r.reason}</td>
+                        <td className="px-3 py-1.5 text-red-700">{r.reason}</td>
                         {cols.map(c => <td key={c} className="px-3 py-1.5 text-ink max-w-[160px] truncate">{r.data?.[c] ?? ''}</td>)}
                       </tr>
                     ))}
@@ -1277,7 +1279,7 @@ function DbUtilities() {
               Pre-compute and save the settlement reconciliation report to a SQL table for faster Statement page loads.
             </p>
             {pushMsg && (
-              <p className={`text-xs mt-1 font-medium ${pushState === 'error' ? 'text-rose-600' : 'text-emerald-600'}`}>
+              <p className={`text-xs mt-1 font-medium ${pushState === 'error' ? 'text-rose-600' : 'text-emerald-700'}`}>
                 {pushMsg}
               </p>
             )}
@@ -1286,7 +1288,7 @@ function DbUtilities() {
             onClick={handlePush}
             disabled={pushState === 'loading'}
             className={`shrink-0 flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition ${
-              pushState === 'success' ? 'bg-emerald-600 text-white' :
+              pushState === 'success' ? 'bg-emerald-700 text-white' :
               pushState === 'error'   ? 'bg-rose-600 text-white' :
               pushState === 'loading' ? 'bg-surface-container-highest text-secondary cursor-not-allowed' :
               'bg-primary text-white hover:bg-primary'
@@ -1381,6 +1383,8 @@ function UploadHistory({ logs, counts = {}, dataCoverage = {}, onRemarkSaved, ac
   const [saving, setSaving]     = useState(false);
   const [saveError, setSaveError] = useState('');
   const [clearing, setClearing] = useState(null);
+  // DELETE /api/upload/clear/:type is admin only; operators would get a 403.
+  const canClear = hasRole(useAuth().user?.role, ['admin']);
 
   const allowed = MYNTRA_DATA_TYPES.has(activeTab) && sellerAccount
     ? [myntraLogType(sellerAccount, activeTab)]
@@ -1446,7 +1450,7 @@ function UploadHistory({ logs, counts = {}, dataCoverage = {}, onRemarkSaved, ac
       <div className="px-5 py-4 border-b border-border flex items-center justify-between">
         <div>
           <h3 className="text-sm font-semibold text-ink">Upload status board</h3>
-          <p className="text-2xs text-secondary mt-0.5">Latest upload per data type — click the trash icon to clear and re-upload</p>
+          <p className="text-2xs text-secondary mt-0.5">Latest upload per data type{canClear && ' — click the trash icon to clear and re-upload'}</p>
         </div>
         <span className="text-2xs text-secondary tabular-nums">{cards.length} active {cards.length === 1 ? 'dataset' : 'datasets'}</span>
       </div>
@@ -1543,7 +1547,7 @@ function UploadHistory({ logs, counts = {}, dataCoverage = {}, onRemarkSaved, ac
                     <div><p className="text-base font-semibold text-secondary tabular-nums">{(log.rows_skipped||0).toLocaleString()}</p><p className="text-2xs text-secondary">Skipped</p></div>
                   </div>
                 )}
-                <button
+                {canClear && <button
                   type="button"
                   onClick={() => handleClear(log.data_type, typeLabel, mpId)}
                   disabled={!!clearing}
@@ -1561,7 +1565,7 @@ function UploadHistory({ logs, counts = {}, dataCoverage = {}, onRemarkSaved, ac
                       <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                     </svg>
                   )}
-                </button>
+                </button>}
               </div>
             </div>
           );
@@ -1842,7 +1846,7 @@ function UploadLog({ refreshToken, onRefresh }) {
                       {isOk ? (log.rows_inserted || 0).toLocaleString() : '—'}
                     </td>
                     <td className="px-4 py-2.5 text-right text-primary font-medium">{isOk ? (log.rows_updated || 0).toLocaleString() : '—'}</td>
-                    <td className="px-4 py-2.5 text-right text-amber-600 font-medium">{isOk ? (log.rows_skipped || 0).toLocaleString() : '—'}</td>
+                    <td className="px-4 py-2.5 text-right text-amber-700 font-medium">{isOk ? (log.rows_skipped || 0).toLocaleString() : '—'}</td>
                     <td className="px-4 py-2.5 text-secondary max-w-[180px]">
                       <span className="truncate block" title={log.filename}>
                         {log.filename}

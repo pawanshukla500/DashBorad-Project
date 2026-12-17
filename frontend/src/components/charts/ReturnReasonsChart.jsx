@@ -80,7 +80,7 @@ export default function ReturnReasonsChart({ data = [] }) {
             <text x="50%" y="48%" textAnchor="middle" className="fill-slate-800 text-lg font-semibold tabular-nums">
               {total >= 1000 ? `${(total / 1000).toFixed(1)}k` : total}
             </text>
-            <text x="50%" y="58%" textAnchor="middle" className="fill-slate-400 text-2xs">
+            <text x="50%" y="58%" textAnchor="middle" className="fill-secondary text-2xs">
               returns
             </text>
           </PieChart>
