@@ -11,6 +11,7 @@ import { marketplaceName } from '../utils/marketplaceLabels';
 import useFetch from '../hooks/useFetch';
 import { useFilters } from '../context/FilterContext';
 import PageHeader from '../components/PageHeader';
+import ReportRegion from '../components/ReportRegion';
 import { useAnimatedDisplayValue } from '../hooks/useAnimatedDisplayValue';
 import {
   currencyCompact as fmtK,
@@ -572,10 +573,11 @@ export default function CashFlowPage() {
   const { filters, refreshKey } = useFilters();
   const mp = filters.marketplace || 'all';
 
-  const { data, loading } = useFetch(
+  const report = useFetch(
     () => fetchCashFlow(mp, refreshKey),
     [mp, refreshKey]
   );
+  const { data } = report;
 
   const { settled30, unsettledVal, spfTotal } = useMemo(() => {
     const hist = data?.settlementHistory || [];
@@ -614,53 +616,56 @@ export default function CashFlowPage() {
       >
       </PageHeader>
 
-      {/* KPI row */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiCard label="Settled (30 days)"   value={fmtK(settled30)}    sub="cash received"          color="emerald" icon={Check} />
-        <KpiCard label="Unsettled value"      value={fmtK(unsettledVal)} sub={`${fmt(unsettledCount)} orders pending`} color={unsettledCount > 0 ? 'amber' : 'slate'} icon={Clock} alert={unsettledCount > 100} />
-        <KpiCard
-          label={mp === 'amazon' ? 'Reimbursements' : 'SPF recovered'}
-          value={fmtK(spfTotal)}
-          sub={
-            mp === 'amazon' ? 'SAFE-T & FBA reimbursements' :
-            mp?.startsWith('myntra') ? 'auto-SPF & dispute claims' :
-            mp === 'flipkart' ? 'seller protection fund' :
-            'cross-portal claims & reimbursements'
-          }
-          color="violet"
-          icon={Shield}
-        />
-        <KpiCard label="Settlement cycle"     value={`${MP_CYCLE[mp] ?? 10}d`} sub={`expected for ${mp === 'all' ? 'all platforms' : marketplaceName(mp)}`} color="indigo" icon={RefreshCw} />
-      </div>
+      {/* A failed request shows the error with Retry, never ₹0 or "No settlement data";
+          a failed refresh of the same marketplace keeps the verified figures under it, and
+          after a marketplace change the previous figures give way to the loading state. */}
+      <ReportRegion label="Cash flow report" report={report}>
+        {current => current == null ? (
+          <div className="py-12 text-center text-secondary text-sm animate-pulse">Loading cash flow data…</div>
+        ) : (
+          <div className="space-y-6">
+            {/* KPI row */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <KpiCard label="Settled (30 days)"   value={fmtK(settled30)}    sub="cash received"          color="emerald" icon={Check} />
+              <KpiCard label="Unsettled value"      value={fmtK(unsettledVal)} sub={`${fmt(unsettledCount)} orders pending`} color={unsettledCount > 0 ? 'amber' : 'slate'} icon={Clock} alert={unsettledCount > 100} />
+              <KpiCard
+                label={mp === 'amazon' ? 'Reimbursements' : 'SPF recovered'}
+                value={fmtK(spfTotal)}
+                sub={
+                  mp === 'amazon' ? 'SAFE-T & FBA reimbursements' :
+                  mp?.startsWith('myntra') ? 'auto-SPF & dispute claims' :
+                  mp === 'flipkart' ? 'seller protection fund' :
+                  'cross-portal claims & reimbursements'
+                }
+                color="violet"
+                icon={Shield}
+              />
+              <KpiCard label="Settlement cycle"     value={`${MP_CYCLE[mp] ?? 10}d`} sub={`expected for ${mp === 'all' ? 'all platforms' : marketplaceName(mp)}`} color="indigo" icon={RefreshCw} />
+            </div>
 
-      {loading && (
-        <div className="py-12 text-center text-secondary text-sm animate-pulse">Loading cash flow data…</div>
-      )}
+            {/* Settlement timeline */}
+            <SettlementTimeline history={data?.settlementHistory} mp={mp} />
 
-      {!loading && (
-        <>
-          {/* Settlement timeline */}
-          <SettlementTimeline history={data?.settlementHistory} mp={mp} />
+            {/* Forecast + Unsettled side by side */}
+            <div className="grid lg:grid-cols-2 gap-5">
+              <CashFlowForecast history={data?.settlementHistory} mp={mp} />
+              <UnsettledOrders  unsettled={data?.unsettled} mp={mp} />
+            </div>
 
-          {/* Forecast + Unsettled side by side */}
-          <div className="grid lg:grid-cols-2 gap-5">
-            <CashFlowForecast history={data?.settlementHistory} mp={mp} />
-            <UnsettledOrders  unsettled={data?.unsettled} mp={mp} />
+            {/* SPF + Recent NEFTs */}
+            <div className="grid lg:grid-cols-2 gap-5">
+              <SpfRecovery
+                spfTotals={data?.spfTotals}
+                spfReasons={data?.spfReasons}
+                orderSpfSummary={data?.orderSpfSummary}
+                orderSpfDetail={data?.orderSpfDetail}
+                mp={mp}
+              />
+              <RecentNefts nefts={data?.recentNefts} mp={mp} />
+            </div>
           </div>
-
-          {/* SPF + Recent NEFTs */}
-          <div className="grid lg:grid-cols-2 gap-5">
-            <SpfRecovery
-              spfTotals={data?.spfTotals}
-              spfReasons={data?.spfReasons}
-              orderSpfSummary={data?.orderSpfSummary}
-              orderSpfDetail={data?.orderSpfDetail}
-              mp={mp}
-            />
-            <RecentNefts nefts={data?.recentNefts} mp={mp} />
-          </div>
-        </>
-      )}
+        )}
+      </ReportRegion>
     </div>
   );
 }

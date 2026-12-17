@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useFilters } from '../context/FilterContext';
 import { paymentCheckHref } from '../utils/paymentCheckLinks';
@@ -9,8 +9,8 @@ import ExportButton from '../components/ExportButton';
 import PageHeader from '../components/PageHeader';
 import { buildSalesExport } from '../utils/exportXlsx';
 import KPICard from '../components/KPICard';
-import ReportError from '../components/ReportError';
-import { SkeletonKpiCard } from '../components/Skeleton';
+import ReportRegion from '../components/ReportRegion';
+import { SkeletonKpiCard, SkeletonChart } from '../components/Skeleton';
 import SalesTrendChart from '../components/charts/SalesTrendChart';
 import TopProductsChart from '../components/charts/TopProductsChart';
 import OrderDetailDrawer, { OrderIdCell } from '../components/OrderDetailDrawer';
@@ -25,45 +25,40 @@ export default function SalesPage() {
   const [selectedId, setSelectedId] = useState(null);
   const [showRc, setShowRc] = useState(false);
 
-  const { data: summary, loading: summaryFirstLoad, stale: summaryStale, error: summaryError, errorStatus: summaryErrorStatus, refetch: refetchSummary } = useFetch(() => fetchSummary(reportFilters), dep);
-  // After a filter change the old KPIs belong to the previous selection.
-  const summaryLoading = summaryFirstLoad || summaryStale;
-  const { data: trend }      = useFetch(() => fetchSalesTrend(reportFilters), dep);
-  const { data: products }   = useFetch(() => fetchTopProducts(reportFilters, 10), dep);
+  const summaryReport = useFetch(() => fetchSummary(reportFilters), dep);
+  const trendReport      = useFetch(() => fetchSalesTrend(reportFilters), dep);
+  const productsReport   = useFetch(() => fetchTopProducts(reportFilters, 10), dep);
   const brandSalesReport = useFetch(() => fetchBrandSales(reportFilters), dep);
   const brandSkusReport  = useFetch(() => fetchBrandTopSkus(reportFilters), dep);
   const { data: orders, loading: lo } = useFetch(() => fetchOrders(reportFilters, page), [...dep, page]);
-  const kpiRegionRef = useRef(null);
 
   return (
     <>
     <div className="space-y-6 max-w-[1600px]">
       <PageHeader title="Sales Analysis" subtitle={marketplaceLabel(filters.marketplace)} />
 
-      {/* KPIs: a skeleton or the error, never zeros, until /summary answers.
-          The region stays mounted so ReportError's Retry can keep focus here. */}
-      <section ref={kpiRegionRef} tabIndex={-1} aria-label="Sales KPIs">
-        {summaryError ? (
-          <ReportError msg={summaryError} status={summaryErrorStatus} onRetry={refetchSummary} focusRef={kpiRegionRef} />
-        ) : (
-          <div className="grid grid-cols-2 xl:grid-cols-4 gap-4" aria-busy={summaryLoading || undefined}>
-            {summaryLoading ? (
+      {/* KPIs: a skeleton or the error, never zeros, until /summary answers; a failed
+          refresh of the same filters keeps the verified KPIs under the error. */}
+      <ReportRegion label="Sales KPIs" report={summaryReport}>
+        {summary => (
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-4" aria-busy={summary == null || undefined}>
+            {summary == null ? (
               Array.from({ length: 4 }).map((_, i) => <SkeletonKpiCard key={i} />)
             ) : (
               <>
-                <KPICard title="Total orders"    value={num(summary?.totalOrders)} sub={`Avg ₹${toNum(summary?.avgOrderValue).toFixed(0)} / order`} color="indigo" icon={<OrderIcon />} />
-                <KPICard title="Gross revenue"   value={currency(summary?.totalRevenue)}  sub="Customer invoice total" color="sky"    icon={<RevIcon />} />
-                <KPICard title="Bank received"   value={currency(summary?.bankReceived ?? summary?.myShare)} sub="Net settlement to bank"  color="emerald" icon={<ShareIcon />} />
-                <KPICard title="Return rate"     value={pct(summary?.returnRate)}          sub={`${num(summary?.returnCount)} of ${num(summary?.totalOrders)} orders`} color="rose" icon={<RetIcon />} />
+                <KPICard title="Total orders"    value={num(summary.totalOrders)} sub={`Avg ₹${toNum(summary.avgOrderValue).toFixed(0)} / order`} color="indigo" icon={<OrderIcon />} />
+                <KPICard title="Gross revenue"   value={currency(summary.totalRevenue)}  sub="Customer invoice total" color="sky"    icon={<RevIcon />} />
+                <KPICard title="Bank received"   value={currency(summary.bankReceived ?? summary.myShare)} sub="Net settlement to bank"  color="emerald" icon={<ShareIcon />} />
+                <KPICard title="Return rate"     value={pct(summary.returnRate)}          sub={`${num(summary.returnCount)} of ${num(summary.totalOrders)} orders`} color="rose" icon={<RetIcon />} />
               </>
             )}
           </div>
         )}
-      </section>
+      </ReportRegion>
 
       {/* Charts */}
-      <SalesTrendChart data={trend || []} />
-      <TopProductsChart data={products || []} />
+      <ReportRegion label="Sales trend" report={trendReport}>{data => data == null ? <SkeletonChart /> : <SalesTrendChart data={data} />}</ReportRegion>
+      <ReportRegion label="Top products" report={productsReport}>{data => data == null ? <SkeletonChart /> : <TopProductsChart data={data} />}</ReportRegion>
 
       {/* Brand sections */}
       <ReportRegion label="Brand performance" report={brandSalesReport}>{data => <BrandSalesSection data={data} />}</ReportRegion>
@@ -417,24 +412,6 @@ function BrandTopSkusSection({ data }) {
         </div>
       )}
     </div>
-  );
-}
-
-// A failed report shows ReportError, never an endless skeleton. children(data) gets the
-// report only for the current filters: data fetched for other filters (stale) becomes
-// null, so the section shows its skeleton while the new selection loads, like the KPIs.
-// A failed refresh of the same filters keeps the verified report under the error
-// (useFetch keeps its data). Error, skeleton and report share one focusable region so
-// Retry keeps focus off <body>; empty:hidden keeps a report with no rows out of the
-// page spacing.
-function ReportRegion({ label, report, children }) {
-  const regionRef = useRef(null);
-  const data = report.stale ? null : report.data;
-  return (
-    <section ref={regionRef} tabIndex={-1} aria-label={label} className="empty:hidden">
-      {report.error && <ReportError msg={report.error} status={report.errorStatus} onRetry={report.refetch} focusRef={regionRef} className="mb-4" />}
-      {(!report.error || data != null) && children(data)}
-    </section>
   );
 }
 

@@ -15,6 +15,7 @@ import { matchesMarketplace } from '../utils/marketplace';
 import { marketplaceName } from '../utils/marketplaceLabels';
 import IndiaStateMap from '../components/charts/IndiaStateMap';
 import PageHeader from '../components/PageHeader';
+import ReportRegion from '../components/ReportRegion';
 import TabGroup from '../components/TabGroup';
 import { useAnimatedDisplayValue } from '../hooks/useAnimatedDisplayValue';
 import {
@@ -124,7 +125,8 @@ function MpFilter({ value, onChange }) {
 // ── Tab 1: Return Intelligence ────────────────────────────────────────────────
 function ReturnIntelligence({ mp, filters }) {
   const dep = [JSON.stringify(filters), mp];
-  const { data, loading } = useFetch(() => fetchReturnHeatmap(filters, mp), dep);
+  const report = useFetch(() => fetchReturnHeatmap(filters, mp), dep);
+  const { data, loading, stale } = report;
 
   const byCategory = useMemo(() => {
     if (!data?.byCategory) return [];
@@ -189,9 +191,13 @@ function ReturnIntelligence({ mp, filters }) {
 
   const chartData = byCategory.slice(0, 12).map(r => ({ name: r.category, rate: +r.return_rate, returns: +r.returns }));
 
-  if (loading) return <div className="py-16 text-center text-secondary text-sm animate-pulse">Loading data…</div>;
+  // A failed request shows the error with Retry, never zero KPIs or "No data yet"; a failed
+  // refresh of the same filters keeps the verified report under the error.
+  const region = body => <ReportRegion label="Return intelligence" report={report}>{() => body}</ReportRegion>;
+  // After a filter change the old figures belong to the previous selection.
+  if (loading || stale) return region(<div className="py-16 text-center text-secondary text-sm animate-pulse">Loading data…</div>);
 
-  return (
+  return region(
     <div className="space-y-5">
       {/* KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -318,7 +324,8 @@ function ReturnIntelligence({ mp, filters }) {
 // ── Tab 2: RTO Risk ───────────────────────────────────────────────────────────
 function RtoRisk({ mp, filters }) {
   const dep = [JSON.stringify(filters), mp];
-  const { data, loading } = useFetch(() => fetchRtoRisk(filters, mp), dep);
+  const report = useFetch(() => fetchRtoRisk(filters, mp), dep);
+  const { data, loading, stale } = report;
   const [search, setSearch] = useState('');
 
   // The KPIs read every row the API sent; the search box narrows only the table.
@@ -350,9 +357,10 @@ function RtoRisk({ mp, filters }) {
     return byState.sort((a, b) => b.return_rate - a.return_rate).slice(0, 10);
   }, [data, mp]);
 
-  if (loading) return <div className="py-16 text-center text-secondary text-sm animate-pulse">Loading data…</div>;
+  const region = body => <ReportRegion label="RTO risk" report={report}>{() => body}</ReportRegion>;
+  if (loading || stale) return region(<div className="py-16 text-center text-secondary text-sm animate-pulse">Loading data…</div>);
 
-  return (
+  return region(
     <div className="space-y-5">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {/* /api/insights/rto-risk sends only the 50 highest-rate SKUs with ≥ 3 orders, so every KPI says so. */}
@@ -443,7 +451,8 @@ function RtoRisk({ mp, filters }) {
 // ── Tab 3: Fulfilment P&L ─────────────────────────────────────────────────────
 function FulfilmentPL({ mp, filters }) {
   const dep = [JSON.stringify(filters), mp];
-  const { data, loading } = useFetch(() => fetchFulfilmentPl(filters, mp), dep);
+  const report = useFetch(() => fetchFulfilmentPl(filters, mp), dep);
+  const { data, loading, stale } = report;
 
   const ftData = useMemo(() => {
     if (!data?.byFulfilment) return [];
@@ -485,9 +494,10 @@ function FulfilmentPL({ mp, filters }) {
 
   const FT_COLORS = { FBF: '#902A4A', FBA: '#f97316', Flex: '#10b981', 'Easy Ship': '#06b6d4', 'Self-Ship': '#8b5cf6', Unknown: '#94a3b8' };
 
-  if (loading) return <div className="py-16 text-center text-secondary text-sm animate-pulse">Loading data…</div>;
+  const region = body => <ReportRegion label="Fulfilment P&L" report={report}>{() => body}</ReportRegion>;
+  if (loading || stale) return region(<div className="py-16 text-center text-secondary text-sm animate-pulse">Loading data…</div>);
 
-  return (
+  return region(
     <div className="space-y-5">
       {/* Fulfilment type cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
