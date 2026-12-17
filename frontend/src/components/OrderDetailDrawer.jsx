@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CircleCheck, Info, TriangleAlert } from 'lucide-react';
 import { fetchOrderDetail } from '../api/client';
+import AmazonOrderTrail from './AmazonOrderTrail';
 import { currencyFull, pct } from '../utils/format';
 
 export default function OrderDetailDrawer({ orderItemId, onClose }) {
@@ -154,6 +155,11 @@ function DetailContent({ data }) {
         </Section>
       )}
 
+      {/* Amazon: every stored detail for this order id (lines, returns, reimbursements, settlements, timeline) */}
+      {order?.marketplace === 'amazon' && order.orderId && (
+        <AmazonOrderTrail orderId={order.orderId} wrap={content => <Section icon="account_tree" title="Amazon order trail">{content}</Section>} />
+      )}
+
       {/* RC Fee Comparison */}
       {order && (
         <Section icon="calculate" title="Charged vs rate card">
@@ -166,7 +172,7 @@ function DetailContent({ data }) {
         <Section icon="hourglass_empty" title="Settlement">
           <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-center">
             <p className="text-amber-700 font-medium text-sm">No settlement found for this order</p>
-            <p className="text-amber-600 text-xs mt-1">This order has not yet been processed in any NEFT payment cycle by Flipkart.</p>
+            <p className="text-amber-700 text-xs mt-1">This order has not yet been processed in any NEFT payment cycle by Flipkart.</p>
           </div>
         </Section>
       )}
@@ -322,7 +328,7 @@ function NeftCycleTable({ rows }) {
                 <div className="flex flex-col items-end gap-1">
                   <span className={`text-2xs px-1.5 py-0.5 rounded font-medium uppercase ${
                     (r.neftType || '').toLowerCase().includes('reverse') || (r.neftType || '').toLowerCase().includes('return')
-                      ? 'bg-rose-500 text-white' : 'bg-emerald-600 text-white'
+                      ? 'bg-rose-700 text-white' : 'bg-emerald-700 text-white'
                   }`}>{r.neftType || 'Forward'}</span>
                   <span className="font-mono text-2xs text-primary-fixed-dim break-all">{r.neftId}</span>
                   <span className="text-2xs text-primary-fixed-dim tabular-nums">{r.paymentDate}</span>
@@ -547,10 +553,10 @@ function AmountBox({ label, amount, color }) {
   const cols = {
     primary: { bg: 'bg-primary-container',  text: 'text-primary',  val: 'text-ink' },
     indigo:  { bg: 'bg-primary-container',  text: 'text-primary',  val: 'text-ink' },
-    sky:     { bg: 'bg-sky-50',     text: 'text-sky-600',     val: 'text-sky-900'     },
-    emerald: { bg: 'bg-emerald-50', text: 'text-emerald-600', val: 'text-emerald-900' },
-    rose:    { bg: 'bg-rose-50',    text: 'text-rose-600',    val: 'text-rose-900'    },
-    amber:   { bg: 'bg-amber-50',   text: 'text-amber-600',   val: 'text-amber-900'   },
+    sky:     { bg: 'bg-sky-50',     text: 'text-sky-700',     val: 'text-sky-900'     },
+    emerald: { bg: 'bg-emerald-50', text: 'text-emerald-700', val: 'text-emerald-900' },
+    rose:    { bg: 'bg-rose-50',    text: 'text-rose-700',    val: 'text-rose-900'    },
+    amber:   { bg: 'bg-amber-50',   text: 'text-amber-700',   val: 'text-amber-900'   },
   }[color] || { bg: 'bg-surface-container-low', text: 'text-secondary', val: 'text-ink' };
   return (
     <div className={`${cols.bg} rounded-xl p-3`}>

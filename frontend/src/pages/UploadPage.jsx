@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { BarChart3, ClipboardList, FolderOpen, Settings, TriangleAlert, XCircle } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
+import AmazonSyncPanel from '../components/AmazonSyncPanel';
 import DataHealthPanel from '../components/DataHealthPanel';
 import { useAuth } from '../context/AuthContext';
 import { hasRole } from '../utils/roles';
@@ -17,16 +18,16 @@ const DATA_TYPES = [
   { key: 'returns',       label: 'Returns',              uniqueKey: 'return_id' },
   { key: 'fk-settlement', label: 'FK settlement report', uniqueKey: 'Multi-sheet', multiSheet: true },
   { key: 'amazon-sale-orders', label: 'Sale orders', uniqueKey: '(Amazon Order Id, Merchant SKU)',
-    blurb: 'Amazon Sale Order export — the 14-column template with shipment, FC, product, shipping and gift amounts.',
+    blurb: 'Amazon Sale Order export — the 14-column template with shipment, FC, product, shipping and gift amounts. The API sync fetches orders automatically; upload only to backfill.',
     checklistStep: 1 },
   { key: 'amazon-fba-returns',   label: 'FBA returns',          uniqueKey: 'license-plate-number',
-    blurb: 'Amazon-fulfilled returns — keyed by LPN; links to orders via (order_id, sku)',
+    blurb: 'Amazon-fulfilled returns — keyed by LPN + order id; links to orders via (order_id, sku). The API sync fetches these automatically; upload only to backfill.',
     checklistStep: 3 },
   { key: 'amazon-flex-returns',  label: 'Flex returns',         uniqueKey: 'RMA ID',
-    blurb: 'Seller-fulfilled (Flex) returns — keyed by RMA ID; links via (order_id, mSKU)',
+    blurb: 'Seller-fulfilled (Flex) returns (QWHF warehouse) — keyed by RMA ID + mSKU (the tracking id when the file has no RMA ID); links via (order_id, mSKU). Amazon gives no report for these, so they always come from this upload.',
     checklistStep: 3 },
   { key: 'amazon-settlement',    label: 'Settlement (payment)', uniqueKey: 'settlement-id',
-    blurb: 'Flat-File V2 — long-format. Fulfillment-Fee-Refund rows link via order_id (no sku/item-id needed).',
+    blurb: 'Flat-File V2 — long-format. Fulfillment-Fee-Refund rows link via order_id (no sku/item-id needed). The API sync fetches settlements automatically; upload only to backfill.',
     checklistStep: 4 },
   { key: 'meesho-settlement', label: 'Settlement (payment)', uniqueKey: 'Transaction ID',
     blurb: 'Meesho Payments Excel file containing Order Payments, Ads Cost, Referral Payments, and Compensation.' },
@@ -376,7 +377,9 @@ export default function UploadPage() {
           </ol>
         </div>
       )}
-      
+
+      {marketplace === 'amazon' && <AmazonSyncPanel linkage={linkage} />}
+
       <DataHealthPanel />
 
       {/* ── Fee anomaly check code was removed here ── */}
@@ -1188,7 +1191,7 @@ function SkippedRowsPanel({ logId, total, compact = false }) {
                     {rows.map(r => (
                       <tr key={r.rowNum} className="hover:bg-amber-50/40">
                         <td className="px-3 py-1.5 text-secondary">{r.rowNum}</td>
-                        <td className="px-3 py-1.5 text-red-500">{r.reason}</td>
+                        <td className="px-3 py-1.5 text-red-700">{r.reason}</td>
                         {cols.map(c => <td key={c} className="px-3 py-1.5 text-ink max-w-[160px] truncate">{r.data?.[c] ?? ''}</td>)}
                       </tr>
                     ))}

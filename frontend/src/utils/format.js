@@ -75,3 +75,9 @@ export function formatDateFull(value) {
     year: 'numeric',
   });
 }
+
+/** Business day (IST) of a date or instant, as YYYY-MM-DD. Stored Amazon dates are the IST calendar day; an ISO instant shown by its first ten characters is the UTC day, a day early for 00:00-05:30 IST. */
+export function istDay(value) {
+  const t = value ? new Date(value).getTime() : NaN;
+  return Number.isNaN(t) ? '—' : new Date(t + 19_800_000).toISOString().slice(0, 10);
+}

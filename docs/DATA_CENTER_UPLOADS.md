@@ -300,6 +300,11 @@ settled state.
   the latest 50 upload logs. Each step label in `GET /api/upload/linkage-health`
   (`backend/routes/uploadHealth.js`) is the label of its Uploads dataset button
   (`backend/tests/uploadChecklistLabels.test.js`).
+- **Amazon API sync card** (`AmazonSyncPanel`, Amazon only, below the checklist): progress of the automatic fetch from
+  1 April per stream (`GET /api/amazon-sync/status` → `firstFetch`), a note that Flex returns stay a manual upload, the order
+  link metrics (`linkage-health` → `amazonLinks`: COD / prepaid, warehouse, reimbursements matched) and, for operator /
+  admin, **Run first fetch now** (shown only while the first fetch is not complete; afterwards `POST /api/amazon-sync/run` takes a stream list). It shows how far the API has fetched, not stored row counts or the last manual upload:
+  those stay in the coverage tiles and Status Board above. The card does not call the six importer helpers.
 
 Use **Refresh dates** to fetch the latest values; use **Refresh** in All upload
 history to fetch the latest file records.
