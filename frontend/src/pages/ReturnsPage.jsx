@@ -250,7 +250,7 @@ export default function ReturnsPage() {
 
       {/* ── SKU Summary tab ──────────────────────────────────────────────────── */}
       {tab === 'sku' && (
-        <SkuSummaryView filters={filters} dep={dep} />
+        <SkuSummaryView filters={reportFilters} dep={dep} />
       )}
 
       {/* (Tabs migrated to other pages) */}
@@ -319,9 +319,10 @@ function SkuSummaryView({ filters, dep }) {
   // A failed request is not "no data": it shows the error, never the upload hint. A failed
   // refresh of the same selection keeps the table it already shows under the error.
   const reportError = error && <ReportError msg={error} status={errorStatus} onRetry={refetch} focusRef={regionRef} />;
+  const skeleton = <div aria-busy="true" className="space-y-3 animate-pulse">{Array.from({length:8}).map((_,i) => <div key={i} className="h-8 bg-surface-container rounded" />)}</div>;
   if (error && (stale || !months.length)) return region(reportError);
-  if (loading) return region(<div className="space-y-3 animate-pulse">{Array.from({length:8}).map((_,i) => <div key={i} className="h-8 bg-surface-container rounded" />)}</div>);
-  if (!months.length) return region(
+  if (loading) return region(skeleton);
+  if (!months.length && !stale) return region(
     <div className="bg-surface-container-low rounded-xl border border-border p-10 text-center">
       <p className="text-secondary font-medium">No data available</p>
       <p className="text-secondary text-sm mt-1">Upload orders and returns data first</p>
@@ -368,12 +369,16 @@ function SkuSummaryView({ filters, dep }) {
           ))}
         </div>
 
-        <span className="text-xs text-secondary tabular-nums">
-          {skuRows.length} of {Object.keys(pivot).length} SKUs · {months.length} month{months.length !== 1 ? 's' : ''}
-        </span>
+        {!stale && (
+          <span className="text-xs text-secondary tabular-nums">
+            {skuRows.length} of {Object.keys(pivot).length} SKUs · {months.length} month{months.length !== 1 ? 's' : ''}
+          </span>
+        )}
       </div>
 
-      {/* Pivot Table */}
+      {/* Pivot Table. While a new selection loads (stale), its skeleton replaces the previous
+          selection's rows; the controls above stay, so the toggle just clicked keeps focus. */}
+      {stale ? skeleton : (
       <div className="bg-surface rounded-xl border border-border overflow-hidden">
         <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
           <table className="text-xs border-collapse min-w-full tabular-nums">
@@ -468,6 +473,7 @@ function SkuSummaryView({ filters, dep }) {
           </table>
         </div>
       </div>
+      )}
 
       {/* Legend */}
       <div className="flex gap-4 text-xs text-secondary flex-wrap">
