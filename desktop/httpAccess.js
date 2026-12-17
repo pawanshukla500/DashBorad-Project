@@ -57,5 +57,12 @@ export async function authorizeDesktopRequest(req, { authorize, verify, mutation
   if (check?.authorized && uid === session.user?.firebase_uid && check.role === session.user?.role) {
     return { session };
   }
+  // The session gate already verified this exact token (live or from its
+  // cache). Presenting that same token proves possession without a second
+  // network verification; a transient failure there must not deny a caller
+  // the session gate just authorized. Revoked/invalid verdicts still deny.
+  if (check?.transient && bearer && bearer === session.idToken) {
+    return { session };
+  }
   return { session: null, error: check?.error || 'A matching browser session or verified bearer token is required.' };
 }

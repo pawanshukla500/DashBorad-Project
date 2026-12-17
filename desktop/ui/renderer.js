@@ -85,15 +85,20 @@ let isAutoSyncInFlight = false;
 let lastAutoSyncedFingerprint = null;
 
 async function checkAuthSession() {
-  try {
-    const res = await window.ratecardAPI.authGetSession();
-    if (res && res.authenticated && res.user) {
-      currentUserSession = res;
-      updateUserAuthUI(res);
-      return true;
+  // The network is often not ready in the first seconds after boot or wake;
+  // retry before concluding the saved login is gone and showing sign-in.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await window.ratecardAPI.authGetSession();
+      if (res && res.authenticated && res.user) {
+        currentUserSession = res;
+        updateUserAuthUI(res);
+        return true;
+      }
+    } catch (err) {
+      console.warn('Could not restore auth session:', err);
     }
-  } catch (err) {
-    console.warn('Could not restore auth session:', err);
+    if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1500 * (attempt + 1)));
   }
   showAuthModal();
   return false;
