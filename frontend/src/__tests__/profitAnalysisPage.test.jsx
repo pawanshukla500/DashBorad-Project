@@ -322,6 +322,29 @@ describe('Tables', () => {
     expect(order()).toEqual(['EJ1201-16002', 'EJ1201-16001']);
   });
 
+  it('sorts the weight slab numerically, not as text (pg NUMERIC arrives as a string)', async () => {
+    const base = report().byVbSku[0];
+    spies.fetchProfitAnalysis.mockResolvedValue({
+      ...report(),
+      byVbSku: [
+        { ...base, vbExportSku: 'EJ1201-16001', weightSlab: '10.00' },
+        { ...base, vbExportSku: 'EJ1201-16002', weightSlab: '2.00' },
+      ],
+    });
+    renderPage();
+    await settlementKpis();
+    fireEvent.click(screen.getByRole('tab', { name: 'By SKU' }));
+    const header = screen.getByRole('columnheader', { name: 'Weight slab' });
+    const order = () => within(header.closest('table')).getAllByText(/^EJ1201-1600[12]$/).map(el => el.textContent);
+    const sort = within(header).getByRole('button', { name: 'Weight slab' });
+    fireEvent.click(sort);
+    expect(header.getAttribute('aria-sort')).toBe('descending');
+    expect(order()).toEqual(['EJ1201-16001', 'EJ1201-16002']);
+    fireEvent.click(sort);
+    expect(header.getAttribute('aria-sort')).toBe('ascending');
+    expect(order()).toEqual(['EJ1201-16002', 'EJ1201-16001']);
+  });
+
   it('colours margins with 700 shades that keep 4.5:1 contrast', async () => {
     renderPage();
     await settlementKpis();

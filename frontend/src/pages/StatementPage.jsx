@@ -10,6 +10,7 @@ import useFetch from '../hooks/useFetch';
 import { useFilters } from '../context/FilterContext';
 import { currencyFull, currency } from '../utils/format';
 import EmptyState from '../components/EmptyState';
+import ReportRegion from '../components/ReportRegion';
 import StatementPdfUpload from '../components/StatementPdfUpload';
 import { useAuth } from '../context/AuthContext';
 import { hasRole } from '../utils/roles';
@@ -45,17 +46,16 @@ export default function StatementPage() {
   // Fetch settlement statement tabs (P&L / Fee Leaks / SPF live on dedicated pages now)
   // Each report is expensive enough to defer until its tab is actually opened.
   // Once loaded, useFetch keeps the verified value visible during revalidation.
-  const { data: saleData,      loading: ls, error: es, refetch: refreshSale } = useFetch(
+  const saleReport = useFetch(
     () => fetchSaleStatement(reportFilters), dep, { enabled: tab === 'sale' },
   );
-  const { data: statementData, loading: lm, error: em, refetch: refreshSummary } = useFetch(
+  const summaryReport = useFetch(
     () => fetchMonthlyStatement(reportFilters), dep, { enabled: tab === 'summary' },
   );
+  const saleData = saleReport.data;
+  const statementData = summaryReport.data;
 
-  const loading = tab === 'sale' ? ls : lm;
-  const activeData = tab === 'sale' ? saleData : statementData;
-  const activeError = tab === 'sale' ? es : em;
-  const refresh = tab === 'sale' ? refreshSale : refreshSummary;
+  const report = tab === 'sale' ? saleReport : summaryReport;
   const hasData = tab === 'sale'
     ? ((saleData?.saleData?.length || 0) > 0 || (saleData?.cashFlow?.length || 0) > 0)
     : (statementData?.months?.length || 0) > 0;
@@ -121,26 +121,26 @@ export default function StatementPage() {
 
       {tab === 'summary' && canUploadStatement && <StatementPdfUpload />}
 
-      {activeError && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
-          <span>Showing the last verified report. Refresh failed: {activeError}</span>
-          <button type="button" onClick={refresh} className="shrink-0 rounded-md border border-amber-300 bg-surface px-2.5 py-1 font-medium hover:bg-amber-100">Retry</button>
-        </div>
-      )}
-      {loading && !activeData && (
-        <div className="space-y-3 animate-pulse">
-          {[1,2,3,4].map(i => <div key={i} className="h-14 bg-surface-container rounded-xl" />)}
-        </div>
-      )}
-      {!loading && !hasData && (
-        <EmptyState
-          title="No settlement data found"
-          marketplace={filters.marketplace || 'flipkart'}
-          message="Upload a marketplace settlement file in Data Hub to build Statement & Reco."
-        />
-      )}
-      {!loading && hasData && tab === 'sale'    && <SaleStatementView data={saleData} marketplace={filters.marketplace} />}
-      {!loading && hasData && tab === 'summary' && <SummaryView data={statementData} />}
+      {/* A failed request shows the error with Retry, never the upload hint; a failed
+          refresh of the same filters keeps the verified statement under the error, and after
+          a filter change the previous statement gives way to the skeleton. */}
+      <ReportRegion label="Statement report" report={report}>
+        {current => current == null ? (
+          <div className="space-y-3 animate-pulse">
+            {[1,2,3,4].map(i => <div key={i} className="h-14 bg-surface-container rounded-xl" />)}
+          </div>
+        ) : !hasData ? (
+          <EmptyState
+            title="No settlement data found"
+            marketplace={filters.marketplace || 'flipkart'}
+            message="Upload a marketplace settlement file in Data Hub to build Statement & Reco."
+          />
+        ) : tab === 'sale' ? (
+          <SaleStatementView data={saleData} marketplace={filters.marketplace} />
+        ) : (
+          <SummaryView data={statementData} />
+        )}
+      </ReportRegion>
     </div>
   );
 }

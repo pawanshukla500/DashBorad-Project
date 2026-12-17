@@ -24,6 +24,7 @@ import {
   currencyRounded as rupee,
   formatNumber as fmt,
   percentageOrDash as pct,
+  toNum,
 } from '../utils/format';
 import { buildProfitAnalysisExport, CUSTOM_CHARGE_TYPE_LABELS, PROFIT_FEE_COMPONENTS } from '../utils/exportXlsx';
 import { returnRiskBand } from '../utils/returnRisk';
@@ -684,6 +685,8 @@ function MergeSkuModal({ listingItem, onClose, onMerged }) {
 }
 
 // ── TABLE: By VB EXPORT SKU (Consolidated Master Product View) ─────────────────
+const VB_SKU_TEXT_SORT = new Set(['vbExportSku', 'category']);
+
 function VbSkuTable({ data = [], onEditSku }) {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -710,10 +713,11 @@ function VbSkuTable({ data = [], onEditSku }) {
       }
       return true;
     }).sort((a, b) => {
-      let valA = a[sortBy] ?? 0;
-      let valB = b[sortBy] ?? 0;
-      if (typeof valA === 'string') return sortDir === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
-      return sortDir === 'asc' ? valA - valB : valB - valA;
+      // Only the name columns sort as text: pg NUMERIC such as weightSlab ("10.00") arrives as a string.
+      const diff = VB_SKU_TEXT_SORT.has(sortBy)
+        ? String(a[sortBy] ?? '').localeCompare(String(b[sortBy] ?? ''))
+        : toNum(a[sortBy]) - toNum(b[sortBy]);
+      return sortDir === 'asc' ? diff : -diff;
     });
   }, [data, categoryFilter, search, sortBy, sortDir]);
 
