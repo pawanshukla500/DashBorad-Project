@@ -309,6 +309,21 @@ drift guard; `desktop/tests/test_daily_validation.js` covers the desktop copy.
   database; the real extraction is the Electron job flow.
 - New-fee detection in payment files covers Flipkart only. Myntra, Amazon and Meesho uploads do
   not flag unknown fee columns yet, and there is no Myntra extractor.
+- Myntra portal recon (2026-12-17, from the portal's public static assets; no login
+  attempted): `partnerportal.myntra.com` 301-redirects to `partners.myntrainfo.com`
+  (SPA, reCAPTCHA on sign-in, so manual sign-in in the persistent Chrome profile stays
+  the only entry). The public webpack bundles contain a `RateCards` module and a
+  `TermsAndCommissions` module: data comes from
+  `${apiRoot}/api/partners/rate-cards/ratecard/user?<filters>` (requires a store id)
+  and `${apiRoot}/ratecard/search?<query>`, card types carry `businessType`
+  (B2B: JIT/ORSOR/MFB; B2C: FBM/PPMP/SMART_ASSIST), `partnerType` and `commissionType`,
+  and the Excel download (`TermsAndCommissions/utils/rateCardExcel.js`) emits sheets
+  `Commission Fee`, `Fixed Fee`, `Seller Marketing Fee` and `Promotion Charges` — no
+  collection/reverse-shipping/pick-and-pack sheets. The extractor plan is therefore a
+  same-origin `page.evaluate` fetch (or the Excel job) inside the signed-in portal
+  page, reusing the Flipkart publish pipeline; the query parameters, response fields
+  and per-account values still need one signed-in session (VB 10708 / EJ 45833 kept
+  strictly separate) or a sample export before any rates are seeded.
 - A Linux desktop without a tray (GNOME without AppIndicator) cannot show the tray icon; launching
   the app again brings the window back.
 - There is no page for fee signals yet; they arrive as alerts and through the API.
