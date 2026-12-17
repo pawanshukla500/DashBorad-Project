@@ -49,8 +49,9 @@ export async function buildOrderTrail(pool, orderId, { now = new Date() } = {}) 
     group.lines.push({ sku: r.sku || null, transactionType: r.transaction_type, amountType: r.amount_type, amountDescription: r.amount_description, amount, count: r.lines, postedDate: dayOf(r.first_posted) });
     bySettlement.set(r.settlement_id, group);
     settlementTotals.net += amount;
-    if (r.transaction_type === 'Refund') settlementTotals.refunds += amount;
-    else if (r.amount_type === 'ItemFees') settlementTotals.fees += amount;
+    // Fees first: a refund's commission (RefundCommission) is a fee, not refunded money.
+    if (r.amount_type === 'ItemFees') settlementTotals.fees += amount;
+    else if (r.transaction_type === 'Refund') settlementTotals.refunds += amount;
     else if (r.transaction_type === 'Order' && r.amount_type === 'ItemPrice') settlementTotals.sale += amount;
     else settlementTotals.other += amount;
   }

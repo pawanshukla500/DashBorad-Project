@@ -109,7 +109,7 @@ run summary and the window's result; a reimbursements header change fails the wi
 Every Amazon table is joined by the Amazon order id (`123-1234567-1234567`) and, for multi-SKU orders, by `(order id, sku)`.
 `GET /api/amazon-sync/order/:orderId` and the **Amazon order trail** section of the order drawer show, for one order id:
 the lines (one per SKU, with warehouse and COD / prepaid), the returns (FBA and Flex), the reimbursements, the settlement
-money grouped by settlement id (each settlement shows its net and its lines; the overall `settlementTotals` are sale, refunds, fees, other and net), a dated timeline (ordered, returned, sale, refund,
+money grouped by settlement id (each settlement shows its net and its lines; the overall `settlementTotals` are sale, refunds, fees, other and net; every `ItemFees` line, a refund's commission included, counts as a fee, not as refunded money), a dated timeline (ordered, returned, sale, refund,
 deposit, reimbursed; derived from the stored dates, there is no separate change-log table) and the links that are
 missing (no order line stored for the id (`order_missing`), no COD / prepaid yet, no warehouse yet, placed over 21 days ago and shipped or delivered but no settlement line,
 a returned, reimbursed or settled SKU that is not on the order). Timeline dates are the IST day; a Flex return is dated by

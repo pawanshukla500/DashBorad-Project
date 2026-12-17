@@ -19,7 +19,7 @@ const DATA_TYPES = [
     blurb: 'Amazon-fulfilled returns — keyed by LPN + order id; links to orders via (order_id, sku). The API sync fetches these automatically; upload only to backfill.',
     checklistStep: 3 },
   { key: 'amazon-flex-returns',  label: 'Flex Returns',         uniqueKey: 'RMA ID',
-    blurb: 'Seller-fulfilled (Flex) returns (QWHF warehouse) — keyed by RMA ID; links via (order_id, mSKU). Amazon gives no report for these, so they always come from this upload.',
+    blurb: 'Seller-fulfilled (Flex) returns (QWHF warehouse) — keyed by RMA ID + mSKU (the tracking id when the file has no RMA ID); links via (order_id, mSKU). Amazon gives no report for these, so they always come from this upload.',
     checklistStep: 3 },
   { key: 'amazon-settlement',    label: 'Settlement (Payment)', uniqueKey: 'settlement-id',
     blurb: 'Flat-File V2 — long-format. Fulfillment-Fee-Refund rows link via order_id (no sku/item-id needed). The API sync fetches settlements automatically; upload only to backfill.',

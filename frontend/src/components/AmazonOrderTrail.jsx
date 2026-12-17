@@ -40,26 +40,27 @@ function Table({ head, rows }) {
 // It is a plain function, not a component, so a parent re-render does not remount the trail and close its open settlements.
 export default function AmazonOrderTrail({ orderId, wrap = content => content }) {
   const valid = AMAZON_ORDER_ID.test(String(orderId || ''));
-  const [state, setState] = useState({ status: valid ? 'loading' : 'skip', trail: null, error: null });
+  const [loaded, setState] = useState({ forId: null, status: 'loading', trail: null, error: null });
+  // An answer belongs to the id it was fetched for: after the id changes (or turns invalid) the old amounts and links never show.
+  const state = loaded.forId === orderId ? loaded : { status: 'loading' };
 
   useEffect(() => {
     if (!valid) return undefined;
     let live = true;
-    setState({ status: 'loading', trail: null, error: null });
     fetchAmazonOrderTrail(orderId)
-      .then(trail => { if (live) setState({ status: 'ready', trail, error: null }); })
+      .then(trail => { if (live) setState({ forId: orderId, status: 'ready', trail, error: null }); })
       .catch(e => {
         if (!live) return;
         const code = e?.response?.status;
         // 404: nothing stored by the sync for this id; 503 from the sync feature itself: not set up on this server. Neither is a failure of the drawer;
         // any other 503 (database down) is.
-        if (code === 404 || e?.response?.data?.feature === 'amazon-sync') setState({ status: 'none', trail: null, error: null });
-        else setState({ status: 'error', trail: null, error: e?.response?.data?.error || e.message });
+        if (code === 404 || e?.response?.data?.feature === 'amazon-sync') setState({ forId: orderId, status: 'none', trail: null, error: null });
+        else setState({ forId: orderId, status: 'error', trail: null, error: e?.response?.data?.error || e.message });
       });
     return () => { live = false; };
   }, [orderId, valid]);
 
-  if (state.status === 'skip' || state.status === 'none') return null;
+  if (!valid || state.status === 'none') return null;
   if (state.status === 'loading') return wrap(<p className="text-xs text-secondary" role="status" aria-busy="true">Loading the order trail…</p>);
   if (state.status === 'error') return wrap(<p className="text-xs text-rose-700" role="alert">Could not load the order trail: {state.error}</p>);
 

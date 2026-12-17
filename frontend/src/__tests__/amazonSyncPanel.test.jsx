@@ -191,6 +191,19 @@ describe('Amazon order trail', () => {
     err.mockRestore();
   });
 
+  it('never shows the previous order when the id changes or turns invalid', async () => {
+    spies.fetchAmazonOrderTrail.mockResolvedValueOnce(TRAIL);
+    const { rerender } = render(<AmazonOrderTrail orderId="171-1111111-2222222" />);
+    await screen.findByText('Order lines (2)');
+    spies.fetchAmazonOrderTrail.mockReturnValueOnce(new Promise(() => {})); // the next order is still loading
+    rerender(<AmazonOrderTrail orderId="171-3333333-4444444" />);
+    expect(screen.queryByText('Order lines (2)')).toBeNull();
+    expect(screen.getByRole('status').textContent).toContain('Loading');
+    rerender(<AmazonOrderTrail orderId="not-an-amazon-id" />);
+    expect(screen.queryByTestId('amazon-order-trail')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
   it('shows business dates as the IST day, not the UTC day of the instant', async () => {
     spies.fetchAmazonOrderTrail.mockResolvedValue({ ...TRAIL, timeline: [{ at: '2026-10-01T02:00:00.000Z', type: 'ordered', label: 'Order placed' }, { at: '2026-10-08T20:30:00.000Z', type: 'returned', label: 'Flex return', ref: 'RMA1' }] });
     render(<AmazonOrderTrail orderId="171-1111111-2222222" />);

@@ -98,7 +98,8 @@ describe.skipIf(!url)('Amazon first fetch and order links (PostgreSQL)', () => {
           ('S1', '2026-10-04', 'Order', 'ItemPrice', 'Principal', 999.00, '${ORDER}', 'SKU-A'),
           ('S1', '2026-10-04', 'Order', 'ItemFees', 'Commission', -150.00, '${ORDER}', 'SKU-A'),
           ('S1', '2026-10-05', 'Order', 'ItemPrice', 'Principal', 500.00, '${ORDER}', 'SKU-B'),
-          ('S2', '2026-10-20', 'Refund', 'ItemPrice', 'Principal', -999.00, '${ORDER}', 'SKU-A');
+          ('S2', '2026-10-20', 'Refund', 'ItemPrice', 'Principal', -999.00, '${ORDER}', 'SKU-A'),
+          ('S2', '2026-10-20', 'Refund', 'ItemFees', 'RefundCommission', -30.00, '${ORDER}', 'SKU-A');
         INSERT INTO amazon_sync_cursors (stream, synced_through) VALUES ('orders', '2026-12-16T09:00:00Z');`);
     });
 
@@ -109,8 +110,9 @@ describe.skipIf(!url)('Amazon first fetch and order links (PostgreSQL)', () => {
       expect(t.returns.map(r => [r.fulfilment_type, r.sku, r.quantity])).toEqual([['Flex', 'SKU-A', 1], ['FBA', 'SKU-B', 1], ['FBA', 'SKU-Z', 1]]);
       expect(t.reimbursements).toMatchObject([{ reimbursement_id: 'R1', amount_total: 250.5 }]);
       expect(t.reimbursementTotal).toBe(250.5);
-      expect(t.settlements.map(s => [s.settlementId, s.depositDate, s.net])).toEqual([['S1', '2026-10-16', 1349], ['S2', '2026-10-30', -999]]);
-      expect(t.settlementTotals).toEqual({ sale: 1499, refunds: -999, fees: -150, other: 0, net: 350 });
+      expect(t.settlements.map(s => [s.settlementId, s.depositDate, s.net])).toEqual([['S1', '2026-10-16', 1349], ['S2', '2026-10-30', -1029]]);
+      // a refund's commission is a fee, not refunded money
+      expect(t.settlementTotals).toEqual({ sale: 1499, refunds: -999, fees: -180, other: 0, net: 320 });
       expect(t.syncedThrough.orders).toBe('2026-12-16T09:00:00.000Z');
     });
 
