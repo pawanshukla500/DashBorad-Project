@@ -364,6 +364,27 @@ describe('Test 3: a filter change never shows the previous selection\'s totals',
   });
 });
 
+describe('Test 3a: a filter change never shows the previous selection\'s brand reports', () => {
+  it('Brand performance shows its skeleton while the new selection loads, then its rows', async () => {
+    api.fetchBrandSales.mockResolvedValueOnce({ combined: [{ brand: 'Youthnic', orders: 3, revenue: 900, myShare: 600, returns: 1, returnRate: 33.3 }], byMarketplace: [] });
+    const view = renderAt('/sales', <SalesPage />);
+    const brands = screen.getByRole('region', { name: 'Brand performance' });
+    expect(await within(brands).findByText('Youthnic')).toBeTruthy();
+
+    let resolveNext;
+    api.fetchBrandSales.mockReturnValueOnce(new Promise(resolve => { resolveNext = resolve; }));
+    session.filters = { marketplace: 'flipkart' };
+    view.rerender(<MemoryRouter useTransitions={false} initialEntries={['/sales']}><SalesPage /></MemoryRouter>);
+
+    await waitFor(() => expect(api.fetchBrandSales).toHaveBeenLastCalledWith(expect.objectContaining({ marketplace: 'flipkart' })));
+    expect(within(brands).queryByText('Youthnic')).toBeNull();
+    expect(brands.querySelector('.animate-pulse')).toBeTruthy();
+
+    await act(async () => { resolveNext({ combined: [{ brand: 'Ethnic Junction', orders: 5, revenue: 1500, myShare: 900, returns: 0, returnRate: 0 }], byMarketplace: [] }); });
+    expect(await within(brands).findByText('Ethnic Junction')).toBeTruthy();
+  });
+});
+
 describe('Test 3b: ReportError blames connectivity only for network and server failures', () => {
   it.each([
     [403, false], [401, false], [404, false], [undefined, false], [0, true], [500, true], [503, true],
