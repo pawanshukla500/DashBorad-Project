@@ -24,7 +24,7 @@ import { runRateCardShopsyLegacyMigration } from './rateCardShopsyLegacyMigratio
 import { runShopsyChannelMigration } from './shopsyChannelMigration.js';
 import { runRateCardMonitoringMigration } from './rateCardMonitoringMigration.js';
 import { runFeeSignalsMigration } from './feeSignalsMigration.js';
-import { runAmazonSpApiMigration } from './amazonSpApiMigration.js';
+import { runAmazonSpApiMigration, runAmazonReturnsDateMigration } from './amazonSpApiMigration.js';
 
 // Every item below this version is idempotent but not free: ALTER TABLE takes
 // a table lock even when the column already exists. Record completion so a
@@ -3684,6 +3684,8 @@ export async function ensureAmazonSpApiSchema(pool) {
   const result = await runAmazonSpApiMigration(pool, runVersionedMigration);
   if (result === false) console.error('[db] 2026.12.amazon-spapi-1 is pending; the Amazon SP-API sync stays unavailable until it applies on a later start.');
   setFeatureReadiness('amazon-sync', result !== false, 'Amazon SP-API sync tables are being prepared; try again after the next start.');
+  // A data fix that is independent of the sync tables: a failure is logged and retried on the next start, it never disables the sync.
+  await runAmazonReturnsDateMigration(pool, runVersionedMigration);
   return result !== false;
 }
 

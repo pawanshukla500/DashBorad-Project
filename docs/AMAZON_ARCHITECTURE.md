@@ -24,11 +24,12 @@ New imports use Amazon's natural identifiers:
   `orders.order_item_id`.
 - Order Summary reports use `(order_id, sku)` because they do not contain an
   order item ID.
-- FBA returns store the LPN in `returns.order_item_id`; Flex returns store the
-  RMA ID there.
+- FBA returns store `<LPN>-<order id>` in `returns.order_item_id`; Flex returns
+  store `<RMA ID>-<mSKU>` there (`FLEX-TRACK-<tracking id>-<sku>` without an RMA
+  ID).
 - Settlement lines store Amazon's `order-item-code` when it is available.
-- Report joins use the item ID for an exact match, then `(order_id, sku)`, or
-  `order_id` for lines such as Fulfillment Fee Refunds that omit the SKU.
+- Settlement lines join to orders on `(order_id, sku)`, or on `order_id` alone for lines such as Fulfillment Fee Refunds
+  that omit the SKU; the item ID is an exact-match fallback, not the primary key.
 
 The `composite_key` columns are retained only for compatibility with historical
 data. Current Amazon imports do not populate them.

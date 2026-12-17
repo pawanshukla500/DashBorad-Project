@@ -9,11 +9,11 @@
 //   are not exposed in Data Hub.
 //
 //   3. POST /api/upload/amazon-fba-returns
-//        FBA returns CSV. Natural key = license-plate-number (LPN). Stored
-//        directly as returns.order_item_id. Links to orders by (order_id, sku).
+//        FBA returns CSV. Natural key = <license-plate-number>-<order id>, stored as
+//        returns.order_item_id (no SKU in the key). Links to orders by (order_id, sku).
 //
 //   4. POST /api/upload/amazon-flex-returns
-//        Flex returns CSV. Natural key = RMA ID. Same direct-storage model.
+//        Flex returns CSV. Natural key = <RMA ID>-<mSKU> (FLEX-TRACK-<tracking>-<sku> without an RMA ID).
 //        WATCH OUT: file's "SKU" column is FNSKU; "mSKU" column is the seller SKU.
 //
 //   5. POST /api/upload/amazon-settlement   (long format)
@@ -485,9 +485,10 @@ export function parseAmazonFbaReturnRow(row, idx) {
       return_sub_reason: str(getCell(row, idx, 'customer-comments')),
       return_date: returnDate.value,
       return_date_time: dtIso(getCell(row, idx, 'return-date')),
+      return_requested_date: returnDate.value, // the Returns list and Return Tracker read this column; the FBA report has one return date
       return_approval_date: returnDate.value,
       fulfilment_type: 'FBA',
-      return_type: (reason && (reason.startsWith('UNDELIVERABLE') || reason.startsWith('UNDELIVERED'))) ? 'RTO' : 'CUSTOMER_RETURN',
+      return_type: (reason && /^UNDELIVER(?:ABLE|ED)/i.test(reason)) ? 'RTO' : 'CUSTOMER_RETURN',
       marketplace: 'amazon',
     },
   };
@@ -626,6 +627,22 @@ function serialDate(v) {
     : null;
 }
 
+const IST_OFFSET_MS = 5.5 * 3_600_000;
+
+/**
+ * The SET list of the orders-report upsert. The report has no fulfilment-centre column, so every row carries the channel
+ * default for zone and fulfilment type; a line the shipments stream already placed (warehouse_id set) keeps the zone and
+ * type it got from its centre. Every other column takes the new value when there is one.
+ */
+export function orderReportUpdateSet(fields) {
+  const keepWhenPlaced = new Set(['shipping_zone', 'fulfilment_type']);
+  return fields
+    .filter(f => f !== 'order_id' && f !== 'sku' && f !== 'marketplace')
+    .map(f => (keepWhenPlaced.has(f)
+      ? `${f} = CASE WHEN orders.warehouse_id IS NULL THEN COALESCE(EXCLUDED.${f}, orders.${f}) ELSE COALESCE(orders.${f}, EXCLUDED.${f}) END`
+      : `${f} = COALESCE(EXCLUDED.${f}, orders.${f})`))
+    .join(',\n            ');
+}
 function dt(v) {
   if (!v) return null;
   if (v instanceof Date) {
@@ -638,6 +655,8 @@ function dt(v) {
   const m = s.match(/^(\d{2})\.(\d{2})\.(\d{4})/);
   if (m) return `${m[3]}-${m[2]}-${m[1]}`;
   const d = new Date(s);
+  // SP-API reports send "2026-12-16T21:00:00+00:00": an instant. Its business day is the IST day, whatever TZ the server runs in.
+  if (!isNaN(d.getTime()) && /^\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})$/i.test(s)) return new Date(+d + IST_OFFSET_MS).toISOString().slice(0, 10);
   if (!isNaN(d.getTime()) && !/^\d+$/.test(s) && (s.includes('GMT') || s.includes('T') || s.includes('UTC'))) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
@@ -658,7 +677,7 @@ function dtIso(v) {
 // NOTE: composite_key synthesis (AMZ-{order_id}-{sku}) has been REMOVED.
 // Going forward we rely on natural keys:
 //   - orders.order_item_id   = real 14-digit Amazon order-item-id (Order Reports)
-//   - returns.order_item_id  = LPN (FBA)  /  RMA ID (Flex)  — both naturally unique
+//   - returns.order_item_id  = <LPN>-<order id> (FBA)  /  <RMA ID>-<mSKU> (Flex)
 //   - amazon_settlement_lines.order_item_code = real 14-digit when available, else NULL
 // Cross-source joins use (order_id, sku) pairs at query time, OR order_id alone
 // for rows that have no sku (e.g. Fulfillment Fee Refund lines).
@@ -946,9 +965,7 @@ export async function amazonOrderReportsHandler(req, res) {
       throw inputError('No valid Amazon Order Report rows were found. Review skipped-row reasons and correct the file before retrying.');
     }
 
-    const updateSetParts = FIELDS
-      .filter(f => f !== 'order_id' && f !== 'sku' && f !== 'marketplace')
-      .map(f => `${f} = COALESCE(EXCLUDED.${f}, orders.${f})`).join(',\n            ');
+    const updateSetParts = orderReportUpdateSet(FIELDS);
 
     await forEachDbBatch(dedupedRows, FIELDS.length, async batch => {
       const values = [];
@@ -1468,9 +1485,9 @@ router.post('/amazon-order-summary', upload.single('file'), async (req, res) => 
 //      fulfillment-center-id,detailed-disposition,reason,license-plate-number,
 //      customer-comments
 //
-//    Natural key: license-plate-number (LPN, e.g. "LPNDEL2R70172809") — one per
-//    physical return barcode. We store this DIRECTLY as `order_item_id` (no
-//    synthesis). Cross-source linkage to orders uses (order_id, sku) at query
+//    Natural key: <license-plate-number>-<order id> (LPN e.g. "LPNDEL2R70172809", one per
+//    physical return barcode). Two SKUs of one order on one LPN share a key. Stored as
+//    `order_item_id`. Cross-source linkage to orders uses (order_id, sku) at query
 //    time, not a stored composite key.
 //    fulfilment_type is hardcoded 'FBA'.
 // ═════════════════════════════════════════════════════════════════════════════
@@ -1518,7 +1535,7 @@ export async function amazonFbaReturnsHandler(req, res) {
       'order_item_id','return_id','license_plate_number','order_id','sku',
       'fsn','asin','fnsku','product_title','quantity','warehouse_id','disposition','final_condition','return_result',
       'return_reason','customer_comment','return_sub_reason','return_date','return_date_time',
-      'return_approval_date','fulfilment_type','return_type','marketplace',
+      'return_requested_date','return_approval_date','fulfilment_type','return_type','marketplace',
     ];
 
     const r = await batchUpsert(pool, 'returns', 'order_item_id', FIELDS, rows);
@@ -1683,7 +1700,7 @@ router.post('/amazon-flex-returns', upload.single('file'), async (req, res) => {
 //      - many rows into amazon_settlement_lines (each fee/tax/refund/principal)
 //
 //    Links each line back to orders (at query time, not stored):
-//      - order_item_code present (real 14-digit) → exact match on orders.order_item_id
+//      - order_id + sku present                  → match on orders (order_id, sku); order_item_code is an exact-match fallback
 //      - only order_id present                   → fan-out match on orders.order_id
 //                                                  (e.g. Fulfillment Fee Refund lines)
 //      - neither present                         → true non-order (storage, ads, …)

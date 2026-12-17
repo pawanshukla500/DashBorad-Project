@@ -699,6 +699,10 @@ export const clearCatalogCogs = (marketplace) =>
 // ── AI APIs ──────────────────────────────────────────────────────────────────
 export const fetchLinkageHealth  = (marketplace) =>
   api.get('/upload/linkage-health', { params: marketplace ? { marketplace } : {} }).then(r => r.data);
+// Amazon SP-API sync: progress of the first fetch from 1 April, a manual run, and everything stored for one Amazon order id.
+export const fetchAmazonSyncStatus = () => api.get('/amazon-sync/status', { cache: false }).then(r => r.data);
+export const runAmazonSync = (body = { mode: 'first-fetch' }) => api.post('/amazon-sync/run', body).then(r => r.data);
+export const fetchAmazonOrderTrail = (orderId) => api.get(`/amazon-sync/order/${encodeURIComponent(orderId)}`, { cache: false }).then(r => r.data);
 // Stored data showing the marks of old parsing bugs, and what to re-upload.
 export const fetchDataHealth     = () => api.get('/upload/data-health', { cache: false }).then(r => r.data);
 export const repairMyntraPaymentColumns = () =>

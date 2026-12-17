@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CircleCheck, Info, TriangleAlert } from 'lucide-react';
 import { fetchOrderDetail } from '../api/client';
+import AmazonOrderTrail from './AmazonOrderTrail';
 import { currencyFull, pct } from '../utils/format';
 
 export default function OrderDetailDrawer({ orderItemId, onClose }) {
@@ -152,6 +153,11 @@ function DetailContent({ data }) {
             </div>
           )}
         </Section>
+      )}
+
+      {/* Amazon: every stored detail for this order id (lines, returns, reimbursements, settlements, timeline) */}
+      {order?.marketplace === 'amazon' && order.orderId && (
+        <AmazonOrderTrail orderId={order.orderId} wrap={content => <Section icon="account_tree" title="Amazon order trail">{content}</Section>} />
       )}
 
       {/* RC Fee Comparison */}

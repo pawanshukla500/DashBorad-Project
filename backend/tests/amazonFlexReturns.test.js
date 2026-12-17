@@ -81,6 +81,24 @@ describe('Amazon Flex return receipt rule', () => {
     expect(custParsed.values.customer_comment).toBe('Defect in fabric');
   });
 
+  it('dates an FBA return by its IST day in any server time zone and fills the requested date the Returns list reads', () => {
+    const idx = buildHeaderIndex(['return-date', 'order-id', 'sku', 'quantity', 'detailed-disposition', 'reason', 'license-plate-number']);
+    // 21:00 UTC on the 16th is 02:30 IST on the 17th: the seller's business day is the 17th
+    const row = ['2026-12-16T21:00:00+00:00', '406-111', 'SKU-A', '1', 'SELLABLE', 'undeliverable_refused', 'LPN001'];
+    const before = process.env.TZ;
+    try {
+      for (const tz of ['UTC', 'Asia/Kolkata', 'America/Los_Angeles']) {
+        process.env.TZ = tz;
+        const { values } = parseAmazonFbaReturnRow(row, idx);
+        expect([tz, values.return_date, values.return_requested_date, values.return_approval_date]).toEqual([tz, '2026-12-17', '2026-12-17', '2026-12-17']);
+        expect(values.return_date_time).toBe('2026-12-16T21:00:00.000Z'); // the instant itself is unchanged
+        expect(values.return_type).toBe('RTO'); // the reason test ignores case, like the Flex parser
+      }
+    } finally {
+      if (before === undefined) delete process.env.TZ; else process.env.TZ = before;
+    }
+  });
+
   it('skips rows where Return Status is Customer cancelled pick-up', () => {
     const flexIndex = buildHeaderIndex([
       'Customer Order ID', 'mSKU', 'RMA ID', 'Units', 'Return Status', 'Return Type', 'Return Request Date'
