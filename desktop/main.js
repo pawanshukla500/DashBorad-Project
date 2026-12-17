@@ -32,6 +32,7 @@ import { invokeProgressSafely } from './safeProgress.js';
 import { createWorkerEngine } from './workerEngine.js';
 import { isPermanentScrapeError, permanentScrapeError } from './scrapeErrors.js';
 import { portalPartition, isFlipkartAuthenticated, FLIPKART_MANUAL_LOGIN_URL } from './portalSession.js';
+import { isMyntraAuthenticated, MYNTRA_PORTAL_URL, MYNTRA_RATE_CARDS_URL } from './myntraPortalSession.js';
 import { waitForFlipkartAuthenticatedPage } from './portalLoginWaiter.js';
 import { createEmbeddedPage, createEmbeddedRuntime, DEFAULT_EDGE_USER_AGENT } from './embeddedBrowser.js';
 import { createManualLoginWindowManager, normalizeElectronSessionCookies } from './manualLoginWindow.js';
@@ -270,10 +271,10 @@ const SUPPORTED_MARKETPLACES = [
     marketplace: 'myntra',
     account_id: 'myntra_vb',
     sellerId: '10708',
-    portalUrl: 'https://partnerportal.myntra.com',
-    loginUrl: 'https://partnerportal.myntra.com/',
-    dashboardUrl: 'https://partnerportal.myntra.com/dashboard',
-    rateCardUrl: 'https://partnerportal.myntra.com/rate-card',
+    portalUrl: MYNTRA_PORTAL_URL,
+    loginUrl: MYNTRA_PORTAL_URL,
+    dashboardUrl: MYNTRA_PORTAL_URL,
+    rateCardUrl: MYNTRA_RATE_CARDS_URL,
     defaultAccount: 'returnorders@vbexports.co.in',
     hasScraper: false,
     description: 'Myntra Partner Portal for VB Exports (Seller ID 10708) — 2FA Session Linked (Rate card scraping scheduled for Phase 2)'
@@ -284,10 +285,10 @@ const SUPPORTED_MARKETPLACES = [
     marketplace: 'myntra',
     account_id: 'myntra_ej',
     sellerId: '45833',
-    portalUrl: 'https://partnerportal.myntra.com',
-    loginUrl: 'https://partnerportal.myntra.com/',
-    dashboardUrl: 'https://partnerportal.myntra.com/dashboard',
-    rateCardUrl: 'https://partnerportal.myntra.com/rate-card',
+    portalUrl: MYNTRA_PORTAL_URL,
+    loginUrl: MYNTRA_PORTAL_URL,
+    dashboardUrl: MYNTRA_PORTAL_URL,
+    rateCardUrl: MYNTRA_RATE_CARDS_URL,
     defaultAccount: 'returnorders@vbexports.co.in',
     hasScraper: false,
     description: 'Myntra Partner Portal for Ethnic Junction (Seller ID 45833) — 2FA Session Linked (Rate card scraping scheduled for Phase 2)'
@@ -404,8 +405,8 @@ const DEFAULT_CONFIG = {
   selectedVerticals: [],
   accounts: {
     flipkart_shopsy: { email: 'Vbexports@outlook.com', portalUrl: 'https://seller.flipkart.com' },
-    myntra_vb: { email: 'returnorders@vbexports.co.in', sellerId: '10708', portalUrl: 'https://partnerportal.myntra.com' },
-    myntra_ej: { email: 'returnorders@vbexports.co.in', sellerId: '45833', portalUrl: 'https://partnerportal.myntra.com' },
+    myntra_vb: { email: 'returnorders@vbexports.co.in', sellerId: '10708', portalUrl: MYNTRA_PORTAL_URL },
+    myntra_ej: { email: 'returnorders@vbexports.co.in', sellerId: '45833', portalUrl: MYNTRA_PORTAL_URL },
     meesho: { email: 'returnorders@vbexports.co.in', portalUrl: 'https://supplier.meesho.com' }
   }
 };
@@ -1382,15 +1383,13 @@ async function executeInteractiveLogin(marketplace = 'flipkart_shopsy') {
         while (Date.now() < deadline) {
           let authState = false;
           try {
-            authState = mpConfig.id === 'flipkart_shopsy' ? await page.evaluate(isFlipkartAuthenticated) : await page.evaluate((id) => {
+            authState = mpConfig.id === 'flipkart_shopsy' ? await page.evaluate(isFlipkartAuthenticated) :
+              mpConfig.id.startsWith('myntra_') ? await page.evaluate(isMyntraAuthenticated, mpConfig.sellerId) : await page.evaluate((id) => {
               const href = window.location.href.toLowerCase();
               const body = document.body ? document.body.innerText.toLowerCase() : '';
               const hasPasswordInput = Boolean(document.querySelector('input[type="password"]'));
               const hasLoginForm = Boolean(document.querySelector('form[action*="login"], form[action*="signin"]'));
               if (hasPasswordInput || hasLoginForm) return false;
-              if (id.startsWith('myntra')) {
-                return href.includes('partnerportal') && (href.includes('dashboard') || href.includes('home') || body.includes('logout') || body.includes('seller id'));
-              }
               if (id === 'meesho') {
                 const notLogin = !href.includes('/login') && !href.includes('auth');
                 const onPanel = href.includes('supplier.meesho.com') && (
@@ -1545,6 +1544,8 @@ async function executeInteractiveLogin(marketplace = 'flipkart_shopsy') {
       if (!externalBrowserSession.selectPage(profileDir, authenticatedPage)) {
         throw new Error('Seller Hub verified a different Chrome tab, but it could not be selected for the persistent session.');
       }
+    } else if (mpConfig.id.startsWith('myntra_')) {
+      await page.waitForFunction(isMyntraAuthenticated, { timeout: 30 * 60 * 1000, polling: 1000 }, mpConfig.sellerId);
     } else await page.waitForFunction((id) => {
       const href = window.location.href.toLowerCase();
       const body = document.body ? document.body.innerText.toLowerCase() : '';
@@ -1553,9 +1554,6 @@ async function executeInteractiveLogin(marketplace = 'flipkart_shopsy') {
 
       if (hasPasswordInput || hasLoginForm) return false;
 
-      if (id.startsWith('myntra')) {
-        return href.includes('partnerportal') && (href.includes('dashboard') || href.includes('home') || body.includes('logout') || body.includes('seller id'));
-      }
       if (id === 'meesho') {
         const notLogin = !href.includes('/login') && !href.includes('auth');
         const onPanel = href.includes('supplier.meesho.com') && (

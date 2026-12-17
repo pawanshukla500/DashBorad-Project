@@ -156,3 +156,21 @@ other credentials in output, code, documentation, or a frontend build.
 3. Add rate-card configuration and fee-leak reporting for each Myntra account.
 4. Whenever adding an account or changing seller IDs, update all three layers:
    `marketplace_accounts`, importer validation, and SQL constraints/migration.
+
+## Desktop portal sign-in correction
+
+The desktop login opens https://partners.myntrainfo.com/ and accepts an authenticated
+session only when the visible Partner Portal navigation identifies the selected
+seller. The Charges and Policies page is at /RateCards. Resolve any store-specific
+URL from the active session. Each Myntra channel retains its own browser partition.
+
+Automated rate extraction remains disabled until both accounts have been validated
+against the live portal. Search Rate Card and Download Brand Commissions are on
+the rate-card dashboard. Logistics documents are listed separately under Charges
+and Policies. Capture effective dates from the document and verify applicability
+before publishing. Account-specific incentive rules and return fees require
+independent validation. Never seed one account from the other as verified evidence.
+
+Run `node --test desktop/tests/myntraPortalSession.test.js` for the session guard.
+The guard uses visible navigation observed on the portal. Verify its selectors
+against both accounts during the live acceptance run.
