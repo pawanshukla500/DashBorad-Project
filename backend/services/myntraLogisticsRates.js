@@ -65,7 +65,7 @@ function assertDate(value, name, { required = false } = {}) {
 }
 
 const amountOrNull = (value) => {
-  if (value == null || value === '' || /^not listed$/i.test(String(value).trim())) return null;
+  if (value == null || String(value).trim() === '' || /^not listed$/i.test(String(value).trim())) return null;
   const amount = Number(String(value).replace(/,/g, ''));
   if (!Number.isFinite(amount) || amount < 0) throw new Error(`Invalid fee amount: ${value}`);
   return Number(amount.toFixed(2));
@@ -253,7 +253,9 @@ export function parseLogisticsPdfText(text) {
     }
     if (section === 'fixed') {
       const m = BAND_LINE.exec(line);
-      if (m) {
+      if (m && m[1] !== '>' && m[3] == null) {
+        result.unparsedLevelLines++;
+      } else if (m) {
         result.fixedFeeBands.push({
           band: m[1] === '>' ? `>${m[2]}` : `${m[2]}-${m[3]}`,
           rate: m[4],
@@ -277,6 +279,10 @@ export function expectedLogisticsFee(rows, { feeFamily, level, zone, date, quant
   if (!Number.isInteger(lvl) || lvl <= 0) return unpriced('level_missing');
   const onDate = date ? String(date).slice(0, 10) : null;
   if (!onDate) return unpriced('date_missing');
+  const parsedDate = ISO_DATE.test(onDate) ? new Date(`${onDate}T00:00:00Z`) : null;
+  if (!parsedDate || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== onDate) {
+    return unpriced('date_invalid');
+  }
   const zoned = feeFamily === 'reverse' || feeFamily === 'forward' || feeFamily === 'air' || feeFamily === 'recall' || feeFamily === 'iwit' || feeFamily === 'sjit_incentive';
   const z = zone ? String(zone).toUpperCase() : null;
   if (zoned && !ZONES.includes(z)) return unpriced('zone_missing');
@@ -290,7 +296,7 @@ export function expectedLogisticsFee(rows, { feeFamily, level, zone, date, quant
   // the identity+period unique index prevents same-period duplicates.
   const byLatestStart = (a, b) => String(b.startDate).localeCompare(String(a.startDate));
   const exact = applicable.filter(r => !r.isFallback && r.levelMin != null && lvl >= r.levelMin && lvl <= r.levelMax && zoneMatches(r)).sort(byLatestStart)[0];
-  const fallback = applicable.filter(r => r.isFallback && zoneMatches(r)).sort(byLatestStart)[0];
+  const fallback = applicable.filter(r => r.isFallback && r.levelMin == null && r.levelMax == null && zoneMatches(r)).sort(byLatestStart)[0];
   const row = exact || fallback;
   if (!row) return unpriced(applicable.length ? 'level_not_listed' : 'no_rule');
   if (row.amount == null) return unpriced('amount_unverified');

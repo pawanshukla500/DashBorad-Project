@@ -2370,7 +2370,10 @@ export async function ensureMyntraLogisticsSchema(pool) {
         conditions      TEXT,
         created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        CONSTRAINT rc_myntra_logistics_family_ok CHECK (fee_family IN ('reverse','forward','pick_pack','air','recall','iwit','sjit_incentive','collection')),
+        CONSTRAINT rc_myntra_logistics_family_ok CHECK (fee_family IN ('reverse','forward','pick_pack','air','recall','iwit','sjit_incentive')),
+        CONSTRAINT rc_myntra_logistics_fallback_ok CHECK (
+          (is_fallback AND level_label = 'Any Other Level' AND level_min IS NULL AND level_max IS NULL)
+          OR (NOT is_fallback AND level_min IS NOT NULL AND level_max IS NOT NULL)),
         CONSTRAINT rc_myntra_logistics_zone_ok CHECK (zone IS NULL OR zone IN ('L','Z','N')),
         CONSTRAINT rc_myntra_logistics_amount_ok CHECK (amount IS NULL OR amount >= 0),
         CONSTRAINT rc_myntra_logistics_level_ok CHECK (level_min IS NULL OR level_max IS NULL OR level_max >= level_min),
@@ -2386,6 +2389,31 @@ export async function ensureMyntraLogisticsSchema(pool) {
     await client.query(`
       CREATE INDEX IF NOT EXISTS rc_myntra_logistics_match
       ON rc_myntra_logistics_fee (marketplace, seller_account, fee_family, start_date DESC NULLS LAST, end_date DESC NULLS LAST)`);
+    await client.query(`
+      CREATE OR REPLACE FUNCTION rc_myntra_logistics_no_overlap() RETURNS trigger AS $$
+      BEGIN
+        IF EXISTS (
+          SELECT 1 FROM rc_myntra_logistics_fee f
+          WHERE f.marketplace = NEW.marketplace AND f.seller_account = NEW.seller_account
+            AND f.fee_family = NEW.fee_family AND f.level_label = NEW.level_label
+            AND COALESCE(f.zone, '') = COALESCE(NEW.zone, '')
+            AND f.id <> NEW.id
+            AND (NEW.start_date IS NULL OR f.start_date IS NULL OR f.start_date <= COALESCE(NEW.end_date, DATE 'infinity'))
+            AND (f.start_date IS NULL OR NEW.start_date IS NULL OR NEW.start_date <= COALESCE(f.end_date, DATE 'infinity'))
+        ) THEN
+          RAISE EXCEPTION 'Overlapping Myntra logistics period for %/%/%/%',
+            NEW.seller_account, NEW.fee_family, NEW.level_label, COALESCE(NEW.zone, '-')
+            USING ERRCODE = '23505';
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql`);
+    await client.query(`
+      DROP TRIGGER IF EXISTS rc_myntra_logistics_no_overlap_trg ON rc_myntra_logistics_fee`);
+    await client.query(`
+      CREATE TRIGGER rc_myntra_logistics_no_overlap_trg
+      BEFORE INSERT OR UPDATE ON rc_myntra_logistics_fee
+      FOR EACH ROW EXECUTE FUNCTION rc_myntra_logistics_no_overlap()`);
   });
 }
 

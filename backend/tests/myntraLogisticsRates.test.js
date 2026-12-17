@@ -51,6 +51,9 @@ describe('normalizeMyntraLogisticsRows', () => {
     expect(rows.find(r => r.isFallback)?.levelLabel).toBe('Any Other Level');
     expect(rows.some(r => r.feeFamily === 'forward' && r.amount === 48)).toBe(true);
     expect(rows.find(r => r.feeFamily === 'pick_pack')).toMatchObject({ levelLabel: 'Level 1', amount: 17, zone: null });
+    const whitespace = normalizeMyntraLogisticsRows({ ...META, pickPack: [{ level: 'Level 2', amount: '   ' }] });
+    expect(whitespace.rows).toEqual([]);
+    expect(whitespace.skipped).toEqual([expect.objectContaining({ reason: 'not_listed' })]);
     expect(skipped).toEqual([expect.objectContaining({ feeFamily: 'pick_pack', levelLabel: 'Level 91', reason: 'not_listed' })]);
   });
 
@@ -147,6 +150,11 @@ describe('parseLogisticsPdfText', () => {
     expect(parsed.forward).toHaveLength(2);
     expect(parsed.unparsedLevelLines).toBe(1);
   });
+  it('counts a bare fixed-fee number line as unparsed instead of inventing a band', () => {
+    const parsed = parseLogisticsPdfText(['Fixed Fee', '2000 61'].join('\n'));
+    expect(parsed.fixedFeeBands).toEqual([]);
+    expect(parsed.unparsedLevelLines).toBe(1);
+  });
   it('counts level lines outside any known section as unparsed', () => {
     const parsed = parseLogisticsPdfText(['Level 1 10 20 30', 'Some other table heading', 'Level 2 40'].join('\n'));
     expect(parsed.unparsedLevelLines).toBe(2);
@@ -189,6 +197,7 @@ describe('expectedLogisticsFee', () => {
   });
   it('stays unpriced with explicit reasons instead of inventing inputs', () => {
     expect(at({ date: null })).toMatchObject({ expected: null, status: 'unpriced', reason: 'date_missing' });
+    expect(at({ date: '2026-13-01' })).toMatchObject({ expected: null, status: 'unpriced', reason: 'date_invalid' });
     expect(at({ level: null })).toMatchObject({ expected: null, status: 'unpriced', reason: 'level_missing' });
     expect(at({ zone: null })).toMatchObject({ expected: null, status: 'unpriced', reason: 'zone_missing' });
     expect(at({ date: '2027-06-01' })).toMatchObject({ expected: null, status: 'unpriced', reason: 'no_rule' });

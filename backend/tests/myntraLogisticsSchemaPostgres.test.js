@@ -106,13 +106,18 @@ describe.skipIf(!url)('Myntra logistics fee schema (PostgreSQL)', () => {
     await expect(client.query(
       `INSERT INTO rc_myntra_logistics_fee (seller_account, fee_family, level_label, zone, amount) VALUES ('myntra_vb','bogus_family','Level 9','L',10)`,
     )).rejects.toThrow(/check constraint/i);
-    // Closed-period duplicates are rejected too (identity + period unique),
-    // so historical pricing can never be ambiguous. This row's period
-    // genuinely overlaps the open EJ row (starts 2026-04-13): successive
-    // documents may coexist, and pricing picks the latest effective start.
+    // Overlapping effective periods are rejected by trigger, and
+    // closed-period duplicates by the identity+period unique index, so
+    // historical pricing can never be ambiguous. (Pricing still resolves
+    // a legacy overlap deterministically by latest start — unit-tested.)
     const closed = { ...vb[0], sellerAccount: 'myntra_ej', startDate: '2026-05-01', endDate: '2026-05-31' };
-    await insertRow(client, closed);
-    await expect(insertRow(client, closed)).rejects.toThrow(/duplicate key|unique/i);
+    await expect(insertRow(client, closed)).rejects.toThrow(/Overlapping Myntra logistics period/);
+    await expect(client.query(
+      `INSERT INTO rc_myntra_logistics_fee (seller_account, fee_family, level_label, level_min, level_max, is_fallback, zone, amount) VALUES ('myntra_vb','reverse','Level 9',9,9,true,'L',10)`,
+    )).rejects.toThrow(/check constraint/i);
+    await expect(client.query(
+      `INSERT INTO rc_myntra_logistics_fee (seller_account, fee_family, level_label, level_min, level_max, zone, amount) VALUES ('myntra_vb','collection','Level 1',1,1,'L',10)`,
+    )).rejects.toThrow(/check constraint/i);
   });
 
   it('loadFromDb returns the account-scoped logistics rows', async () => {
