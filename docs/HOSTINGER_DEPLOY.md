@@ -92,11 +92,16 @@ networks:
   shared_infra:
     external: true
 ```
-- **Automated Daily Backups**:
-  - Script: `/opt/backups/scripts/backup-postgres.sh`
-  - Daily cron: `/etc/cron.d/postgres-backup` (runs at 02:00 UTC)
-  - Performs full cluster dump (`pg_dumpall`) and individual database dumps (`paymentapp`, `packing_database`, etc.).
-  - Gzip compressed into `/opt/backups/postgres/` with 14-day automatic rotation.
+- **Database backups** (checked 2026-12-16):
+  - There is **no nightly `paymentapp` dump**. The old 02:00 UTC
+    `/etc/cron.d/postgres-backup` job is gone; its last `paymentapp` dump in
+    `/opt/backups/postgres/` is from 2026-09-27. The
+    `postgres-drive-backup.timer` on the VPS backs up a different app's
+    database on the host PostgreSQL, not this container.
+  - The only `paymentapp` restore points are the pre-deploy dumps in
+    `/opt/backups/reconcentral-predeploy/` (see "Releases, rollback and
+    pre-deploy backups" below), so a stretch without deploys is a stretch
+    without new backups.
 
 ### Local Windows Development (Encrypted SSH Tunnel)
 
@@ -185,17 +190,24 @@ Each deploy runs these steps in order:
 4. Takes `pg_dump -Fc` of **`paymentapp` only** into
    `/opt/backups/reconcentral-predeploy/paymentapp_<UTC time>_<sha12>.dump`
    (directory `700`, files `600`). The dump runs through `docker exec` on
-   the shared Postgres container's local socket, so no password is used and
-   the container is never restarted. The whole archive is read back with
-   `pg_restore -f /dev/null` to catch truncation. The last 5 dumps are
-   kept.
+   the shared Postgres container's local socket, and the container is never
+   restarted. That socket requires a password (`local all all
+   scram-sha-256` in its `pg_hba.conf` since 2026-12-14), so the script
+   authenticates as the user in the release `.env`'s `DATABASE_URL` (the
+   server's working credentials from step 2), percent-decoded the way the
+   app's driver decodes them. The password travels only in the environment
+   of `psql` and `pg_dump` (`PGPASSWORD=… docker exec -e PGPASSWORD`), never
+   on a command line, in a file or in the logs. The whole archive is read
+   back with `pg_restore -f /dev/null` to catch truncation. The last 5 dumps
+   are kept.
    - Before dumping, the script checks free disk space against the database
-     size plus 2 GB of headroom. If space is short, or the dump fails, the
-     deploy **aborts before the new container starts** and production is
-     unchanged.
+     size plus 2 GB of headroom. If space is short, the database rejects
+     the credentials, or the dump fails, the deploy **aborts before the new
+     container starts** and production is unchanged.
    - For an urgent fix while the disk is full, run the workflow manually
-     with **skip_predeploy_backup** checked. Then the nightly dump is the
-     only restore point.
+     with **skip_predeploy_backup** checked. Then the newest earlier dump in
+     `/opt/backups/reconcentral-predeploy/` is the only restore point (there
+     is no nightly `paymentapp` dump; see "Database backups" above).
 5. Runs `docker compose ... up -d --no-build`. The new container applies its
    startup migrations.
 6. Runs the private-DB-route, `/health` and public HTTPS checks. If any check
@@ -252,13 +264,17 @@ docker tag reconcentral:<sha-or-rollback-tag> reconcentral:latest
 
 Restore into a scratch database first and check it. This affects only the new
 database, never `paymentapp` or the other databases in the cluster. `<db user>`
-is the user in `DATABASE_URL`.
+is the user in `DATABASE_URL`. The container's local socket needs that user's
+password: `read` it at the prompt (it is not echoed or kept in the shell
+history) and pass it by name with `-e PGPASSWORD`.
 
 ```bash
 PG=postgresql-6k6a-postgresql-1
 DUMP=/opt/backups/reconcentral-predeploy/paymentapp_<stamp>_<sha12>.dump
-docker exec "$PG" createdb -U <db user> paymentapp_restore_check
-docker exec -i "$PG" pg_restore -U <db user> -d paymentapp_restore_check --no-owner < "$DUMP"
+read -rsp 'Password for <db user>: ' PGPASSWORD; echo; export PGPASSWORD
+docker exec -e PGPASSWORD "$PG" createdb -U <db user> paymentapp_restore_check
+docker exec -i -e PGPASSWORD "$PG" pg_restore -U <db user> -d paymentapp_restore_check --no-owner < "$DUMP"
+unset PGPASSWORD
 ```
 
 Restoring over the live `paymentapp` discards every write made after the
@@ -277,6 +293,10 @@ start the container again. Dumps written through a pipe do not support
     failure;
   - rollback to `latest` when there is no running container;
   - low disk, a failed `pg_dump`, a failed build and an unreadable bundle;
+  - the `pg_dump` password: the fake Postgres refuses a missing or wrong
+    one, as the real `pg_hba.conf` does, and the checks fail if the
+    password appears on any `docker` command line, in the output or in the
+    environment of any `docker` call other than `psql` / `pg_dump`;
   - retention when some releases failed;
   - the drill, including the roll-forward case;
   - an SSH session that disappears mid-deploy.
