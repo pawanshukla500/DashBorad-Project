@@ -83,12 +83,12 @@ describe.skipIf(!url)('Myntra logistics fee schema (PostgreSQL)', () => {
 
   it('stores VB and EJ rows separately and enforces the active identity', async () => {
     const vb = normalizeMyntraLogisticsRows({
-      sellerAccount: 'myntra_vb', verifiedSellerId: '10708', effectiveFrom: '2026-04-13', effectiveTo: '2026-10-31',
+      sellerAccount: 'myntra_vb', verifiedSellerId: '10708', effectiveFrom: '2026-04-13', effectiveTo: null,
       sourceTitle: 'Logistics & Other Charges Rate Card', sourcePage: 1, sourceChecksum: 'vb-sample',
       reverse: [{ level: 'Level 1', L: 106, Z: 127, N: 182 }],
     }).rows;
     const ej = normalizeMyntraLogisticsRows({
-      sellerAccount: 'myntra_ej', verifiedSellerId: '45833', effectiveFrom: '2026-04-13', effectiveTo: '2026-10-31',
+      sellerAccount: 'myntra_ej', verifiedSellerId: '45833', effectiveFrom: '2026-04-13', effectiveTo: null,
       sourceTitle: 'Logistics & Other Charges Rate Card', sourcePage: 1, sourceChecksum: 'ej-sample',
       reverse: [{ level: 'Level 1', L: 200, Z: 210, N: 220 }],
     }).rows;
