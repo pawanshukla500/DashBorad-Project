@@ -100,7 +100,10 @@ test('happy path stages private PDFs+report, then compares unchanged/changed', a
   assert.deepEqual(first.comparisons.map(c => c.status), ['new', 'new']);
   const files = readdirSync(dir).sort();
   assert.deepEqual(files, ['myntra-logistics-myntra_ej-last.json', 'myntra-myntra_ej-11.pdf', 'myntra-myntra_ej-12.pdf']);
-  for (const f of files) assert.equal(statSync(path.join(dir, f)).mode & 0o777, 0o600, f);
+  // POSIX permission bits are not enforced by Windows filesystems (0o666).
+  if (process.platform !== 'win32') {
+    for (const f of files) assert.equal(statSync(path.join(dir, f)).mode & 0o777, 0o600, f);
+  }
   const report = JSON.parse(readFileSync(path.join(dir, 'myntra-logistics-myntra_ej-last.json'), 'utf8'));
   assert.equal(report.captures[0].checksum, sha(PDF_A));
   assert.equal('bytes' in report.captures[0], false);
