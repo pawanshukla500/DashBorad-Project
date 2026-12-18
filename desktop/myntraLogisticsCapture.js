@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadEncryptedCookies } from './cookieVault.js';
+import { loadEncryptedCookies, saveEncryptedCookies, getCookieVaultGeneration, getResolvedUserDataDir, captureAllCookies } from './cookieVault.js';
 
 export const MYNTRA_PORTAL_API = 'https://partnersapi.myntrainfo.com';
 
@@ -89,6 +89,74 @@ function classifyCaptureError(err) {
 }
 
 /**
+ * Refresh the vault snapshot from the account's persistent browser profile
+ * (the Flipkart pattern: the profile stays signed in, so an expired vault
+ * snapshot can be re-saved from the live browser without re-typing the
+ * password). Returns the fresh cookies, or null when the profile holds no
+ * session for the expected seller. Never prints cookie values.
+ */
+export async function refreshMyntraCookiesFromProfile({ account, cookiesPath, launchBrowser } = {}) {
+  const expected = MYNTRA_LOGISTICS_ACCOUNTS[account];
+  if (!expected || !cookiesPath) return null;
+  // Capture the vault generation before the long profile check: if the
+  // vault changes meanwhile (e.g. a fresh sign-in), the save below fails
+  // on generation mismatch instead of clobbering the newer snapshot.
+  const vaultGeneration = getCookieVaultGeneration(cookiesPath);
+  const profileDir = path.join(getResolvedUserDataDir(), 'browser-profiles', account);
+  const launch = launchBrowser || (async () => {
+    const [{ getBrowserRuntime, requireChromeExecutable }, { acquireBrowserProfileOwnership, registerBrowserProfileProcess }] = await Promise.all([
+      import('./browserRuntime.js'), import('./browserProfileOwnership.js'),
+    ]);
+    const puppeteer = getBrowserRuntime();
+    const release = await acquireBrowserProfileOwnership(profileDir);
+    fs.mkdirSync(profileDir, { recursive: true, mode: 0o700 });
+    let browser;
+    try {
+      browser = await puppeteer.launch({
+        executablePath: requireChromeExecutable(), headless: 'new', userDataDir: profileDir,
+        args: ['--no-sandbox', '--disable-setuid-sandbox'],
+      });
+    } catch (err) { await release().catch(() => {}); throw err; }
+    registerBrowserProfileProcess(release, browser);
+    return { browser, release };
+  });
+  let browser, release;
+  try {
+    ({ browser, release } = await launch());
+    const page = await browser.newPage();
+    await page.goto('https://partnerportal.myntra.com/', { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
+    const deadline = Date.now() + 30000;
+    let matched = false;
+    while (!matched && Date.now() < deadline) {
+      try {
+        matched = await page.evaluate(async (api, exp) => {
+          try {
+            const res = await fetch(`${api}/api/boot/partners`, { credentials: 'include', signal: AbortSignal.timeout(10000) });
+            if (!res.ok) return false;
+            const boot = await res.json();
+            return String(boot?.session?.sellerId || '') === exp;
+          } catch { return false; }
+        }, MYNTRA_PORTAL_API, expected.sellerId);
+      } catch { matched = false; }
+      if (!matched) await new Promise(r => setTimeout(r, 1000));
+    }
+    if (!matched) {
+      console.warn(`[myntra-refresh] ${account}: signed-in profile session did not match seller ${expected.sellerId} within 30s (url: ${page.url()}).`);
+      return null;
+    }
+    const cookies = await captureSettledCookies(page);
+    saveEncryptedCookies(cookiesPath, cookies, { expectedGeneration: vaultGeneration });
+    return cookies;
+  } catch (err) {
+    console.warn(`[myntra-refresh] ${account}: ${String(err?.message || err).slice(0, 200)}`);
+    return null;
+  } finally {
+    await browser?.close().catch(() => {});
+    await release?.().catch(() => {});
+  }
+}
+
+/**
  * Stage one account's logistics capture for review: load the encrypted
  * cookie vault snapshot, capture through the portal APIs, verify, and write
  * the PDFs + comparison report (0600) under stagingDir. Expected failures
@@ -99,27 +167,46 @@ export async function stageMyntraLogisticsCapture({
   account, cookiesPath, stagingDir,
   loadCookies = p => loadEncryptedCookies(p),
   fetchFn = fetch, onProgress = () => {}, now = () => new Date(),
+  refreshCookies = null,
 } = {}) {
   if (!MYNTRA_LOGISTICS_ACCOUNTS[account]) {
     return { success: false, code: 'UNKNOWN_ACCOUNT', error: `Unknown Myntra logistics account "${account}".` };
   }
   let cookies = [];
   try { cookies = loadCookies(cookiesPath) || []; } catch { cookies = []; }
-  const header = cookies
+  const buildHeader = cs => cs
     .filter(c => String(c.domain || '').includes('myntra'))
     .map(c => `${c.name}=${c.value}`)
     .join('; ');
+  const failed = err => ({ success: false, code: classifyCaptureError(err), error: String(err?.message || err) });
+  const tryRefresh = async () => {
+    if (!refreshCookies) return null;
+    onProgress(`Saved Myntra sign-in for ${account} is not an active portal session; refreshing cookies from the signed-in browser profile...`);
+    const fresh = await refreshCookies(account).catch(() => null);
+    return fresh?.length ? buildHeader(fresh) : null;
+  };
+  let header = buildHeader(cookies);
   if (!header) {
-    return {
-      success: false, code: 'SIGNIN_REQUIRED',
-      error: `No saved Myntra sign-in for ${account}. Use the ${account} 2FA Login button and complete sign-in manually, then run again.`,
-    };
+    header = await tryRefresh();
+    if (!header) {
+      return {
+        success: false, code: 'SIGNIN_REQUIRED',
+        error: `No saved Myntra sign-in for ${account}. Use the ${account} 2FA Login button and complete sign-in manually, then run again.`,
+      };
+    }
   }
   let captured;
   try {
     captured = await captureMyntraLogistics({ fetchFn, headers: { Cookie: header }, account });
   } catch (err) {
-    return { success: false, code: classifyCaptureError(err), error: String(err?.message || err) };
+    // Expired vault snapshot but possibly live profile session: refresh
+    // once from the browser profile and retry. A wrong-seller session
+    // (portal session is another id) never refreshes.
+    const refreshed = /portal session is none/.test(String(err?.message || '')) ? await tryRefresh() : null;
+    if (!refreshed) return failed(err);
+    try {
+      captured = await captureMyntraLogistics({ fetchFn, headers: { Cookie: refreshed }, account });
+    } catch (retryErr) { return failed(retryErr); }
   }
   const { sellerId, storeId, captures } = captured;
   onProgress(`Verified Myntra logistics session for ${account}: seller ${sellerId}, store ${storeId}.`);
@@ -150,16 +237,7 @@ export async function stageMyntraLogisticsCapture({
 // URL, hiding host-only partnersapi cookies, so read all cookies via CDP
 // Network.getAllCookies and poll until the session cookie appears.
 export async function captureSettledCookies(page, { attempts = 10, delayMs = 2000, sleep = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
-  const read = async () => {
-    try {
-      const client = await page.createCDPSession();
-      try {
-        await client.send('Network.enable');
-        const { cookies } = await client.send('Network.getAllCookies');
-        return cookies;
-      } finally { await client.detach?.()?.catch?.(() => {}); }
-    } catch { return page.cookies(); }
-  };
+  const read = () => captureAllCookies(page);
   let cookies = await read();
   for (let i = 0; i < attempts && !cookies.some(c => c.name === 'session'); i++) {
     await sleep(delayMs);

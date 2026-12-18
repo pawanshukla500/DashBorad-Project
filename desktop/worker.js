@@ -54,7 +54,7 @@ import {
   saveRateCardExtraction,
   compileDailyValidationReport
 } from './rateCardDailyValidation.js';
-import { stageMyntraLogisticsCapture } from './myntraLogisticsCapture.js';
+import { stageMyntraLogisticsCapture, refreshMyntraCookiesFromProfile } from './myntraLogisticsCapture.js';
 import { getResolvedUserDataDir, loadEncryptedCookies } from './cookieVault.js';
 
 // Parse CLI arguments
@@ -146,6 +146,7 @@ async function runMyntraLogisticsWorker() {
   const staged = await stageMyntraLogisticsCapture({
     account, cookiesPath, stagingDir,
     onProgress: msg => console.log(`  ${msg}`),
+    refreshCookies: (acc) => refreshMyntraCookiesFromProfile({ account: acc, cookiesPath }),
   });
   if (!staged.success) {
     console.error(`❌ Myntra logistics capture failed (${staged.code}): ${staged.error} Nothing was staged.`);

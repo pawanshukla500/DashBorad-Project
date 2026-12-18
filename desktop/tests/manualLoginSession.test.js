@@ -892,7 +892,7 @@ test('desktop and standalone worker use the same persistent external Chrome prof
     'standalone reauthentication must remove stale snapshots when the authenticated browser has no cookies');
   assert.match(standaloneSource, /version: DESKTOP_VERSION/);
   assert(!monitorHtml.includes('value="embedded"'), 'the monitor must not let users select a separate embedded session');
-  assert(monitorLoginHandler.includes("triggerInteractiveLogin('flipkart_shopsy')"), 'the live-browser sign-in button must always open Flipkart Seller Hub');
+  assert(monitorLoginHandler.includes("document.getElementById('select-marketplace')?.value || 'flipkart_shopsy'"), 'the live-browser sign-in button must open the selected marketplace portal, defaulting to Flipkart');
   assert(sellerHubLoginHandler.includes("const selectedVal = selectEl?.value || 'flipkart_shopsy'"), 'the selected-portal sign-in action must retain its requested marketplace');
   assert(sellerHubLoginHandler.includes("getAttribute('data-portal')"), 'the selected-portal sign-in action must use the selected channel URL');
   assert(monitorHtml.includes('Open Selected Portal Sign-in') && monitorHtml.includes('selected marketplace portal'), 'the generic sign-in action must be labeled for all supported portal channels');

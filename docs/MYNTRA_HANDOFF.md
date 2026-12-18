@@ -269,6 +269,21 @@ and a failed Myntra capture no longer reports Flipkart/Shopsy manual
 jobs. Search/Download/Incentivised extractors are Phase B (staged
 capture first; no publishing before the category mapping is reviewed).
 
+Cookie-handling parity (2026-12-18, branch `fix/cookie-parity-browser-handling`):
+every sign-in/session snapshot — Flipkart and both Myntra accounts, in
+both engines and the scraper — now uses the one `captureAllCookies()`
+(CDP `Network.getAllCookies`, `page.cookies()` fallback), so host-only
+partnersapi cookies are never lost the way the VB race lost them. The
+Myntra run also self-heals an expired vault snapshot: when the boot
+check reports no portal session, `refreshMyntraCookiesFromProfile()`
+re-saves the vault from the account's still-signed-in persistent
+profile and retries once — a wrong-seller session never refreshes. The
+Live Browser monitor sign-in buttons open the marketplace selected in
+the top dropdown (default Flipkart) instead of always opening Seller
+Hub. A stale browser-profile lock whose owner and browser pids are
+proven dead is reclaimed immediately instead of waiting out the 120s
+proper-lockfile stale window; a live owner still blocks.
+
 ## Next work for a coding agent
 
 1. Import real files under their correct account selection only after the user

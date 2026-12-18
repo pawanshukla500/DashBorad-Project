@@ -723,12 +723,12 @@ function initBrowserMonitorListeners() {
 
   const btnLogin = document.getElementById('btn-monitor-login');
   btnLogin?.addEventListener('click', () => {
-    triggerInteractiveLogin('flipkart_shopsy');
+    triggerInteractiveLogin(document.getElementById('select-marketplace')?.value || 'flipkart_shopsy');
   });
 
   const btnTestOpen = document.getElementById('btn-monitor-test-open');
   btnTestOpen?.addEventListener('click', () => {
-    triggerInteractiveLogin('flipkart_shopsy');
+    triggerInteractiveLogin(document.getElementById('select-marketplace')?.value || 'flipkart_shopsy');
   });
 
   const btnStartRun = document.getElementById('btn-monitor-start-run');
