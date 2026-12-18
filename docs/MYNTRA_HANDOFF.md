@@ -147,6 +147,36 @@ node .\node_modules\vite\bin\vite.js build
 Also use the application health endpoint. Do not expose the database URL or
 other credentials in output, code, documentation, or a frontend build.
 
+## Rate cards and logistics fees
+
+Implemented (2026-12-17, from `Myntra_Rate_Card_Coding_Agent_Brief.docx`):
+
+- `rc_myntra_logistics_fee` (migration `2026.12.myntra-logistics-fees-1`):
+  level-based reverse/forward/pick-and-pack/air/recall/IWIT/SJIT-incentive
+  rows by `seller_account`, level label/range, zone `L/Z/N`, effective
+  interval, source title/page/checksum and verbatim conditions. Levels are
+  never weight slabs. Fixed-fee bands reuse `rc_fixed_fee` (stored
+  half-open); the printed collection range (0-2%) is evidence only and is
+  never priced until its base/eligibility are verified.
+- `backend/services/myntraLogisticsRates.js`: pure normalization and PDF
+  text parsing with the seller-ID guard (`10708`/`45833`), duplicate and
+  reversed-range rejection, "Not listed" kept as skipped (never zero),
+  effective-interval document selection, and expected-fee pricing that
+  returns an explicit unpriced reason when level/zone are missing.
+- `feeAudit` attaches additive `logistics` expectations for Myntra orders
+  (totals unchanged); other marketplaces are unaffected.
+- The legacy EJ seed (`2026.09.myntra-ej-rate-cards-1`) copied VB
+  pick-pack/reverse rows into EJ. Treat those EJ rows as unverified until
+  each account has independent portal evidence; never copy one account's
+  card into the other.
+
+Still open: the signed-in portal capture per account (Search Rate Card,
+Download Brand Commissions job file, Incentivised options, and the current
+`Logistics & Other Charges Rate Card` PDF effective 1 November 2026) and
+the desktop extractor wiring behind it. No production rates are seeded
+from the sample until that capture verifies applicability per account.
+Portal recon details: `docs/RATE_CARD_FEE_MONITORING.md` (Known limits).
+
 ## Next work for a coding agent
 
 1. Import real files under their correct account selection only after the user

@@ -63,6 +63,7 @@ const MYNTRA_PARTNER_WH_SCHEMA_VERSION = '2026.09.myntra-partner-warehouse-1';
 const MYNTRA_BLANK_TRACKING_RTO_SCHEMA_VERSION = '2026.09.myntra-blank-tracking-rto-1';
 const MYNTRA_BLANK_TRACKING_CANCELLED_SCHEMA_VERSION = '2026.09.myntra-blank-tracking-cancelled-2';
 const MYNTRA_EJ_RATE_CARDS_SCHEMA_VERSION = '2026.09.myntra-ej-rate-cards-1';
+const MYNTRA_LOGISTICS_FEES_SCHEMA_VERSION = '2026.12.myntra-logistics-fees-1';
 const DB_CONNECTION_OPTIMIZATION_SCHEMA_VERSION = '2026.09.db-connection-optimization-1';
 const LOOKUP_INDEXES_SCHEMA_VERSION = '2026.09.lookup-indexes-1';
 const SEARCH_TRGM_SCHEMA_VERSION = '2026.11.search-trgm-1';
@@ -1130,6 +1131,7 @@ export async function initDb() {
       await ensureMyntraEjRateCardsSeed(db);
       await ensureSorSchema(pool);
       await ensureMarketplaceAnalysisSchema(pool);
+      await ensureMyntraLogisticsSchema(pool);
       await ensureDbConnectionOptimization(db);
       await ensureRedundantIndexCleanup(pool);
       scheduleBackgroundIndexBuilds(pool);
@@ -1835,6 +1837,7 @@ export async function initDb() {
     await ensureMyntraEjRateCardsSeed(db);
     await ensureSorSchema(pool);
     await ensureMarketplaceAnalysisSchema(pool);
+    await ensureMyntraLogisticsSchema(pool);
     await ensureDbConnectionOptimization(db);
     await ensureRedundantIndexCleanup(pool);
     scheduleBackgroundIndexBuilds(pool);
@@ -2335,6 +2338,89 @@ export async function ensureMarketplaceAnalysisSearchIndex(pool) {
     console.warn('[db] Non-critical: Marketplace Analysis row-search index build failed:', error.message);
     return false;
   }
+}
+
+/**
+ * Myntra level-based logistics fees (reverse / forward / pick & pack and
+ * the other printed families) from the portal "Logistics & Other Charges
+ * Rate Card". Additive and self-versioned like Marketplace Analysis: it
+ * never bumps CURRENT_SCHEMA_VERSION, and a failure is logged and retried
+ * on the next start. Levels are seller levels, never weight slabs, so
+ * these rows deliberately do not live in the weight-based rc_reverse_shipping.
+ */
+export async function ensureMyntraLogisticsSchema(pool) {
+  return runVersionedMigration(pool, MYNTRA_LOGISTICS_FEES_SCHEMA_VERSION, async client => {
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS rc_myntra_logistics_fee (
+        id              BIGSERIAL PRIMARY KEY,
+        marketplace     TEXT NOT NULL DEFAULT 'myntra',
+        seller_account  TEXT NOT NULL,
+        fee_family      TEXT NOT NULL,
+        level_label     TEXT NOT NULL,
+        level_min       INT,
+        level_max       INT,
+        is_fallback     BOOLEAN NOT NULL DEFAULT false,
+        zone            TEXT,
+        amount          NUMERIC(12,2),
+        start_date      DATE,
+        end_date        DATE,
+        source_title    TEXT,
+        source_page     INT,
+        source_checksum TEXT,
+        conditions      TEXT,
+        created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        CONSTRAINT rc_myntra_logistics_family_ok CHECK (fee_family IN ('reverse','forward','pick_pack','air','recall','iwit','sjit_incentive')),
+        CONSTRAINT rc_myntra_logistics_fallback_ok CHECK (
+          (is_fallback AND level_label = 'Any Other Level' AND level_min IS NULL AND level_max IS NULL)
+          OR (NOT is_fallback AND level_min IS NOT NULL AND level_max IS NOT NULL)),
+        CONSTRAINT rc_myntra_logistics_zone_ok CHECK (
+          (fee_family = 'pick_pack' AND zone IS NULL)
+          OR (fee_family <> 'pick_pack' AND zone IS NOT NULL AND zone IN ('L','Z','N'))),
+        CONSTRAINT rc_myntra_logistics_amount_ok CHECK (amount IS NULL OR amount >= 0),
+        CONSTRAINT rc_myntra_logistics_level_ok CHECK (level_min IS NULL OR level_max IS NULL OR level_max >= level_min),
+        CONSTRAINT rc_myntra_logistics_dates_ok CHECK (start_date IS NULL OR end_date IS NULL OR end_date >= start_date)
+      )`);
+    await client.query(`
+      CREATE UNIQUE INDEX IF NOT EXISTS rc_myntra_logistics_uniq_active
+      ON rc_myntra_logistics_fee (marketplace, seller_account, fee_family, level_label, (COALESCE(zone, '')))
+      WHERE end_date IS NULL`);
+    await client.query(`
+      CREATE UNIQUE INDEX IF NOT EXISTS rc_myntra_logistics_uniq_period
+      ON rc_myntra_logistics_fee (marketplace, seller_account, fee_family, level_label, (COALESCE(zone, '')), (COALESCE(start_date, DATE '1970-01-01')))`);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS rc_myntra_logistics_match
+      ON rc_myntra_logistics_fee (marketplace, seller_account, fee_family, start_date DESC NULLS LAST, end_date DESC NULLS LAST)`);
+    await client.query(`
+      CREATE OR REPLACE FUNCTION rc_myntra_logistics_no_overlap() RETURNS trigger AS $$
+      BEGIN
+        PERFORM pg_advisory_xact_lock(hashtext(NEW.marketplace || '|' || NEW.seller_account || '|' || NEW.fee_family));
+        IF EXISTS (
+          SELECT 1 FROM rc_myntra_logistics_fee f
+          WHERE f.marketplace = NEW.marketplace AND f.seller_account = NEW.seller_account
+            AND f.fee_family = NEW.fee_family
+            AND COALESCE(f.zone, '') = COALESCE(NEW.zone, '')
+            AND f.id <> NEW.id
+            AND ((f.is_fallback AND NEW.is_fallback AND f.level_label = NEW.level_label)
+              OR (NOT f.is_fallback AND NOT NEW.is_fallback
+                AND f.level_min <= NEW.level_max AND NEW.level_min <= f.level_max))
+            AND COALESCE(NEW.start_date, DATE '-infinity') <= COALESCE(f.end_date, DATE 'infinity')
+            AND COALESCE(f.start_date, DATE '-infinity') <= COALESCE(NEW.end_date, DATE 'infinity')
+        ) THEN
+          RAISE EXCEPTION 'Overlapping Myntra logistics period for %/%/%/%',
+            NEW.seller_account, NEW.fee_family, NEW.level_label, COALESCE(NEW.zone, '-')
+            USING ERRCODE = '23505';
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql`);
+    await client.query(`
+      DROP TRIGGER IF EXISTS rc_myntra_logistics_no_overlap_trg ON rc_myntra_logistics_fee`);
+    await client.query(`
+      CREATE TRIGGER rc_myntra_logistics_no_overlap_trg
+      BEFORE INSERT OR UPDATE ON rc_myntra_logistics_fee
+      FOR EACH ROW EXECUTE FUNCTION rc_myntra_logistics_no_overlap()`);
+  });
 }
 
 /**

@@ -8,6 +8,7 @@
  * has two expected values. Amazon keeps its own amazon_rate_card_rules engine.
  */
 import { calculateFees, loadFromDb, normalizeCategory, normalizeMarketplaceCategory } from './rateCard.js';
+import { expectedLogisticsFee } from './myntraLogisticsRates.js';
 import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL } from './categorySql.js';
 import { ORDER_RATE_MARKETPLACE_SQL, orderMarketplaceFilterSql } from './orderRateChannel.js';
 import { currentDataVersion, reportCacheGeneration } from './reportCache.js';
@@ -101,6 +102,11 @@ export function toAuditOrder(row = {}) {
     weight: parseWeightKg(pick(row, 'weightSlab', 'weight_slab', 'weight')),
     fulfilmentType: pick(row, 'fulfilmentType', 'fulfilment_type'),
     zone: String(pick(row, 'shippingZone', 'shipping_zone') || 'national').toLowerCase(),
+    // Myntra logistics pricing inputs (portal level/zone). Absent on
+    // current order rows, so logistics fees stay explicitly unpriced
+    // instead of borrowing another account's or a guessed level.
+    myntraLevel: num(pick(row, 'myntraLevel', 'myntra_level', 'level', 'shippingLevel')) || null,
+    myntraZone: pick(row, 'myntraZone', 'myntra_zone') ? String(pick(row, 'myntraZone', 'myntra_zone')).toUpperCase() : null,
     // Flipkart order_type is Prepaid / Postpaid / PartPaid (no COD value is stored);
     // calculateFees lowercases it, so only 'postpaid' takes the postpaid collection rate.
     // shortcut: PartPaid is priced at the prepaid rate (as calculateFees always did), map it
@@ -166,7 +172,7 @@ export function hasCommissionRuleInRange(rc, category, from, to) {
 
 export function rulesConfigured(rc) {
   return Boolean(rc && (rc.commission?.length || rc.fixedFee?.length || rc.collectionFee?.length
-    || rc.pickAndPack?.length || rc.franchiseFee?.length));
+    || rc.pickAndPack?.length || rc.franchiseFee?.length || rc.myntraLogisticsFees?.length));
 }
 
 /**
@@ -198,18 +204,50 @@ export function auditOrder(rc, row) {
     totalOvercharge: 0,
     totalUndercharge: 0,
   };
-  if (num(row?.settled_row_count ?? row?.settledRowCount) <= 0) return result;
+  // Myntra level-based logistics fees are additive evidence on the audit
+  // result: priced only from the account's own rc_myntra_logistics_fee rows
+  // when the order carries a verified level/zone, unpriced with a reason
+  // otherwise. Collection stays unpriced until its base/eligibility are
+  // verified (the portal prints only a 0-2% range). Totals are unchanged.
+  const withLogistics = (res) => {
+    if (o.marketplace !== 'myntra') return res;
+    const rows = rc?.myntraLogisticsFees || [];
+    const date = o.orderDate ? String(o.orderDate).slice(0, 10) : null;
+    const price = feeFamily => expectedLogisticsFee(rows, { feeFamily, level: o.myntraLevel, zone: o.myntraZone, date, quantity });
+    return {
+      ...res,
+      logistics: {
+        reverse: price('reverse'),
+        forward: price('forward'),
+        pick_pack: price('pick_pack'),
+        collection: { expected: null, status: 'unpriced', reason: 'collection_range_unverified' },
+      },
+    };
+  };
+  if (num(row?.settled_row_count ?? row?.settledRowCount) <= 0) return withLogistics(result);
   // Nothing to compare without a rule, a marketplace category or a price base.
-  if (!rulesConfigured(rc) || !o.rateCategory || base <= 0) return { ...result, status: 'no_rule' };
+  if (!rulesConfigured(rc) || !o.rateCategory || base <= 0) return withLogistics({ ...result, status: 'no_rule' });
 
   const expected = expectedFeesForOrder(rc, o);
+  // Myntra pick & pack is level-based (rc_myntra_logistics_fee), so the
+  // weight/price-shaped rc_pick_pack expectation must never compete with
+  // it: when the level-based fee actually prices this order, the compared
+  // line stands down and the additive logistics result is the single
+  // source. When it cannot price (no level, date outside the card), the
+  // legacy comparison keeps auditing the settled fee.
+  let logisticsPriced = false;
+  if (o.marketplace === 'myntra') {
+    const ppDate = o.orderDate ? String(o.orderDate).slice(0, 10) : null;
+    const pp = expectedLogisticsFee(rc?.myntraLogisticsFees || [], { feeFamily: 'pick_pack', level: o.myntraLevel, zone: o.myntraZone, date: ppDate, quantity });
+    if (pp.status === 'priced') { expected.pickPack = null; logisticsPriced = true; }
+  }
   // A generic franchise row (category 'all') alone never means the card
   // prices this category; the Exception Inbox flags the same gap. A
   // category-specific franchise rule does price it, so its comparison runs.
   const franchiseSpecific = expected.franchiseFee != null
     && expected.franchiseFeeMeta?.category && expected.franchiseFeeMeta.category !== 'all';
-  if (!franchiseSpecific && FEE_LINES.every(line => !line.compared || line.key === 'franchise_fee' || expected[line.expected] == null)) {
-    return { ...result, status: 'no_rule' };
+  if (!franchiseSpecific && !logisticsPriced && FEE_LINES.every(line => !line.compared || line.key === 'franchise_fee' || expected[line.expected] == null)) {
+    return withLogistics({ ...result, status: 'no_rule' });
   }
   let over = 0;
   let under = 0;
@@ -229,13 +267,13 @@ export function auditOrder(rc, row) {
     }
   }
   const status = result.issues.length === 0 ? 'ok' : (over > 0 ? 'overcharged' : 'undercharged');
-  return {
+  return withLogistics({
     ...result,
     status,
     expected,
     totalOvercharge: round2(over),
     totalUndercharge: round2(under),
-  };
+  });
 }
 
 export const cardKey = (marketplace, account) => `${marketplace}\u0001${account}`;

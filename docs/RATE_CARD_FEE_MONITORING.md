@@ -323,7 +323,12 @@ drift guard; `desktop/tests/test_daily_validation.js` covers the desktop copy.
   same-origin `page.evaluate` fetch (or the Excel job) inside the signed-in portal
   page, reusing the Flipkart publish pipeline; the query parameters, response fields
   and per-account values still need one signed-in session (VB 10708 / EJ 45833 kept
-  strictly separate) or a sample export before any rates are seeded.
+  strictly separate) or a sample export before any rates are seeded. The keeping
+  schema now exists: additive `rc_myntra_logistics_fee` (migration
+  `2026.12.myntra-logistics-fees-1`) plus the pure parser/pricing service
+  `backend/services/myntraLogisticsRates.js` — level-based fees are never encoded
+  as weight slabs, fixed-fee bands reuse `rc_fixed_fee` half-open, and the printed
+  collection range stays unpriced until verified (see `docs/MYNTRA_HANDOFF.md`).
 - A Linux desktop without a tray (GNOME without AppIndicator) cannot show the tray icon; launching
   the app again brings the window back.
 - There is no page for fee signals yet; they arrive as alerts and through the API.
