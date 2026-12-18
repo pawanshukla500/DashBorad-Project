@@ -1,0 +1,198 @@
+import { useState } from 'react';
+import { seedMyntraLogisticsText } from '../api/client';
+
+const SELLER_IDS = { myntra_vb: '10708', myntra_ej: '45833' };
+const errorText = error => error?.response?.data?.error || error?.message || 'Request failed';
+
+const fieldClass = 'w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-outline focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/40 transition-colors';
+const labelClass = 'mb-1 block text-xs font-medium text-ink';
+const secondaryBtn = 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-secondary transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-50';
+const primaryBtn = 'whitespace-nowrap rounded-lg bg-primary px-4 py-1.5 text-xs font-medium text-on-primary shadow-sm transition-colors hover:bg-primary/90 disabled:opacity-50';
+
+/**
+ * Seed one signed-in Myntra portal capture (pasted text) into
+ * rc_myntra_logistics_fee. The flow is preview-first: a dry run shows the
+ * normalized rows and skipped unlisted cells, and seeding needs an explicit
+ * confirm. The server re-verifies the seller ID and refuses partial
+ * extractions before writing anything.
+ */
+export default function MyntraLogisticsSeedPanel() {
+  const [account, setAccount] = useState('myntra_vb');
+  const [sellerId, setSellerId] = useState(SELLER_IDS.myntra_vb);
+  const [effectiveFrom, setEffectiveFrom] = useState('');
+  const [effectiveTo, setEffectiveTo] = useState('');
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [preview, setPreview] = useState(null);
+  const [done, setDone] = useState(null);
+  const [confirming, setConfirming] = useState(false);
+
+  const touch = (apply) => (...args) => {
+    apply(...args);
+    setPreview(null);
+    setDone(null);
+    setConfirming(false);
+    setError('');
+  };
+  const setAccountTouched = touch((value) => { setAccount(value); setSellerId(SELLER_IDS[value] || ''); });
+
+  const payload = (dryRun) => ({
+    text,
+    sellerAccount: account,
+    verifiedSellerId: sellerId.trim(),
+    effectiveFrom,
+    effectiveTo: effectiveTo || null,
+    sourceTitle: 'Logistics & Other Charges Rate Card',
+    dryRun,
+  });
+
+  const validate = () => {
+    if (!text.trim()) return 'Paste the captured card text first.';
+    if (!effectiveFrom) return 'Enter the effective-from date printed on the card.';
+    if (!sellerId.trim()) return 'Enter the seller ID shown in the signed-in portal.';
+    return '';
+  };
+
+  const runPreview = async () => {
+    const problem = validate();
+    if (problem) { setError(problem); return; }
+    setBusy('preview');
+    setError('');
+    setDone(null);
+    try {
+      setPreview(await seedMyntraLogisticsText(payload(true)));
+    } catch (err) {
+      setPreview(null);
+      setError(errorText(err));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const runSeed = async () => {
+    setBusy('seed');
+    setError('');
+    try {
+      const result = await seedMyntraLogisticsText(payload(false));
+      setDone(result);
+      setPreview(null);
+      setConfirming(false);
+    } catch (err) {
+      setError(errorText(err));
+      setConfirming(false);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  return (
+    <section className="overflow-hidden rounded-xl border border-border/80 bg-surface shadow-sm" aria-labelledby="myntra-logistics-seed-title">
+      <div className="border-b border-border/80 px-5 py-4">
+        <h2 id="myntra-logistics-seed-title" className="text-sm font-semibold text-ink">Seed Myntra logistics card</h2>
+        <p className="text-xs text-secondary">
+          Paste a signed-in portal capture with Reverse, Forward and Pick &amp; Pack sections. Preview first — seeding is
+          append-only and rejects periods the database already covers.
+        </p>
+      </div>
+      <div className="space-y-4 px-5 py-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <label htmlFor="myntra-seed-account" className={labelClass}>Seller account</label>
+            <select id="myntra-seed-account" className={fieldClass} value={account} onChange={e => setAccountTouched(e.target.value)}>
+              <option value="myntra_vb">Myntra VB</option>
+              <option value="myntra_ej">Myntra EJ</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="myntra-seed-seller-id" className={labelClass}>Seller ID shown in portal</label>
+            <input id="myntra-seed-seller-id" className={fieldClass} value={sellerId} onChange={e => touch(setSellerId)(e.target.value)} inputMode="numeric" />
+          </div>
+          <div>
+            <label htmlFor="myntra-seed-from" className={labelClass}>Effective from</label>
+            <input id="myntra-seed-from" type="date" className={fieldClass} value={effectiveFrom} onChange={e => touch(setEffectiveFrom)(e.target.value)} />
+          </div>
+          <div>
+            <label htmlFor="myntra-seed-to" className={labelClass}>Effective to (optional)</label>
+            <input id="myntra-seed-to" type="date" className={fieldClass} value={effectiveTo} onChange={e => touch(setEffectiveTo)(e.target.value)} />
+          </div>
+        </div>
+        <div>
+          <label htmlFor="myntra-seed-text" className={labelClass}>Captured card text</label>
+          <textarea
+            id="myntra-seed-text"
+            className={`${fieldClass} font-mono`}
+            rows={8}
+            value={text}
+            onChange={e => touch(setText)(e.target.value)}
+            placeholder={'Reverse Logistics\nLevel 1 106 127 182\nPick & Pack\nLevel 1 17'}
+          />
+        </div>
+        {error && <p role="alert" className="text-xs text-primary">{error}</p>}
+        {preview && (
+          <div className="space-y-2">
+            <p className="text-xs text-ink">
+              <span className="font-medium">{preview.rows} rows ready</span> to seed for {preview.sellerAccount} from {effectiveFrom}.
+            </p>
+            {preview.skipped?.length > 0 && (
+              <p className="text-xs text-secondary">
+                Not seeded (not listed): {preview.skipped.map(s => `${s.levelLabel} · zone ${s.zone ?? '—'} · not listed`).join('; ')}
+              </p>
+            )}
+            {preview.sample?.length > 0 && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="text-secondary">
+                    <tr>
+                      <th scope="col" className="py-1 pr-4 font-medium">Fee</th>
+                      <th scope="col" className="py-1 pr-4 font-medium">Level</th>
+                      <th scope="col" className="py-1 pr-4 font-medium">Zone</th>
+                      <th scope="col" className="py-1 font-medium">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {preview.sample.map((row, index) => (
+                      <tr key={`${row.feeFamily}-${row.levelLabel}-${row.zone ?? ''}-${index}`} className="border-t border-border/60">
+                        <td className="py-1 pr-4 text-ink">{row.feeFamily}</td>
+                        <td className="py-1 pr-4 text-secondary">{row.levelLabel}</td>
+                        <td className="py-1 pr-4 text-secondary">{row.zone ?? '—'}</td>
+                        <td className="whitespace-nowrap py-1 text-secondary tabular-nums">₹{row.amount}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+        {done && (
+          <p className="text-xs text-ink">
+            Inserted {done.inserted} rows for {done.sellerAccount}
+            {done.skipped?.length ? `; ${done.skipped.length} unlisted cell(s) skipped` : ''}.
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className={secondaryBtn} disabled={Boolean(busy)} onClick={runPreview}>
+            {busy === 'preview' ? 'Previewing…' : 'Preview rows'}
+          </button>
+          {!confirming && (
+            <button type="button" className={primaryBtn} disabled={!preview || Boolean(busy)} onClick={() => setConfirming(true)}>
+              Seed card
+            </button>
+          )}
+          {confirming && (
+            <>
+              <span className="text-xs text-ink">Seed {preview?.rows ?? 0} rows for {account} from {effectiveFrom}?</span>
+              <button type="button" className={primaryBtn} disabled={Boolean(busy)} onClick={runSeed}>
+                {busy === 'seed' ? 'Seeding…' : 'Confirm seed'}
+              </button>
+              <button type="button" className={secondaryBtn} disabled={Boolean(busy)} onClick={() => setConfirming(false)}>
+                Cancel
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
