@@ -44,6 +44,22 @@ export default function MyntraLogisticsSeedPanel({ initialAccount = 'myntra_vb' 
     }
   }
 
+  // Latest-form mirror for in-flight guards: a preview/seed response is
+  // applied only when the form still matches what was sent. The page can
+  // switch VB/EJ mid-flight (render-phase reset above), and a late VB
+  // preview must never land under EJ.
+  const formRef = useRef(null);
+  formRef.current = { account, sellerId, effectiveFrom, effectiveTo, text };
+  const matchesSent = (sent) => {
+    const cur = formRef.current;
+    return Boolean(cur)
+      && cur.account === sent.account
+      && cur.sellerId === sent.sellerId
+      && cur.effectiveFrom === sent.effectiveFrom
+      && cur.effectiveTo === sent.effectiveTo
+      && cur.text === sent.text;
+  };
+
   // The Seed button unmounts when the confirm step appears; move focus to
   // Confirm seed so keyboard users are not dropped on the page body.
   useEffect(() => {
@@ -83,8 +99,10 @@ export default function MyntraLogisticsSeedPanel({ initialAccount = 'myntra_vb' 
     setError('');
     setDone(null);
     setConfirming(false);
+    const sent = { account, sellerId, effectiveFrom, effectiveTo, text };
     try {
-      setPreview(await seedMyntraLogisticsText(payload(true)));
+      const result = await seedMyntraLogisticsText(payload(true));
+      if (matchesSent(sent)) setPreview(result);
     } catch (err) {
       setPreview(null);
       setError(errorText(err));
@@ -96,9 +114,10 @@ export default function MyntraLogisticsSeedPanel({ initialAccount = 'myntra_vb' 
   const runSeed = async () => {
     setBusy('seed');
     setError('');
+    const sent = { account, sellerId, effectiveFrom, effectiveTo, text };
     try {
       const result = await seedMyntraLogisticsText(payload(false));
-      setDone(result);
+      if (matchesSent(sent)) setDone(result);
       setPreview(null);
       setConfirming(false);
     } catch (err) {

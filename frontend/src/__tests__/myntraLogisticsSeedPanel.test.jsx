@@ -106,6 +106,20 @@ describe('Myntra logistics seed panel', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Confirm seed' }));
   });
 
+  it('discards a preview that returns after the page account switched', async () => {
+    let resolvePreview;
+    api.seedMyntraLogisticsText.mockImplementation(() => new Promise(resolve => { resolvePreview = resolve; }));
+    const { rerender } = render(<MyntraLogisticsSeedPanel initialAccount="myntra_vb" />);
+    fillForm();
+    fireEvent.click(screen.getByRole('button', { name: 'Preview rows' }));
+    rerender(<MyntraLogisticsSeedPanel initialAccount="myntra_ej" />);
+    resolvePreview({ dryRun: true, sellerAccount: 'myntra_vb', rows: 3, skipped: [], sample: [] });
+    // The VB preview must not land under EJ: no rows-ready, Seed stays disabled.
+    await waitFor(() => expect(screen.getByLabelText('Captured card text').disabled).toBe(false));
+    expect(screen.queryByText(/rows ready/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Seed card' }).disabled).toBe(true);
+  });
+
   it('shows the server refusal instead of a success state', async () => {
     api.seedMyntraLogisticsText.mockRejectedValue({
       response: { data: { error: 'Capture could not be seeded: 1 level line(s) could not be parsed.' } },
