@@ -76,6 +76,36 @@ describe('Myntra logistics seed panel', () => {
     expect(screen.getByLabelText('Captured card text').disabled).toBe(false);
   });
 
+  it('drops the confirm step when a re-preview fails', async () => {
+    render(<MyntraLogisticsSeedPanel />);
+    fillForm();
+    fireEvent.click(screen.getByRole('button', { name: 'Preview rows' }));
+    await screen.findByText(/3 rows ready/);
+    fireEvent.click(screen.getByRole('button', { name: 'Seed card' }));
+    expect(screen.getByRole('button', { name: 'Confirm seed' })).toBeTruthy();
+    api.seedMyntraLogisticsText.mockRejectedValueOnce({ response: { data: { error: 'preview unavailable' } } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview rows' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Confirm seed' })).toBeNull();
+  });
+
+  it('follows the page account when it switches from VB to EJ', async () => {
+    const { rerender } = render(<MyntraLogisticsSeedPanel initialAccount="myntra_vb" />);
+    expect(screen.getByLabelText('Seller ID shown in portal').value).toBe('10708');
+    rerender(<MyntraLogisticsSeedPanel initialAccount="myntra_ej" />);
+    expect(screen.getByLabelText('Seller account').value).toBe('myntra_ej');
+    expect(screen.getByLabelText('Seller ID shown in portal').value).toBe('45833');
+  });
+
+  it('moves focus to Confirm seed when the confirm step appears', async () => {
+    render(<MyntraLogisticsSeedPanel />);
+    fillForm();
+    fireEvent.click(screen.getByRole('button', { name: 'Preview rows' }));
+    await screen.findByText(/3 rows ready/);
+    fireEvent.click(screen.getByRole('button', { name: 'Seed card' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Confirm seed' }));
+  });
+
   it('shows the server refusal instead of a success state', async () => {
     api.seedMyntraLogisticsText.mockRejectedValue({
       response: { data: { error: 'Capture could not be seeded: 1 level line(s) could not be parsed.' } },

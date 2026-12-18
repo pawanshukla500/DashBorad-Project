@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { seedMyntraLogisticsText } from '../api/client';
 
 const SELLER_IDS = { myntra_vb: '10708', myntra_ej: '45833' };
@@ -27,6 +27,28 @@ export default function MyntraLogisticsSeedPanel({ initialAccount = 'myntra_vb' 
   const [preview, setPreview] = useState(null);
   const [done, setDone] = useState(null);
   const [confirming, setConfirming] = useState(false);
+  const confirmRef = useRef(null);
+
+  // The page switches VB/EJ without remounting this panel; follow its
+  // account and drop any evidence gathered for the previous one.
+  const [prevInitialAccount, setPrevInitialAccount] = useState(initialAccount);
+  if (initialAccount !== prevInitialAccount) {
+    setPrevInitialAccount(initialAccount);
+    if (SELLER_IDS[initialAccount]) {
+      setAccount(initialAccount);
+      setSellerId(SELLER_IDS[initialAccount]);
+      setPreview(null);
+      setDone(null);
+      setConfirming(false);
+      setError('');
+    }
+  }
+
+  // The Seed button unmounts when the confirm step appears; move focus to
+  // Confirm seed so keyboard users are not dropped on the page body.
+  useEffect(() => {
+    if (confirming) confirmRef.current?.focus();
+  }, [confirming]);
 
   const touch = (apply) => (...args) => {
     apply(...args);
@@ -60,6 +82,7 @@ export default function MyntraLogisticsSeedPanel({ initialAccount = 'myntra_vb' 
     setBusy('preview');
     setError('');
     setDone(null);
+    setConfirming(false);
     try {
       setPreview(await seedMyntraLogisticsText(payload(true)));
     } catch (err) {
@@ -186,7 +209,7 @@ export default function MyntraLogisticsSeedPanel({ initialAccount = 'myntra_vb' 
           {confirming && (
             <>
               <span className="text-xs text-ink">Seed {preview?.rows ?? 0} rows for {account} from {effectiveFrom}?</span>
-              <button type="button" className={primaryBtn} disabled={Boolean(busy)} onClick={runSeed}>
+              <button type="button" ref={confirmRef} className={primaryBtn} disabled={!preview || Boolean(busy)} onClick={runSeed}>
                 {busy === 'seed' ? 'Seeding…' : 'Confirm seed'}
               </button>
               <button type="button" className={secondaryBtn} disabled={Boolean(busy)} onClick={() => setConfirming(false)}>
