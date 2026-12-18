@@ -70,9 +70,14 @@ test('capture refuses the wrong account, unknown account and non-PDF bodies', as
   assert.equal(isPdfBytes(Buffer.from('<html>')), false);
 });
 
-test('capture refuses when no logistics doc is enabled', async () => {
-  const fetchFn = fakeFetch({ docs: VB_DOCS.map(d => ({ ...d, enabled: false })), pdfs: {} });
-  await assert.rejects(() => captureMyntraLogistics({ fetchFn, account: 'myntra_vb' }), /No enabled Logistics/);
+test('capture refuses when fewer than two logistics docs are enabled', async () => {
+  const none = fakeFetch({ docs: VB_DOCS.map(d => ({ ...d, enabled: false })), pdfs: {} });
+  await assert.rejects(() => captureMyntraLogistics({ fetchFn: none, account: 'myntra_vb' }), /two latest enabled Logistics/);
+  const one = fakeFetch({
+    docs: [{ id: 9, name: 'Logistics & Other Charges Rate Card', enabled: true, createdOn: 1, documentURL: 'https://x/only.pdf' }],
+    pdfs: { 'https://x/only.pdf': PDF },
+  });
+  await assert.rejects(() => captureMyntraLogistics({ fetchFn: one, account: 'myntra_vb' }), /found 1\. Refusing a partial capture/);
 });
 
 test('compareCaptures classifies new, unchanged and changed by checksum', () => {

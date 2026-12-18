@@ -51,7 +51,7 @@ export async function captureMyntraLogistics({ fetchFn = fetch, headers = {}, ac
   const { sellerId, storeId } = verifyBootSeller(boot, expected.sellerId);
   const docsBody = await fetchJson(fetchFn, `${MYNTRA_PORTAL_API}/api/partners/rate-cards/ratecard/user?storeId=${storeId}`, headers, 'rate-card docs');
   const selected = selectLogisticsDocs(docsBody?.data);
-  if (!selected.length) throw new Error('No enabled Logistics & Other Charges document on this portal account.');
+  if (selected.length < 2) throw new Error(`Expected the two latest enabled Logistics & Other Charges docs; found ${selected.length}. Refusing a partial capture.`);
   const captures = [];
   for (const doc of selected) {
     const url = `${MYNTRA_PORTAL_API}/api/file-manager/getDownloadUrl?url=${encodeURIComponent(doc.documentURL)}`;

@@ -141,7 +141,7 @@ async function exportPublishedWorkbook(pool, onProgress) {
 async function runMyntraLogisticsWorker() {
   const account = marketplaceArg;
   const userDataDir = getResolvedUserDataDir();
-  const cookiesPath = path.join(userDataDir, 'cookies', 'cookies_myntra.json');
+  const cookiesPath = path.join(userDataDir, 'cookies', `cookies_${account}.json`);
   const cookies = fs.existsSync(cookiesPath) ? loadEncryptedCookies(cookiesPath) : [];
   const header = (cookies || [])
     .filter(c => String(c.domain || '').includes('myntra'))
