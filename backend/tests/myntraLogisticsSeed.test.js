@@ -61,6 +61,14 @@ describe('seedMyntraLogisticsToDb', () => {
     expect(connects()).toBe(0);
   });
 
+  it('requires verifiedSellerId instead of trusting the account name alone', async () => {
+    const { pool, connects } = fakePool();
+    const { verifiedSellerId, ...withoutId } = INPUT;
+    await expect(seedMyntraLogisticsToDb(withoutId, pool))
+      .rejects.toMatchObject({ status: 400, message: expect.stringMatching(/verifiedSellerId is required/) });
+    expect(connects()).toBe(0);
+  });
+
   it('refuses to write when every cell is unlisted', async () => {
     const { pool, connects } = fakePool();
     const empty = { ...META, reverse: [{ level: 'Level 1', L: 'Not listed', Z: 'Not listed', N: 'Not listed' }], pickPack: [{ level: 'Level 1', amount: 'Not listed' }] };

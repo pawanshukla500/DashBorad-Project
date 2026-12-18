@@ -413,6 +413,14 @@ const MYNTRA_LOGISTICS_ROW_VALUES = [
 ];
 
 export async function seedMyntraLogisticsToDb(input = {}, pool = getPool()) {
+  // The writer is a trust boundary: the account name alone proves nothing,
+  // so the captured seller ID is required here even though the pure
+  // normalizer tolerates its absence for parse-only callers.
+  if (input.verifiedSellerId == null || String(input.verifiedSellerId).trim() === '') {
+    const error = new Error('verifiedSellerId is required: seed only a card captured from the matching signed-in seller account (10708 / 45833).');
+    error.status = 400;
+    throw error;
+  }
   let rows;
   let skipped;
   try {
