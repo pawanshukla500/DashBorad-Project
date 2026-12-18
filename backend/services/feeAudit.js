@@ -172,7 +172,7 @@ export function hasCommissionRuleInRange(rc, category, from, to) {
 
 export function rulesConfigured(rc) {
   return Boolean(rc && (rc.commission?.length || rc.fixedFee?.length || rc.collectionFee?.length
-    || rc.pickAndPack?.length || rc.franchiseFee?.length));
+    || rc.pickAndPack?.length || rc.franchiseFee?.length || rc.myntraLogisticsFees?.length));
 }
 
 /**
@@ -235,17 +235,18 @@ export function auditOrder(rc, row) {
   // line stands down and the additive logistics result is the single
   // source. When it cannot price (no level, date outside the card), the
   // legacy comparison keeps auditing the settled fee.
+  let logisticsPriced = false;
   if (o.marketplace === 'myntra') {
     const ppDate = o.orderDate ? String(o.orderDate).slice(0, 10) : null;
     const pp = expectedLogisticsFee(rc?.myntraLogisticsFees || [], { feeFamily: 'pick_pack', level: o.myntraLevel, zone: o.myntraZone, date: ppDate, quantity });
-    if (pp.status === 'priced') expected.pickPack = null;
+    if (pp.status === 'priced') { expected.pickPack = null; logisticsPriced = true; }
   }
   // A generic franchise row (category 'all') alone never means the card
   // prices this category; the Exception Inbox flags the same gap. A
   // category-specific franchise rule does price it, so its comparison runs.
   const franchiseSpecific = expected.franchiseFee != null
     && expected.franchiseFeeMeta?.category && expected.franchiseFeeMeta.category !== 'all';
-  if (!franchiseSpecific && FEE_LINES.every(line => !line.compared || line.key === 'franchise_fee' || expected[line.expected] == null)) {
+  if (!franchiseSpecific && !logisticsPriced && FEE_LINES.every(line => !line.compared || line.key === 'franchise_fee' || expected[line.expected] == null)) {
     return withLogistics({ ...result, status: 'no_rule' });
   }
   let over = 0;

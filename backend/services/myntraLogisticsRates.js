@@ -65,7 +65,7 @@ function assertDate(value, name, { required = false } = {}) {
 }
 
 const amountOrNull = (value) => {
-  if (value == null || String(value).trim() === '' || /^not listed$/i.test(String(value).trim())) return null;
+  if (value == null || String(value).trim() === '' || /^not listed$/i.test(cleanLabel(value))) return null;
   const amount = Number(String(value).replace(/,/g, ''));
   if (!Number.isFinite(amount) || amount < 0) throw new Error(`Invalid fee amount: ${value}`);
   return Number(amount.toFixed(2));
@@ -304,7 +304,14 @@ export function expectedLogisticsFee(rows, { feeFamily, level, zone, date, quant
     && exactRows[1].amount !== exact.amount) {
     return unpriced('ambiguous_rule');
   }
-  const fallback = applicable.filter(r => r.isFallback && r.levelMin == null && r.levelMax == null && zoneMatches(r)).sort(byLatestStart)[0];
+  const fallbackRows = applicable.filter(r => r.isFallback && r.levelMin == null && r.levelMax == null && zoneMatches(r)).sort(byLatestStart);
+  const fallback = fallbackRows[0];
+  // Same ambiguity rule as exact rows: two fallback rows at the latest
+  // start with different amounts never price by loader row order.
+  if (!exact && fallback && fallbackRows[1] && String(fallbackRows[1].startDate) === String(fallback.startDate)
+    && fallbackRows[1].amount !== fallback.amount) {
+    return unpriced('ambiguous_rule');
+  }
   const row = exact || fallback;
   if (!row) return unpriced(applicable.length ? 'level_not_listed' : 'no_rule');
   if (row.amount == null) return unpriced('amount_unverified');

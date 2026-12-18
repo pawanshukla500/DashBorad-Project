@@ -7,7 +7,7 @@ import {
   parseLogisticsPdfText,
   selectApplicableLogisticsDoc,
 } from '../services/myntraLogisticsRates.js';
-import { auditOrder } from '../services/feeAudit.js';
+import { auditOrder, rulesConfigured } from '../services/feeAudit.js';
 
 // Fixture values are the supplied sample PDF tables (effective 13 April
 // 2026) transcribed in the coding brief. They exercise the parser only;
@@ -54,6 +54,11 @@ describe('normalizeMyntraLogisticsRows', () => {
     const whitespace = normalizeMyntraLogisticsRows({ ...META, pickPack: [{ level: 'Level 2', amount: '   ' }] });
     expect(whitespace.rows).toEqual([]);
     expect(whitespace.skipped).toEqual([expect.objectContaining({ reason: 'not_listed' })]);
+    // Internal extra spacing in a zoned "Not listed" cell is still a
+    // skipped cell, never an invalid-amount throw.
+    const spaced = normalizeMyntraLogisticsRows({ ...META, reverse: [{ level: 'Level 2', L: 'Not  listed', Z: 100, N: 100 }] });
+    expect(spaced.rows).toHaveLength(2);
+    expect(spaced.skipped).toEqual([expect.objectContaining({ feeFamily: 'reverse', zone: 'L', reason: 'not_listed' })]);
     expect(skipped).toEqual([expect.objectContaining({ feeFamily: 'pick_pack', levelLabel: 'Level 91', reason: 'not_listed' })]);
   });
 
@@ -195,6 +200,15 @@ describe('expectedLogisticsFee', () => {
     expect(expectedLogisticsFee(dup, { feeFamily: 'reverse', level: 1, zone: 'L', date: '2026-06-01' }))
       .toMatchObject({ expected: null, status: 'unpriced', reason: 'ambiguous_rule' });
   });
+  it('refuses to guess between same-start fallback rows with different amounts', () => {
+    const fb = rows.find(r => r.isFallback && r.feeFamily === 'reverse' && r.zone === 'Z');
+    const dup = [...rows, { ...fb, amount: 999 }];
+    expect(expectedLogisticsFee(dup, { feeFamily: 'reverse', level: 999, zone: 'Z', date: '2026-06-01' }))
+      .toMatchObject({ expected: null, status: 'unpriced', reason: 'ambiguous_rule' });
+    const sameAmount = [...rows, { ...fb }];
+    expect(expectedLogisticsFee(sameAmount, { feeFamily: 'reverse', level: 999, zone: 'Z', date: '2026-06-01' }))
+      .toMatchObject({ expected: 209, status: 'priced' });
+  });
   it('prices exact levels, ranges and the fallback, per unit times quantity', () => {
     expect(at({})).toMatchObject({ expected: 127, status: 'priced' });
     expect(at({ level: 47, zone: 'L', quantity: 2 })).toMatchObject({ expected: 212, status: 'priced' });
@@ -279,5 +293,26 @@ describe('feeAudit Myntra logistics attachment', () => {
     expect(stale.logistics.pick_pack).toMatchObject({ expected: null, status: 'unpriced', reason: 'no_rule' });
     expect(stale.expected.pickPack).not.toBeNull();
     expect(stale.lines.some(line => line.key === 'pick_pack')).toBe(true);
+  });
+
+  it('reports a checked status when only the logistics fee prices the order', () => {
+    const legacy = { category: 'kurta', brandName: null, fulfilmentType: 'ALL', startDate: '2026-01-01', endDate: null, priceMin: 0, priceMax: 999999, rate: 999 };
+    // No compared rc_* fee prices this order; the level-based pick & pack
+    // does. The audit ran on logistics evidence, so it is checked ('ok'),
+    // not 'no_rule' — and totals stay unchanged (no compared lines).
+    const nonePrice = { ...rc, commission: [], fixedFee: [], collectionFee: [], franchiseFee: [], pickAndPack: [legacy] };
+    const pricedOnly = auditOrder(nonePrice, myntraRow({ myntra_level: 1, myntra_zone: 'Z', pick_pack_fee: -5 }));
+    expect(pricedOnly.status).toBe('ok');
+    expect(pricedOnly.expected.pickPack).toBeNull();
+    expect(pricedOnly.lines.some(line => line.key === 'pick_pack')).toBe(false);
+    expect(pricedOnly.logistics.pick_pack).toMatchObject({ expected: 17, status: 'priced' });
+
+    // A card holding only logistics rows is a configured card: it must
+    // not collapse to no_rule / null before the logistics evidence runs.
+    expect(rulesConfigured({ myntraLogisticsFees: rows })).toBe(true);
+    const logisticsOnly = { commission: [], fixedFee: [], collectionFee: [], franchiseFee: [], pickAndPack: [], myntraLogisticsFees: rows, sellerAccount: 'myntra_vb' };
+    const only = auditOrder(logisticsOnly, myntraRow({ myntra_level: 1, myntra_zone: 'Z', pick_pack_fee: -5 }));
+    expect(only.status).toBe('ok');
+    expect(only.logistics.pick_pack).toMatchObject({ expected: 17, status: 'priced' });
   });
 });
