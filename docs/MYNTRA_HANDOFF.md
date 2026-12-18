@@ -172,14 +172,17 @@ Implemented (2026-12-17, from `Myntra_Rate_Card_Coding_Agent_Brief.docx`):
 
 Captured and dry-verified 2026-12-18 (signed-in portal session, account kept
 strictly separate): VB `Logistics & Other Charges Rate Card` PDFs effective
-1 Nov 2026 (136 rows) and 13 Apr–31 Oct 2026 (181 rows). The daily extractor
+1 Nov 2026 (136 rows) and 13 Apr–31 Oct 2026 (181 rows), and the same two
+documents captured from EJ's own signed-in session (45833) the same day —
+byte-identical PDFs (same sha256), dry-verifying to the same 136/181 rows. The daily extractor
 is built as capture+verify (`desktop/myntraLogisticsCapture.js`,
 `node desktop/worker.js --marketplace=myntra_vb|myntra_ej`): boot seller/store
 assert, enabled-docs selection, portal download, `%PDF` magic + sha256 check,
 and new/changed/unchanged comparison against the last staged report. It
-stages files only and never writes the database. Still open: the EJ
-signed-in capture, seeding both accounts from the verified captures, and
-wiring the Electron job flow to the publish pipeline. No production rates
+stages files only and never writes the database. Still open: seeding both
+accounts from the verified captures (direct DB port unreachable from the
+operator machine, so the admin paste-text panel is the path), and wiring
+the Electron job flow to the publish pipeline. No production rates
 are seeded from the sample until each account's own capture verifies it.
 Portal recon details: `docs/RATE_CARD_FEE_MONITORING.md` (Known limits).
 
