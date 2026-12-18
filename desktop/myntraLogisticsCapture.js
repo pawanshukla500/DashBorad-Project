@@ -165,6 +165,9 @@ export async function captureSettledCookies(page, { attempts = 10, delayMs = 200
     await sleep(delayMs);
     cookies = await read();
   }
+  if (!cookies.some(c => c.name === 'session')) {
+    throw new Error('Sign-in detected but the Myntra session cookie never appeared; refusing to save an incomplete session. Complete sign-in again and retry.');
+  }
   return cookies;
 }
 

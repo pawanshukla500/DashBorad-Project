@@ -148,8 +148,10 @@ test('settled cookie capture falls back to page.cookies without CDP', async () =
   assert.deepEqual(cookies.map(c => c.name), ['session']);
 });
 
-test('settled cookie capture returns the last snapshot when attempts run out', async () => {
+test('settled cookie capture throws when the session cookie never appears', async () => {
   const page = fakeCdpPage([[{ name: '_ga' }], [{ name: '_ga' }], [{ name: '_ga' }], [{ name: '_ga' }]]);
-  const cookies = await captureSettledCookies(page, { attempts: 2, delayMs: 1, sleep: async () => {} });
-  assert.deepEqual(cookies.map(c => c.name), ['_ga']);
+  await assert.rejects(
+    captureSettledCookies(page, { attempts: 2, delayMs: 1, sleep: async () => {} }),
+    /refusing to save an incomplete session/,
+  );
 });
