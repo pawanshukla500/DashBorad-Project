@@ -220,6 +220,9 @@ export function auditOrder(rc, row) {
         reverse: price('reverse'),
         forward: price('forward'),
         pick_pack: price('pick_pack'),
+        air: price('air'),
+        recall: price('recall'),
+        iwit: price('iwit'),
         collection: { expected: null, status: 'unpriced', reason: 'collection_range_unverified' },
       },
     };

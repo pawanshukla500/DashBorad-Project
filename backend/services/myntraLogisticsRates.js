@@ -65,7 +65,7 @@ function assertDate(value, name, { required = false } = {}) {
 }
 
 const amountOrNull = (value) => {
-  if (value == null || String(value).trim() === '' || /^not listed$/i.test(cleanLabel(value))) return null;
+  if (value == null || String(value).trim() === '' || /^[—–-]$/.test(String(value).trim()) || /^not listed$/i.test(cleanLabel(value))) return null;
   const amount = Number(String(value).replace(/,/g, ''));
   if (!Number.isFinite(amount) || amount < 0) throw new Error(`Invalid fee amount: ${value}`);
   return Number(amount.toFixed(2));
@@ -79,7 +79,8 @@ const amountOrNull = (value) => {
  */
 export function normalizeMyntraLogisticsRows(input = {}) {
   const { sellerAccount, verifiedSellerId, effectiveFrom, effectiveTo, sourceTitle = null,
-    sourcePage = null, sourceChecksum = null, reverse = [], forward = [], pickPack = [], conditions = {} } = input;
+    sourcePage = null, sourceChecksum = null, reverse = [], forward = [], pickPack = [],
+    air = [], recall = [], iwit = [], sjitIncentive = [], conditions = {} } = input;
   assertSellerAccount(sellerAccount, verifiedSellerId);
   const startDate = assertDate(effectiveFrom, 'effectiveFrom');
   const endDate = assertDate(effectiveTo, 'effectiveTo');
@@ -112,19 +113,26 @@ export function normalizeMyntraLogisticsRows(input = {}) {
   };
   zoned('reverse', reverse);
   zoned('forward', forward);
-  for (const entry of pickPack || []) {
-    const level = parseLevelLabel(entry.level);
-    const amount = amountOrNull(entry.amount);
-    if (amount === null) {
-      skipped.push({ feeFamily: 'pick_pack', levelLabel: level.levelLabel, zone: null, reason: 'not_listed' });
-      continue;
+  zoned('sjit_incentive', sjitIncentive);
+  const unzoned = (feeFamily, table, condKey) => {
+    for (const entry of table || []) {
+      const level = parseLevelLabel(entry.level);
+      const amount = amountOrNull(entry.amount);
+      if (amount === null) {
+        skipped.push({ feeFamily, levelLabel: level.levelLabel, zone: null, reason: 'not_listed' });
+        continue;
+      }
+      push({
+        marketplace: 'myntra', sellerAccount, feeFamily, ...level, zone: null, amount,
+        startDate, endDate, sourceTitle, sourcePage, sourceChecksum,
+        conditions: entry.remarks || conditions[condKey] || null,
+      });
     }
-    push({
-      marketplace: 'myntra', sellerAccount, feeFamily: 'pick_pack', ...level, zone: null, amount,
-      startDate, endDate, sourceTitle, sourcePage, sourceChecksum,
-      conditions: entry.remarks || conditions.pickPack || null,
-    });
-  }
+  };
+  unzoned('pick_pack', pickPack, 'pickPack');
+  unzoned('air', air, 'air');
+  unzoned('recall', recall, 'recall');
+  unzoned('iwit', iwit, 'iwit');
   return { rows, skipped };
 }
 
@@ -202,11 +210,35 @@ export function selectApplicableLogisticsDoc(docs, businessDate) {
 }
 
 const LEVEL_LABEL = String.raw`(?:Any\s+Other\s+Level|\d+(?:\s*[-–—]\s*\d+)?)`;
-const ZONE_VALUE = String.raw`(?:Not\s+listed|-?[\d,]+(?:\.\d+)?)`;
+const ZONE_VALUE = String.raw`(?:Not\s+listed|[—–-]|[\d,]+(?:\.\d+)?)`;
 const ZONED_LINE = new RegExp(`^(?:Level\\s+)?(${LEVEL_LABEL})\\s+(${ZONE_VALUE})\\s+(${ZONE_VALUE})\\s+(${ZONE_VALUE})\\s*(.*)$`, 'i');
-const SINGLE_LINE = new RegExp(`^(?:Level\\s+)?(${LEVEL_LABEL})\\s+(Not\\s+listed|[\\d,]+(?:\\.\\d+)?)\\s*(.*)$`, 'i');
+const SINGLE_LINE = new RegExp(`^(?:Level\\s+)?(${LEVEL_LABEL})\\s+(${ZONE_VALUE})\\s*(.*)$`, 'i');
+const COMBINED_LINE = new RegExp(`^(?:Level\\s+)?(${LEVEL_LABEL})\\s+(${ZONE_VALUE})\\s+(${ZONE_VALUE})\\s+(${ZONE_VALUE})\\s+(${ZONE_VALUE})\\s*(.*)$`, 'i');
 const BAND_LINE = /^(>?)\s*(\d+(?:\.\d+)?)(?:\s*[-–—]\s*(\d+(?:\.\d+)?))?\s+(\d+(?:\.\d+)?)\s*$/;
 const COLLECTION_LINE = /collection fee\s*[-–—:]\s*(\d+(?:\.\d+)?)\s*[-–—]\s*(\d+(?:\.\d+)?)\s*%/i;
+// A printed em/en dash cell is an unlisted cell, never a zero.
+const feeValue = (value) => (/^[—–-]$/.test(String(value).trim()) ? 'Not listed' : value);
+const levelEntry = (label) => (/^any/i.test(label) ? label : `Level ${label}`);
+// Column-header rows ("Level Local (L) Zonal (Z) National (N) Remarks")
+// carry no digits and name the columns; data rows always carry amounts.
+const isColumnHeader = (line) => /^levels?\b/i.test(line) && !/\d/.test(line)
+  && (/\b(local|zonal|national|air shipping|pick\s*&\s*pack|recall|iwit|rate|remarks|old level)\b/i.test(line)
+    || /^levels?\s+(l\s+)?z\s+n\b/i.test(line)
+    || (line.split(/\s+/).length <= 6
+      && line.split(/\s+/).slice(1).every(t => /^[A-Za-z]{1,3}$/.test(t) || /^(local|zonal|national|rate|remarks)$/i.test(t))));
+// One extracted line can carry both dual-column entries merged
+// ("Level 6-47 41 Same as Level 1 Level 6-47 42 Same as Level 1"); split
+// only at label+amount boundaries, so remarks like "Same as Level 1"
+// (no amount follows) never start a phantom entry.
+const parseSingleEntries = (body) => {
+  const re = new RegExp(`(?:Level\\s+)?(${LEVEL_LABEL})\\s+(${ZONE_VALUE})`, 'gi');
+  const matches = [...body.matchAll(re)];
+  return matches.map((m, idx) => {
+    const start = m.index + m[0].length;
+    const end = idx + 1 < matches.length ? matches[idx + 1].index : body.length;
+    return { level: levelEntry(m[1]), amount: feeValue(m[2]), remarks: body.slice(start, end).trim() || null };
+  });
+};
 
 /**
  * Parse the logistics PDF's extracted text into the table shapes consumed
@@ -217,8 +249,42 @@ const COLLECTION_LINE = /collection fee\s*[-–—:]\s*(\d+(?:\.\d+)?)\s*[-–�
  * extraction instead of publishing a partial one.
  */
 export function parseLogisticsPdfText(text) {
-  const result = { reverse: [], forward: [], pickPack: [], fixedFeeBands: [], collectionRange: null, unparsedLevelLines: 0 };
+  const result = { reverse: [], forward: [], pickPack: [], air: [], recall: [], iwit: [], sjitIncentive: [], fixedFeeBands: [], collectionRange: null, unparsedLevelLines: 0 };
   let section = null;
+  let dualKind = null;
+  let dualBuffer = [];
+  // April dual-column tables extract as consecutive same-level pairs
+  // (Air then Pick&Pack; Recall then IWIT). Pairs assign in order; a
+  // trailing singleton resolves only via its "Same as Level N" remark
+  // matching that level's already-assigned pair, else it stays unparsed.
+  const flushDual = () => {
+    if (!dualKind) return;
+    const [colA, colB] = dualKind === 'dual' ? ['air', 'pickPack'] : ['recall', 'iwit'];
+    const assigned = new Map();
+    for (let i = 0; i < dualBuffer.length;) {
+      const lvl = dualBuffer[i].level;
+      let j = i + 1;
+      while (j < dualBuffer.length && dualBuffer[j].level === lvl) j += 1;
+      const group = dualBuffer.slice(i, j);
+      if (group.length === 2) {
+        result[colA].push(group[0]);
+        result[colB].push(group[1]);
+        assigned.set(lvl, { a: group[0].amount, b: group[1].amount });
+      } else if (group.length === 1) {
+        const ref = /same as level\s+(\d+)/i.exec(group[0].remarks || '');
+        const hit = ref ? assigned.get(`Level ${ref[1]}`) : null;
+        if (hit && group[0].amount === hit.b) result[colB].push(group[0]);
+        else if (hit && group[0].amount === hit.a) result[colA].push(group[0]);
+        else result.unparsedLevelLines += 1;
+      } else {
+        result.unparsedLevelLines += group.length;
+      }
+      i = j;
+    }
+    dualBuffer = [];
+    dualKind = null;
+  };
+  const setSection = (next, kind = null) => { flushDual(); section = next; dualKind = kind; };
   for (const rawLine of String(text || '').split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line) continue;
@@ -230,24 +296,50 @@ export function parseLogisticsPdfText(text) {
         raw: line,
       };
     }
-    if (/forward logistic/i.test(line)) { section = 'forward'; continue; }
-    if (/reverse logistics/i.test(line)) { section = 'reverse'; continue; }
-    if (/pick\s*&\s*pack/i.test(line)) { section = 'pick_pack'; continue; }
-    if (/^fixed fee\b/i.test(line)) { section = 'fixed'; continue; }
-    if (/^collection fee\b/i.test(line)) { section = 'collection'; continue; }
-    if (/^(level|any other level)\b/i.test(line)) {
-      if (!['reverse', 'forward', 'pick_pack'].includes(section)) {
+    if (/forward logistic/i.test(line)) { setSection('forward'); continue; }
+    if (/reverse logistics/i.test(line)) { setSection('reverse'); continue; }
+    // November layout: one combined Air/Pick&Pack/Recall/IWIT table.
+    if (/air shipping/i.test(line) && /pick\s*&\s*pack/i.test(line) && /recall/i.test(line)) { setSection('combined'); continue; }
+    // April layout: two fee columns side by side (Air|Pick&Pack, then
+    // Recall|IWIT), extracted as consecutive same-level pairs.
+    if (/air shipping/i.test(line) && /pick\s*&\s*pack/i.test(line)) { setSection('dual', 'dual'); continue; }
+    if (/recall/i.test(line) && /iwit/i.test(line)) { setSection('dualRecall', 'dualRecall'); continue; }
+    if (/sjit/i.test(line)) { setSection('sjit_incentive'); continue; }
+    if (/pick\s*&\s*pack/i.test(line)) { setSection('pick_pack'); continue; }
+    if (/^air shipping/i.test(line) || /air shipping charges/i.test(line)) { setSection('air'); continue; }
+    if (/^fixed fee\b/i.test(line)) { setSection('fixed'); continue; }
+    if (/^collection fee\b/i.test(line)) { setSection('collection'); continue; }
+    // Forward rows carry a leading old-level number (or dash) column.
+    const body = section === 'forward' ? line.replace(/^(?:\d+|[—–-])\s+/, '') : line;
+    if (/^(level|any other level)\b/i.test(body)) {
+      if (isColumnHeader(body)) continue;
+      if (!['reverse', 'forward', 'pick_pack', 'air', 'combined', 'dual', 'dualRecall', 'sjit_incentive'].includes(section)) {
         result.unparsedLevelLines++;
         continue;
       }
-      if (section === 'pick_pack') {
-        const m = SINGLE_LINE.exec(line);
+      const zonedKey = { reverse: 'reverse', forward: 'forward', sjit_incentive: 'sjitIncentive' }[section];
+      if (zonedKey) {
+        const m = ZONED_LINE.exec(body);
         if (!m) { result.unparsedLevelLines++; continue; }
-        result.pickPack.push({ level: /^any/i.test(m[1]) ? m[1] : `Level ${m[1]}`, amount: /^not\s+listed$/i.test(m[2]) ? 'Not listed' : m[2], remarks: m[3].trim() || null });
-      } else if (section === 'reverse' || section === 'forward') {
-        const m = ZONED_LINE.exec(line);
+        result[zonedKey].push({ level: levelEntry(m[1]), L: feeValue(m[2]), Z: feeValue(m[3]), N: feeValue(m[4]), remarks: m[5].trim() || null });
+      } else if (section === 'combined') {
+        const m = COMBINED_LINE.exec(body);
         if (!m) { result.unparsedLevelLines++; continue; }
-        result[section].push({ level: /^any/i.test(m[1]) ? m[1] : `Level ${m[1]}`, L: m[2], Z: m[3], N: m[4], remarks: m[5].trim() || null });
+        const level = levelEntry(m[1]);
+        const remarks = m[6].trim() || null;
+        result.air.push({ level, amount: feeValue(m[2]), remarks });
+        result.pickPack.push({ level, amount: feeValue(m[3]), remarks });
+        result.recall.push({ level, amount: feeValue(m[4]), remarks });
+        result.iwit.push({ level, amount: feeValue(m[5]), remarks });
+      } else if (section === 'dual' || section === 'dualRecall') {
+        const entries = parseSingleEntries(body);
+        if (!entries.length) { result.unparsedLevelLines++; continue; }
+        dualBuffer.push(...entries);
+      } else {
+        const target = section === 'pick_pack' ? 'pickPack' : section;
+        const m = SINGLE_LINE.exec(body);
+        if (!m) { result.unparsedLevelLines++; continue; }
+        result[target].push({ level: levelEntry(m[1]), amount: feeValue(m[2]), remarks: m[3].trim() || null });
       }
       continue;
     }
@@ -263,6 +355,7 @@ export function parseLogisticsPdfText(text) {
       }
     }
   }
+  flushDual();
   return result;
 }
 
@@ -283,7 +376,10 @@ export function expectedLogisticsFee(rows, { feeFamily, level, zone, date, quant
   if (!parsedDate || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== onDate) {
     return unpriced('date_invalid');
   }
-  const zoned = feeFamily === 'reverse' || feeFamily === 'forward' || feeFamily === 'air' || feeFamily === 'recall' || feeFamily === 'iwit' || feeFamily === 'sjit_incentive';
+  // Only reverse/forward are zoned on the portal card. Air, pick & pack,
+  // recall and IWIT are single per-level amounts (verified against the
+  // signed-in Nov-2026 VB card), so they price without a zone.
+  const zoned = feeFamily === 'reverse' || feeFamily === 'forward';
   const z = zone ? String(zone).toUpperCase() : null;
   if (zoned && !ZONES.includes(z)) return unpriced('zone_missing');
   const qty = Math.max(1, Math.trunc(Number(quantity)) || 1);
