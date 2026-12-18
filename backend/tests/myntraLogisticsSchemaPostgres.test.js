@@ -13,7 +13,7 @@ vi.mock('../db/index.js', async (importOriginal) => ({
 }));
 
 const { ensureMyntraLogisticsSchema, ensureRateCardLoaderColumns } = await import('../db/initDb.js');
-const { loadFromDb } = await import('../services/rateCard.js');
+const { loadFromDb, seedMyntraLogisticsToDb } = await import('../services/rateCard.js');
 const { normalizeMyntraLogisticsRows } = await import('../services/myntraLogisticsRates.js');
 
 const url = process.env.RATECARD_TEST_DATABASE_URL;
@@ -145,5 +145,23 @@ describe.skipIf(!url)('Myntra logistics fee schema (PostgreSQL)', () => {
     });
     const ejCard = await loadFromDb('myntra', 'myntra_ej');
     expect(ejCard.myntraLogisticsFees.find(r => r.zone === 'Z')?.amount).toBe(210);
+  });
+
+  it('seedMyntraLogisticsToDb writes a verified card atomically and rejects re-seeding its period', async () => {
+    const input = {
+      sellerAccount: 'myntra_vb', verifiedSellerId: '10708', effectiveFrom: '2026-04-13', effectiveTo: null,
+      sourceTitle: 'Logistics & Other Charges Rate Card', sourcePage: 1, sourceChecksum: 'seed-sample',
+      pickPack: [{ level: 'Level 3', amount: 25 }],
+    };
+    await expect(seedMyntraLogisticsToDb(input, scoped)).resolves.toMatchObject({ sellerAccount: 'myntra_vb', inserted: 1 });
+    const card = await loadFromDb('myntra', 'myntra_vb');
+    expect(card.myntraLogisticsFees).toContainEqual(expect.objectContaining({ feeFamily: 'pick_pack', levelLabel: 'Level 3', amount: 25 }));
+    // Re-seeding the same period is a conflict: nothing extra is written.
+    await expect(seedMyntraLogisticsToDb(input, scoped)).rejects.toMatchObject({ status: 409 });
+    const after = await loadFromDb('myntra', 'myntra_vb');
+    expect(after.myntraLogisticsFees.filter(r => r.feeFamily === 'pick_pack' && r.levelLabel === 'Level 3')).toHaveLength(1);
+    // A VB seed never lands on the EJ account.
+    const ej = await loadFromDb('myntra', 'myntra_ej');
+    expect(ej.myntraLogisticsFees.some(r => r.feeFamily === 'pick_pack')).toBe(false);
   });
 });
