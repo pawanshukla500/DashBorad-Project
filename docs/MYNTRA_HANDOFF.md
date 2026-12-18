@@ -179,10 +179,12 @@ is built as capture+verify (`desktop/myntraLogisticsCapture.js`,
 `node desktop/worker.js --marketplace=myntra_vb|myntra_ej`): boot seller/store
 assert, enabled-docs selection, portal download, `%PDF` magic + sha256 check,
 and new/changed/unchanged comparison against the last staged report. It
-stages files only and never writes the database. Still open: seeding both
-accounts from the verified captures (direct DB port unreachable from the
-operator machine, so the admin paste-text panel is the path), and wiring
-the Electron job flow to the publish pipeline. No production rates
+stages files only and never writes the database. Both accounts were seeded
+into production on 2026-12-18 through the admin paste-text panel (VB and EJ:
+136 rows from 2026-11-01 plus 181 rows for 2026-04-13–2026-10-31; the direct
+DB port is unreachable from the operator machine). The first attempt exposed
+the zone-check defect fixed by migration `2026.12.myntra-logistics-zone-1`
+(#184). Still open: wiring the Electron job flow to the publish pipeline. No production rates
 are seeded from the sample until each account's own capture verifies it.
 Portal recon details: `docs/RATE_CARD_FEE_MONITORING.md` (Known limits).
 
