@@ -2404,8 +2404,8 @@ export async function ensureMyntraLogisticsSchema(pool) {
             AND ((f.is_fallback AND NEW.is_fallback AND f.level_label = NEW.level_label)
               OR (NOT f.is_fallback AND NOT NEW.is_fallback
                 AND f.level_min <= NEW.level_max AND NEW.level_min <= f.level_max))
-            AND (NEW.start_date IS NULL OR f.start_date IS NULL OR f.start_date <= COALESCE(NEW.end_date, DATE 'infinity'))
-            AND (f.start_date IS NULL OR NEW.start_date IS NULL OR NEW.start_date <= COALESCE(f.end_date, DATE 'infinity'))
+            AND COALESCE(NEW.start_date, DATE '-infinity') <= COALESCE(f.end_date, DATE 'infinity')
+            AND COALESCE(f.start_date, DATE '-infinity') <= COALESCE(NEW.end_date, DATE 'infinity')
         ) THEN
           RAISE EXCEPTION 'Overlapping Myntra logistics period for %/%/%/%',
             NEW.seller_account, NEW.fee_family, NEW.level_label, COALESCE(NEW.zone, '-')

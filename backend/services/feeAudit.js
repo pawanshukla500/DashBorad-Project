@@ -231,10 +231,14 @@ export function auditOrder(rc, row) {
   const expected = expectedFeesForOrder(rc, o);
   // Myntra pick & pack is level-based (rc_myntra_logistics_fee), so the
   // weight/price-shaped rc_pick_pack expectation must never compete with
-  // it: when the account has logistics pick-pack rows, the compared line
-  // stands down and the additive logistics result is the single source.
-  if (o.marketplace === 'myntra' && (rc?.myntraLogisticsFees || []).some(r => r.feeFamily === 'pick_pack')) {
-    expected.pickPack = null;
+  // it: when the level-based fee actually prices this order, the compared
+  // line stands down and the additive logistics result is the single
+  // source. When it cannot price (no level, date outside the card), the
+  // legacy comparison keeps auditing the settled fee.
+  if (o.marketplace === 'myntra') {
+    const ppDate = o.orderDate ? String(o.orderDate).slice(0, 10) : null;
+    const pp = expectedLogisticsFee(rc?.myntraLogisticsFees || [], { feeFamily: 'pick_pack', level: o.myntraLevel, zone: o.myntraZone, date: ppDate, quantity });
+    if (pp.status === 'priced') expected.pickPack = null;
   }
   // A generic franchise row (category 'all') alone never means the card
   // prices this category; the Exception Inbox flags the same gap. A

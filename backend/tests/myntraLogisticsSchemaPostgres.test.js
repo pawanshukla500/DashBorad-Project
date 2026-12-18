@@ -127,6 +127,14 @@ describe.skipIf(!url)('Myntra logistics fee schema (PostgreSQL)', () => {
     await expect(client.query(
       `INSERT INTO rc_myntra_logistics_fee (seller_account, fee_family, level_label, level_min, level_max, zone, amount, start_date) VALUES ('myntra_vb','reverse','Level 1-5',1,5,'L',10,'2026-06-01')`,
     )).rejects.toThrow(/Overlapping Myntra logistics period/);
+    // Disjoint periods with an open (NULL) start are not overlaps: a row
+    // ending 2026-04-12 sits beside the EJ row effective 2026-04-13 onward.
+    const openStart = { ...vb[0], sellerAccount: 'myntra_ej', startDate: null, endDate: '2026-04-12' };
+    await expect(insertRow(client, openStart)).resolves.toMatchObject({ rowCount: 1 });
+    // An open-start row that does reach into the existing period still
+    // overlaps and is rejected.
+    const openStartOverlap = { ...vb[0], sellerAccount: 'myntra_ej', startDate: null, endDate: '2026-05-01' };
+    await expect(insertRow(client, openStartOverlap)).rejects.toThrow(/Overlapping Myntra logistics period/);
   });
 
   it('loadFromDb returns the account-scoped logistics rows', async () => {

@@ -260,4 +260,24 @@ describe('feeAudit Myntra logistics attachment', () => {
     expect(conflict.lines.some(line => line.key === 'pick_pack')).toBe(false);
     expect(conflict.logistics.pick_pack).toMatchObject({ expected: 17, status: 'priced' });
   });
+
+  it('keeps the legacy pick & pack comparison when logistics cannot price the order', () => {
+    const rcWithLegacyPickPack = {
+      ...rc,
+      pickAndPack: [{ category: 'kurta', brandName: null, fulfilmentType: 'ALL', startDate: '2026-01-01', endDate: null, priceMin: 0, priceMax: 999999, rate: 999 }],
+    };
+    // No portal level on the order: the level-based fee is unpriced, so
+    // the settled pick_pack_fee must still be audited against rc_pick_pack
+    // instead of going unaudited behind a bare row-existence check.
+    const noLevel = auditOrder(rcWithLegacyPickPack, myntraRow({ pick_pack_fee: -5 }));
+    expect(noLevel.logistics.pick_pack).toMatchObject({ expected: null, status: 'unpriced', reason: 'level_missing' });
+    expect(noLevel.expected.pickPack).not.toBeNull();
+    expect(noLevel.lines.some(line => line.key === 'pick_pack')).toBe(true);
+
+    // Level present but the order predates the logistics card: same rule.
+    const stale = auditOrder(rcWithLegacyPickPack, myntraRow({ myntra_level: 1, myntra_zone: 'Z', order_date: '2026-01-05', pick_pack_fee: -5 }));
+    expect(stale.logistics.pick_pack).toMatchObject({ expected: null, status: 'unpriced', reason: 'no_rule' });
+    expect(stale.expected.pickPack).not.toBeNull();
+    expect(stale.lines.some(line => line.key === 'pick_pack')).toBe(true);
+  });
 });
