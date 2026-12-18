@@ -325,8 +325,10 @@ drift guard; `desktop/tests/test_daily_validation.js` covers the desktop copy.
   page, reusing the Flipkart publish pipeline; the query parameters, response fields
   and per-account values still need one signed-in session (VB 10708 / EJ 45833 kept
   strictly separate) or a sample export before any rates are seeded. The seed writer is built and tested (`seedMyntraLogisticsToDb`, `POST /api/rate-card/myntra-logistics/seed`, plus the `backend/scripts/seed_myntra_logistics.js` capture CLI with `--dry-run` and the admin paste-text panel on Rate Cards → Myntra); VB values were captured 2026-12-18 from a signed-in portal session and dry-verified
-(Nov-2026 card 136 rows; Apr–Oct-2026 card 181 rows); EJ capture and both account
-seedings are still pending. The daily path is built: `desktop/myntraLogisticsCapture.js`
+(Nov-2026 card 136 rows; Apr–Oct-2026 card 181 rows); EJ values captured the same day
+from its own signed-in session (45833) are byte-identical documents (same sha256) and
+dry-verify to the same 136/181 rows; both account seedings are still pending (the direct
+DB port is unreachable from the operator machine, so the admin paste-text panel is the path). The daily path is built: `desktop/myntraLogisticsCapture.js`
 (`node desktop/worker.js --marketplace=myntra_vb|myntra_ej`) asserts the boot seller/store,
 downloads the two enabled Logistics PDFs through `getDownloadUrl`, verifies the `%PDF`
 magic and sha256, compares against the last staged report (`new|changed|unchanged`), and
