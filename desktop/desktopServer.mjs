@@ -42,7 +42,7 @@ import {
   isAllowedDesktopOrigin, isSameDesktopOrigin
 } from './httpAccess.js';
 import { scrapeFlipkartRateCards } from './portalScraper.js';
-import { stageMyntraLogisticsCapture } from './myntraLogisticsCapture.js';
+import { stageMyntraLogisticsCapture, removeStagedCapture } from './myntraLogisticsCapture.js';
 import { readSellerHubProfileState, writeSellerHubProfileState } from './portalProfileState.js';
 import { blockingUncoveredCategoriesForMarketplace, describeCoverageBlockers, hasKnownMarketplaceFsnCoverage, missingFsnCategoriesForMarketplace, uncoveredCategoriesForMarketplace, resolveFsnBackedScrapeVerticals } from './fsnPlan.js';
 import { FLIPKART_MANUAL_LOGIN_URL } from './portalSession.js';
@@ -421,10 +421,14 @@ const serverWorker = createWorkerEngine({
           onProgress: broadcastProgress,
         }));
         if (!staged.success) throw new Error(staged.error);
-        markStagedJobStatus(db, id, 'completed');
+        if (authGeneration !== stagedExtraction.authGeneration) {
+          removeStagedCapture(staged.files);
+          throw new Error('The account changed during extraction. Results were not submitted.');
+        }
         await reportJobFailure(session, job.id,
           `Myntra ${myntraAccount} logistics staged locally at ${staged.reportPath} (seller ${staged.sellerId}); publish via the admin panel seed after review.`,
           'MYNTRA_STAGED_LOCALLY', serverWorkerId);
+        markStagedJobStatus(db, id, 'completed');
         return;
       }
       const fsnCatalog = (await fetchBrandCatalogFromApi(session, { marketplace: job.marketplace, sellerAccount })).catalog;
@@ -1494,6 +1498,7 @@ const server = http.createServer(async (req, res) => {
             activeScrapeJob.running = false;
             activeScrapeJob.finishedAt = new Date().toISOString();
             if (!isRequestAuthCurrent()) {
+              if (staged.success) removeStagedCapture(staged.files);
               activeScrapeJob.status = 'failed';
               activeScrapeJob.error = 'The account changed while the capture was running. Staged files were discarded; run it again.';
               activeScrapeJob.lastResult = { success: false, error: activeScrapeJob.error };

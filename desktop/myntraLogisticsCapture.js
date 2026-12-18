@@ -139,7 +139,17 @@ export async function stageMyntraLogisticsCapture({
     captures: captures.map(({ bytes, ...rest }) => rest), comparisons,
   };
   fs.writeFileSync(reportPath, JSON.stringify(report, null, 2), { mode: 0o600 });
-  return { success: true, account, sellerId, storeId, reportPath, comparisons };
+  const files = [...captures.map(c => path.join(stagingDir, `myntra-${account}-${c.id}.pdf`)), reportPath];
+  return { success: true, account, sellerId, storeId, reportPath, comparisons, files };
+}
+
+// Callers that must discard a just-staged capture (account changed
+// mid-run) remove its files before reporting the discard; the previous
+// report is already overwritten, so the next run compares as new.
+export function removeStagedCapture(files) {
+  for (const f of files || []) {
+    try { fs.rmSync(f, { force: true }); } catch {}
+  }
 }
 
 // Daily data verification: classify each captured doc against the previous

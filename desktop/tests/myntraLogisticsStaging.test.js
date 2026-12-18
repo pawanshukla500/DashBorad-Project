@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { stageMyntraLogisticsCapture, myntraBootSellerId, isExpectedMyntraBoot } from '../myntraLogisticsCapture.js';
+import { stageMyntraLogisticsCapture, removeStagedCapture, myntraBootSellerId, isExpectedMyntraBoot } from '../myntraLogisticsCapture.js';
 
 const PDF_A = Buffer.from('%PDF-1.7 card a');
 const PDF_B = Buffer.from('%PDF-1.7 card b different');
@@ -114,5 +114,8 @@ test('happy path stages private PDFs+report, then compares unchanged/changed', a
   pdfs['https://x/nov.pdf'] = Buffer.from('%PDF-1.7 republished nov');
   const third = await run();
   assert.deepEqual(third.comparisons.map(c => c.status), ['changed', 'unchanged']);
+  assert.equal(third.files.length, 3);
+  removeStagedCapture(third.files);
+  assert.deepEqual(readdirSync(dir), []);
   rmSync(base, { recursive: true, force: true });
 });

@@ -27,7 +27,7 @@ import { closeDesktopPool, setDesktopDatabaseAccess } from './db.js';
 import { createStructuredLogger } from './structuredLogger.js';
 import { captureScrapeFailure } from './scrapeDiagnostics.js';
 import { scrapeFlipkartRateCards } from './portalScraper.js';
-import { stageMyntraLogisticsCapture } from './myntraLogisticsCapture.js';
+import { stageMyntraLogisticsCapture, removeStagedCapture } from './myntraLogisticsCapture.js';
 import { readSellerHubProfileState, writeSellerHubProfileState } from './portalProfileState.js';
 import { invokeProgressSafely } from './safeProgress.js';
 import { createWorkerEngine } from './workerEngine.js';
@@ -906,14 +906,21 @@ async function executeBackgroundWorkerJob(session, job) {
     }
 
     if (scrapeRes.myntraStaged) {
+      // Same account-generation guard as the card path below: an account
+      // switch during the run discards (and deletes) the staged capture.
+      if (authGeneration !== stagedExtraction.authGeneration) {
+        removeStagedCapture(scrapeRes.files);
+        throw new Error('The account changed during extraction. Results were not submitted.');
+      }
       // Myntra logistics capture stages PDFs locally for review; it never
       // submits card results (the backend would reject an empty submission
       // and releasing the job would re-claim it in a loop). The terminal
-      // failure report records the local staging path instead.
-      markStagedJobStatus(db, `job-${job.id}`, 'completed');
+      // failure report records the local staging path instead; only mark
+      // the local job completed once that report has landed.
       await reportJobFailure(session, job.id,
         `Myntra ${scrapeRes.account} logistics staged locally at ${scrapeRes.reportPath} (seller ${scrapeRes.sellerId}); publish via the admin panel seed after review.`,
-        'MYNTRA_STAGED_LOCALLY', WORKER_ID).catch(() => {});
+        'MYNTRA_STAGED_LOCALLY', WORKER_ID);
+      markStagedJobStatus(db, `job-${job.id}`, 'completed');
       if (mainWindow) mainWindow.webContents.send('scrape-progress', `✓ Myntra job #${job.id}: logistics staged locally; no card submission (see staging report).`);
       return;
     }
@@ -1685,7 +1692,7 @@ async function executeScrapeProcess(config, onProgress) {
     return {
       success: true, myntraStaged: true, data: [], account: myntraAccount,
       sellerId: staged.sellerId, storeId: staged.storeId,
-      reportPath: staged.reportPath, comparisons: staged.comparisons, coverage: null,
+      reportPath: staged.reportPath, comparisons: staged.comparisons, files: staged.files, coverage: null,
     };
   }
   // Freeze one local-calendar rate-card date for category discovery, Seller Hub
@@ -2596,6 +2603,7 @@ registerHandler('start-scrape', async (e, options) => {
   // generation: an account switch during that await must discard the results.
   const sessionStillValid = await authorizeSession();
   if (!sessionStillValid || jobAuthGeneration !== stagedExtraction.authGeneration) {
+    if (result?.myntraStaged) removeStagedCapture(result.files);
     desktopLogger.warn('scrape.results_discarded', 'Account changed before extracted results could be staged.', {
       marketplace: mergedOptions.marketplace, durationMs: Date.now() - startedAt
     });
@@ -2611,7 +2619,7 @@ registerHandler('start-scrape', async (e, options) => {
       marketplace: mergedOptions.marketplace, account: result.account,
       sellerId: result.sellerId, reportPath: result.reportPath, durationMs: Date.now() - startedAt,
     });
-    return { success: true, myntraStaged: true, account: result.account, sellerId: result.sellerId, reportPath: result.reportPath, comparisons: result.comparisons };
+    return { success: true, myntraStaged: true, account: result.account, sellerId: result.sellerId, reportPath: result.reportPath, comparisons: result.comparisons, files: result.files };
   }
   try {
     persistReview(normalizeScrapedCards(result.data), sessionStillValid, result.coverage || null);
