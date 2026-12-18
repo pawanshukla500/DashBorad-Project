@@ -1801,13 +1801,16 @@ const server = http.createServer(async (req, res) => {
                 try {
                   signedIn = await page.evaluate(async (expected) => {
                     try {
-                      const res = await fetch('https://partnersapi.myntrainfo.com/api/boot/partners', { credentials: 'include' });
+                      const res = await fetch('https://partnersapi.myntrainfo.com/api/boot/partners', { credentials: 'include', signal: AbortSignal.timeout(10000) });
                       if (!res.ok) return false;
                       const boot = await res.json();
                       return String(boot?.session?.sellerId || '') === expected;
                     } catch { return false; }
                   }, expectedSeller);
-                } catch { signedIn = false; } // navigation in flight; keep polling
+                } catch (err) {
+                  if (page.isClosed?.()) throw err; // tab/browser gone: fail promptly
+                  signedIn = false; // navigation in flight; keep polling
+                }
                 if (!signedIn) await new Promise(r => setTimeout(r, 1000));
               }
               if (!signedIn) throw new Error(`Myntra sign-in timed out waiting for seller ${expectedSeller}. Sign in with that exact account (VB 10708 / EJ 45833) and try again.`);
