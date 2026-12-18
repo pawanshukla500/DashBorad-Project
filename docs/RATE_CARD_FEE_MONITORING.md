@@ -308,7 +308,8 @@ drift guard; `desktop/tests/test_daily_validation.js` covers the desktop copy.
 - The desktop CLI worker (`worker.js`) is a preview path that reads the published
   database; the real extraction is the Electron job flow.
 - New-fee detection in payment files covers Flipkart only. Myntra, Amazon and Meesho uploads do
-  not flag unknown fee columns yet, and there is no Myntra extractor.
+  not flag unknown fee columns yet; the Myntra logistics extractor is capture+verify
+  only (below) and does not publish.
 - Myntra portal recon (2026-12-17, from the portal's public static assets; no login
   attempted): `partnerportal.myntra.com` 301-redirects to `partners.myntrainfo.com`
   (SPA, reCAPTCHA on sign-in, so manual sign-in in the persistent Chrome profile stays
@@ -323,7 +324,14 @@ drift guard; `desktop/tests/test_daily_validation.js` covers the desktop copy.
   same-origin `page.evaluate` fetch (or the Excel job) inside the signed-in portal
   page, reusing the Flipkart publish pipeline; the query parameters, response fields
   and per-account values still need one signed-in session (VB 10708 / EJ 45833 kept
-  strictly separate) or a sample export before any rates are seeded. The seed writer is built and tested (`seedMyntraLogisticsToDb`, `POST /api/rate-card/myntra-logistics/seed`, plus the `backend/scripts/seed_myntra_logistics.js` capture CLI with `--dry-run` and the admin paste-text panel on Rate Cards → Myntra); only captured per-account values are pending. The keeping
+  strictly separate) or a sample export before any rates are seeded. The seed writer is built and tested (`seedMyntraLogisticsToDb`, `POST /api/rate-card/myntra-logistics/seed`, plus the `backend/scripts/seed_myntra_logistics.js` capture CLI with `--dry-run` and the admin paste-text panel on Rate Cards → Myntra); VB values were captured 2026-12-18 from a signed-in portal session and dry-verified
+(Nov-2026 card 136 rows; Apr–Oct-2026 card 181 rows); EJ capture and both account
+seedings are still pending. The daily path is built: `desktop/myntraLogisticsCapture.js`
+(`node desktop/worker.js --marketplace=myntra_vb|myntra_ej`) asserts the boot seller/store,
+downloads the two enabled Logistics PDFs through `getDownloadUrl`, verifies the `%PDF`
+magic and sha256, compares against the last staged report (`new|changed|unchanged`), and
+stages PDFs + report only — parsing/seeding still go through the seed CLI or the admin
+paste-text panel after review. The keeping
   schema now exists: additive `rc_myntra_logistics_fee` (migration
   `2026.12.myntra-logistics-fees-1`) plus the pure parser/pricing service
   `backend/services/myntraLogisticsRates.js` — level-based fees are never encoded
