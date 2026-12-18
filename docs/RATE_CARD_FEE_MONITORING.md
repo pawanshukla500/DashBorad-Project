@@ -327,8 +327,11 @@ drift guard; `desktop/tests/test_daily_validation.js` covers the desktop copy.
   strictly separate) or a sample export before any rates are seeded. The seed writer is built and tested (`seedMyntraLogisticsToDb`, `POST /api/rate-card/myntra-logistics/seed`, plus the `backend/scripts/seed_myntra_logistics.js` capture CLI with `--dry-run` and the admin paste-text panel on Rate Cards → Myntra); VB values were captured 2026-12-18 from a signed-in portal session and dry-verified
 (Nov-2026 card 136 rows; Apr–Oct-2026 card 181 rows); EJ values captured the same day
 from its own signed-in session (45833) are byte-identical documents (same sha256) and
-dry-verify to the same 136/181 rows; both account seedings are still pending (the direct
-DB port is unreachable from the operator machine, so the admin paste-text panel is the path). The daily path is built: `desktop/myntraLogisticsCapture.js`
+dry-verify to the same 136/181 rows; both accounts were seeded into production on
+2026-12-18 through the admin paste-text panel (136+181 rows each; the direct DB port
+is unreachable from the operator machine) after migration
+`2026.12.myntra-logistics-zone-1` (#184) widened the zone check for the unzoned
+air/recall/IWIT families the first attempt tripped. The daily path is built: `desktop/myntraLogisticsCapture.js`
 (`node desktop/worker.js --marketplace=myntra_vb|myntra_ej`) asserts the boot seller/store,
 downloads the two enabled Logistics PDFs through `getDownloadUrl`, verifies the `%PDF`
 magic and sha256, compares against the last staged report (`new|changed|unchanged`), and
