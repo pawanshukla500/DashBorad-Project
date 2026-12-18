@@ -3628,7 +3628,9 @@ export default function RateCardConfigPage() {
 
       {isAdmin && <SellerHubSessionPanel />}
 
-      {isAdmin && marketplace === 'myntra' && <MyntraLogisticsSeedPanel />}
+      {isAdmin && (marketplace === 'myntra_vb' || marketplace === 'myntra_ej') && (
+        <MyntraLogisticsSeedPanel initialAccount={marketplace} />
+      )}
 
       <RateCardVersionPanel
         key={`versions-${ratesVer}`}

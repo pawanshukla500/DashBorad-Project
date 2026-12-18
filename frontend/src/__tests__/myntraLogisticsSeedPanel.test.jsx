@@ -55,6 +55,27 @@ describe('Myntra logistics seed panel', () => {
     expect(await screen.findByText(/Inserted 3 rows/)).toBeTruthy();
   });
 
+  it('starts on the page account when opened from EJ', async () => {
+    render(<MyntraLogisticsSeedPanel initialAccount="myntra_ej" />);
+    expect(screen.getByLabelText('Seller ID shown in portal').value).toBe('45833');
+    fillForm();
+    fireEvent.click(screen.getByRole('button', { name: 'Preview rows' }));
+    await waitFor(() => expect(api.seedMyntraLogisticsText).toHaveBeenCalled());
+    expect(api.seedMyntraLogisticsText.mock.calls[0][0]).toMatchObject({ sellerAccount: 'myntra_ej', verifiedSellerId: '45833' });
+  });
+
+  it('locks the form while a preview is in flight so no edit can race it', async () => {
+    let resolvePreview;
+    api.seedMyntraLogisticsText.mockImplementation(() => new Promise(resolve => { resolvePreview = resolve; }));
+    render(<MyntraLogisticsSeedPanel />);
+    fillForm();
+    fireEvent.click(screen.getByRole('button', { name: 'Preview rows' }));
+    expect(screen.getByLabelText('Captured card text').disabled).toBe(true);
+    resolvePreview({ dryRun: true, sellerAccount: 'myntra_vb', rows: 3, skipped: [], sample: [] });
+    expect(await screen.findByText(/3 rows ready/)).toBeTruthy();
+    expect(screen.getByLabelText('Captured card text').disabled).toBe(false);
+  });
+
   it('shows the server refusal instead of a success state', async () => {
     api.seedMyntraLogisticsText.mockRejectedValue({
       response: { data: { error: 'Capture could not be seeded: 1 level line(s) could not be parsed.' } },

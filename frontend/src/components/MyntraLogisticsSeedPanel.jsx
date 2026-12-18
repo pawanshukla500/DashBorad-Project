@@ -16,9 +16,9 @@ const primaryBtn = 'whitespace-nowrap rounded-lg bg-primary px-4 py-1.5 text-xs 
  * confirm. The server re-verifies the seller ID and refuses partial
  * extractions before writing anything.
  */
-export default function MyntraLogisticsSeedPanel() {
-  const [account, setAccount] = useState('myntra_vb');
-  const [sellerId, setSellerId] = useState(SELLER_IDS.myntra_vb);
+export default function MyntraLogisticsSeedPanel({ initialAccount = 'myntra_vb' }) {
+  const [account, setAccount] = useState(SELLER_IDS[initialAccount] ? initialAccount : 'myntra_vb');
+  const [sellerId, setSellerId] = useState(SELLER_IDS[initialAccount] || SELLER_IDS.myntra_vb);
   const [effectiveFrom, setEffectiveFrom] = useState('');
   const [effectiveTo, setEffectiveTo] = useState('');
   const [text, setText] = useState('');
@@ -95,32 +95,35 @@ export default function MyntraLogisticsSeedPanel() {
           append-only and rejects periods the database already covers.
         </p>
       </div>
-      <div className="space-y-4 px-5 py-4">
+      {/* Disabled while a request is in flight, so no edit can race the
+          preview/seed it belongs to (touch clears stale previews). */}
+      <fieldset disabled={Boolean(busy)} className="min-w-0 space-y-4 px-5 py-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label htmlFor="myntra-seed-account" className={labelClass}>Seller account</label>
-            <select id="myntra-seed-account" className={fieldClass} value={account} onChange={e => setAccountTouched(e.target.value)}>
+            <select id="myntra-seed-account" className={fieldClass} disabled={Boolean(busy)} value={account} onChange={e => setAccountTouched(e.target.value)}>
               <option value="myntra_vb">Myntra VB</option>
               <option value="myntra_ej">Myntra EJ</option>
             </select>
           </div>
           <div>
             <label htmlFor="myntra-seed-seller-id" className={labelClass}>Seller ID shown in portal</label>
-            <input id="myntra-seed-seller-id" className={fieldClass} value={sellerId} onChange={e => touch(setSellerId)(e.target.value)} inputMode="numeric" />
+            <input id="myntra-seed-seller-id" className={fieldClass} disabled={Boolean(busy)} value={sellerId} onChange={e => touch(setSellerId)(e.target.value)} inputMode="numeric" />
           </div>
           <div>
             <label htmlFor="myntra-seed-from" className={labelClass}>Effective from</label>
-            <input id="myntra-seed-from" type="date" className={fieldClass} value={effectiveFrom} onChange={e => touch(setEffectiveFrom)(e.target.value)} />
+            <input id="myntra-seed-from" type="date" className={fieldClass} disabled={Boolean(busy)} value={effectiveFrom} onChange={e => touch(setEffectiveFrom)(e.target.value)} />
           </div>
           <div>
             <label htmlFor="myntra-seed-to" className={labelClass}>Effective to (optional)</label>
-            <input id="myntra-seed-to" type="date" className={fieldClass} value={effectiveTo} onChange={e => touch(setEffectiveTo)(e.target.value)} />
+            <input id="myntra-seed-to" type="date" className={fieldClass} disabled={Boolean(busy)} value={effectiveTo} onChange={e => touch(setEffectiveTo)(e.target.value)} />
           </div>
         </div>
         <div>
           <label htmlFor="myntra-seed-text" className={labelClass}>Captured card text</label>
           <textarea
             id="myntra-seed-text"
+            disabled={Boolean(busy)}
             className={`${fieldClass} font-mono`}
             rows={8}
             value={text}
@@ -130,7 +133,7 @@ export default function MyntraLogisticsSeedPanel() {
         </div>
         {error && <p role="alert" className="text-xs text-primary">{error}</p>}
         {preview && (
-          <div className="space-y-2">
+          <div role="status" className="space-y-2">
             <p className="text-xs text-ink">
               <span className="font-medium">{preview.rows} rows ready</span> to seed for {preview.sellerAccount} from {effectiveFrom}.
             </p>
@@ -166,7 +169,7 @@ export default function MyntraLogisticsSeedPanel() {
           </div>
         )}
         {done && (
-          <p className="text-xs text-ink">
+          <p role="status" className="text-xs text-ink">
             Inserted {done.inserted} rows for {done.sellerAccount}
             {done.skipped?.length ? `; ${done.skipped.length} unlisted cell(s) skipped` : ''}.
           </p>
@@ -192,7 +195,7 @@ export default function MyntraLogisticsSeedPanel() {
             </>
           )}
         </div>
-      </div>
+      </fieldset>
     </section>
   );
 }
