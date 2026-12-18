@@ -256,8 +256,17 @@ staging both logistics PDFs (docs 105637/105629, store 2297) — first run
 `new`, second run `unchanged`, no re-seed needed. The acceptance exposed
 an orphaned async `waitForFunction` in the external sign-in path (the
 login redirect chain crosses origins); both engines now poll the boot
-check manually. VB desktop acceptance (own Chrome sign-in) is still
-pending. Search/Download/Incentivised extractors are Phase B (staged
+check manually. VB desktop acceptance passed the same day: the poll fix
+auto-detected seller 10708 and saved cookies, but that first snapshot
+raced the login redirect and missed the auth cookies (5 analytics-only
+cookies; capture failed WRONG_ACCOUNT, correctly staging nothing) — the
+settled snapshot was re-saved and VB then staged both PDFs (docs
+105637/105629, store 2297; `new`, then `unchanged`). `captureSettledCookies`
+now reads all cookies via CDP `Network.getAllCookies` (`page.cookies()`
+filters to the page URL and hides host-only partnersapi cookies) and
+polls until the partnersapi `session` cookie appears before saving,
+and a failed Myntra capture no longer reports Flipkart/Shopsy manual
+jobs. Search/Download/Incentivised extractors are Phase B (staged
 capture first; no publishing before the category mapping is reviewed).
 
 ## Next work for a coding agent

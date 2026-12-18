@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { stageMyntraLogisticsCapture, removeStagedCapture, myntraBootSellerId, isExpectedMyntraBoot } from '../myntraLogisticsCapture.js';
+import { stageMyntraLogisticsCapture, removeStagedCapture, captureSettledCookies, myntraBootSellerId, isExpectedMyntraBoot } from '../myntraLogisticsCapture.js';
 
 const PDF_A = Buffer.from('%PDF-1.7 card a');
 const PDF_B = Buffer.from('%PDF-1.7 card b different');
@@ -118,4 +118,40 @@ test('happy path stages private PDFs+report, then compares unchanged/changed', a
   removeStagedCapture(third.files);
   assert.deepEqual(readdirSync(dir), []);
   rmSync(base, { recursive: true, force: true });
+});
+
+function fakeCdpPage(snapshots) {
+  return {
+    createCDPSession: async () => ({
+      send: async method => (method === 'Network.getAllCookies' ? { cookies: snapshots.shift() || [] } : {}),
+      detach: async () => {},
+    }),
+    cookies: async () => { throw new Error('page.cookies must not be used when CDP works'); },
+  };
+}
+
+test('settled cookie capture polls all cookies via CDP until session appears', async () => {
+  const page = fakeCdpPage([[{ name: '_ga' }], [{ name: '_ga' }, { name: 'session' }]]);
+  const sleeps = [];
+  const cookies = await captureSettledCookies(page, { attempts: 5, delayMs: 7, sleep: async ms => { sleeps.push(ms); } });
+  assert.deepEqual(cookies.map(c => c.name), ['_ga', 'session']);
+  assert.deepEqual(sleeps, [7]);
+});
+
+test('settled cookie capture falls back to page.cookies without CDP', async () => {
+  const snapshots = [[{ name: '_ga' }], [{ name: 'session' }]];
+  const page = {
+    createCDPSession: async () => { throw new Error('no cdp'); },
+    cookies: async () => snapshots.shift() || [],
+  };
+  const cookies = await captureSettledCookies(page, { attempts: 5, delayMs: 1, sleep: async () => {} });
+  assert.deepEqual(cookies.map(c => c.name), ['session']);
+});
+
+test('settled cookie capture throws when the session cookie never appears', async () => {
+  const page = fakeCdpPage([[{ name: '_ga' }], [{ name: '_ga' }], [{ name: '_ga' }], [{ name: '_ga' }]]);
+  await assert.rejects(
+    captureSettledCookies(page, { attempts: 2, delayMs: 1, sleep: async () => {} }),
+    /refusing to save an incomplete session/,
+  );
 });
