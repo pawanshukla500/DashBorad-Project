@@ -42,7 +42,7 @@ import {
   isAllowedDesktopOrigin, isSameDesktopOrigin
 } from './httpAccess.js';
 import { scrapeFlipkartRateCards } from './portalScraper.js';
-import { stageMyntraLogisticsCapture, removeStagedCapture } from './myntraLogisticsCapture.js';
+import { stageMyntraLogisticsCapture, removeStagedCapture, captureSettledCookies } from './myntraLogisticsCapture.js';
 import { readSellerHubProfileState, writeSellerHubProfileState } from './portalProfileState.js';
 import { blockingUncoveredCategoriesForMarketplace, describeCoverageBlockers, hasKnownMarketplaceFsnCoverage, missingFsnCategoriesForMarketplace, uncoveredCategoriesForMarketplace, resolveFsnBackedScrapeVerticals } from './fsnPlan.js';
 import { FLIPKART_MANUAL_LOGIN_URL } from './portalSession.js';
@@ -1859,7 +1859,7 @@ const server = http.createServer(async (req, res) => {
               return href.includes('#dashboard') || href.includes('home-page') || href.includes('listings-management') || body.includes('seller dashboard') || body.includes('ethnicjunction') || body.includes('logout') || body.includes('seller hub');
             }, { timeout: 300000, polling: 1000 }, mpConfig.id);
 
-            const cookies = await authPage.cookies();
+            const cookies = mpConfig.id.startsWith('myntra') ? await captureSettledCookies(authPage) : await authPage.cookies();
             if (mpConfig.id === 'flipkart_shopsy' || mpConfig.marketplace === 'flipkart') {
               writeSellerHubProfileState(profileDir, 'authenticated');
             }

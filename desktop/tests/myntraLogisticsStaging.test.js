@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { stageMyntraLogisticsCapture, removeStagedCapture, myntraBootSellerId, isExpectedMyntraBoot } from '../myntraLogisticsCapture.js';
+import { stageMyntraLogisticsCapture, removeStagedCapture, captureSettledCookies, myntraBootSellerId, isExpectedMyntraBoot } from '../myntraLogisticsCapture.js';
 
 const PDF_A = Buffer.from('%PDF-1.7 card a');
 const PDF_B = Buffer.from('%PDF-1.7 card b different');
@@ -118,4 +118,21 @@ test('happy path stages private PDFs+report, then compares unchanged/changed', a
   removeStagedCapture(third.files);
   assert.deepEqual(readdirSync(dir), []);
   rmSync(base, { recursive: true, force: true });
+});
+
+test('settled cookie capture polls until the session cookie appears', async () => {
+  const snapshots = [[{ name: '_ga' }], [{ name: '_ga' }, { name: 'session' }]];
+  const sleeps = [];
+  const page = { cookies: async () => snapshots.shift() || [] };
+  const cookies = await captureSettledCookies(page, { attempts: 5, delayMs: 7, sleep: async ms => { sleeps.push(ms); } });
+  assert.deepEqual(cookies.map(c => c.name), ['_ga', 'session']);
+  assert.deepEqual(sleeps, [7]);
+});
+
+test('settled cookie capture returns the last snapshot when attempts run out', async () => {
+  let calls = 0;
+  const page = { cookies: async () => { calls++; return [{ name: '_ga' }]; } };
+  const cookies = await captureSettledCookies(page, { attempts: 2, delayMs: 1, sleep: async () => {} });
+  assert.deepEqual(cookies.map(c => c.name), ['_ga']);
+  assert.equal(calls, 3);
 });

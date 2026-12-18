@@ -27,7 +27,7 @@ import { closeDesktopPool, setDesktopDatabaseAccess } from './db.js';
 import { createStructuredLogger } from './structuredLogger.js';
 import { captureScrapeFailure } from './scrapeDiagnostics.js';
 import { scrapeFlipkartRateCards } from './portalScraper.js';
-import { stageMyntraLogisticsCapture, removeStagedCapture } from './myntraLogisticsCapture.js';
+import { stageMyntraLogisticsCapture, removeStagedCapture, captureSettledCookies } from './myntraLogisticsCapture.js';
 import { readSellerHubProfileState, writeSellerHubProfileState } from './portalProfileState.js';
 import { invokeProgressSafely } from './safeProgress.js';
 import { createWorkerEngine } from './workerEngine.js';
@@ -1469,7 +1469,7 @@ async function executeInteractiveLogin(marketplace = 'flipkart_shopsy') {
       const loggedIn = await pollAuth();
       if (!loggedIn) throw new Error(`Interactive login timed out after 5 minutes.${mpConfig.id.startsWith('myntra') ? ` Expected portal seller ${mpConfig.sellerId}; sign in with that exact account (VB 10708 / EJ 45833) and try again.` : ''}`);
 
-      const cookies = await page.cookies();
+      const cookies = mpConfig.id.startsWith('myntra') ? await captureSettledCookies(page) : await page.cookies();
       saveEncryptedCookies(cookiesPath, cookies, { expectedGeneration: cookieVaultGeneration });
       if (mpConfig.id === 'flipkart_shopsy' || mpConfig.marketplace === 'flipkart') {
         saveEncryptedCookies(COOKIES_PATH, cookies, { expectedGeneration: cookieVaultGeneration });
@@ -1650,7 +1650,7 @@ async function executeInteractiveLogin(marketplace = 'flipkart_shopsy') {
       return href.includes('#dashboard') || href.includes('listings-management') || body.includes('seller dashboard') || body.includes('ethnicjunction') || body.includes('logout') || body.includes('seller hub');
     }, { timeout: 30 * 60 * 1000, polling: 1000 }, mpConfig.id);
 
-    const cookies = await authenticatedPage.cookies();
+    const cookies = mpConfig.id.startsWith('myntra') ? await captureSettledCookies(authenticatedPage) : await authenticatedPage.cookies();
     // Sign-in popups are no longer needed: keep only the verified dashboard tab.
     await closeOtherPages(browser, authenticatedPage).catch(() => {});
     if (mpConfig.id === 'flipkart_shopsy' || mpConfig.marketplace === 'flipkart') {
@@ -2610,7 +2610,10 @@ registerHandler('start-scrape', async (e, options) => {
     desktopLogger.error('scrape.failed', result.error || 'Extraction failed.', {
       marketplace: mergedOptions.marketplace, errorCode: result.errorCode || null, durationMs: Date.now() - startedAt
     });
-    reportManualRun({ error: SELLER_HUB_SIGN_IN_ERROR.test(result.error || '') ? 'Seller Hub sign-in required' : (result.error || 'Manual extraction failed.'), coverage: result.coverage });
+    // Myntra staged captures never create Flipkart/Shopsy manual jobs.
+    if (!String(mergedOptions.marketplace || '').startsWith('myntra')) {
+      reportManualRun({ error: SELLER_HUB_SIGN_IN_ERROR.test(result.error || '') ? 'Seller Hub sign-in required' : (result.error || 'Manual extraction failed.'), coverage: result.coverage });
+    }
     return result;
   }
   // Re-verify the signed-in account AFTER the long browser run, then re-check the

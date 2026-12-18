@@ -143,6 +143,19 @@ export async function stageMyntraLogisticsCapture({
   return { success: true, account, sellerId, storeId, reportPath, comparisons, files };
 }
 
+// Boot detection can fire while the login redirect is still setting the
+// partnersapi session cookie; an immediate snapshot then misses every auth
+// cookie (VB acceptance 2026-12-18 saved 5 analytics-only cookies and the
+// capture failed WRONG_ACCOUNT). Poll until the session cookie appears.
+export async function captureSettledCookies(page, { attempts = 10, delayMs = 2000, sleep = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
+  let cookies = await page.cookies();
+  for (let i = 0; i < attempts && !cookies.some(c => c.name === 'session'); i++) {
+    await sleep(delayMs);
+    cookies = await page.cookies();
+  }
+  return cookies;
+}
+
 // Callers that must discard a just-staged capture (account changed
 // mid-run) remove its files before reporting the discard; the previous
 // report is already overwritten, so the next run compares as new.
