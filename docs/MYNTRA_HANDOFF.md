@@ -262,7 +262,7 @@ raced the login redirect and missed the auth cookies (5 analytics-only
 cookies; capture failed WRONG_ACCOUNT, correctly staging nothing) — the
 settled snapshot was re-saved and VB then staged both PDFs (docs
 105637/105629, store 2297; `new`, then `unchanged`). `captureSettledCookies`
-now reads all cookies via CDP `Storage.getCookies` (`page.cookies()`
+now reads all cookies via CDP `Network.getAllCookies` (`page.cookies()`
 filters to the page URL and hides host-only partnersapi cookies) and
 polls until the partnersapi `session` cookie appears before saving,
 and a failed Myntra capture no longer reports Flipkart/Shopsy manual

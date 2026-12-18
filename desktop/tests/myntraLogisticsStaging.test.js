@@ -123,7 +123,7 @@ test('happy path stages private PDFs+report, then compares unchanged/changed', a
 function fakeCdpPage(snapshots) {
   return {
     createCDPSession: async () => ({
-      send: async method => (method === 'Storage.getCookies' ? { cookies: snapshots.shift() || [] } : {}),
+      send: async method => (method === 'Network.getAllCookies' ? { cookies: snapshots.shift() || [] } : {}),
       detach: async () => {},
     }),
     cookies: async () => { throw new Error('page.cookies must not be used when CDP works'); },
