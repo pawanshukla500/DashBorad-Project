@@ -27,6 +27,7 @@ import { closeDesktopPool, setDesktopDatabaseAccess } from './db.js';
 import { createStructuredLogger } from './structuredLogger.js';
 import { captureScrapeFailure } from './scrapeDiagnostics.js';
 import { scrapeFlipkartRateCards } from './portalScraper.js';
+import { stageMyntraLogisticsCapture } from './myntraLogisticsCapture.js';
 import { readSellerHubProfileState, writeSellerHubProfileState } from './portalProfileState.js';
 import { invokeProgressSafely } from './safeProgress.js';
 import { createWorkerEngine } from './workerEngine.js';
@@ -275,8 +276,8 @@ const SUPPORTED_MARKETPLACES = [
     dashboardUrl: 'https://partnerportal.myntra.com/dashboard',
     rateCardUrl: 'https://partnerportal.myntra.com/rate-card',
     defaultAccount: 'returnorders@vbexports.co.in',
-    hasScraper: false,
-    description: 'Myntra Partner Portal for VB Exports (Seller ID 10708) — 2FA Session Linked (Rate card scraping scheduled for Phase 2)'
+    hasScraper: true,
+    description: 'Myntra Partner Portal for VB Exports (Seller ID 10708) — 2FA sign-in, then Run Extraction stages the Charges & Policies logistics PDFs for review + seed'
   },
   {
     id: 'myntra_ej',
@@ -288,9 +289,9 @@ const SUPPORTED_MARKETPLACES = [
     loginUrl: 'https://partnerportal.myntra.com/',
     dashboardUrl: 'https://partnerportal.myntra.com/dashboard',
     rateCardUrl: 'https://partnerportal.myntra.com/rate-card',
-    defaultAccount: 'returnorders@vbexports.co.in',
-    hasScraper: false,
-    description: 'Myntra Partner Portal for Ethnic Junction (Seller ID 45833) — 2FA Session Linked (Rate card scraping scheduled for Phase 2)'
+    defaultAccount: 'listings2@vbexports.co.in',
+    hasScraper: true,
+    description: 'Myntra Partner Portal for Ethnic Junction (Seller ID 45833) — 2FA sign-in, then Run Extraction stages the Charges & Policies logistics PDFs for review + seed'
   },
   {
     id: 'meesho',
@@ -405,7 +406,7 @@ const DEFAULT_CONFIG = {
   accounts: {
     flipkart_shopsy: { email: 'Vbexports@outlook.com', portalUrl: 'https://seller.flipkart.com' },
     myntra_vb: { email: 'returnorders@vbexports.co.in', sellerId: '10708', portalUrl: 'https://partnerportal.myntra.com' },
-    myntra_ej: { email: 'returnorders@vbexports.co.in', sellerId: '45833', portalUrl: 'https://partnerportal.myntra.com' },
+    myntra_ej: { email: 'listings2@vbexports.co.in', sellerId: '45833', portalUrl: 'https://partnerportal.myntra.com' },
     meesho: { email: 'returnorders@vbexports.co.in', portalUrl: 'https://supplier.meesho.com' }
   }
 };
@@ -842,7 +843,7 @@ const workerEngine = createWorkerEngine({
   },
   register: session => registerWorkerWithBackend(session, { id: WORKER_ID,
     name: `${session.user?.name || 'Desktop'} (${require('os').hostname()})`, version: app.getVersion(),
-    platform: process.platform, capabilities: ['flipkart','shopsy'], metadata: { arch: process.arch } }),
+    platform: process.platform, capabilities: ['flipkart','shopsy','myntra'], metadata: { arch: process.arch } }),
   heartbeat: (session, status) => sendWorkerHeartbeat(session, WORKER_ID, status, sellerHubHeartbeatMetadata()),
   claim: session => claimNextWorkerJob(session, WORKER_ID),
   releaseClaim: (session, job) => releaseClaimedWorkerJob(session, job, WORKER_ID),
@@ -904,6 +905,18 @@ async function executeBackgroundWorkerJob(session, job) {
       throw new Error(`Remote worker results were not submitted because ${describeCoverageBlockers(scrapeRes.coverage, job.marketplace)}.`);
     }
 
+    if (scrapeRes.myntraStaged) {
+      // Myntra logistics capture stages PDFs locally for review; it never
+      // submits card results (the backend would reject an empty submission
+      // and releasing the job would re-claim it in a loop). The terminal
+      // failure report records the local staging path instead.
+      markStagedJobStatus(db, `job-${job.id}`, 'completed');
+      await reportJobFailure(session, job.id,
+        `Myntra ${scrapeRes.account} logistics staged locally at ${scrapeRes.reportPath} (seller ${scrapeRes.sellerId}); publish via the admin panel seed after review.`,
+        'MYNTRA_STAGED_LOCALLY', WORKER_ID).catch(() => {});
+      if (mainWindow) mainWindow.webContents.send('scrape-progress', `✓ Myntra job #${job.id}: logistics staged locally; no card submission (see staging report).`);
+      return;
+    }
     const normalizedCards = normalizeScrapedCards(scrapeRes.data);
     if (authGeneration !== stagedExtraction.authGeneration) throw new Error('The account changed during extraction. Results were not submitted.');
 
@@ -1382,14 +1395,22 @@ async function executeInteractiveLogin(marketplace = 'flipkart_shopsy') {
         while (Date.now() < deadline) {
           let authState = false;
           try {
-            authState = mpConfig.id === 'flipkart_shopsy' ? await page.evaluate(isFlipkartAuthenticated) : await page.evaluate((id) => {
+            authState = mpConfig.id === 'flipkart_shopsy' ? await page.evaluate(isFlipkartAuthenticated) : await page.evaluate(async (id, expectedSellerId) => {
               const href = window.location.href.toLowerCase();
               const body = document.body ? document.body.innerText.toLowerCase() : '';
               const hasPasswordInput = Boolean(document.querySelector('input[type="password"]'));
               const hasLoginForm = Boolean(document.querySelector('form[action*="login"], form[action*="signin"]'));
               if (hasPasswordInput || hasLoginForm) return false;
               if (id.startsWith('myntra')) {
-                return href.includes('partnerportal') && (href.includes('dashboard') || href.includes('home') || body.includes('logout') || body.includes('seller id'));
+                // partners.myntrainfo.com is the real portal host (partnerportal
+                // redirects there); the boot session seller id is authoritative —
+                // only the configured seller (10708 VB / 45833 EJ) counts.
+                try {
+                  const res = await fetch('https://partnersapi.myntrainfo.com/api/boot/partners', { credentials: 'include' });
+                  if (!res.ok) return false;
+                  const boot = await res.json();
+                  return String(boot?.session?.sellerId || '') === expectedSellerId;
+                } catch { return false; }
               }
               if (id === 'meesho') {
                 const notLogin = !href.includes('/login') && !href.includes('auth');
@@ -1426,7 +1447,7 @@ async function executeInteractiveLogin(marketplace = 'flipkart_shopsy') {
               const dontAllow = notifBtns.find(b => b.innerText?.trim().toLowerCase() === "don't allow");
               if (dontAllow) dontAllow.click();
               return href.includes('#dashboard') || href.includes('home-page') || href.includes('listings-management') || body.includes('seller dashboard') || body.includes('ethnicjunction') || body.includes('logout') || body.includes('seller hub');
-            }, mpConfig.id);
+            }, mpConfig.id, String(mpConfig.sellerId || ''));
           } catch {
             // Context destroyed during navigation or in-flight redirect; retry on next poll tick
           }
@@ -1439,7 +1460,7 @@ async function executeInteractiveLogin(marketplace = 'flipkart_shopsy') {
       };
 
       const loggedIn = await pollAuth();
-      if (!loggedIn) throw new Error('Interactive login timed out after 5 minutes.');
+      if (!loggedIn) throw new Error(`Interactive login timed out after 5 minutes.${mpConfig.id.startsWith('myntra') ? ` Expected portal seller ${mpConfig.sellerId}; sign in with that exact account (VB 10708 / EJ 45833) and try again.` : ''}`);
 
       const cookies = await page.cookies();
       saveEncryptedCookies(cookiesPath, cookies, { expectedGeneration: cookieVaultGeneration });
@@ -1545,6 +1566,17 @@ async function executeInteractiveLogin(marketplace = 'flipkart_shopsy') {
       if (!externalBrowserSession.selectPage(profileDir, authenticatedPage)) {
         throw new Error('Seller Hub verified a different Chrome tab, but it could not be selected for the persistent session.');
       }
+    } else if (mpConfig.id.startsWith('myntra')) {
+      // partners.myntrainfo.com is the real portal host (partnerportal redirects
+      // there); the boot session seller id is the authoritative identity check.
+      await page.waitForFunction(async (expected) => {
+        try {
+          const res = await fetch('https://partnersapi.myntrainfo.com/api/boot/partners', { credentials: 'include' });
+          if (!res.ok) return false;
+          const boot = await res.json();
+          return String(boot?.session?.sellerId || '') === expected;
+        } catch { return false; }
+      }, { timeout: 30 * 60 * 1000, polling: 1000 }, String(mpConfig.sellerId || ''));
     } else await page.waitForFunction((id) => {
       const href = window.location.href.toLowerCase();
       const body = document.body ? document.body.innerText.toLowerCase() : '';
@@ -1553,9 +1585,6 @@ async function executeInteractiveLogin(marketplace = 'flipkart_shopsy') {
 
       if (hasPasswordInput || hasLoginForm) return false;
 
-      if (id.startsWith('myntra')) {
-        return href.includes('partnerportal') && (href.includes('dashboard') || href.includes('home') || body.includes('logout') || body.includes('seller id'));
-      }
       if (id === 'meesho') {
         const notLogin = !href.includes('/login') && !href.includes('auth');
         const onPanel = href.includes('supplier.meesho.com') && (
@@ -1636,6 +1665,29 @@ async function executeScrapeProcess(config, onProgress) {
   let effectiveConfig = { ...loadConfig(), ...config };
   const session = loadAuthSession();
   const sellerAccount = String(effectiveConfig.seller_account || effectiveConfig.sellerAccount || 'default').trim() || 'default';
+  // Myntra runs the staged logistics capture (signed-in portal PDFs verified
+  // and staged for review), never the Flipkart card pipeline. Scheduling
+  // never selects Myntra channels (SCHEDULABLE_CHANNELS), so this branch is
+  // manual/remote only until per-account manual acceptance is recorded.
+  const myntraAccount = ['myntra_vb', 'myntra_ej'].includes(effectiveConfig.marketplace)
+    ? effectiveConfig.marketplace
+    : (effectiveConfig.marketplace === 'myntra' && ['myntra_vb', 'myntra_ej'].includes(sellerAccount) ? sellerAccount : null);
+  if (myntraAccount) {
+    onProgress?.(`Myntra logistics capture for ${myntraAccount}: loading the saved sign-in...`);
+    const staged = await stageMyntraLogisticsCapture({
+      account: myntraAccount,
+      cookiesPath: getMarketplaceCookiesPath(myntraAccount),
+      stagingDir: path.join(USER_DATA_DIR, 'staging'),
+      onProgress: msg => onProgress?.(msg),
+    });
+    if (!staged.success) return { success: false, errorCode: staged.code, error: staged.error };
+    onProgress?.(`✓ Myntra logistics staged for ${myntraAccount}: seller ${staged.sellerId}, store ${staged.storeId} (${staged.comparisons.map(c => `#${c.id}:${c.status}`).join(', ')}). Publish via the admin panel seed after review.`);
+    return {
+      success: true, myntraStaged: true, data: [], account: myntraAccount,
+      sellerId: staged.sellerId, storeId: staged.storeId,
+      reportPath: staged.reportPath, comparisons: staged.comparisons, coverage: null,
+    };
+  }
   // Freeze one local-calendar rate-card date for category discovery, Seller Hub
   // queries, backend comparison, and any retry in this extraction.
   const historicalAsOfRequested = effectiveConfig.asOfDate !== undefined && effectiveConfig.asOfDate !== null && effectiveConfig.asOfDate !== '';
@@ -2551,6 +2603,15 @@ registerHandler('start-scrape', async (e, options) => {
       success: false,
       error: 'The account changed or the session ended while the extraction was running. Results were discarded; run the extraction again.'
     };
+  }
+  if (result.myntraStaged) {
+    // Myntra logistics PDFs are staged on disk with their own report; there
+    // are no review cards to persist or publish through the card flow.
+    desktopLogger.info('scrape.myntra_staged', 'Myntra logistics capture staged locally.', {
+      marketplace: mergedOptions.marketplace, account: result.account,
+      sellerId: result.sellerId, reportPath: result.reportPath, durationMs: Date.now() - startedAt,
+    });
+    return { success: true, myntraStaged: true, account: result.account, sellerId: result.sellerId, reportPath: result.reportPath, comparisons: result.comparisons };
   }
   try {
     persistReview(normalizeScrapedCards(result.data), sessionStillValid, result.coverage || null);

@@ -5,6 +5,9 @@
 // every mismatch: a wrong-account session, a missing store, a non-PDF body or
 // a missing doc throws instead of staging partial evidence.
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { loadEncryptedCookies } from './cookieVault.js';
 
 export const MYNTRA_PORTAL_API = 'https://partnersapi.myntrainfo.com';
 
@@ -65,6 +68,78 @@ export async function captureMyntraLogistics({ fetchFn = fetch, headers = {}, ac
     });
   }
   return { account, sellerId, storeId, captures };
+}
+
+export function myntraBootSellerId(boot) {
+  return String(boot?.session?.sellerId || '');
+}
+
+export function isExpectedMyntraBoot(boot, expectedSellerId) {
+  return myntraBootSellerId(boot) === String(expectedSellerId || '');
+}
+
+function classifyCaptureError(err) {
+  const msg = String(err?.message || err);
+  if (msg.startsWith('wrong_account')) return 'WRONG_ACCOUNT';
+  if (/is not a PDF/.test(msg)) return 'MALFORMED_PDF';
+  if (/two latest enabled/.test(msg)) return 'MISSING_DOCS';
+  if (/Unknown Myntra logistics account/.test(msg)) return 'UNKNOWN_ACCOUNT';
+  if (/failed \(HTTP|download failed/.test(msg)) return 'PORTAL_HTTP';
+  return 'CAPTURE_FAILED';
+}
+
+/**
+ * Stage one account's logistics capture for review: load the encrypted
+ * cookie vault snapshot, capture through the portal APIs, verify, and write
+ * the PDFs + comparison report (0600) under stagingDir. Expected failures
+ * return {success:false, code, error} and write nothing; cookie values and
+ * signed download URLs are never logged or returned.
+ */
+export async function stageMyntraLogisticsCapture({
+  account, cookiesPath, stagingDir,
+  loadCookies = p => loadEncryptedCookies(p),
+  fetchFn = fetch, onProgress = () => {}, now = () => new Date(),
+} = {}) {
+  if (!MYNTRA_LOGISTICS_ACCOUNTS[account]) {
+    return { success: false, code: 'UNKNOWN_ACCOUNT', error: `Unknown Myntra logistics account "${account}".` };
+  }
+  let cookies = [];
+  try { cookies = loadCookies(cookiesPath) || []; } catch { cookies = []; }
+  const header = cookies
+    .filter(c => String(c.domain || '').includes('myntra'))
+    .map(c => `${c.name}=${c.value}`)
+    .join('; ');
+  if (!header) {
+    return {
+      success: false, code: 'SIGNIN_REQUIRED',
+      error: `No saved Myntra sign-in for ${account}. Use the ${account} 2FA Login button and complete sign-in manually, then run again.`,
+    };
+  }
+  let captured;
+  try {
+    captured = await captureMyntraLogistics({ fetchFn, headers: { Cookie: header }, account });
+  } catch (err) {
+    return { success: false, code: classifyCaptureError(err), error: String(err?.message || err) };
+  }
+  const { sellerId, storeId, captures } = captured;
+  onProgress(`Verified Myntra logistics session for ${account}: seller ${sellerId}, store ${storeId}.`);
+  const reportName = `myntra-logistics-${account}-last.json`;
+  const reportPath = path.join(stagingDir, reportName);
+  let previous = [];
+  try { previous = JSON.parse(fs.readFileSync(reportPath, 'utf8'))?.captures || []; } catch {}
+  fs.mkdirSync(stagingDir, { recursive: true, mode: 0o700 });
+  for (const c of captures) {
+    fs.writeFileSync(path.join(stagingDir, `myntra-${account}-${c.id}.pdf`), c.bytes, { mode: 0o600 });
+    onProgress(`Staged logistics PDF doc ${c.id} (${c.size} bytes, sha256 ${c.checksum.slice(0, 12)}…).`);
+  }
+  const comparisons = compareCaptures(captures, previous);
+  for (const c of comparisons) onProgress(`Doc ${c.id}: ${c.status}.`);
+  const report = {
+    account, sellerId, storeId, capturedAt: now().toISOString(),
+    captures: captures.map(({ bytes, ...rest }) => rest), comparisons,
+  };
+  fs.writeFileSync(reportPath, JSON.stringify(report, null, 2), { mode: 0o600 });
+  return { success: true, account, sellerId, storeId, reportPath, comparisons };
 }
 
 // Daily data verification: classify each captured doc against the previous

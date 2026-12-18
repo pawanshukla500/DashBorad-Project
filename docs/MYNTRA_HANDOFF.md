@@ -188,6 +188,72 @@ the zone-check defect fixed by migration `2026.12.myntra-logistics-zone-1`
 are seeded from the sample until each account's own capture verifies it.
 Portal recon details: `docs/RATE_CARD_FEE_MONITORING.md` (Known limits).
 
+## Desktop app Myntra flow (2026-12-18, branch `feat/myntra-desktop-scraper`)
+
+Wiring done in `desktop/main.js`, `desktop/desktopServer.mjs`,
+`desktop/worker.js` on the shared `stageMyntraLogisticsCapture()`
+(`desktop/myntraLogisticsCapture.js`). Exact operator clicks:
+
+1. **Sign in** — Dashboard → Integrated Marketplace Channels → the
+   `Myntra (VB)` / `Myntra (EJ)` card → **2FA Login**. A visible Chrome
+   (persistent per-account profile) opens partnerportal, which redirects to
+   `partners.myntrainfo.com`. The operator types email + password + OTP
+   personally (never tick "Show Password"). Detection is the boot API
+   (`GET partnersapi.myntrainfo.com/api/boot/partners`): only the configured
+   seller id (VB `10708` / EJ `45833`) counts as signed in; a wrong-account
+   session never completes. On success the encrypted per-account vault is
+   saved (`cookies/cookies_myntra_vb.json` / `cookies_myntra_ej.json`).
+   The Live Browser embedded sign-in uses the same boot check.
+2. **Run** — top channel dropdown → `Myntra (VB - 10708)` or
+   `Myntra (EJ - 45833)` → **Run Extraction** (same result from
+   `node desktop/worker.js --marketplace=myntra_vb|myntra_ej`, the
+   standalone server local run, or a claimed remote job). It stages only:
+   boot seller/store assert → enabled logistics documents → signed portal
+   downloads → private PDFs + JSON report under
+   `staging/myntra/<account>/`, with new/changed/unchanged comparison
+   against the last staged report. Failures are classified
+   (`SIGNIN_REQUIRED`, `WRONG_ACCOUNT`, `MALFORMED_PDF`, ...) and stage
+   nothing. It never writes the database and never submits rate cards; a
+   remote job ends as `MYNTRA_STAGED_LOCALLY` with the staging path in its
+   failure report. Daily scheduling stays off for Myntra until the manual
+   acceptance below passes per account.
+3. **Publish** — read the staging report, then Rate Cards → Seed Myntra
+   logistics card: pick the seller account, paste the captured card text,
+   **Preview rows**, then **Seed card** (append-only; overlaps answer 409).
+
+### Portal button map (verified live in the EJ Firefox session, 2026-12-18)
+
+Sidebar **Support → Rate Card** opens `partners.myntrainfo.com/RateCards/Dashboard`:
+
+- **Search Rate Card** tab — filters: Brand (EJ list: Anouk Rustic, DRIP
+  CHOWK, fusion by glitchez, KINDA DESI, Pixie lane, SZN, Youthnic),
+  Article Type (long alphabetical radio list: enumerate from the
+  page/API, never hardcode or guess), Gender (Boys, Girls, Men, Unisex,
+  Unisex kids, Women), fulfillment chip (`PPMP`), date picker (defaults
+  to today), then **View Rate Card**. Result sections: Commission Fee
+  (seller-price range, Standard %, Incentivised % or `-`), Fixed Fee
+  slabs (Standard vs Incentivised), Return Fee & Other Charges (Payment
+  Fee / Logistics services Fees, often `Not Applicable`), Growth
+  Enablement Charge (₹25,000 one-time text, not a per-order fee). The
+  top-right **Rate Card** button downloads this selection. Incentivised
+  rates are a discount that applies only when the seller settlement is
+  at or below the recommended settlement (hover the `ⓘ`; see also
+  "View Price Recommendations").
+- **Download Brand Commissions** tab — Brand + fulfillment (`PPMP`) +
+  date → **Create Commissions File** starts an async job listed under
+  **PR Processing Jobs** (Job Id, Job Requested On, Brand, Fulfillment
+  Mode, Commissions Snapshot Date, Progress %, Status, Actions →
+  Commissions file). Poll until Completed at 100%, then download.
+- **Charges and Policies** (link in the result, or
+  `/RateCards?storeId=<store>`, EJ `2297`) — 112 documents with
+  Document / Description / Document Upload Date / DOWNLOAD; the two
+  seeded `Logistics & Other Charges Rate Card` PDFs live here.
+
+Pending acceptance: EJ sign-in in the desktop Chrome profile (separate
+from Firefox), vault save check, and a Run Extraction staging check.
+Search/Download/Incentivised extractors are Phase B (staged capture
+first; no publishing before the category mapping is reviewed).
+
 ## Next work for a coding agent
 
 1. Import real files under their correct account selection only after the user
