@@ -249,10 +249,16 @@ Sidebar **Support → Rate Card** opens `partners.myntrainfo.com/RateCards/Dashb
   Document / Description / Document Upload Date / DOWNLOAD; the two
   seeded `Logistics & Other Charges Rate Card` PDFs live here.
 
-Pending acceptance: EJ sign-in in the desktop Chrome profile (separate
-from Firefox), vault save check, and a Run Extraction staging check.
-Search/Download/Incentivised extractors are Phase B (staged capture
-first; no publishing before the category mapping is reviewed).
+EJ desktop acceptance passed 2026-12-18: manual sign-in in the desktop
+Chrome profile (seller 45833 verified by the boot check), encrypted
+`cookies_myntra_ej.json` saved, and two Run Scraper Worker executions
+staging both logistics PDFs (docs 105637/105629, store 2297) — first run
+`new`, second run `unchanged`, no re-seed needed. The acceptance exposed
+an orphaned async `waitForFunction` in the external sign-in path (the
+login redirect chain crosses origins); both engines now poll the boot
+check manually. VB desktop acceptance (own Chrome sign-in) is still
+pending. Search/Download/Incentivised extractors are Phase B (staged
+capture first; no publishing before the category mapping is reviewed).
 
 ## Next work for a coding agent
 

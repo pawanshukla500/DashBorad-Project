@@ -1413,7 +1413,7 @@ async function executeInteractiveLogin(marketplace = 'flipkart_shopsy') {
                 // redirects there); the boot session seller id is authoritative —
                 // only the configured seller (10708 VB / 45833 EJ) counts.
                 try {
-                  const res = await fetch('https://partnersapi.myntrainfo.com/api/boot/partners', { credentials: 'include' });
+                  const res = await fetch('https://partnersapi.myntrainfo.com/api/boot/partners', { credentials: 'include', signal: AbortSignal.timeout(10000) });
                   if (!res.ok) return false;
                   const boot = await res.json();
                   return String(boot?.session?.sellerId || '') === expectedSellerId;
@@ -1576,14 +1576,28 @@ async function executeInteractiveLogin(marketplace = 'flipkart_shopsy') {
     } else if (mpConfig.id.startsWith('myntra')) {
       // partners.myntrainfo.com is the real portal host (partnerportal redirects
       // there); the boot session seller id is the authoritative identity check.
-      await page.waitForFunction(async (expected) => {
+      // Poll manually: an async waitForFunction predicate is orphaned when the
+      // login redirect chain crosses origins (acceptance 2026-12-18).
+      const expectedSeller = String(mpConfig.sellerId || '');
+      const deadline = Date.now() + 30 * 60 * 1000;
+      let signedIn = false;
+      while (!signedIn && Date.now() < deadline) {
         try {
-          const res = await fetch('https://partnersapi.myntrainfo.com/api/boot/partners', { credentials: 'include' });
-          if (!res.ok) return false;
-          const boot = await res.json();
-          return String(boot?.session?.sellerId || '') === expected;
-        } catch { return false; }
-      }, { timeout: 30 * 60 * 1000, polling: 1000 }, String(mpConfig.sellerId || ''));
+          signedIn = await page.evaluate(async (expected) => {
+            try {
+              const res = await fetch('https://partnersapi.myntrainfo.com/api/boot/partners', { credentials: 'include', signal: AbortSignal.timeout(10000) });
+              if (!res.ok) return false;
+              const boot = await res.json();
+              return String(boot?.session?.sellerId || '') === expected;
+            } catch { return false; }
+          }, expectedSeller);
+        } catch (err) {
+          if (page.isClosed?.()) throw err; // tab/browser gone: fail promptly
+          signedIn = false; // navigation in flight; keep polling
+        }
+        if (!signedIn) await new Promise(r => setTimeout(r, 1000));
+      }
+      if (!signedIn) throw new Error(`Myntra sign-in timed out waiting for seller ${expectedSeller}. Sign in with that exact account (VB 10708 / EJ 45833) and try again.`);
     } else await page.waitForFunction((id) => {
       const href = window.location.href.toLowerCase();
       const body = document.body ? document.body.innerText.toLowerCase() : '';
