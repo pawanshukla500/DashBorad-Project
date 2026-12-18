@@ -12,7 +12,7 @@ vi.mock('../db/index.js', async (importOriginal) => ({
   getPool: () => db.client,
 }));
 
-const { ensureMyntraLogisticsSchema, ensureRateCardLoaderColumns } = await import('../db/initDb.js');
+const { ensureMyntraLogisticsSchema, ensureMyntraLogisticsZoneSchema, ensureRateCardLoaderColumns } = await import('../db/initDb.js');
 const { loadFromDb, seedMyntraLogisticsToDb } = await import('../services/rateCard.js');
 const { normalizeMyntraLogisticsRows } = await import('../services/myntraLogisticsRates.js');
 
@@ -163,5 +163,27 @@ describe.skipIf(!url)('Myntra logistics fee schema (PostgreSQL)', () => {
     // A VB seed never lands on the EJ account.
     const ej = await loadFromDb('myntra', 'myntra_ej');
     expect(ej.myntraLogisticsFees.some(r => r.feeFamily === 'pick_pack')).toBe(false);
+  });
+
+  it('zone migration lets unzoned air/recall/iwit seed while zoned families stay zoned', async () => {
+    await expect(ensureMyntraLogisticsZoneSchema(scoped)).resolves.toBe(true);
+    await expect(ensureMyntraLogisticsZoneSchema(scoped)).resolves.toBe(true);
+    // The real portal card prints air, recall and IWIT without zones (like
+    // pick_pack) and SJIT incentive with zones; seeding that shape must not
+    // trip rc_myntra_logistics_zone_ok.
+    await expect(seedMyntraLogisticsToDb({
+      sellerAccount: 'myntra_vb', verifiedSellerId: '10708', effectiveFrom: '2027-01-01', effectiveTo: null,
+      sourceTitle: 'Logistics & Other Charges Rate Card', sourcePage: 1, sourceChecksum: 'zone-sample',
+      air: [{ level: 'Level 2', amount: 55 }],
+      recall: [{ level: 'Level 2', amount: 12 }],
+      iwit: [{ level: 'Level 2', amount: 3 }],
+      sjitIncentive: [{ level: 'Level 2', L: 5, Z: 6, N: 7 }],
+    }, scoped)).resolves.toMatchObject({ inserted: 6 });
+    await expect(client.query(
+      `INSERT INTO rc_myntra_logistics_fee (seller_account, fee_family, level_label, level_min, level_max, zone, amount, start_date) VALUES ('myntra_vb','air','Level 5',5,5,'L',10,'2027-01-01')`,
+    )).rejects.toThrow(/check constraint/i);
+    await expect(client.query(
+      `INSERT INTO rc_myntra_logistics_fee (seller_account, fee_family, level_label, level_min, level_max, zone, amount, start_date) VALUES ('myntra_vb','sjit_incentive','Level 5',5,5,NULL,10,'2027-01-01')`,
+    )).rejects.toThrow(/check constraint/i);
   });
 });

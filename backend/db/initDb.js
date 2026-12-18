@@ -64,6 +64,7 @@ const MYNTRA_BLANK_TRACKING_RTO_SCHEMA_VERSION = '2026.09.myntra-blank-tracking-
 const MYNTRA_BLANK_TRACKING_CANCELLED_SCHEMA_VERSION = '2026.09.myntra-blank-tracking-cancelled-2';
 const MYNTRA_EJ_RATE_CARDS_SCHEMA_VERSION = '2026.09.myntra-ej-rate-cards-1';
 const MYNTRA_LOGISTICS_FEES_SCHEMA_VERSION = '2026.12.myntra-logistics-fees-1';
+const MYNTRA_LOGISTICS_ZONE_SCHEMA_VERSION = '2026.12.myntra-logistics-zone-1';
 const DB_CONNECTION_OPTIMIZATION_SCHEMA_VERSION = '2026.09.db-connection-optimization-1';
 const LOOKUP_INDEXES_SCHEMA_VERSION = '2026.09.lookup-indexes-1';
 const SEARCH_TRGM_SCHEMA_VERSION = '2026.11.search-trgm-1';
@@ -1132,6 +1133,7 @@ export async function initDb() {
       await ensureSorSchema(pool);
       await ensureMarketplaceAnalysisSchema(pool);
       await ensureMyntraLogisticsSchema(pool);
+      await ensureMyntraLogisticsZoneSchema(pool);
       await ensureDbConnectionOptimization(db);
       await ensureRedundantIndexCleanup(pool);
       scheduleBackgroundIndexBuilds(pool);
@@ -1838,6 +1840,7 @@ export async function initDb() {
     await ensureSorSchema(pool);
     await ensureMarketplaceAnalysisSchema(pool);
     await ensureMyntraLogisticsSchema(pool);
+    await ensureMyntraLogisticsZoneSchema(pool);
     await ensureDbConnectionOptimization(db);
     await ensureRedundantIndexCleanup(pool);
     scheduleBackgroundIndexBuilds(pool);
@@ -2375,8 +2378,8 @@ export async function ensureMyntraLogisticsSchema(pool) {
           (is_fallback AND level_label = 'Any Other Level' AND level_min IS NULL AND level_max IS NULL)
           OR (NOT is_fallback AND level_min IS NOT NULL AND level_max IS NOT NULL)),
         CONSTRAINT rc_myntra_logistics_zone_ok CHECK (
-          (fee_family = 'pick_pack' AND zone IS NULL)
-          OR (fee_family <> 'pick_pack' AND zone IS NOT NULL AND zone IN ('L','Z','N'))),
+          (fee_family IN ('pick_pack','air','recall','iwit') AND zone IS NULL)
+          OR (fee_family IN ('reverse','forward','sjit_incentive') AND zone IS NOT NULL AND zone IN ('L','Z','N'))),
         CONSTRAINT rc_myntra_logistics_amount_ok CHECK (amount IS NULL OR amount >= 0),
         CONSTRAINT rc_myntra_logistics_level_ok CHECK (level_min IS NULL OR level_max IS NULL OR level_max >= level_min),
         CONSTRAINT rc_myntra_logistics_dates_ok CHECK (start_date IS NULL OR end_date IS NULL OR end_date >= start_date)
@@ -2420,6 +2423,26 @@ export async function ensureMyntraLogisticsSchema(pool) {
       CREATE TRIGGER rc_myntra_logistics_no_overlap_trg
       BEFORE INSERT OR UPDATE ON rc_myntra_logistics_fee
       FOR EACH ROW EXECUTE FUNCTION rc_myntra_logistics_no_overlap()`);
+  });
+}
+
+/**
+ * Zone-rule correction (2026.12.myntra-logistics-zone-1): the fees-1 check
+ * allowed a NULL zone only for pick_pack, but the real portal card also
+ * prints air, recall and IWIT without zones — the normalizer and pricing
+ * engine already treat those families as unzoned, so the first real seed
+ * violated the constraint. Zoned families (reverse, forward, SJIT
+ * incentive) still require L/Z/N.
+ */
+export async function ensureMyntraLogisticsZoneSchema(pool) {
+  return runVersionedMigration(pool, MYNTRA_LOGISTICS_ZONE_SCHEMA_VERSION, async client => {
+    await client.query(`
+      ALTER TABLE rc_myntra_logistics_fee
+        DROP CONSTRAINT IF EXISTS rc_myntra_logistics_zone_ok,
+        ADD CONSTRAINT rc_myntra_logistics_zone_ok CHECK (
+          (fee_family IN ('pick_pack','air','recall','iwit') AND zone IS NULL)
+          OR (fee_family IN ('reverse','forward','sjit_incentive') AND zone IS NOT NULL AND zone IN ('L','Z','N'))
+        )`);
   });
 }
 

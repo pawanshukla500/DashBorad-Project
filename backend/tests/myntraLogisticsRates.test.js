@@ -68,10 +68,17 @@ describe('normalizeMyntraLogisticsRows', () => {
       air: [{ level: 'Level 1', amount: 21 }, { level: 'Level 2', amount: 'Not listed' }],
       recall: [{ level: 'Level 1', amount: 23 }],
       iwit: [{ level: 'Level 1', amount: 24 }],
+      sjitIncentive: [{ level: 'Level 1', L: 4, Z: 5, N: 6 }],
     });
     expect(rows).toContainEqual(expect.objectContaining({ feeFamily: 'air', levelLabel: 'Level 1', zone: null, amount: 21 }));
     expect(rows).toContainEqual(expect.objectContaining({ feeFamily: 'recall', levelLabel: 'Level 1', zone: null, amount: 23 }));
     expect(rows).toContainEqual(expect.objectContaining({ feeFamily: 'iwit', levelLabel: 'Level 1', zone: null, amount: 24 }));
+    // The DB zone check (rc_myntra_logistics_zone_ok) keys off this shape:
+    // unzoned families carry zone null, zoned families always carry L/Z/N.
+    for (const r of rows) {
+      if (['pick_pack', 'air', 'recall', 'iwit'].includes(r.feeFamily)) expect(r.zone).toBeNull();
+      else expect(['L', 'Z', 'N']).toContain(r.zone);
+    }
     expect(skipped).toEqual([expect.objectContaining({ feeFamily: 'air', levelLabel: 'Level 2', reason: 'not_listed' })]);
   });
 
