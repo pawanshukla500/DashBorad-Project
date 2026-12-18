@@ -378,6 +378,7 @@ export const updateRateCardRow = (type, id, body)   => api.put(`/rate-card/confi
 export const deleteRateCardRow = (type, id, marketplace = 'flipkart', sellerAccount = 'default', notify = true) =>
   api.delete(`/rate-card/config/${type}/${id}`, { params: { marketplace, seller_account: sellerAccount, notify } }).then(r => r.data);
 export const seedRateCard         = ()           => api.post('/rate-card/config/seed').then(r => r.data);
+export const seedMyntraLogisticsText = (body)      => api.post('/rate-card/myntra-logistics/seed-text', body).then(r => r.data);
 export const saveRateCardPeriod   = (type, body) => api.post(`/rate-card/config/${type}/save-period`, body).then(r => r.data);
 export const closeRateCardPeriod  = (type, body) => api.post(`/rate-card/config/${type}/close-period`, body).then(r => r.data);
 export const autoCloseSupersededPeriods = (type, marketplace = 'flipkart', sellerAccount = 'default') =>

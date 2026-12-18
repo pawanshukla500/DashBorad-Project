@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/PageHeader';
 import FeeMonitoringApprovalPanel from '../components/FeeMonitoringApprovalPanel';
 import SellerHubSessionPanel from '../components/SellerHubSessionPanel';
+import MyntraLogisticsSeedPanel from '../components/MyntraLogisticsSeedPanel';
 import Modal, { ConfirmDialog } from '../components/Modal';
 import AmazonRateCardEditor from '../components/AmazonRateCardEditor';
 import {
@@ -3626,6 +3627,10 @@ export default function RateCardConfigPage() {
       )}
 
       {isAdmin && <SellerHubSessionPanel />}
+
+      {isAdmin && (marketplace === 'myntra_vb' || marketplace === 'myntra_ej') && (
+        <MyntraLogisticsSeedPanel key={marketplace} initialAccount={marketplace} />
+      )}
 
       <RateCardVersionPanel
         key={`versions-${ratesVer}`}

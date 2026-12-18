@@ -2,7 +2,7 @@ import { createRequire } from 'module';
 import { normalizeSqlDate } from '../utils/dateNormalizer.js';
 import { getPool, isDbConfigured } from '../db/index.js';
 import { optionalNumber, optionalString } from '../utils/valueParsers.js';
-import { normalizeMyntraLogisticsRows } from './myntraLogisticsRates.js';
+import { normalizeMyntraLogisticsRows, parseLogisticsPdfText } from './myntraLogisticsRates.js';
 import { forEachDbBatch } from '../utils/dbBatch.js';
 
 const req     = createRequire(import.meta.url);
@@ -471,6 +471,44 @@ export async function seedMyntraLogisticsToDb(input = {}, pool = getPool()) {
     effectiveFrom: rows[0].startDate,
     effectiveTo: rows[0].endDate,
   };
+}
+
+// Seed from pasted portal-card text (Rate Cards UI / API). Parses the
+// sectioned tables first: a capture with unparsed level lines, or with no
+// logistics tables at all, is refused before any database access so a
+// partial extraction can never seed silently. dryRun normalizes and
+// previews rows/skips with no connection; a live run delegates to
+// seedMyntraLogisticsToDb (verified seller ID required there).
+export async function seedMyntraLogisticsFromText(text, meta = {}, pool = getPool()) {
+  const parsed = parseLogisticsPdfText(text);
+  if (parsed.unparsedLevelLines > 0) {
+    const error = new Error(`Capture could not be seeded: ${parsed.unparsedLevelLines} level line(s) could not be parsed. Fix the extraction (or capture) and retry.`);
+    error.status = 400;
+    throw error;
+  }
+  if (!parsed.reverse.length && !parsed.forward.length && !parsed.pickPack.length) {
+    const error = new Error('No logistics tables were found in the capture; nothing was seeded.');
+    error.status = 400;
+    throw error;
+  }
+  const input = { ...meta, reverse: parsed.reverse, forward: parsed.forward, pickPack: parsed.pickPack };
+  if (meta.dryRun) {
+    let normalized;
+    try {
+      normalized = normalizeMyntraLogisticsRows(input);
+    } catch (error) {
+      error.status = 400;
+      throw error;
+    }
+    return {
+      dryRun: true,
+      sellerAccount: meta.sellerAccount,
+      rows: normalized.rows.length,
+      skipped: normalized.skipped,
+      sample: normalized.rows.slice(0, 5),
+    };
+  }
+  return seedMyntraLogisticsToDb(input, pool);
 }
 
 // ── Main getRateCard — DB first, Excel fallback ──────────────────────────────

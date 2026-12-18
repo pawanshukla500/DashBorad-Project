@@ -485,6 +485,25 @@ router.post('/myntra-logistics/seed', async (req, res) => {
   }
 });
 
+// POST /api/rate-card/myntra-logistics/seed-text — seed (or dry-run preview)
+// from pasted portal-card text. Same admin-only guard and error mapping as
+// /myntra-logistics/seed; partial extractions refuse with 400 before any write.
+router.post('/myntra-logistics/seed-text', async (req, res) => {
+  if (!(await isDbConfigured())) return res.status(503).json({ error: 'Database not configured' });
+  try {
+    const { seedMyntraLogisticsFromText } = await import('../services/rateCard.js');
+    const { text, sellerAccount, verifiedSellerId, effectiveFrom, effectiveTo, sourceTitle, sourcePage, dryRun } = req.body || {};
+    const result = await seedMyntraLogisticsFromText(text, {
+      sellerAccount, verifiedSellerId, effectiveFrom, effectiveTo, sourceTitle, sourcePage, dryRun: Boolean(dryRun),
+      sourceChecksum: req.body?.sourceChecksum || null,
+    });
+    res.json({ ok: true, ...result });
+  } catch (e) {
+    console.error('[rate-card/myntra-logistics-seed-text]', e);
+    res.status(e.status || 500).json({ error: e.message });
+  }
+});
+
 // ── PARAMETERIZED CONFIG ROUTES ─────────────────────────────────────────────
 
 router.get('/config/:type', async (req, res) => {
