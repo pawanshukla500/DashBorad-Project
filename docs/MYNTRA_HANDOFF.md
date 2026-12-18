@@ -170,11 +170,17 @@ Implemented (2026-12-17, from `Myntra_Rate_Card_Coding_Agent_Brief.docx`):
   each account has independent portal evidence; never copy one account's
   card into the other.
 
-Still open: the signed-in portal capture per account (Search Rate Card,
-Download Brand Commissions job file, Incentivised options, and the current
-`Logistics & Other Charges Rate Card` PDF effective 1 November 2026) and
-the desktop extractor wiring behind it. No production rates are seeded
-from the sample until that capture verifies applicability per account.
+Captured and dry-verified 2026-12-18 (signed-in portal session, account kept
+strictly separate): VB `Logistics & Other Charges Rate Card` PDFs effective
+1 Nov 2026 (136 rows) and 13 Apr–31 Oct 2026 (181 rows). The daily extractor
+is built as capture+verify (`desktop/myntraLogisticsCapture.js`,
+`node desktop/worker.js --marketplace=myntra_vb|myntra_ej`): boot seller/store
+assert, enabled-docs selection, portal download, `%PDF` magic + sha256 check,
+and new/changed/unchanged comparison against the last staged report. It
+stages files only and never writes the database. Still open: the EJ
+signed-in capture, seeding both accounts from the verified captures, and
+wiring the Electron job flow to the publish pipeline. No production rates
+are seeded from the sample until each account's own capture verifies it.
 Portal recon details: `docs/RATE_CARD_FEE_MONITORING.md` (Known limits).
 
 ## Next work for a coding agent
