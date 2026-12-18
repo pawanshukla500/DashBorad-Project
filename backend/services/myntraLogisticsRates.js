@@ -269,12 +269,14 @@ export function parseLogisticsPdfText(text) {
       if (group.length === 2) {
         result[colA].push(group[0]);
         result[colB].push(group[1]);
-        assigned.set(lvl, { a: group[0].amount, b: group[1].amount });
+        assigned.set(lvl.replace(/\s+/g, ''), { a: group[0].amount, b: group[1].amount });
       } else if (group.length === 1) {
-        const ref = /same as level\s+(\d+)/i.exec(group[0].remarks || '');
-        const hit = ref ? assigned.get(`Level ${ref[1]}`) : null;
-        if (hit && group[0].amount === hit.b) result[colB].push(group[0]);
-        else if (hit && group[0].amount === hit.a) result[colA].push(group[0]);
+        const ref = /same as level\s+(\d+(?:\s*[-–—]\s*\d+)?)/i.exec(group[0].remarks || '');
+        const hit = ref ? assigned.get(`Level${ref[1].replace(/\s+/g, '')}`) : null;
+        // Equal pair amounts make the singleton's column indistinguishable;
+        // refuse the guess instead of seeding it under the wrong family.
+        if (hit && hit.a !== hit.b && group[0].amount === hit.b) result[colB].push(group[0]);
+        else if (hit && hit.a !== hit.b && group[0].amount === hit.a) result[colA].push(group[0]);
         else result.unparsedLevelLines += 1;
       } else {
         result.unparsedLevelLines += group.length;
@@ -376,10 +378,11 @@ export function expectedLogisticsFee(rows, { feeFamily, level, zone, date, quant
   if (!parsedDate || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== onDate) {
     return unpriced('date_invalid');
   }
-  // Only reverse/forward are zoned on the portal card. Air, pick & pack,
-  // recall and IWIT are single per-level amounts (verified against the
-  // signed-in Nov-2026 VB card), so they price without a zone.
-  const zoned = feeFamily === 'reverse' || feeFamily === 'forward';
+  // Reverse, forward and SJIT incentive are zoned on the portal card.
+  // Air, pick & pack, recall and IWIT are single per-level amounts
+  // (verified against the signed-in Nov-2026 VB card), so they price
+  // without a zone.
+  const zoned = feeFamily === 'reverse' || feeFamily === 'forward' || feeFamily === 'sjit_incentive';
   const z = zone ? String(zone).toUpperCase() : null;
   if (zoned && !ZONES.includes(z)) return unpriced('zone_missing');
   const qty = Math.max(1, Math.trunc(Number(quantity)) || 1);

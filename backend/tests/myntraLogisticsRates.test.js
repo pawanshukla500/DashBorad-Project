@@ -223,6 +223,31 @@ describe('parseLogisticsPdfText', () => {
     expect(parsed.iwit.map(r => r.amount)).toEqual(['24', '24', '55']);
   });
 
+  it('resolves range-referencing singletons and refuses equal-amount guesses', () => {
+    const rangeRef = parseLogisticsPdfText([
+      'Recall Fees IWIT Charges',
+      'Level Rate Remarks',
+      'Level Rate Remarks',
+      'Level 6-47 41',
+      'Level 6-47 42',
+      'Any Other Level 42 Same as Level 6-47',
+    ].join('\n'));
+    expect(rangeRef.unparsedLevelLines).toBe(0);
+    expect(rangeRef.iwit.map(r => [r.level, r.amount])).toEqual([['Level 6-47', '42'], ['Any Other Level', '42']]);
+
+    const equal = parseLogisticsPdfText([
+      'Air shipping charges Pick & Pack Charges',
+      'Level Rate Remarks',
+      'Level Rate Remarks',
+      'Level 1 10',
+      'Level 1 10',
+      'Any Other Level 10 Same as Level 1',
+    ].join('\n'));
+    expect(equal.unparsedLevelLines).toBe(1);
+    expect(equal.pickPack.map(r => r.level)).toEqual(['Level 1']);
+    expect(equal.air.map(r => r.level)).toEqual(['Level 1']);
+  });
+
   it('separates the April dual columns by level pairing and reads the SJIT table', () => {
     const text = [
       'Forward and Reverse Logistics | Effective the 13th April’26',
@@ -298,6 +323,11 @@ describe('expectedLogisticsFee', () => {
     const withAir = [...rows, { feeFamily: 'air', levelLabel: 'Level 1', levelMin: 1, levelMax: 1, isFallback: false, zone: null, amount: 27, startDate: '2026-04-13', endDate: null }];
     expect(expectedLogisticsFee(withAir, { feeFamily: 'air', level: 1, date: '2026-06-01' })).toMatchObject({ expected: 27, status: 'priced' });
     expect(expectedLogisticsFee(withAir, { feeFamily: 'air', level: 1, zone: 'Z', date: '2026-06-01' })).toMatchObject({ expected: 27, status: 'priced' });
+  });
+  it('prices zoned SJIT incentive rows by zone', () => {
+    const withSjit = [...rows, { feeFamily: 'sjit_incentive', levelLabel: 'Level 1', levelMin: 1, levelMax: 1, isFallback: false, zone: 'Z', amount: 22, startDate: '2026-04-13', endDate: null }];
+    expect(expectedLogisticsFee(withSjit, { feeFamily: 'sjit_incentive', level: 1, zone: 'Z', date: '2026-06-01' })).toMatchObject({ expected: 22, status: 'priced' });
+    expect(expectedLogisticsFee(withSjit, { feeFamily: 'sjit_incentive', level: 1, date: '2026-06-01' })).toMatchObject({ expected: null, status: 'unpriced', reason: 'zone_missing' });
   });
   it('prices exact levels, ranges and the fallback, per unit times quantity', () => {
     expect(at({})).toMatchObject({ expected: 127, status: 'priced' });
