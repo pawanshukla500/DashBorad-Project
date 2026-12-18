@@ -2,6 +2,8 @@ import { createRequire } from 'module';
 import { normalizeSqlDate } from '../utils/dateNormalizer.js';
 import { getPool, isDbConfigured } from '../db/index.js';
 import { optionalNumber, optionalString } from '../utils/valueParsers.js';
+import { normalizeMyntraLogisticsRows } from './myntraLogisticsRates.js';
+import { forEachDbBatch } from '../utils/dbBatch.js';
 
 const req     = createRequire(import.meta.url);
 const XLSXLIB = (() => { try { return req('xlsx'); } catch { return null; } })();
@@ -392,6 +394,82 @@ export async function seedRateCardToDb() {
     collectionFee:   excel.collectionFee.length,
     pickAndPack:     excel.pickAndPack.length,
     reverseShipping: excel.reverseShipping.length,
+  };
+}
+
+// ── Seed verified Myntra logistics rows ──────────────────────────────────────
+// The only production write path into rc_myntra_logistics_fee. Input is the
+// raw portal-card shape; normalizeMyntraLogisticsRows verifies the seller
+// ID (10708/45833), duplicates and ranges before anything is written.
+// Append-only: re-seeding a period the DB already covers fails as a 409
+// conflict (overlap trigger / unique indexes) and the transaction rolls
+// back, so a reseed can never silently rewrite history. Portal VALUES
+// still require a signed-in capture per account; this writer invents none.
+const MYNTRA_LOGISTICS_ROW_VALUES = [
+  r => r.marketplace, r => r.sellerAccount, r => r.feeFamily, r => r.levelLabel,
+  r => r.levelMin, r => r.levelMax, r => r.isFallback, r => r.zone, r => r.amount,
+  r => r.startDate, r => r.endDate, r => r.sourceTitle, r => r.sourcePage,
+  r => r.sourceChecksum, r => r.conditions,
+];
+
+export async function seedMyntraLogisticsToDb(input = {}, pool = getPool()) {
+  // The writer is a trust boundary: the account name alone proves nothing,
+  // so the captured seller ID is required here even though the pure
+  // normalizer tolerates its absence for parse-only callers.
+  if (input.verifiedSellerId == null || String(input.verifiedSellerId).trim() === '') {
+    const error = new Error('verifiedSellerId is required: seed only a card captured from the matching signed-in seller account (10708 / 45833).');
+    error.status = 400;
+    throw error;
+  }
+  let rows;
+  let skipped;
+  try {
+    ({ rows, skipped } = normalizeMyntraLogisticsRows(input));
+  } catch (error) {
+    error.status = 400;
+    throw error;
+  }
+  if (!rows.length) {
+    const error = new Error('Myntra logistics seed contains no priced rows; nothing was written.');
+    error.status = 400;
+    throw error;
+  }
+  const columns = MYNTRA_LOGISTICS_ROW_VALUES.length;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`myntra_logistics_seed:${input.sellerAccount}`]);
+    await forEachDbBatch(rows, columns, async (batch) => {
+      const values = [];
+      const tuples = batch.map((row, rowIndex) => {
+        const placeholders = MYNTRA_LOGISTICS_ROW_VALUES.map((pick, colIndex) => {
+          values.push(pick(row) ?? null);
+          return `$${rowIndex * columns + colIndex + 1}`;
+        });
+        return `(${placeholders.join(',')})`;
+      });
+      await client.query(
+        `INSERT INTO rc_myntra_logistics_fee
+           (marketplace, seller_account, fee_family, level_label, level_min, level_max, is_fallback, zone, amount, start_date, end_date, source_title, source_page, source_checksum, conditions)
+         VALUES ${tuples.join(',')}`,
+        values,
+      );
+    }, { yieldBetween: false });
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (error.code === '23505' || /Overlapping Myntra logistics period/.test(error.message || '')) error.status = 409;
+    throw error;
+  } finally {
+    client.release();
+  }
+  clearRateCardCache();
+  return {
+    sellerAccount: input.sellerAccount,
+    inserted: rows.length,
+    skipped,
+    effectiveFrom: rows[0].startDate,
+    effectiveTo: rows[0].endDate,
   };
 }
 

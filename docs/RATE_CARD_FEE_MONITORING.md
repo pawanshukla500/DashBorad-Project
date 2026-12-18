@@ -323,7 +323,7 @@ drift guard; `desktop/tests/test_daily_validation.js` covers the desktop copy.
   same-origin `page.evaluate` fetch (or the Excel job) inside the signed-in portal
   page, reusing the Flipkart publish pipeline; the query parameters, response fields
   and per-account values still need one signed-in session (VB 10708 / EJ 45833 kept
-  strictly separate) or a sample export before any rates are seeded. The keeping
+  strictly separate) or a sample export before any rates are seeded. The seed writer is built and tested (`seedMyntraLogisticsToDb`, `POST /api/rate-card/myntra-logistics/seed`); only captured per-account values are pending. The keeping
   schema now exists: additive `rc_myntra_logistics_fee` (migration
   `2026.12.myntra-logistics-fees-1`) plus the pure parser/pricing service
   `backend/services/myntraLogisticsRates.js` — level-based fees are never encoded

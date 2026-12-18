@@ -468,6 +468,23 @@ router.post('/config/seed', async (req, res) => {
   }
 });
 
+// POST /api/rate-card/myntra-logistics/seed — seed a verified Myntra
+// logistics card (admin-only via rateCardAccessGuard). Body is the raw
+// portal-card shape consumed by normalizeMyntraLogisticsRows; seller-ID
+// mismatch, duplicates and period overlaps are rejected before/within the
+// write transaction, and unlisted cells come back in `skipped`.
+router.post('/myntra-logistics/seed', async (req, res) => {
+  if (!(await isDbConfigured())) return res.status(503).json({ error: 'Database not configured' });
+  try {
+    const { seedMyntraLogisticsToDb } = await import('../services/rateCard.js');
+    const result = await seedMyntraLogisticsToDb(req.body || {});
+    res.json({ ok: true, ...result });
+  } catch (e) {
+    console.error('[rate-card/myntra-logistics-seed]', e);
+    res.status(e.status || 500).json({ error: e.message });
+  }
+});
+
 // ── PARAMETERIZED CONFIG ROUTES ─────────────────────────────────────────────
 
 router.get('/config/:type', async (req, res) => {
