@@ -62,6 +62,19 @@ describe('normalizeMyntraLogisticsRows', () => {
     expect(skipped).toEqual([expect.objectContaining({ feeFamily: 'pick_pack', levelLabel: 'Level 91', reason: 'not_listed' })]);
   });
 
+  it('normalizes unzoned air/recall/iwit families and skips their unlisted cells', () => {
+    const { rows, skipped } = normalizeMyntraLogisticsRows({
+      ...META,
+      air: [{ level: 'Level 1', amount: 21 }, { level: 'Level 2', amount: 'Not listed' }],
+      recall: [{ level: 'Level 1', amount: 23 }],
+      iwit: [{ level: 'Level 1', amount: 24 }],
+    });
+    expect(rows).toContainEqual(expect.objectContaining({ feeFamily: 'air', levelLabel: 'Level 1', zone: null, amount: 21 }));
+    expect(rows).toContainEqual(expect.objectContaining({ feeFamily: 'recall', levelLabel: 'Level 1', zone: null, amount: 23 }));
+    expect(rows).toContainEqual(expect.objectContaining({ feeFamily: 'iwit', levelLabel: 'Level 1', zone: null, amount: 24 }));
+    expect(skipped).toEqual([expect.objectContaining({ feeFamily: 'air', levelLabel: 'Level 2', reason: 'not_listed' })]);
+  });
+
   it('rejects a seller-ID mismatch and duplicate identities', () => {
     expect(() => normalizeMyntraLogisticsRows({ ...input, verifiedSellerId: '45833' })).toThrow(/Seller ID mismatch.*10708/);
     expect(() => normalizeMyntraLogisticsRows({ ...input, reverse: [...input.reverse, input.reverse[0]] })).toThrow(/Duplicate/);
@@ -173,6 +186,103 @@ describe('parseLogisticsPdfText', () => {
     expect(rows.map(r => r.zone)).toEqual(['Z', 'N']);
     expect(skipped).toEqual([expect.objectContaining({ zone: 'L', reason: 'not_listed' })]);
   });
+
+  it('parses the November combined Air/Pick&Pack/Recall/IWIT table and forward leading tokens', () => {
+    const text = [
+      '1. Reverse Logistics Charges',
+      'Level Local (L) Zonal (Z) National (N) Remarks',
+      'Level 1 101 102 103 —',
+      'Level 6–47 101 102 103 Same as Level 1',
+      'Any Other Level 107 108 109 —',
+      '2. Air Shipping, Pick & Pack, Recall Fees and IWIT Charges',
+      'Level Air Shipping Pick & Pack Recall Fees IWIT Charges Remarks',
+      'Level 1 21 22 23 24 —',
+      'Level 6–47 21 22 23 24 Same as Level 1',
+      'Any Other Level — — — 55 Same as Level 5',
+      '3. Forward Logistics (applicable to Non-GTA & M-now Orders)',
+      'Old Level Level (To Be Considered) Local (L) Zonal (Z) National (N) Remarks',
+      '1 Level 1 41 42 43 —',
+      '— Level 6–47 41 42 43 Same as Level 1',
+      '— Any Other Level 49 49 49 —',
+    ].join('\n');
+    const parsed = parseLogisticsPdfText(text);
+    expect(parsed.unparsedLevelLines).toBe(0);
+    expect(parsed.reverse).toHaveLength(3);
+    expect(parsed.forward).toEqual([
+      { level: 'Level 1', L: '41', Z: '42', N: '43', remarks: '—' },
+      { level: 'Level 6–47', L: '41', Z: '42', N: '43', remarks: 'Same as Level 1' },
+      { level: 'Any Other Level', L: '49', Z: '49', N: '49', remarks: '—' },
+    ]);
+    expect(parsed.air).toEqual([
+      { level: 'Level 1', amount: '21', remarks: '—' },
+      { level: 'Level 6–47', amount: '21', remarks: 'Same as Level 1' },
+      { level: 'Any Other Level', amount: 'Not listed', remarks: 'Same as Level 5' },
+    ]);
+    expect(parsed.pickPack.map(r => r.amount)).toEqual(['22', '22', 'Not listed']);
+    expect(parsed.recall.map(r => r.amount)).toEqual(['23', '23', 'Not listed']);
+    expect(parsed.iwit.map(r => r.amount)).toEqual(['24', '24', '55']);
+  });
+
+  it('resolves range-referencing singletons and refuses equal-amount guesses', () => {
+    const rangeRef = parseLogisticsPdfText([
+      'Recall Fees IWIT Charges',
+      'Level Rate Remarks',
+      'Level Rate Remarks',
+      'Level 6-47 41',
+      'Level 6-47 42',
+      'Any Other Level 42 Same as Level 6-47',
+    ].join('\n'));
+    expect(rangeRef.unparsedLevelLines).toBe(0);
+    expect(rangeRef.iwit.map(r => [r.level, r.amount])).toEqual([['Level 6-47', '42'], ['Any Other Level', '42']]);
+
+    const equal = parseLogisticsPdfText([
+      'Air shipping charges Pick & Pack Charges',
+      'Level Rate Remarks',
+      'Level Rate Remarks',
+      'Level 1 10',
+      'Level 1 10',
+      'Any Other Level 10 Same as Level 1',
+    ].join('\n'));
+    expect(equal.unparsedLevelLines).toBe(1);
+    expect(equal.pickPack.map(r => r.level)).toEqual(['Level 1']);
+    expect(equal.air.map(r => r.level)).toEqual(['Level 1']);
+  });
+
+  it('separates the April dual columns by level pairing and reads the SJIT table', () => {
+    const text = [
+      'Forward and Reverse Logistics | Effective the 13th April’26',
+      'Reverse Logistics',
+      'Level 1 101 102 103',
+      'Air shipping charges Pick & Pack Charges',
+      'Level Rate Remarks',
+      'Level Rate Remarks',
+      'Level 1 31',
+      'Level 1 32',
+      'Level 2 33',
+      'Level 2 34',
+      'Recall Fees IWIT Charges',
+      'Level Rate Remarks',
+      'Level Rate Remarks',
+      'Level 1 41',
+      'Level 1 42',
+      'Level 6-47 41 Same as Level 1 Level 6-47 42 Same as Level 1',
+      'Any Other Level 42 Same as Level 1',
+      'SJIT Logistics Incentive',
+      'L Z N Remarks',
+      'Level 1 51 52 0',
+      'Forward Logistic (Only applicable for M-Now Orders)',
+      'Level L Z N',
+      'Level 1 61 62 63',
+    ].join('\n');
+    const parsed = parseLogisticsPdfText(text);
+    expect(parsed.unparsedLevelLines).toBe(0);
+    expect(parsed.air.map(r => [r.level, r.amount])).toEqual([['Level 1', '31'], ['Level 2', '33']]);
+    expect(parsed.pickPack.map(r => [r.level, r.amount])).toEqual([['Level 1', '32'], ['Level 2', '34']]);
+    expect(parsed.recall.map(r => [r.level, r.amount])).toEqual([['Level 1', '41'], ['Level 6-47', '41']]);
+    expect(parsed.iwit.map(r => [r.level, r.amount])).toEqual([['Level 1', '42'], ['Level 6-47', '42'], ['Any Other Level', '42']]);
+    expect(parsed.sjitIncentive).toEqual([{ level: 'Level 1', L: '51', Z: '52', N: '0', remarks: null }]);
+    expect(parsed.forward).toEqual([{ level: 'Level 1', L: '61', Z: '62', N: '63', remarks: null }]);
+  });
 });
 
 describe('expectedLogisticsFee', () => {
@@ -209,6 +319,16 @@ describe('expectedLogisticsFee', () => {
     expect(expectedLogisticsFee(sameAmount, { feeFamily: 'reverse', level: 999, zone: 'Z', date: '2026-06-01' }))
       .toMatchObject({ expected: 209, status: 'priced' });
   });
+  it('prices unzoned air/recall/iwit without requiring a zone', () => {
+    const withAir = [...rows, { feeFamily: 'air', levelLabel: 'Level 1', levelMin: 1, levelMax: 1, isFallback: false, zone: null, amount: 27, startDate: '2026-04-13', endDate: null }];
+    expect(expectedLogisticsFee(withAir, { feeFamily: 'air', level: 1, date: '2026-06-01' })).toMatchObject({ expected: 27, status: 'priced' });
+    expect(expectedLogisticsFee(withAir, { feeFamily: 'air', level: 1, zone: 'Z', date: '2026-06-01' })).toMatchObject({ expected: 27, status: 'priced' });
+  });
+  it('prices zoned SJIT incentive rows by zone', () => {
+    const withSjit = [...rows, { feeFamily: 'sjit_incentive', levelLabel: 'Level 1', levelMin: 1, levelMax: 1, isFallback: false, zone: 'Z', amount: 22, startDate: '2026-04-13', endDate: null }];
+    expect(expectedLogisticsFee(withSjit, { feeFamily: 'sjit_incentive', level: 1, zone: 'Z', date: '2026-06-01' })).toMatchObject({ expected: 22, status: 'priced' });
+    expect(expectedLogisticsFee(withSjit, { feeFamily: 'sjit_incentive', level: 1, date: '2026-06-01' })).toMatchObject({ expected: null, status: 'unpriced', reason: 'zone_missing' });
+  });
   it('prices exact levels, ranges and the fallback, per unit times quantity', () => {
     expect(at({})).toMatchObject({ expected: 127, status: 'priced' });
     expect(at({ level: 47, zone: 'L', quantity: 2 })).toMatchObject({ expected: 212, status: 'priced' });
@@ -222,7 +342,7 @@ describe('expectedLogisticsFee', () => {
     expect(at({ date: '2027-06-01' })).toMatchObject({ expected: null, status: 'unpriced', reason: 'no_rule' });
     expect(expectedLogisticsFee(rows, { feeFamily: 'pick_pack', level: 91, date: '2026-06-01' }))
       .toMatchObject({ expected: null, status: 'unpriced', reason: 'level_not_listed' });
-    expect(expectedLogisticsFee([...rows, { ...rows[0], feeFamily: 'air', amount: null }], { feeFamily: 'air', level: 1, zone: 'L', date: '2026-06-01' }))
+    expect(expectedLogisticsFee([...rows, { ...rows[0], feeFamily: 'air', zone: null, amount: null }], { feeFamily: 'air', level: 1, zone: 'L', date: '2026-06-01' }))
       .toMatchObject({ expected: null, status: 'unpriced', reason: 'amount_unverified' });
   });
 });

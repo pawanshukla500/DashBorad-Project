@@ -486,12 +486,12 @@ export async function seedMyntraLogisticsFromText(text, meta = {}, pool = getPoo
     error.status = 400;
     throw error;
   }
-  if (!parsed.reverse.length && !parsed.forward.length && !parsed.pickPack.length) {
+  if (!parsed.reverse.length && !parsed.forward.length && !parsed.pickPack.length && !parsed.air?.length && !parsed.recall?.length && !parsed.iwit?.length && !parsed.sjitIncentive?.length) {
     const error = new Error('No logistics tables were found in the capture; nothing was seeded.');
     error.status = 400;
     throw error;
   }
-  const input = { ...meta, reverse: parsed.reverse, forward: parsed.forward, pickPack: parsed.pickPack };
+  const input = { ...meta, reverse: parsed.reverse, forward: parsed.forward, pickPack: parsed.pickPack, air: parsed.air, recall: parsed.recall, iwit: parsed.iwit, sjitIncentive: parsed.sjitIncentive };
   if (meta.dryRun) {
     let normalized;
     try {

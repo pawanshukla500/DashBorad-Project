@@ -56,6 +56,10 @@ export function buildSeedInput(text, meta) {
       reverse: parsed.reverse,
       forward: parsed.forward,
       pickPack: parsed.pickPack,
+      air: parsed.air,
+      recall: parsed.recall,
+      iwit: parsed.iwit,
+      sjitIncentive: parsed.sjitIncentive,
     },
     unparsedLevelLines: parsed.unparsedLevelLines,
   };
@@ -89,7 +93,7 @@ async function main() {
   if (unparsedLevelLines > 0) {
     throw new Error(`Refusing to seed a partial capture: ${unparsedLevelLines} level line(s) could not be parsed. Fix the extraction (or capture) and retry.`);
   }
-  if (!input.reverse.length && !input.forward.length && !input.pickPack.length) {
+  if (!input.reverse.length && !input.forward.length && !input.pickPack.length && !input.air.length && !input.recall.length && !input.iwit.length && !input.sjitIncentive.length) {
     throw new Error('No logistics tables were found in the capture; nothing was seeded.');
   }
 
