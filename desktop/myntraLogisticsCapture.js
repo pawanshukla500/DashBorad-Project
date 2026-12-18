@@ -146,12 +146,24 @@ export async function stageMyntraLogisticsCapture({
 // Boot detection can fire while the login redirect is still setting the
 // partnersapi session cookie; an immediate snapshot then misses every auth
 // cookie (VB acceptance 2026-12-18 saved 5 analytics-only cookies and the
-// capture failed WRONG_ACCOUNT). Poll until the session cookie appears.
+// capture failed WRONG_ACCOUNT). page.cookies() also filters to the page
+// URL, hiding host-only partnersapi cookies, so read all cookies via CDP
+// Storage.getCookies and poll until the session cookie appears.
 export async function captureSettledCookies(page, { attempts = 10, delayMs = 2000, sleep = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
-  let cookies = await page.cookies();
+  const read = async () => {
+    try {
+      const client = await page.createCDPSession();
+      try {
+        await client.send('Storage.enable');
+        const { cookies } = await client.send('Storage.getCookies');
+        return cookies;
+      } finally { await client.detach?.()?.catch?.(() => {}); }
+    } catch { return page.cookies(); }
+  };
+  let cookies = await read();
   for (let i = 0; i < attempts && !cookies.some(c => c.name === 'session'); i++) {
     await sleep(delayMs);
-    cookies = await page.cookies();
+    cookies = await read();
   }
   return cookies;
 }
