@@ -98,6 +98,10 @@ function classifyCaptureError(err) {
 export async function refreshMyntraCookiesFromProfile({ account, cookiesPath, launchBrowser } = {}) {
   const expected = MYNTRA_LOGISTICS_ACCOUNTS[account];
   if (!expected || !cookiesPath) return null;
+  // Capture the vault generation before the long profile check: if the
+  // vault changes meanwhile (e.g. a fresh sign-in), the save below fails
+  // on generation mismatch instead of clobbering the newer snapshot.
+  const vaultGeneration = getCookieVaultGeneration(cookiesPath);
   const profileDir = path.join(getResolvedUserDataDir(), 'browser-profiles', account);
   const launch = launchBrowser || (async () => {
     const [{ getBrowserRuntime, requireChromeExecutable }, { acquireBrowserProfileOwnership, registerBrowserProfileProcess }] = await Promise.all([
@@ -141,7 +145,7 @@ export async function refreshMyntraCookiesFromProfile({ account, cookiesPath, la
       return null;
     }
     const cookies = await captureSettledCookies(page);
-    saveEncryptedCookies(cookiesPath, cookies, { expectedGeneration: getCookieVaultGeneration(cookiesPath) });
+    saveEncryptedCookies(cookiesPath, cookies, { expectedGeneration: vaultGeneration });
     return cookies;
   } catch (err) {
     console.warn(`[myntra-refresh] ${account}: ${String(err?.message || err).slice(0, 200)}`);

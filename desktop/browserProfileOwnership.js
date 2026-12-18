@@ -73,6 +73,10 @@ async function clearStaleProfileOwnership(target, profileDir) {
   const record = readOwnerRecord(target);
   if (!record) return;
   if (record.pid && record.pid !== process.pid && processIdIsAlive(record.pid)) throw createProfileInUseError();
+  // Without a recorded owner pid nothing is proven gone (a missing/invalid
+  // pid normalizes to null): leave the lock to proper-lockfile's stale
+  // window instead of reclaiming a possibly live owner's lock.
+  if (!record.pid) return;
   for (const pid of record.browserPids) {
     if (!processIdIsAlive(pid)) continue;
     if (!isChromiumForProfile(pid, profileDir) || !(await stopOrphanedChromium(pid))) throw createProfileInUseError();
