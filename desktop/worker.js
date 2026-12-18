@@ -54,7 +54,7 @@ import {
   saveRateCardExtraction,
   compileDailyValidationReport
 } from './rateCardDailyValidation.js';
-import { captureMyntraLogistics, compareCaptures } from './myntraLogisticsCapture.js';
+import { stageMyntraLogisticsCapture } from './myntraLogisticsCapture.js';
 import { getResolvedUserDataDir, loadEncryptedCookies } from './cookieVault.js';
 
 // Parse CLI arguments
@@ -142,39 +142,19 @@ async function runMyntraLogisticsWorker() {
   const account = marketplaceArg;
   const userDataDir = getResolvedUserDataDir();
   const cookiesPath = path.join(userDataDir, 'cookies', `cookies_${account}.json`);
-  const cookies = fs.existsSync(cookiesPath) ? loadEncryptedCookies(cookiesPath) : [];
-  const header = (cookies || [])
-    .filter(c => String(c.domain || '').includes('myntra'))
-    .map(c => `${c.name}=${c.value}`)
-    .join('; ');
-  if (!header) {
-    console.error('❌ No saved Myntra sign-in for this worker. Sign in to the Myntra partner portal in the desktop app first; nothing was staged.');
-    process.exit(1);
-  }
   const stagingDir = path.join(userDataDir, 'staging');
-  const reportPath = path.join(stagingDir, `myntra-logistics-${account}-last.json`);
-  let previous = [];
-  try { previous = JSON.parse(fs.readFileSync(reportPath, 'utf8'))?.captures || []; } catch {}
-  try {
-    const { sellerId, storeId, captures } = await captureMyntraLogistics({ headers: { Cookie: header }, account });
-    fs.mkdirSync(stagingDir, { recursive: true, mode: 0o700 });
-    for (const c of captures) {
-      fs.writeFileSync(path.join(stagingDir, `myntra-${account}-${c.id}.pdf`), c.bytes, { mode: 0o600 });
-    }
-    const comparisons = compareCaptures(captures, previous);
-    const report = {
-      account, sellerId, storeId, capturedAt: new Date().toISOString(),
-      captures: captures.map(({ bytes, ...rest }) => rest), comparisons,
-    };
-    fs.writeFileSync(reportPath, JSON.stringify(report, null, 2), { mode: 0o600 });
-    console.log(`✓ Myntra logistics verified for ${account}: seller ${sellerId}, store ${storeId}.`);
-    for (const c of comparisons) console.log(`  doc ${c.id}: ${c.status} (sha256 ${c.checksum.slice(0, 12)}…)`);
-    console.log(`Staged report: ${reportPath}`);
-    process.exit(0);
-  } catch (err) {
-    console.error(`❌ Myntra logistics capture failed: ${err.message} Nothing was staged.`);
+  const staged = await stageMyntraLogisticsCapture({
+    account, cookiesPath, stagingDir,
+    onProgress: msg => console.log(`  ${msg}`),
+  });
+  if (!staged.success) {
+    console.error(`❌ Myntra logistics capture failed (${staged.code}): ${staged.error} Nothing was staged.`);
     process.exit(1);
   }
+  console.log(`✓ Myntra logistics verified for ${account}: seller ${staged.sellerId}, store ${staged.storeId}.`);
+  for (const c of staged.comparisons) console.log(`  doc ${c.id}: ${c.status} (sha256 ${c.checksum.slice(0, 12)}…)`);
+  console.log(`Staged report: ${staged.reportPath}`);
+  process.exit(0);
 }
 
 /**

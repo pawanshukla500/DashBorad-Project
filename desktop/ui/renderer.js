@@ -2349,7 +2349,11 @@ function setupEventListeners() {
         brand
       });
 
-      if (result.success) {
+      if (result.success && result.myntraStaged) {
+        appendTerminalLine(`✓ Myntra logistics staged for ${result.account} (seller ${result.sellerId}): ${(result.comparisons || []).map(c => `doc ${c.id} ${c.status}`).join(', ')}.`);
+        appendTerminalLine(`Staging report saved to: ${result.reportPath}`);
+        appendTerminalLine('Publish after review via Rate Cards → Seed Myntra logistics card in ReconCentral.');
+      } else if (result.success) {
         appendTerminalLine(`✓ Scrape complete! Extracted ${result.data?.length || 0} vertical cards.`);
         appendTerminalLine(`Staged results saved to: ${result.stagingFile}`);
         await loadRateCardPreview();

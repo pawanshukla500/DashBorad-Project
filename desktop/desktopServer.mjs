@@ -42,6 +42,7 @@ import {
   isAllowedDesktopOrigin, isSameDesktopOrigin
 } from './httpAccess.js';
 import { scrapeFlipkartRateCards } from './portalScraper.js';
+import { stageMyntraLogisticsCapture, removeStagedCapture } from './myntraLogisticsCapture.js';
 import { readSellerHubProfileState, writeSellerHubProfileState } from './portalProfileState.js';
 import { blockingUncoveredCategoriesForMarketplace, describeCoverageBlockers, hasKnownMarketplaceFsnCoverage, missingFsnCategoriesForMarketplace, uncoveredCategoriesForMarketplace, resolveFsnBackedScrapeVerticals } from './fsnPlan.js';
 import { FLIPKART_MANUAL_LOGIN_URL } from './portalSession.js';
@@ -190,8 +191,8 @@ const SUPPORTED_MARKETPLACES = [
     dashboardUrl: 'https://partnerportal.myntra.com/dashboard',
     rateCardUrl: 'https://partnerportal.myntra.com/rate-card',
     defaultAccount: 'returnorders@vbexports.co.in',
-    hasScraper: false,
-    description: 'Myntra Partner Portal for VB Exports (Seller ID 10708) — 2FA Session Linked (Rate card scraping scheduled for Phase 2)'
+    hasScraper: true,
+    description: 'Myntra Partner Portal for VB Exports (Seller ID 10708) — 2FA sign-in, then Run Extraction stages the Charges & Policies logistics PDFs for review + seed'
   },
   {
     id: 'myntra_ej',
@@ -203,9 +204,9 @@ const SUPPORTED_MARKETPLACES = [
     loginUrl: 'https://partnerportal.myntra.com/',
     dashboardUrl: 'https://partnerportal.myntra.com/dashboard',
     rateCardUrl: 'https://partnerportal.myntra.com/rate-card',
-    defaultAccount: 'returnorders@vbexports.co.in',
-    hasScraper: false,
-    description: 'Myntra Partner Portal for Ethnic Junction (Seller ID 45833) — 2FA Session Linked (Rate card scraping scheduled for Phase 2)'
+    defaultAccount: 'listings2@vbexports.co.in',
+    hasScraper: true,
+    description: 'Myntra Partner Portal for Ethnic Junction (Seller ID 45833) — 2FA sign-in, then Run Extraction stages the Charges & Policies logistics PDFs for review + seed'
   },
   {
     id: 'meesho',
@@ -394,7 +395,7 @@ const serverWorkerId = `server-${process.platform}-${os.hostname()}`;
 const serverWorker = createWorkerEngine({
   getSession: () => authorizeSession(),
   register: session => registerWorkerWithBackend(session, { id: serverWorkerId, name: os.hostname(), platform: process.platform,
-    version: DESKTOP_VERSION, capabilities: ['flipkart','shopsy'], metadata: { runtime: 'standalone' } }),
+    version: DESKTOP_VERSION, capabilities: ['flipkart','shopsy','myntra'], metadata: { runtime: 'standalone' } }),
   heartbeat: (session, status) => sendWorkerHeartbeat(session, serverWorkerId, status),
   claim: session => claimNextWorkerJob(session, serverWorkerId),
   releaseClaim: (session, job) => releaseClaimedWorkerJob(session, job, serverWorkerId),
@@ -406,6 +407,30 @@ const serverWorker = createWorkerEngine({
     const effectiveDate = localDateKey(new Date());
     try {
       saveStagedJob(db, { id, remote_job_id: job.id, marketplace: job.marketplace, seller_account: sellerAccount, parameters: job.parameters });
+      const myntraAccount = ['myntra_vb', 'myntra_ej'].includes(job.marketplace)
+        ? job.marketplace
+        : (job.marketplace === 'myntra' && ['myntra_vb', 'myntra_ej'].includes(sellerAccount) ? sellerAccount : null);
+      if (myntraAccount) {
+        // Myntra logistics capture stages PDFs locally for review; it never
+        // submits card results. The terminal failure report records the
+        // local staging path (releasing would re-claim the job in a loop).
+        const staged = await withBrowserTask(() => stageMyntraLogisticsCapture({
+          account: myntraAccount,
+          cookiesPath: getMarketplaceCookiesPath(myntraAccount),
+          stagingDir: STAGING_DIR,
+          onProgress: broadcastProgress,
+        }));
+        if (!staged.success) throw new Error(staged.error);
+        if (authGeneration !== stagedExtraction.authGeneration) {
+          removeStagedCapture(staged.files);
+          throw new Error('The account changed during extraction. Results were not submitted.');
+        }
+        await reportJobFailure(session, job.id,
+          `Myntra ${myntraAccount} logistics staged locally at ${staged.reportPath} (seller ${staged.sellerId}); publish via the admin panel seed after review.`,
+          'MYNTRA_STAGED_LOCALLY', serverWorkerId);
+        markStagedJobStatus(db, id, 'completed');
+        return;
+      }
       const fsnCatalog = (await fetchBrandCatalogFromApi(session, { marketplace: job.marketplace, sellerAccount })).catalog;
       const configuredVerticals = await fetchConfiguredVerticals(session, job.marketplace, [], sellerAccount, effectiveDate);
       const verticalSelection = resolveFsnBackedScrapeVerticals({
@@ -523,7 +548,7 @@ const DEFAULT_CONFIG = {
   accounts: {
     flipkart_shopsy: { email: 'Vbexports@outlook.com', portalUrl: 'https://seller.flipkart.com' },
     myntra_vb: { email: 'returnorders@vbexports.co.in', sellerId: '10708', portalUrl: 'https://partnerportal.myntra.com' },
-    myntra_ej: { email: 'returnorders@vbexports.co.in', sellerId: '45833', portalUrl: 'https://partnerportal.myntra.com' },
+    myntra_ej: { email: 'listings2@vbexports.co.in', sellerId: '45833', portalUrl: 'https://partnerportal.myntra.com' },
     meesho: { email: 'returnorders@vbexports.co.in', portalUrl: 'https://supplier.meesho.com' }
   }
 };
@@ -1450,6 +1475,56 @@ const server = http.createServer(async (req, res) => {
       if (!/^[a-z0-9][a-z0-9_-]{0,49}$/i.test(sellerAccount) || sellerAccount === 'all') {
         return sendJson(400, { success: false, error: 'Choose one valid seller account before starting a rate-card extraction.' });
       }
+      const myntraAccount = ['myntra_vb', 'myntra_ej'].includes(normalizedChannel)
+        ? normalizedChannel
+        : (normalizedChannel === 'myntra' && ['myntra_vb', 'myntra_ej'].includes(sellerAccount) ? sellerAccount : null);
+      if (myntraAccount) {
+        // Myntra runs the staged logistics capture (signed-in portal PDFs
+        // verified and staged for review), never the Flipkart card pipeline.
+        activeScrapeJob = {
+          running: true, status: 'running', startedAt: new Date().toISOString(), finishedAt: null,
+          progress: [], lastResult: null, error: null,
+          options: { marketplace: myntraAccount, visible: isVisible }
+        };
+        (async () => {
+          try {
+            broadcastProgress(`🚀 Myntra logistics capture initiated (${myntraAccount})...`);
+            const staged = await withBrowserTask(() => stageMyntraLogisticsCapture({
+              account: myntraAccount,
+              cookiesPath: getMarketplaceCookiesPath(myntraAccount),
+              stagingDir: STAGING_DIR,
+              onProgress: broadcastProgress,
+            }));
+            activeScrapeJob.running = false;
+            activeScrapeJob.finishedAt = new Date().toISOString();
+            if (!isRequestAuthCurrent()) {
+              if (staged.success) removeStagedCapture(staged.files);
+              activeScrapeJob.status = 'failed';
+              activeScrapeJob.error = 'The account changed while the capture was running. Staged files were discarded; run it again.';
+              activeScrapeJob.lastResult = { success: false, error: activeScrapeJob.error };
+            } else if (staged.success) {
+              activeScrapeJob.status = 'completed';
+              activeScrapeJob.lastResult = {
+                success: true, myntraStaged: true, account: myntraAccount,
+                sellerId: staged.sellerId, storeId: staged.storeId,
+                reportPath: staged.reportPath, comparisons: staged.comparisons,
+              };
+              broadcastProgress(`✓ Myntra logistics staged for ${myntraAccount}: seller ${staged.sellerId}, store ${staged.storeId} (${staged.comparisons.map(c => `#${c.id}:${c.status}`).join(', ')}). Publish via the admin panel seed after review.`);
+            } else {
+              activeScrapeJob.status = 'failed';
+              activeScrapeJob.error = staged.error;
+              activeScrapeJob.lastResult = { success: false, errorCode: staged.code, error: staged.error };
+            }
+          } catch (jobErr) {
+            activeScrapeJob.running = false;
+            activeScrapeJob.status = 'error';
+            activeScrapeJob.finishedAt = new Date().toISOString();
+            activeScrapeJob.error = jobErr.message;
+            broadcastProgress(`❌ Myntra logistics capture failed: ${jobErr.message}`);
+          }
+        })();
+        return sendJson(202, { success: true, message: 'Myntra logistics capture started successfully.', job: activeScrapeJob });
+      }
       const fsnCatalog = (await fetchBrandCatalogFromApi(requestSession, { marketplace: normalizedChannel, sellerAccount })).catalog;
       if (!isRequestAuthCurrent()) {
         return sendJson(409, { success: false, error: 'The ReconCentral account changed during FSN discovery. Start the extraction again.' });
@@ -1713,6 +1788,18 @@ const server = http.createServer(async (req, res) => {
                   `Expanded visible ${mpConfig.name} Chrome viewport to ${viewport.width}x${viewport.height} for dashboard navigation.`
                 )
               });
+            } else if (mpConfig.id === 'myntra_vb' || mpConfig.id === 'myntra_ej') {
+              // partners.myntrainfo.com is the real portal host (partnerportal
+              // redirects there); the boot session seller id is the
+              // authoritative identity check (10708 VB / 45833 EJ).
+              await page.waitForFunction(async (expected) => {
+                try {
+                  const res = await fetch('https://partnersapi.myntrainfo.com/api/boot/partners', { credentials: 'include' });
+                  if (!res.ok) return false;
+                  const boot = await res.json();
+                  return String(boot?.session?.sellerId || '') === expected;
+                } catch { return false; }
+              }, { timeout: 30 * 60 * 1000, polling: 1000 }, String(mpConfig.sellerId || ''));
             } else await page.waitForFunction((id) => {
               const href = window.location.href.toLowerCase();
               const body = document.body ? document.body.innerText.toLowerCase() : '';
@@ -1721,9 +1808,6 @@ const server = http.createServer(async (req, res) => {
               const hasLoginForm = Boolean(document.querySelector('form[action*="login" i], form[action*="signin" i], form[action*="auth" i]'));
               if (hasLoginForm && (href.includes('/login') || href.includes('/auth') || href.includes('/signin'))) return false;
 
-              if (id === 'myntra_vb' || id === 'myntra_ej') {
-                return href.includes('partnerportal.myntra.com') && !href.includes('/login') && (href.includes('dashboard') || href.includes('home') || body.includes('logout'));
-              }
               if (id === 'meesho') {
                 return href.includes('supplier.meesho.com') && !href.includes('/login') && (href.includes('panel') || href.includes('dashboard') || body.includes('logout'));
               }
