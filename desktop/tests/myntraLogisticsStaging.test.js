@@ -155,3 +155,63 @@ test('settled cookie capture throws when the session cookie never appears', asyn
     /refusing to save an incomplete session/,
   );
 });
+
+test('captureAllCookies returns every CDP cookie including host-only ones', async () => {
+  const { captureAllCookies } = await import('../cookieVault.js');
+  const all = [
+    { name: 'session', domain: 'partnersapi.myntrainfo.com' },
+    { name: '_ga', domain: '.myntrainfo.com' },
+  ];
+  const cookies = await captureAllCookies(fakeCdpPage([all]));
+  assert.deepEqual(cookies.map(c => c.name), ['session', '_ga']);
+});
+
+test('captureAllCookies falls back to page.cookies without CDP', async () => {
+  const { captureAllCookies } = await import('../cookieVault.js');
+  const page = {
+    createCDPSession: async () => { throw new Error('no cdp'); },
+    cookies: async () => [{ name: 'SESSION' }],
+  };
+  assert.deepEqual((await captureAllCookies(page)).map(c => c.name), ['SESSION']);
+});
+
+test('expired vault session refreshes cookies from the profile once and stages', async () => {
+  const base = mkdtempSync(path.join(tmpdir(), 'myntra-refresh-'));
+  const dir = path.join(base, 'staging');
+  let bootCalls = 0;
+  let refreshedFor = null;
+  const inner = fakeFetch({ pdfs: { 'https://x/nov.pdf': PDF_A, 'https://x/apr.pdf': PDF_B } });
+  const seqFetch = async (url, opts) => {
+    if (String(url).endsWith('/api/boot/partners')) {
+      bootCalls += 1;
+      if (bootCalls === 1) return { ok: true, status: 200, json: async () => ({ session: null }) };
+    }
+    return inner(url, opts);
+  };
+  const out = await stageMyntraLogisticsCapture({
+    account: 'myntra_ej', cookiesPath: '/nonexistent/cookies_myntra_ej.json', stagingDir: dir,
+    loadCookies: () => [{ name: 'stale', value: 'x', domain: '.myntrainfo.com' }],
+    fetchFn: seqFetch,
+    refreshCookies: async (acc) => { refreshedFor = acc; return goodCookies(); },
+  });
+  assert.equal(out.success, true);
+  assert.equal(refreshedFor, 'myntra_ej');
+  assert.equal(bootCalls, 2);
+  rmSync(base, { recursive: true, force: true });
+});
+
+test('wrong-seller portal session never refreshes from the profile', async () => {
+  const base = mkdtempSync(path.join(tmpdir(), 'myntra-wrong-'));
+  const dir = path.join(base, 'staging');
+  let refreshed = false;
+  const out = await stageMyntraLogisticsCapture({
+    account: 'myntra_ej', cookiesPath: '/nonexistent/cookies_myntra_ej.json', stagingDir: dir,
+    loadCookies: goodCookies,
+    fetchFn: fakeFetch({ sellerId: '10708', pdfs: { 'https://x/nov.pdf': PDF_A, 'https://x/apr.pdf': PDF_B } }),
+    refreshCookies: async () => { refreshed = true; return goodCookies(); },
+  });
+  assert.equal(out.success, false);
+  assert.equal(out.code, 'WRONG_ACCOUNT');
+  assert.equal(refreshed, false);
+  rmSync(base, { recursive: true, force: true });
+});

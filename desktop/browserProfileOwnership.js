@@ -77,10 +77,14 @@ async function clearStaleProfileOwnership(target, profileDir) {
     if (!processIdIsAlive(pid)) continue;
     if (!isChromiumForProfile(pid, profileDir) || !(await stopOrphanedChromium(pid))) throw createProfileInUseError();
   }
-  if (record.pid === process.pid) {
-    // Written by this process with no active lease: the lock it still holds is its own leftover.
-    await properLockfile.unlock(target, { realpath: false }).catch(() => {});
-  }
+  // The owner is proven gone above (dead pid, and every recorded browser
+  // pid dead or stopped): release its lock now instead of waiting out
+  // proper-lockfile's stale window, which blocked relaunch for 2 minutes
+  // after every app restart during acceptance.
+  await properLockfile.unlock(target, { realpath: false }).catch(() => {});
+  // unlock no-ops when the lock dir lacks proper-lockfile metadata; the
+  // pid proofs above make removing it safe.
+  if (fs.existsSync(`${target}.lock`)) fs.rmSync(`${target}.lock`, { recursive: true, force: true });
 }
 
 function processIdIsAlive(pid) {

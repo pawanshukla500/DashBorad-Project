@@ -347,3 +347,39 @@ test('a live process that is not Chromium for this profile blocks it and is neve
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a fresh lock whose owner and browsers are proven dead is reclaimed immediately', { skip: process.platform !== 'linux' }, async () => {
+  const { root, profileDir } = makeTempProfile();
+  const target = getBrowserProfileLockTarget(profileDir);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const deadOwnerPid = await spawnExitedProcess();
+  const deadBrowserPid = await spawnExitedProcess();
+  fs.writeFileSync(`${target}.owner.json`, JSON.stringify({ pid: deadOwnerPid, browserPids: [deadBrowserPid], started_at: Date.now() }), { mode: 0o600 });
+  fs.mkdirSync(`${target}.lock`); // fresh mtime: inside proper-lockfile's 120s stale window
+  try {
+    const release = await acquireBrowserProfileOwnership(profileDir);
+    await release();
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a fresh lock with a live owner still blocks and is never stolen', { skip: process.platform !== 'linux' }, async () => {
+  const { root, profileDir } = makeTempProfile();
+  const target = getBrowserProfileLockTarget(profileDir);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const owner = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  try {
+    await once(owner, 'spawn').catch(() => {});
+    fs.writeFileSync(`${target}.owner.json`, JSON.stringify({ pid: owner.pid, browserPids: [], started_at: Date.now() }), { mode: 0o600 });
+    fs.mkdirSync(`${target}.lock`);
+    await assert.rejects(acquireBrowserProfileOwnership(profileDir), error => error?.code === 'BROWSER_PROFILE_IN_USE');
+    assert.equal(owner.exitCode, null, 'a live owner process must not be stopped');
+  } finally {
+    if (owner.exitCode === null && owner.signalCode === null) {
+      owner.kill('SIGKILL');
+      await once(owner, 'exit');
+    }
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

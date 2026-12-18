@@ -42,7 +42,7 @@ import {
   isAllowedDesktopOrigin, isSameDesktopOrigin
 } from './httpAccess.js';
 import { scrapeFlipkartRateCards } from './portalScraper.js';
-import { stageMyntraLogisticsCapture, removeStagedCapture, captureSettledCookies } from './myntraLogisticsCapture.js';
+import { stageMyntraLogisticsCapture, removeStagedCapture, captureSettledCookies, refreshMyntraCookiesFromProfile } from './myntraLogisticsCapture.js';
 import { readSellerHubProfileState, writeSellerHubProfileState } from './portalProfileState.js';
 import { blockingUncoveredCategoriesForMarketplace, describeCoverageBlockers, hasKnownMarketplaceFsnCoverage, missingFsnCategoriesForMarketplace, uncoveredCategoriesForMarketplace, resolveFsnBackedScrapeVerticals } from './fsnPlan.js';
 import { FLIPKART_MANUAL_LOGIN_URL } from './portalSession.js';
@@ -51,7 +51,7 @@ import { createWorkerEngine } from './workerEngine.js';
 import { getStagingDb, stageReview, recoverReview, supersedeReviews, saveStagedJob, saveStagedObservations, markStagedJobStatus } from './localStaging.js';
 import { registerWorkerWithBackend, sendWorkerHeartbeat, claimNextWorkerJob, releaseClaimedWorkerJob, reportJobFailure, submitJobResults,
   fetchBrandCatalogFromApi, fetchConfiguredVerticals, reviewRatesViaApi, publishReviewedRatesViaApi } from './workerClient.js';
-import { encryptVaultData, decryptVaultData } from './cookieVault.js';
+import { encryptVaultData, decryptVaultData, captureAllCookies } from './cookieVault.js';
 
 let activeTokenVerifier = verifyDesktopTokenAuthorization;
 export function setDesktopTokenVerifier(verifier) {
@@ -419,6 +419,7 @@ const serverWorker = createWorkerEngine({
           cookiesPath: getMarketplaceCookiesPath(myntraAccount),
           stagingDir: STAGING_DIR,
           onProgress: broadcastProgress,
+          refreshCookies: (acc) => refreshMyntraCookiesFromProfile({ account: acc, cookiesPath: getMarketplaceCookiesPath(acc) }),
         }));
         if (!staged.success) throw new Error(staged.error);
         if (authGeneration !== stagedExtraction.authGeneration) {
@@ -470,7 +471,7 @@ const serverWorker = createWorkerEngine({
               pollMs: 1000,
               onPage: () => broadcastProgress('Seller Hub opened another Chrome tab. Checking it for the authenticated dashboard.')
             });
-            const cookies = await authPage.cookies();
+            const cookies = await captureAllCookies(authPage);
             if (cookies.length) {
               saveEncryptedCookies(getMarketplaceCookiesPath('flipkart_shopsy'), cookies, { expectedGeneration: cookieVaultGeneration });
               saveEncryptedCookies(COOKIES_PATH, cookies, { expectedGeneration: cookieVaultGeneration });
@@ -1494,6 +1495,7 @@ const server = http.createServer(async (req, res) => {
               cookiesPath: getMarketplaceCookiesPath(myntraAccount),
               stagingDir: STAGING_DIR,
               onProgress: broadcastProgress,
+              refreshCookies: (acc) => refreshMyntraCookiesFromProfile({ account: acc, cookiesPath: getMarketplaceCookiesPath(acc) }),
             }));
             activeScrapeJob.running = false;
             activeScrapeJob.finishedAt = new Date().toISOString();
@@ -1617,7 +1619,7 @@ const server = http.createServer(async (req, res) => {
                     pollMs: 1000,
                     onPage: () => broadcastProgress('Seller Hub opened another Chrome tab. Checking it for the authenticated dashboard.')
                   });
-                  const cookies = await authPage.cookies();
+                  const cookies = await captureAllCookies(authPage);
                   saveEncryptedCookies(getMarketplaceCookiesPath('flipkart_shopsy'), cookies, { expectedGeneration: cookieVaultGeneration });
                   saveEncryptedCookies(COOKIES_PATH, cookies, { expectedGeneration: cookieVaultGeneration });
                   broadcastProgress(`Seller Hub login verified. Saved ${cookies.length} encrypted cookies and retained the persistent browser profile.`);
@@ -1859,7 +1861,7 @@ const server = http.createServer(async (req, res) => {
               return href.includes('#dashboard') || href.includes('home-page') || href.includes('listings-management') || body.includes('seller dashboard') || body.includes('ethnicjunction') || body.includes('logout') || body.includes('seller hub');
             }, { timeout: 300000, polling: 1000 }, mpConfig.id);
 
-            const cookies = mpConfig.id.startsWith('myntra') ? await captureSettledCookies(authPage) : await authPage.cookies();
+            const cookies = mpConfig.id.startsWith('myntra') ? await captureSettledCookies(authPage) : await captureAllCookies(authPage);
             if (mpConfig.id === 'flipkart_shopsy' || mpConfig.marketplace === 'flipkart') {
               writeSellerHubProfileState(profileDir, 'authenticated');
             }

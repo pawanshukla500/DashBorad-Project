@@ -6,7 +6,7 @@ import { captureScrapeFailure } from './scrapeDiagnostics.js';
 import path from 'node:path';
 import { buildFsnPlan } from './fsnPlan.js';
 import { canOpenVisibleBrowser, focusBrowserPage, getBrowserRuntime, requireChromeExecutable } from './browserRuntime.js';
-import { getCookieVaultGeneration, getResolvedUserDataDir, loadEncryptedCookies, saveEncryptedCookies, deleteEncryptedCookies } from './cookieVault.js';
+import { getCookieVaultGeneration, getResolvedUserDataDir, loadEncryptedCookies, saveEncryptedCookies, deleteEncryptedCookies, captureAllCookies } from './cookieVault.js';
 import { readSellerHubProfileState, writeSellerHubProfileState } from './portalProfileState.js';
 import { acquireBrowserProfileOwnership, registerBrowserProfileProcess } from './browserProfileOwnership.js';
 import { closeOwnedBrowserProcess, isBrowserProcessExited, watchBrowserProcessExit } from './browserProcessLifecycle.js';
@@ -273,7 +273,7 @@ export async function scrapeFlipkartRateCards(config = {}, {
       if (!authenticated) throw new Error('Seller Hub sign-in did not establish an authenticated dashboard session. Nothing was staged.');
       if (!runtime?.partition && profileDir) writeSellerHubProfileState(profileDir, 'authenticated');
     }
-    const sessionCookies = await page.cookies();
+    const sessionCookies = await captureAllCookies(page);
     if (sessionCookies?.length) {
       saveEncryptedCookies(cookiesPath, sessionCookies, { expectedGeneration: cookieVaultGeneration });
       saveEncryptedCookies(fallbackCookiesPath, sessionCookies, { expectedGeneration: cookieVaultGeneration });

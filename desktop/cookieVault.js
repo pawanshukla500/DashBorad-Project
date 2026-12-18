@@ -301,6 +301,21 @@ export function getResolvedCapturesDir() {
   return path.join(userDir, 'ratecard_captures');
 }
 
+// Read every cookie in the browser context, not just those matching the
+// page URL: host-only auth cookies for API subdomains (e.g. Myntra's
+// partnersapi session) are invisible to page.cookies() but are exactly
+// what a vault snapshot must contain to replay the signed-in browser.
+export async function captureAllCookies(page) {
+  try {
+    const client = await page.createCDPSession();
+    try {
+      await client.send('Network.enable');
+      const { cookies } = await client.send('Network.getAllCookies');
+      return cookies;
+    } finally { await client.detach?.()?.catch?.(() => {}); }
+  } catch { return page.cookies(); }
+}
+
 export const DEFAULT_MAX_COOKIE_AGE_MS = 30 * 24 * 60 * 60 * 1000; // Session-vault retention; never extends portal cookie expiry
 
 /**
