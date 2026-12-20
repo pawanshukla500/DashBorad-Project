@@ -914,6 +914,12 @@ describe('real workbook through the importer options', () => {
     expect(detectMeeshoKind(paymentSheets())).toBe('payment');
   });
 
+  it('blocks a workbook whose sheets lack the required columns', () => {
+    const res = parseReturnRows({ Sheet1: [['not', 'the', 'right', 'headers']] });
+    expect(res.blocking[0]).toMatch(/not the expected export/);
+    expect(res.blocking[0]).toContain('Sheet1');
+  });
+
   it('parses 30,000 payment rows of 43 columns in a few seconds', () => {
     const rows = [];
     for (let i = 1; i <= 30000; i++) rows.push(paymentRow({ suborder_no: sub(i), transaction_id: `T${i % 61}`, sale_amount: `${100 + (i % 50)}.5` }));

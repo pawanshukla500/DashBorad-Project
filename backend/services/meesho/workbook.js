@@ -53,7 +53,7 @@ export function parseNamedWorkbook({
   }
 
   if (!used.length) {
-    blocking.push(`${label}: no sheet has the expected columns (found: ${names.join(', ') || 'no sheets'}). Upload the file exactly as downloaded from the Meesho portal.`);
+    blocking.push(`${label}: this is not the expected export (no sheet has the expected columns; found: ${names.join(', ') || 'no sheets'}). Upload the file exactly as downloaded from the Meesho portal.`);
   }
   return workbookResult(dataset, sheets, periodField, blocking, { usedSheets: used, skippedSheets: names.filter(n => !used.includes(n)) });
 }
