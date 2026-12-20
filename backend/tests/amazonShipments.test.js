@@ -32,8 +32,8 @@ describe('shipments report', () => {
     ], { calculateZone });
     expect(out).toEqual({ updated: 2, unknownCentres: ['NEW1'] });
     expect(updates[0]).toEqual([
-      { order_id: '1', sku: 'A', fc: 'QWHF', fc_type: 'FBA', zone: 'Regional', order_item_id: null },
-      { order_id: '1', sku: 'B', fc: 'NEW1', fc_type: null, zone: null, order_item_id: null }, // unknown centre: warehouse only, never a guessed zone
+      { order_id: '1', sku: 'A', fc: 'QWHF', fc_type: 'FBA', zone: 'Regional', order_item_id: null, item_count: 0 },
+      { order_id: '1', sku: 'B', fc: 'NEW1', fc_type: null, zone: null, order_item_id: null, item_count: 0 }, // unknown centre: warehouse only, never a guessed zone
     ]);
   });
 

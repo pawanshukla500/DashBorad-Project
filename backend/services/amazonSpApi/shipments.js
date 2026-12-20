@@ -36,10 +36,14 @@ export async function applyShipmentCentres(pool, rows, { calculateZone }) {
   const unknown = new Set(); let updated = 0;
   // Decide split centres on the whole report, so a second centre in a later batch cannot be missed.
   const centresByLine = new Map();
+  const itemsBySku = new Map();
   for (const row of rows) {
     const key = row.order_item_id || `${row.order_id}\u0001${row.sku}`;
     if (!centresByLine.has(key)) centresByLine.set(key, new Set());
     centresByLine.get(key).add(row.fc);
+    const skuKey = `${row.order_id}\u0001${row.sku}`;
+    if (!itemsBySku.has(skuKey)) itemsBySku.set(skuKey, new Set());
+    if (row.order_item_id) itemsBySku.get(skuKey).add(row.order_item_id);
   }
   await forEachDbBatch(rows, 3, async batch => {
     const { rows: places } = await pool.query(
@@ -77,20 +81,23 @@ export async function applyShipmentCentres(pool, rows, { calculateZone }) {
       if (!seen) byLine.set(key, { ...row, centres: new Set([row.fc]) });
       else seen.centres.add(row.fc);
     }
-    const placeable = [...byLine.values()].filter(row => (centresByLine.get(row.order_item_id || `${row.order_id}\u0001${row.sku}`)?.size || 0) === 1).map(({ centres, ...row }) => row);
+    const placeable = [...byLine.values()]
+      .filter(row => (centresByLine.get(row.order_item_id || `${row.order_id}\u0001${row.sku}`)?.size || 0) === 1)
+      .map(({ centres, ...row }) => ({ ...row, item_count: itemsBySku.get(`${row.order_id}\u0001${row.sku}`)?.size || 0 }));
     if (!placeable.length) return;
     const res = await pool.query(
       `UPDATE orders o SET
           fulfilment_type = CASE WHEN o.warehouse_id IS NULL THEN COALESCE(x.fc_type, o.fulfilment_type) ELSE o.fulfilment_type END,
           shipping_zone = CASE WHEN o.warehouse_id IS NULL THEN COALESCE(x.zone, o.shipping_zone) ELSE o.shipping_zone END,
           warehouse_id = COALESCE(o.warehouse_id, x.fc)
-         FROM jsonb_to_recordset($1::jsonb) AS x(order_id text, sku text, fc text, fc_type text, zone text, order_item_id text)
+         FROM jsonb_to_recordset($1::jsonb) AS x(order_id text, sku text, fc text, fc_type text, zone text, order_item_id text, item_count int)
         WHERE o.marketplace = 'amazon' AND o.order_id = x.order_id
           AND (
             (x.order_item_id IS NOT NULL AND o.order_item_id = x.order_item_id)
             OR (
               o.sku = x.sku
               AND (x.order_item_id IS NULL OR o.order_item_id IS NULL OR o.order_item_id LIKE 'AMZ:%')
+              AND x.item_count <= 1
               AND (SELECT count(*) FROM orders y WHERE y.marketplace = 'amazon' AND y.order_id = o.order_id AND y.sku = o.sku) = 1
             )
           )`,
