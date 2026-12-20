@@ -143,22 +143,15 @@ async function parseFile(buffer, preferredSheets = [], { read = REPORT_READ } = 
 //  - trailing/leading whitespace (e.g. Amazon's "order-item-id ")
 //  - case differences
 //  - underscore vs hyphen vs space
-const SUMMED_ORDER_FIELDS = ['qty', 'final_invoice_amount', 'item_tax', 'shipping_fee', 'shipping_tax', 'gift_wrap_price', 'gift_wrap_tax', 'item_promotion_discount', 'ship_promotion_discount'];
-
 // One stored row per (order_id, sku). A repeated order-item-id is a duplicate line (keep the last). Two different
 // order-item-ids with the same SKU in one order are two real lines of that SKU: their quantities and amounts add up
 // instead of one silently replacing the other.
 export function mergeAmazonOrderLines(rows) {
+  // One row per Amazon order-item-id. Two lines of the same SKU stay separate.
+  // A repeated order-item-id is the same line and is kept once.
   const byItemId = new Map();
   for (const r of rows) byItemId.set(r.order_item_id, r);
-  const merged = new Map();
-  for (const r of byItemId.values()) {
-    const key = `${r.order_id}|${r.sku}`;
-    const prior = merged.get(key);
-    if (!prior) { merged.set(key, { ...r }); continue; }
-    for (const f of SUMMED_ORDER_FIELDS) if (r[f] != null || prior[f] != null) prior[f] = Math.round(((prior[f] || 0) + (r[f] || 0)) * 100) / 100;
-  }
-  return [...merged.values()];
+  return [...byItemId.values()];
 }
 
 export function buildHeaderIndex(headers) {
@@ -967,6 +960,20 @@ export async function amazonOrderReportsHandler(req, res) {
 
     const updateSetParts = orderReportUpdateSet(FIELDS);
 
+    // A sale-order row may already exist under the legacy AMZ: key. Give that
+    // row the real order-item-id when this SKU has only one pending row and
+    // the real id is not stored yet, so the upsert updates it instead of inserting a second line.
+    for (const row of dedupedRows) {
+      await pool.query(
+        `UPDATE orders SET order_item_id = $1
+          WHERE marketplace = 'amazon' AND order_id = $2 AND sku = $3
+            AND order_item_id LIKE 'AMZ:%'
+            AND NOT EXISTS (SELECT 1 FROM orders x WHERE x.marketplace = 'amazon' AND x.order_item_id = $1)
+            AND (SELECT count(*) FROM orders y WHERE y.marketplace = 'amazon' AND y.order_id = $2 AND y.sku = $3 AND y.order_item_id LIKE 'AMZ:%') = 1`,
+        [row.order_item_id, row.order_id, row.sku],
+      );
+    }
+
     await forEachDbBatch(dedupedRows, FIELDS.length, async batch => {
       const values = [];
       const groups = batch.map(r => {
@@ -976,7 +983,7 @@ export async function amazonOrderReportsHandler(req, res) {
       });
       const { rows: rrows } = await pool.query(`
         INSERT INTO orders (${FIELDS.join(',')}) VALUES ${groups.join(',')}
-        ON CONFLICT (order_id, sku) WHERE marketplace = 'amazon' DO UPDATE SET
+        ON CONFLICT (order_item_id) WHERE marketplace = 'amazon' AND order_item_id IS NOT NULL AND order_item_id NOT LIKE 'AMZ:%' DO UPDATE SET
             ${updateSetParts},
             uploaded_at = NOW()
         RETURNING (xmax = 0) AS inserted
@@ -1233,7 +1240,7 @@ router.post('/amazon-sale-orders', upload.single('file'), async (req, res) => {
         });
         const result = await client.query(`
           INSERT INTO orders (${fields.join(',')}) VALUES ${groups.join(',')}
-          ON CONFLICT (order_id, sku) WHERE marketplace = 'amazon' DO UPDATE SET
+          ON CONFLICT (order_id, sku) WHERE marketplace = 'amazon' AND (order_item_id IS NULL OR order_item_id LIKE 'AMZ:%') DO UPDATE SET
               ${updateSet},
               uploaded_at = NOW()
           RETURNING (xmax = 0) AS inserted
@@ -1415,7 +1422,7 @@ router.post('/amazon-order-summary', upload.single('file'), async (req, res) => 
           ) VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17, 'amazon'
           )
-          ON CONFLICT (order_id, sku) WHERE marketplace = 'amazon' DO UPDATE SET
+          ON CONFLICT (order_id, sku) WHERE marketplace = 'amazon' AND (order_item_id IS NULL OR order_item_id LIKE 'AMZ:%') DO UPDATE SET
             fnsku                = COALESCE(EXCLUDED.fnsku,                orders.fnsku),
             fsn                  = COALESCE(EXCLUDED.fsn,                  orders.fsn),
             category             = COALESCE(EXCLUDED.category,             orders.category),

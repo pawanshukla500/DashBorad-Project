@@ -103,3 +103,34 @@ export async function applyAmazonReturnsRequestedDate(tx) {
 export function runAmazonReturnsDateMigration(pool, runVersionedMigration) {
   return runVersionedMigration(pool, AMAZON_RETURNS_DATE_VERSION, applyAmazonReturnsRequestedDate, { lockTimeout: '5s' });
 }
+
+/**
+ * `2026.12.amazon-order-item-identity-1`: two Amazon lines of one order can share a SKU.
+ * The old (order_id, sku) unique index merged them. Real order-item-ids are unique;
+ * a sale-order row that still has no real id stays unique on (order_id, sku).
+ */
+export const AMAZON_ORDER_ITEM_IDENTITY_VERSION = '2026.12.amazon-order-item-identity-1';
+
+export async function applyAmazonOrderItemIdentity(tx) {
+  await tx.query('DROP INDEX IF EXISTS uq_orders_amazon_natural');
+  await tx.query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_orders_amazon_item
+      ON orders (order_item_id)
+      WHERE marketplace = 'amazon' AND order_item_id IS NOT NULL AND order_item_id NOT LIKE 'AMZ:%'`);
+  await tx.query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_orders_amazon_pending
+      ON orders (order_id, sku)
+      WHERE marketplace = 'amazon' AND (order_item_id IS NULL OR order_item_id LIKE 'AMZ:%')`);
+  await tx.query(`
+    CREATE TABLE IF NOT EXISTS amazon_order_item_warehouses (
+      order_item_id TEXT NOT NULL,
+      warehouse_id TEXT NOT NULL,
+      order_id TEXT NOT NULL,
+      sku TEXT,
+      PRIMARY KEY (order_item_id, warehouse_id)
+    )`);
+}
+
+export function runAmazonOrderItemIdentityMigration(pool, runVersionedMigration) {
+  return runVersionedMigration(pool, AMAZON_ORDER_ITEM_IDENTITY_VERSION, applyAmazonOrderItemIdentity, { lockTimeout: '5s' });
+}

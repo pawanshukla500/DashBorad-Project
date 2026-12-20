@@ -11,7 +11,11 @@ export function getAmazonSyncEngine(pool, env = process.env) {
   engine ||= createSyncEngine({
     pool,
     env,
-    client: createSpApiClient({ getCredentials: createCredentialProvider({ env }), endpoint: env.SP_API_ENDPOINT || DEFAULT_ENDPOINT }),
+    client: createSpApiClient({
+      getCredentials: createCredentialProvider({ env }),
+      endpoint: env.SP_API_ENDPOINT || DEFAULT_ENDPOINT,
+      ...(env.MARKETPLACE_ID ? { marketplaceId: env.MARKETPLACE_ID } : {}),
+    }),
     invalidate: () => { invalidateReportCache(); invalidateAmazonReconciliationCache(); },
   });
   return engine;

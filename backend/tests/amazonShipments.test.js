@@ -4,9 +4,13 @@ import { applyShipmentCentres, parseShipmentCentres } from '../services/amazonSp
 const HEAD = 'amazon-order-id\tsku\tbuyer-email\tship-city\tfulfillment-center-id';
 
 describe('shipments report', () => {
-  it('reads only order, SKU and centre, and keeps the last shipment of a line', () => {
+  it('reads only order, SKU and centre, and keeps every warehouse of a line', () => {
     const rows = parseShipmentCentres([HEAD, '1\tA\tsecret@x.in\tPune\tqwhf', '1\tB\ta@b.c\tPune\tDEL5', '1\tA\ta@b.c\tPune\tBLR8', '2\tA\t\t\t'].join('\n'));
-    expect(rows).toEqual([{ order_id: '1', sku: 'A', fc: 'BLR8' }, { order_id: '1', sku: 'B', fc: 'DEL5' }]);
+    expect(rows).toEqual([
+      { order_id: '1', sku: 'A', fc: 'QWHF', order_item_id: null },
+      { order_id: '1', sku: 'B', fc: 'DEL5', order_item_id: null },
+      { order_id: '1', sku: 'A', fc: 'BLR8', order_item_id: null },
+    ]);
     expect(JSON.stringify(rows)).not.toContain('secret');
   });
 
@@ -27,8 +31,8 @@ describe('shipments report', () => {
     ], { calculateZone });
     expect(out).toEqual({ updated: 2, unknownCentres: ['NEW1'] });
     expect(updates[0]).toEqual([
-      { order_id: '1', sku: 'A', fc: 'QWHF', fc_type: 'FBA', zone: 'Regional' },
-      { order_id: '1', sku: 'B', fc: 'NEW1', fc_type: null, zone: null }, // unknown centre: warehouse only, never a guessed zone
+      { order_id: '1', sku: 'A', fc: 'QWHF', fc_type: 'FBA', zone: 'Regional', order_item_id: null },
+      { order_id: '1', sku: 'B', fc: 'NEW1', fc_type: null, zone: null, order_item_id: null }, // unknown centre: warehouse only, never a guessed zone
     ]);
   });
 });

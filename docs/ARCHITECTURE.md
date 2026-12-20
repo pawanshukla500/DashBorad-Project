@@ -259,7 +259,7 @@ Meesho orders, returns and the payment workbook are imported as persisted jobs i
 
 Automatic fetch of Amazon orders, warehouse (QWHF) per line, FBA returns, reimbursements, settlements and COD/prepaid
 method: a first fetch from 1 April that resumes and catches up by itself, then weekly increments. The orders, FBA-return and
-settlement importers are the existing ones; credentials come from Secret Manager; chunks are resumable; a guarded script
+settlement importers are the existing ones; credentials come from GitHub Secrets into the VPS `.env`; chunks are resumable; a guarded script
 resets history. Seller Flex (QWHF) returns stay a manual upload. Everything is linked by the Amazon order id and shown
 per order (`GET /api/amazon-sync/order/:orderId`, "Amazon order trail" in the order drawer) and as progress on Uploads →
 Amazon (`GET /api/amazon-sync/status` → `firstFetch`). Full design: [`AMAZON_SPAPI_SYNC.md`](AMAZON_SPAPI_SYNC.md); data

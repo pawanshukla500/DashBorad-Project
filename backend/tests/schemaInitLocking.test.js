@@ -453,8 +453,8 @@ describe('initDb session, advisory lock and timeouts', () => {
     await initDb();
 
     const texts = client.texts();
-    // Read once, then again after the full pass's two DROP CONSTRAINT statements.
-    expect(catalogLoads(texts)).toBe(2);
+    // Read once, then again after the full pass's DROP CONSTRAINT statements and the Amazon index drop.
+    expect(catalogLoads(texts)).toBe(3);
     expect(texts).not.toContain('ALTER TABLE orders ADD COLUMN IF NOT EXISTS brand TEXT');
     expect(texts).not.toContain('ALTER TABLE orders ADD COLUMN IF NOT EXISTS item_tax NUMERIC(14,2)');
     expect(texts).not.toContain('ALTER TABLE returns ADD COLUMN IF NOT EXISTS fnsku TEXT');

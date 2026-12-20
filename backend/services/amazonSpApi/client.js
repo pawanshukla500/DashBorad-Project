@@ -72,9 +72,17 @@ export function createSpApiClient({
   }
 
   let token = null; // { value, expiresAt }
+  let tokenRefresh = null; // one in-flight LWA refresh; concurrent callers share it
   const lastCall = new Map();
 
   async function accessToken() {
+    if (token && token.expiresAt - 60_000 > now()) return token.value;
+    if (tokenRefresh) return tokenRefresh;
+    tokenRefresh = refreshAccessToken().finally(() => { tokenRefresh = null; });
+    return tokenRefresh;
+  }
+
+  async function refreshAccessToken() {
     if (token && token.expiresAt - 60_000 > now()) return token.value;
     const { clientId, clientSecret, refreshToken } = await getCredentials();
     const res = await fetchImpl(LWA_TOKEN_URL, {
@@ -205,10 +213,16 @@ export function createSpApiClient({
     return { status: 'DONE', buffer: await downloadReport(report.reportDocumentId), reportId };
   }
 
-  // ---- Finances API (v0 groups/events) ----
+  // Finances v0 still builds settlements older than the 90-day V2 window.
+  // v2024-06-19 listTransactions is the current order-wise read.
   const finances = {
     groups: params => request('listFinancialEventGroups', 'GET', '/finances/v0/financialEventGroups', { query: params }),
     eventsByGroup: (groupId, params) => request('listFinancialEventsByGroupId', 'GET', `/finances/v0/financialEventGroups/${encodeURIComponent(groupId)}/financialEvents`, { query: params }),
+    transactions: params => request('listTransactions', 'GET', '/finances/2024-06-19/transactions', { query: params }),
+  };
+
+  const flexReturns = {
+    list: params => request('listReturns', 'GET', '/external-fulfillment/2024-09-11/returns', { query: params }),
   };
 
   // ---- Orders API v2026-01-01 ----
@@ -216,7 +230,7 @@ export function createSpApiClient({
     search: params => request('searchOrders', 'GET', '/orders/2026-01-01/orders', { query: { marketplaceIds: marketplaceId, ...params } }),
   };
 
-  return { request, reports, waitForReport, downloadReport, fetchReport, finances, orders, marketplaceId };
+  return { request, reports, waitForReport, downloadReport, fetchReport, finances, orders, flexReturns, marketplaceId };
 }
 
 /** Collect every page of a nextToken-paginated call. `step(token)` returns { items, next }. */

@@ -47,10 +47,6 @@ services:
       PG_HEALTHCHECK_INTERVAL_MS: ${PG_HEALTHCHECK_INTERVAL_MS:-20000}
       PG_READ_STATEMENT_TIMEOUT_MS: ${PG_READ_STATEMENT_TIMEOUT_MS:-90000}
       PG_APPLICATION_NAME: ${PG_APPLICATION_NAME:-reconcentral-api}
-    # Read-only Secret Manager service-account key (0600, created by hand once,
-    # see docs/AMAZON_SPAPI_SYNC.md). A missing directory is created empty by Docker.
-    volumes:
-      - /opt/reconcentral/secrets:/run/secrets/gcp:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks:
