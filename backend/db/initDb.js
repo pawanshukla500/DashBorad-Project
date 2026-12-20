@@ -26,6 +26,7 @@ import { runRateCardMonitoringMigration } from './rateCardMonitoringMigration.js
 import { runFeeSignalsMigration } from './feeSignalsMigration.js';
 import { runAmazonSpApiMigration, runAmazonReturnsDateMigration } from './amazonSpApiMigration.js';
 import { MEESHO_SCHEMA_VERSION, ensureMeeshoSchemaOn } from './meeshoSchema.js';
+import { ensureOrdersAccountIdentityOn } from '../services/meesho/rollup.js';
 
 // Every item below this version is idempotent but not free: ALTER TABLE takes
 // a table lock even when the column already exists. Record completion so a
@@ -1136,6 +1137,7 @@ export async function initDb() {
       await ensureMyntraLogisticsSchema(pool);
       await ensureMyntraLogisticsZoneSchema(pool);
       await ensureMeeshoSchema(pool);
+      await ensureOrdersAccountIdentity(pool, db);
       await ensureDbConnectionOptimization(db);
       await ensureRedundantIndexCleanup(pool);
       scheduleBackgroundIndexBuilds(pool);
@@ -1844,6 +1846,7 @@ export async function initDb() {
     await ensureMyntraLogisticsSchema(pool);
     await ensureMyntraLogisticsZoneSchema(pool);
     await ensureMeeshoSchema(pool);
+    await ensureOrdersAccountIdentity(pool, db);
     await ensureDbConnectionOptimization(db);
     await ensureRedundantIndexCleanup(pool);
     scheduleBackgroundIndexBuilds(pool);
@@ -2456,6 +2459,17 @@ export async function ensureMyntraLogisticsZoneSchema(pool) {
  */
 export async function ensureMeeshoSchema(pool) {
   return runVersionedMigration(pool, MEESHO_SCHEMA_VERSION, ensureMeeshoSchemaOn);
+}
+
+export const ORDERS_ACCOUNT_IDENTITY_VERSION = '2026.12.orders-account-identity-1';
+
+/** Recreate the marketplace + account + line unique keys the Meesho projection upserts on. */
+export async function ensureOrdersAccountIdentity(pool, db = pool) {
+  const ready = await runVersionedMigration(pool, ORDERS_ACCOUNT_IDENTITY_VERSION, ensureOrdersAccountIdentityOn);
+  // The version row only records the one-time constraint drop. Recreate a later-dropped index on every boot.
+  await db.query(`CREATE UNIQUE INDEX IF NOT EXISTS uq_orders_market_account_item ON orders (marketplace, seller_account, order_item_id)`);
+  await db.query(`CREATE UNIQUE INDEX IF NOT EXISTS uq_returns_market_account_item ON returns (marketplace, seller_account, order_item_id)`);
+  return ready;
 }
 
 /**

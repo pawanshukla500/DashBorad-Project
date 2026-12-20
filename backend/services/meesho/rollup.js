@@ -11,6 +11,22 @@ import { normalizeDeliveryState } from '../../utils/geoNormalization.js';
 /** Transaction-scoped advisory lock of every Meesho merge/rebuild. Taken before the order-settlement-totals lock (7_140_231_117), never after. */
 export const MEESHO_MERGE_LOCK_KEY = 7_140_231_121;
 
+/**
+ * The orders / returns projection upserts on (marketplace, seller_account, order_item_id).
+ * The old Myntra migration created that index once; a database that recorded the version
+ * and later lost the index would fail the Meesho import after the sheet had already merged.
+ */
+export async function ensureOrdersAccountIdentityOn(client) {
+  await client.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS seller_account TEXT NOT NULL DEFAULT 'default'`);
+  await client.query(`ALTER TABLE returns ADD COLUMN IF NOT EXISTS seller_account TEXT NOT NULL DEFAULT 'default'`);
+  await client.query(`ALTER TABLE orders DROP CONSTRAINT IF EXISTS uq_orders_item`);
+  await client.query(`ALTER TABLE orders DROP CONSTRAINT IF EXISTS "UQ_orders_item"`);
+  await client.query(`ALTER TABLE returns DROP CONSTRAINT IF EXISTS uq_return_order_item`);
+  await client.query(`ALTER TABLE returns DROP CONSTRAINT IF EXISTS "UQ_return_order_item"`);
+  await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS uq_orders_market_account_item ON orders (marketplace, seller_account, order_item_id)`);
+  await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS uq_returns_market_account_item ON returns (marketplace, seller_account, order_item_id)`);
+}
+
 // Event keys are lower-case hex digests; "C" makes a tie between two events of one day independent of the server locale.
 const C = 'COLLATE "C"';
 
@@ -320,6 +336,7 @@ export async function refreshMeeshoDerived(client, { account, keys = null }) {
 
   // Re-entrant for the session that already holds it (the merge); protects a standalone rebuild.
   await client.query('SELECT pg_advisory_xact_lock($1)', [MEESHO_MERGE_LOCK_KEY]);
+  await ensureOrdersAccountIdentityOn(client);
 
   await client.query(`
     UPDATE meesho_suborders s
