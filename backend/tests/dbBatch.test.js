@@ -37,4 +37,10 @@ describe('database upload batching', () => {
     await forEachDbBatch(rows, 1, async () => {}, { preferredSize: 1, pauseMs: 20 });
     expect(Date.now() - started).toBeGreaterThanOrEqual(35);
   });
+
+  it('does not pause when the caller opted out of yielding between batches', async () => {
+    const started = Date.now();
+    await forEachDbBatch([1, 2, 3], 1, async () => {}, { preferredSize: 1, pauseMs: 50, yieldBetween: false });
+    expect(Date.now() - started).toBeLessThan(40);
+  });
 });

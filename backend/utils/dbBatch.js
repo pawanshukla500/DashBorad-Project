@@ -32,9 +32,9 @@ export async function forEachDbBatch(rows, columnCount, handler, options = {}) {
       batchCount: Math.ceil(rows.length / batchSize),
       start,
     });
-    if (start + batchSize < rows.length) {
+    if (start + batchSize < rows.length && options.yieldBetween !== false) {
       if (pauseMs > 0) await new Promise(resolve => setTimeout(resolve, pauseMs));
-      else if (options.yieldBetween !== false) await new Promise(resolve => setImmediate(resolve));
+      else await new Promise(resolve => setImmediate(resolve));
     }
   }
   return batchSize;
