@@ -40,13 +40,27 @@ describe('SKU settlement benchmark invoice sources', () => {
     expect(params).toEqual(['2026-03-01', '2026-05-01', '2026-04-01', '2026-03-01', 'myntra']);
   });
 
-  it('gets Meesho settlement months from the same payment-backed invoice source', async () => {
+  it('gets Meesho settlement months from the native suborder rollup, not from invoice rows', async () => {
     const pool = invoiceBenchmarkPool();
 
     await expect(getSkuSettlementMonths(pool, 'meesho')).resolves.toEqual(['2026-04', '2026-03']);
     const [sql, params] = pool.query.mock.calls[0];
-    expect(sql).toContain('FROM mp_invoices');
-    expect(params).toEqual(['meesho']);
+    expect(sql).toContain('FROM meesho_suborder_rollup r');
+    expect(sql).not.toContain('mp_invoices');
+    expect(sql).toContain("r.lifecycle_status = 'Delivered'");
+    expect(sql).toContain('NOT r.has_return');
+    expect(params).toEqual([]);
+  });
+
+  it('prices a Meesho suborder by its whole settlement, per seller account and order month', async () => {
+    const pool = { query: vi.fn(async sql => (sql.includes('SELECT DISTINCT TO_CHAR') ? { rows: [{ month: '2026-07' }] } : { rows: [] })) };
+    await getSkuSettlementBenchmark(pool, { marketplace: 'meesho', month: '2026-07' });
+    const [sql, params] = pool.query.mock.calls.find(([text]) => text.includes('source_rows'));
+    expect(sql).toContain('r.final_settlement::numeric AS net_settlement');
+    expect(sql).toContain('r.seller_account AS seller_account');
+    expect(sql).toContain("DATE_TRUNC('month', r.first_order_date)");
+    expect(sql).not.toContain('mp_invoices');
+    expect(params).toEqual(['2026-06-01', '2026-08-01', '2026-07-01', '2026-06-01']);
   });
 
   it('uses order month and positive, non-returned sales for Flipkart and Amazon', async () => {

@@ -25,6 +25,8 @@ import { syncVbExportCatalog } from '../scripts/sync-vb-export-catalog.js';
 import { reportCacheMiddleware } from '../services/reportCache.js';
 import { rebuildAjioSorLedger } from '../services/sorMirror.js';
 import { clearSkuSettlementBenchmarkCache } from '../services/skuSettlementBenchmark.js';
+import { refreshMeeshoDerived } from '../services/meesho/rollup.js';
+import { MEESHO_MERGE_LOCK_KEY, meeshoAccountFrom, meeshoLegacyUnsupersededSql } from '../services/meeshoConsumerSql.js';
 
 const router = express.Router();
 // /status aggregates every upload table; upload_log and the data tables are
@@ -225,13 +227,24 @@ function requireMappedFields(type, colMap, headers) {
   }
 }
 
+// Meesho files carry events, not one row per order: the generic importer would overwrite history, so it never takes them.
+export const MEESHO_NATIVE_UPLOAD_MESSAGE = 'Meesho order and return files are imported by the native Meesho uploads: POST /api/upload/meesho/orders or /api/upload/meesho/returns (Data & Setup > Uploads > Meesho). The generic importer no longer accepts them.';
+
 function genericMarketplace(value) {
   const marketplace = String(value || 'flipkart').trim().toLowerCase();
-  if (marketplace !== 'flipkart' && marketplace !== 'meesho') {
-    throw new InputError('Use the dedicated Amazon or Myntra import flow for that marketplace. Generic imports are limited to Flipkart and Meesho data.');
+  if (marketplace === 'meesho') throw new InputError(MEESHO_NATIVE_UPLOAD_MESSAGE);
+  if (marketplace !== 'flipkart') {
+    throw new InputError('Use the dedicated Amazon or Myntra import flow for that marketplace. Generic imports are limited to Flipkart data.');
   }
   return marketplace;
 }
+
+// Checked before the import starts so a refused Meesho file is not logged as a failed Flipkart upload.
+const refusesMeesho = (req, res) => {
+  if (String(req.body?.marketplace || '').trim().toLowerCase() !== 'meesho') return false;
+  res.status(400).json({ error: MEESHO_NATIVE_UPLOAD_MESSAGE });
+  return true;
+};
 
 function rowData(rawRow) {
   return Object.fromEntries(Object.entries(rawRow).filter(([, value]) => value !== ''));
@@ -1040,8 +1053,10 @@ export const COVERAGE_SOURCES = Object.freeze({
   myntra_vb_orders:     { marketplace: 'myntra', dataset: 'myntra-orders', logTypes: ['myntra_vb_orders'] },
   myntra_vb_returns:    { marketplace: 'myntra', dataset: 'myntra-returns', logTypes: ['myntra_vb_returns'] },
   myntra_vb_invoices:   { marketplace: 'myntra', dataset: 'myntra-invoices', logTypes: ['myntra_vb_invoices'] },
-  meesho_orders:        { marketplace: 'meesho', dataset: 'orders', logTypes: ['orders'] },
-  meesho_returns:       { marketplace: 'meesho', dataset: 'returns', logTypes: ['returns'] },
+  // Native Meesho uploads log meesho_orders / meesho_returns / meesho_settlements; the generic-importer types stay listed so
+  // an older upload still dates the tile and a failed one still opens the right importer.
+  meesho_orders:        { marketplace: 'meesho', dataset: 'orders', logTypes: ['meesho_orders', 'orders'] },
+  meesho_returns:       { marketplace: 'meesho', dataset: 'returns', logTypes: ['meesho_returns', 'returns'] },
   meesho_settlement:    { marketplace: 'meesho', dataset: 'meesho-settlement', logTypes: ['meesho_settlements'] },
   // ajio_ledger is not listed: the ledger import writes mp_ledger_entries, not mp_invoices.
   ajio_invoices:        { marketplace: 'ajio', dataset: 'mp-invoices', logTypes: ['ajio_invoices'] },
@@ -1081,6 +1096,8 @@ const LEGACY_COUNT_KEYS = [
 router.get('/status', async (req, res) => {
   if (!(await isDbConfigured())) return res.json({ configured: false, logs: [], counts: {} });
   try {
+    // Optional Meesho seller account (default 'default'); only the Meesho tiles depend on it.
+    const meeshoAccount = meeshoAccountFrom(req.query.account || req.query.seller_account);
     const pool = getPool();
     const [logs, counts, lastUploads, coverage] = await Promise.all([
       pool.query(`SELECT * FROM upload_log WHERE data_cleared_at IS NULL ORDER BY uploaded_at DESC LIMIT 50`),
@@ -1144,20 +1161,43 @@ router.get('/status', async (req, res) => {
           SELECT 'myntra_vb_invoices', COALESCE(payment_date, invoice_date)
           FROM mp_invoices WHERE marketplace = 'myntra' AND seller_account = 'myntra_vb'
           UNION ALL
-          SELECT 'meesho_orders', order_date
-          FROM orders WHERE marketplace = 'meesho'
+          SELECT 'meesho_orders', event_date
+          FROM meesho_order_events WHERE seller_account = $1::text
           UNION ALL
-          SELECT 'meesho_returns', return_requested_date
-          FROM returns WHERE marketplace = 'meesho'
+          SELECT 'meesho_orders', o.order_date
+          FROM orders o
+          WHERE o.marketplace = 'meesho' AND o.seller_account = $1::text
+            AND NOT EXISTS (SELECT 1 FROM meesho_order_events e WHERE e.seller_account = o.seller_account AND e.suborder_no = o.order_item_id)
+          UNION ALL
+          SELECT 'meesho_returns', return_created_date
+          FROM meesho_return_events WHERE seller_account = $1::text
+          UNION ALL
+          SELECT 'meesho_returns', r.return_requested_date
+          FROM returns r
+          WHERE r.marketplace = 'meesho' AND r.seller_account = $1::text
+            AND NOT EXISTS (SELECT 1 FROM meesho_return_events e WHERE e.seller_account = r.seller_account AND e.suborder_no = r.order_item_id)
           UNION ALL
           SELECT 'meesho_settlement', payment_date
-          FROM meesho_settlement_items
+          FROM meesho_payment_postings WHERE seller_account = $1::text
+          UNION ALL
+          SELECT 'meesho_settlement', deduction_date
+          FROM meesho_ads_cost WHERE seller_account = $1::text
+          UNION ALL
+          SELECT 'meesho_settlement', payment_date
+          FROM meesho_referral_payments WHERE seller_account = $1::text
+          UNION ALL
+          SELECT 'meesho_settlement', entry_date
+          FROM meesho_compensation_recovery WHERE seller_account = $1::text
+          UNION ALL
+          SELECT 'meesho_settlement', l.payment_date
+          FROM meesho_settlement_items l
+          WHERE $1::text = 'default' AND ${meeshoLegacyUnsupersededSql('l')}
           UNION ALL
           SELECT 'ajio_invoices', COALESCE(payment_date, invoice_date)
           FROM mp_invoices WHERE marketplace = 'ajio'
         ) coverage
         GROUP BY key
-      `),
+      `, [meeshoAccount]),
     ]);
 
     const body = {
@@ -1169,7 +1209,7 @@ router.get('/status', async (req, res) => {
     for (const [legacyKey, key] of LEGACY_COUNT_KEYS) body.counts[legacyKey] = body.dataCoverage[key].rows;
     res.json(body);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ error: e.message });
   }
 });
 
@@ -1216,6 +1256,149 @@ router.post('/log/:id/remark', async (req, res) => {
   }
 });
 
+// Marks the upload records of a clear as cleared (they stay as audit evidence: filename, counts, skipped rows, remark).
+// $1 row counts, $2 reason, $3 / $4 who cleared; the caller's scope SQL numbers its own values from $5.
+function retainClearedUploadLogs(client, req, { deleted, clearReason, logScopeSql, logScopeValues }) {
+  return client.query(
+    `UPDATE upload_log
+       SET data_cleared_at = NOW(),
+           cleared_by = $3,
+           cleared_by_email = $4,
+           clear_reason = $2,
+           cleared_row_counts = $1::jsonb
+       WHERE data_cleared_at IS NULL AND ${logScopeSql}
+       RETURNING id, data_type, filename, remark, data_cleared_at`,
+    [
+      JSON.stringify(deleted),
+      clearReason,
+      req.user?.firebase_uid || req.user?.id || null,
+      req.user?.email || null,
+      ...logScopeValues,
+    ],
+  );
+}
+
+// Writes the audit event of a committed clear and returns the retained upload records for the response.
+async function auditUploadClear(req, { mp, clearReason, deleted, clearedLogs, details = {} }) {
+  const retainedLogs = clearedLogs.rows.map(log => ({
+    id: log.id,
+    dataType: log.data_type,
+    filename: log.filename,
+    remark: log.remark,
+    clearedAt: log.data_cleared_at,
+  }));
+  await writeAudit(req, {
+    action: 'upload_data_cleared',
+    entityType: 'upload_batch',
+    entityId: req.params.type,
+    details: {
+      marketplace: mp || null,
+      ...details,
+      reason: clearReason,
+      deletedRows: deleted,
+      retainedUploadLogs: retainedLogs,
+    },
+  });
+  return retainedLogs;
+}
+
+// Scoped Meesho clears (seller account + dataset). The tables each dataset owns, in foreign-key order: postings before
+// transactions; the suborder identities go last, through refreshMeeshoDerived, once nothing references them.
+// `revisions` are the meesho_source_revisions entities: clearing them is what lets the same file be uploaded again.
+const MEESHO_CLEARS = Object.freeze({
+  meesho_orders: {
+    meesho: true, dataset: 'orders', logTypes: ['meesho_orders', 'orders'],
+    tables: ['meesho_order_events'], revisions: ['order_event'],
+    projected: 'orders',
+    remaining: `SELECT EXISTS (SELECT 1 FROM meesho_order_events) OR EXISTS (SELECT 1 FROM orders WHERE marketplace = 'meesho') AS remaining`,
+  },
+  meesho_returns: {
+    meesho: true, dataset: 'returns', logTypes: ['meesho_returns', 'returns'],
+    tables: ['meesho_return_events'], revisions: ['return_event'],
+    projected: 'returns',
+    remaining: `SELECT EXISTS (SELECT 1 FROM meesho_return_events) OR EXISTS (SELECT 1 FROM returns WHERE marketplace = 'meesho') AS remaining`,
+  },
+  meesho_settlements: {
+    meesho: true, dataset: 'payment', logTypes: ['meesho_settlements'],
+    tables: ['meesho_payment_postings', 'meesho_transactions', 'meesho_ads_cost', 'meesho_referral_payments', 'meesho_compensation_recovery'],
+    revisions: ['payment_posting', 'ads_cost', 'referral_payment', 'compensation_recovery'],
+    legacy: 'meesho_settlement_items',
+    remaining: `SELECT EXISTS (SELECT 1 FROM meesho_payment_postings) OR EXISTS (SELECT 1 FROM meesho_ads_cost)
+                       OR EXISTS (SELECT 1 FROM meesho_referral_payments) OR EXISTS (SELECT 1 FROM meesho_compensation_recovery)
+                       OR EXISTS (SELECT 1 FROM meesho_settlement_items) AS remaining`,
+  },
+});
+
+/**
+ * DELETE /api/upload/clear/meesho_orders|meesho_returns|meesho_settlements?seller_account=: one transaction, the Meesho
+ * merge lock first (the order-settlement-totals lock comes after it, never before). Only the chosen account and dataset
+ * go; the other two datasets, other accounts and every manual table (return tracking, disputes, SKU master) stay. The
+ * suborder identities, rollup rows and projections are then rebuilt from what is left.
+ */
+async function clearMeeshoData(req, res, cfg, clearReason) {
+  let client;
+  try {
+    const account = meeshoAccountFrom(req.query.seller_account || req.query.account || req.body?.seller_account || req.body?.account);
+    client = await getPool().connect();
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1)', [MEESHO_MERGE_LOCK_KEY]);
+    if (account !== 'default') {
+      const known = await client.query(`SELECT 1 FROM marketplace_accounts WHERE marketplace = 'meesho' AND account_id = $1`, [account]);
+      if (!known.rows.length) throw new InputError(`Unknown Meesho seller account: ${account}`);
+    }
+    const deleted = {};
+    // Payments hold the foreign keys, so they go before their transactions; this list is already in that order.
+    for (const table of cfg.tables) {
+      deleted[table] = (await client.query(`DELETE FROM ${table} WHERE seller_account = $1`, [account])).rowCount;
+    }
+    deleted.meesho_source_revisions = (await client.query(
+      `DELETE FROM meesho_source_revisions WHERE seller_account = $1 AND entity = ANY($2::text[])`, [account, cfg.revisions],
+    )).rowCount;
+    if (cfg.projected) {
+      deleted[cfg.projected] = (await client.query(
+        `DELETE FROM ${cfg.projected} WHERE marketplace = 'meesho' AND seller_account = $1`, [account],
+      )).rowCount;
+    }
+    // The legacy payment table has no account: it belongs to the default account.
+    if (cfg.legacy && account === 'default') {
+      deleted[cfg.legacy] = (await client.query(`DELETE FROM ${cfg.legacy}`)).rowCount;
+    }
+    if (cfg.projected === 'returns') {
+      // These are the only two values the Meesho projection writes; the order file does not carry a return type.
+      deleted.orders_return_type_reset = (await client.query(
+        `UPDATE orders SET return_type = NULL
+         WHERE marketplace = 'meesho' AND seller_account = $1 AND return_type IN ('Customer Return', 'Courier Return')`, [account],
+      )).rowCount;
+    }
+    await refreshMeeshoDerived(client, { account, keys: null });
+    if (cfg.dataset === 'payment') await refreshOrderSettlementTotals(client);
+
+    // upload_log has no account: the records are marked cleared only when no account has this dataset left.
+    const stillStored = (await client.query(cfg.remaining)).rows[0]?.remaining === true;
+    const clearedLogs = stillStored
+      ? { rows: [], rowCount: 0 }
+      : await retainClearedUploadLogs(client, req, {
+        deleted, clearReason,
+        logScopeSql: `data_type = ANY($5::text[]) AND COALESCE(marketplace, 'flipkart') = 'meesho'`,
+        logScopeValues: [cfg.logTypes],
+      });
+    deleted.upload_log = clearedLogs.rowCount;
+    await client.query('COMMIT');
+
+    clearSkuSettlementBenchmarkCache('meesho');
+    const retainedLogs = await auditUploadClear(req, { mp: 'meesho', clearReason, deleted, clearedLogs, details: { sellerAccount: account } });
+    res.json({
+      ok: true, deleted, marketplace: 'meesho', sellerAccount: account, clearReason,
+      uploadLogsRetained: stillStored, retainedUploadLogs: retainedLogs,
+    });
+  } catch (e) {
+    await client?.query('ROLLBACK').catch(() => {});
+    res.status(e.status || 500).json({ error: e.message });
+  } finally {
+    client?.release();
+  }
+}
+
 // ── DELETE /api/upload/clear/:type ────────────────────────────────────────────
 // Removes imported data but retains the corresponding upload_log rows as audit
 // evidence. Optional ?marketplace=flipkart|amazon scopes order/return clears.
@@ -1250,8 +1433,8 @@ router.delete('/clear/:type', async (req, res) => {
     fk_storage_recall:    { tables: FK_TABLES,     logTypes: FK_LOGTYPES, scopeMp: false },
     fk_ads:               { tables: FK_TABLES,     logTypes: FK_LOGTYPES, scopeMp: false },
     fk_google_ads:        { tables: FK_TABLES,     logTypes: FK_LOGTYPES, scopeMp: false },
-    // Meesho payments: the table holds only Meesho rows; settlement totals are rebuilt below.
-    meesho_settlements:   { tables: ['meesho_settlement_items'], logTypes: ['meesho_settlements'], scopeMp: false, forceMp: 'meesho' },
+    // Meesho datasets (orders, returns, payments) are scoped by seller account: clearMeeshoData().
+    ...MEESHO_CLEARS,
     // mp_invoices also holds Myntra, so this is scoped to AJIO; the SOR ledger is rebuilt after commit.
     ajio_invoices:        { tables: ['mp_invoices'], logTypes: ['ajio_invoices'], scopeMp: true, scopeAllTables: true, forceMp: 'ajio' },
     // Every table here has a marketplace column. With a marketplace given, each
@@ -1260,12 +1443,18 @@ router.delete('/clear/:type', async (req, res) => {
     all: { tables: ['orders','returns','settlements', ...FK_TABLES], logTypes: null, scopeMp: !!marketplace, scopeAllTables: true },
   };
 
-  const cfg = CONFIGS[req.params.type];
+  // Generic orders / returns clears aimed at Meesho are the scoped Meesho clears: deleting only the projected rows would leave its events behind.
+  const meeshoGeneric = marketplace === 'meesho' ? { orders: MEESHO_CLEARS.meesho_orders, returns: MEESHO_CLEARS.meesho_returns }[req.params.type] : null;
+  const cfg = meeshoGeneric || CONFIGS[req.params.type];
   if (!cfg) return res.status(400).json({ error: `Unknown type: ${req.params.type}` });
+  if (marketplace === 'meesho' && req.params.type === 'all') {
+    return res.status(400).json({ error: 'Clear the Meesho datasets one at a time (meesho_orders, meesho_returns, meesho_settlements).' });
+  }
   const clearReason = String(req.body?.reason ?? '').trim().slice(0, 500);
   if (!clearReason) {
     return res.status(400).json({ error: 'A clear reason is required so this removal can be audited.' });
   }
+  if (cfg.meesho) return clearMeeshoData(req, res, cfg, clearReason);
 
   let client;
   try {
@@ -1322,7 +1511,6 @@ router.delete('/clear/:type', async (req, res) => {
     }
     const refreshSettlementTotals = cfg.tables.includes('fk_settlement_orders')
       || cfg.tables.includes('amazon_settlement_lines')
-      || cfg.tables.includes('meesho_settlement_items')
       || clearsMyntraPayments
       || (cfg.tables.includes('orders') && (!mp || mp === 'amazon'));
     if (refreshSettlementTotals) await refreshOrderSettlementTotals(client);
@@ -1351,23 +1539,7 @@ router.delete('/clear/:type', async (req, res) => {
       }
     }
 
-    const clearedLogs = await client.query(
-      `UPDATE upload_log
-       SET data_cleared_at = NOW(),
-           cleared_by = $3,
-           cleared_by_email = $4,
-           clear_reason = $2,
-           cleared_row_counts = $1::jsonb
-       WHERE data_cleared_at IS NULL AND ${logScopeSql}
-       RETURNING id, data_type, filename, remark, data_cleared_at`,
-      [
-        JSON.stringify(deleted),
-        clearReason,
-        req.user?.firebase_uid || req.user?.id || null,
-        req.user?.email || null,
-        ...logScopeValues,
-      ],
-    );
+    const clearedLogs = await retainClearedUploadLogs(client, req, { deleted, clearReason, logScopeSql, logScopeValues });
     deleted.upload_log = clearedLogs.rowCount;
     await client.query('COMMIT');
 
@@ -1384,24 +1556,7 @@ router.delete('/clear/:type', async (req, res) => {
         });
     }
 
-    const retainedLogs = clearedLogs.rows.map(log => ({
-      id: log.id,
-      dataType: log.data_type,
-      filename: log.filename,
-      remark: log.remark,
-      clearedAt: log.data_cleared_at,
-    }));
-    await writeAudit(req, {
-      action: 'upload_data_cleared',
-      entityType: 'upload_batch',
-      entityId: req.params.type,
-      details: {
-        marketplace: mp || null,
-        reason: clearReason,
-        deletedRows: deleted,
-        retainedUploadLogs: retainedLogs,
-      },
-    });
+    const retainedLogs = await auditUploadClear(req, { mp, clearReason, deleted, clearedLogs });
     res.json({
       ok: true,
       deleted,
@@ -1422,6 +1577,7 @@ router.delete('/clear/:type', async (req, res) => {
 router.post('/orders', upload.single('file'), async (req, res) => {
   if (!(await isDbConfigured())) return res.status(503).json({ error: 'Database not configured' });
   if (!req.file) return res.status(400).json({ error: 'No file provided' });
+  if (refusesMeesho(req, res)) return;
 
   let inserted = 0, updated = 0, skipped = 0;
   let marketplace = 'flipkart';
@@ -1482,6 +1638,7 @@ router.post('/orders', upload.single('file'), async (req, res) => {
 router.post('/returns', upload.single('file'), async (req, res) => {
   if (!(await isDbConfigured())) return res.status(503).json({ error: 'Database not configured' });
   if (!req.file) return res.status(400).json({ error: 'No file provided' });
+  if (refusesMeesho(req, res)) return;
 
   let inserted = 0, updated = 0, skipped = 0;
   let marketplace = 'flipkart';

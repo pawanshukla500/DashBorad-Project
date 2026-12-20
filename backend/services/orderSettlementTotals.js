@@ -5,6 +5,15 @@
 
 export const ORDER_SETTLEMENT_TOTALS_TABLE = 'order_settlement_totals';
 
+// Meesho rows (marketplace = 'meesho') are signed exactly as exported, one row per posting, and a posting that nets to zero or a
+// negative bank amount still carries its fees (an RTO row is where the return shipping lives): they are summed signed (a credit
+// reduces the fee) with no paid-row filter and no ABS. Every other marketplace keeps its original expression in the ELSE branch.
+const meesho = (meeshoExpression, original) =>
+  `CASE WHEN marketplace = 'meesho' THEN ${meeshoExpression} ELSE ${original} END`;
+const paidFee = column => `CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(${column},0)) ELSE 0 END`;
+const feeSum = (column, alias = column) =>
+  `SUM(${meesho(`COALESCE(${column},0)`, paidFee(column))}) AS ${alias}`;
+
 export const ORDER_SETTLEMENT_TOTALS_SELECT = `
   SELECT
     order_item_id,
@@ -14,26 +23,27 @@ export const ORDER_SETTLEMENT_TOTALS_SELECT = `
     MIN(payment_date)                                               AS payment_date,
     COUNT(*)                                                        AS row_count,
     COUNT(CASE WHEN refund < 0 THEN 1 END)                          AS refund_count,
-    COUNT(CASE WHEN bank_settlement > 0 THEN 1 END)                 AS settled_row_count,
-    SUM(CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(commission,0))       ELSE 0 END) AS commission,
-    SUM(CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(fixed_fee,0))        ELSE 0 END) AS fixed_fee,
-    SUM(CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(collection_fee,0))   ELSE 0 END) AS collection_fee,
-    SUM(CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(pick_pack_fee,0))    ELSE 0 END) AS pick_pack_fee,
-    SUM(CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(shipping_fee,0))     ELSE 0 END) AS shipping_fee,
-    SUM(ABS(COALESCE(reverse_shipping,0)))                                               AS reverse_shipping,
-    SUM(CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(franchise_fee,0))    ELSE 0 END) AS franchise_fee,
-    SUM(CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(tcs,0))              ELSE 0 END) AS tcs,
-    SUM(CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(tds,0))              ELSE 0 END) AS tds,
-    SUM(CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(gst_on_mp_fees,0))   ELSE 0 END) AS gst_on_mp_fees,
+    COUNT(CASE WHEN marketplace = 'meesho' OR bank_settlement > 0 THEN 1 END) AS settled_row_count,
+    ${feeSum('commission')},
+    ${feeSum('fixed_fee')},
+    ${feeSum('collection_fee')},
+    ${feeSum('pick_pack_fee')},
+    ${feeSum('shipping_fee')},
+    SUM(${meesho('COALESCE(reverse_shipping,0)', 'ABS(COALESCE(reverse_shipping,0))')})  AS reverse_shipping,
+    ${feeSum('franchise_fee')},
+    ${feeSum('tcs')},
+    ${feeSum('tds')},
+    ${feeSum('gst_on_mp_fees')},
     -- Month P&L counts reverse shipping and SPF on paid rows only (unlike
     -- reverse_shipping above); these let it read this model instead of
     -- re-aggregating unified_settlements on every request.
-    SUM(CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(reverse_shipping,0)) ELSE 0 END) AS settled_reverse_shipping,
+    SUM(${meesho('COALESCE(reverse_shipping,0)', paidFee('reverse_shipping'))}) AS settled_reverse_shipping,
     SUM(CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(protection_fund,0))  ELSE 0 END) AS settled_protection_fund,
     -- Fee-audit price base and units: MAX over paid rows, so a re-settlement
     -- that repeats the sale line never doubles the base the way SUM would.
-    COALESCE(MAX(CASE WHEN bank_settlement > 0 THEN sale_amount END), 0) AS settled_sale_amount,
-    MAX(CASE WHEN bank_settlement > 0 THEN quantity END)                 AS settled_quantity
+    -- Meesho: MAX over the rows that carry a positive sale (a sale posting can settle to zero).
+    COALESCE(MAX(${meesho('CASE WHEN sale_amount > 0 THEN sale_amount END', 'CASE WHEN bank_settlement > 0 THEN sale_amount END')}), 0) AS settled_sale_amount,
+    MAX(${meesho('CASE WHEN sale_amount > 0 THEN quantity END', 'CASE WHEN bank_settlement > 0 THEN quantity END')}) AS settled_quantity
   FROM unified_settlements
   -- A null settlement key cannot join an order, so excluding it preserves all
   -- dashboard/report results while allowing a strong primary key on the read model.

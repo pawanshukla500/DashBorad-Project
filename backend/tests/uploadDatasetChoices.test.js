@@ -18,7 +18,7 @@ const sorShell = fs.readFileSync(
 const uploadRoutes = fs.readFileSync(new URL('../routes/upload.js', import.meta.url), 'utf8');
 const frontendSrc = fileURLToPath(new URL('../../frontend/src/', import.meta.url));
 
-const MARKETPLACE_IMPORTERS = /\b(uploadMpInvoices|uploadMyntraData|uploadDataFile|uploadFkSettlement|uploadAmazonSettlement|uploadMeeshoSettlement)\b/;
+const MARKETPLACE_IMPORTERS = /\b(uploadMpInvoices|uploadMyntraData|uploadDataFile|uploadFkSettlement|uploadAmazonSettlement|uploadMeeshoSettlement|uploadMeeshoFile)\b/;
 
 function sourceFiles(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {

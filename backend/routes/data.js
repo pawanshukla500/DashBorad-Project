@@ -12,6 +12,7 @@ import { optionalQueryText, pagination } from '../utils/requestParams.js';
 import { invalidateReportCache, reportCacheMiddleware } from '../services/reportCache.js';
 import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL, masterCategoryScalarSql } from '../services/categorySql.js';
 import { brandDisplaySql, brandKey, brandKeySql, brandRawSql } from '../services/brandSql.js';
+import { meeshoAccountFrom, meeshoNonOrderLinesSql } from '../services/meeshoConsumerSql.js';
 import { APPLICABLE_FIXED_FEE_ORDER_SQL, ORDER_FULFILMENT_SQL, ORDER_RATE_CATEGORY_SQL, ORDER_RATE_MARKETPLACE_SQL, BASE_FULFILMENT_SQL, collectionFulfilmentOrderSql, collectionFulfilmentWhereSql, orderMarketplaceFilterSql } from '../services/orderRateChannel.js';
 
 const router = express.Router();
@@ -1252,16 +1253,43 @@ router.get('/settlement/unsettled-summary', async (req, res) => {
 });
 
 // ── GET /api/order/:orderItemId ───────────────────────────────────────────────
+// Seller account of a Meesho statement: 'default' unless ?seller_account= names one, 'all' = every account (null). Only the Meesho
+// parts of a statement read it; every other marketplace ignores it.
+const meeshoStatementAccount = req => {
+  const requested = String(req.query.seller_account || req.query.account || '').trim();
+  return requested.toLowerCase() === 'all' ? null : meeshoAccountFrom(requested);
+};
+
+// Sums two statement rows of the same month (an all-marketplace statement adds the Meesho figures to the generic ones).
+const mergeMonthRow = (into, add) => {
+  for (const [key, value] of Object.entries(add)) {
+    if (key === 'month') continue;
+    if (key === 'period_start') into[key] = into[key] && into[key] < value ? into[key] : value;
+    else if (key === 'period_end') into[key] = into[key] && into[key] > value ? into[key] : value;
+    else into[key] = (+into[key] || 0) + (+value || 0);
+  }
+};
+
+// Meesho rows of one suborder (events and postings), without the bookkeeping columns of the import.
+const MEESHO_DRAWER_NOISE = `ARRAY['id','row_fingerprint','revision','source_job','source_row','created_at','updated_at']::text[]`;
+const meeshoDrawerRows = async (client, table, order, id, account) => (await client.query(
+  `SELECT to_jsonb(t) - ${MEESHO_DRAWER_NOISE} AS row FROM ${table} t WHERE t.seller_account = $2 AND t.suborder_no = $1 ORDER BY ${order}`,
+  [id, account],
+)).rows.map(r => r.row);
+
 router.get('/order/:orderItemId', async (req, res) => {
   try {
     const pool = getPool();
     const id = req.params.orderItemId;
+    // A Meesho suborder number is unique only inside its seller account ('default' unless ?account= names one).
+    const meeshoAccount = meeshoAccountFrom(String(req.query.account || req.query.seller_account || '').trim());
     const auditQuery = buildFeeAuditQuery({ orderItemId: id });
     // One REPEATABLE READ snapshot for the whole drawer: the settlement
     // lines (unified_settlements) and the fee audit (order_settlement_totals)
     // must agree within one response, even if an import commits mid-read.
     const client = await pool.connect();
     let orderRes, retRes, settRes, auditRes;
+    let meesho = null;
     try {
       await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
       [orderRes, retRes, settRes, auditRes] = await Promise.all([
@@ -1296,8 +1324,8 @@ router.get('/order/:orderItemId', async (req, res) => {
           COALESCE(NULLIF(o.brand, ''), o.brand_name)  AS "brandName"
         FROM orders o
         LEFT JOIN order_settlement_totals ost ON ost.order_item_id = o.order_item_id
-        WHERE o.order_item_id = $1
-      `, [id]),
+        WHERE o.order_item_id = $1 AND (o.marketplace IS DISTINCT FROM 'meesho' OR o.seller_account = $2)
+      `, [id, meeshoAccount]),
       client.query(`
         SELECT
           return_id                                         AS "returnId",
@@ -1315,8 +1343,8 @@ router.get('/order/:orderItemId', async (req, res) => {
           primary_pv_output AS "primaryPvOutput",
           detailed_pv_output AS "detailedPvOutput",
           fulfilment_type AS "fulfilmentType"
-        FROM order_returns WHERE order_item_id = $1
-      `, [id]),
+        FROM order_returns WHERE order_item_id = $1 AND (marketplace IS DISTINCT FROM 'meesho' OR seller_account = $2)
+      `, [id, meeshoAccount]),
       client.query(`
         SELECT
           neft_id                                           AS "neftId",
@@ -1349,11 +1377,28 @@ router.get('/order/:orderItemId', async (req, res) => {
           return_type                                       AS "returnType",
           item_return_status                                AS "itemReturnStatus",
           fulfilment_type                                   AS "fulfilmentType",
-          tier, quantity
-        FROM unified_settlements WHERE order_item_id = $1 ORDER BY payment_date
-      `, [id]),
+          tier, quantity,
+          mp_other_fee                                      AS "mpOtherFee",
+          spf_received_amount                               AS "spfReceivedAmount",
+          marketplace, seller_account                       AS "sellerAccount"
+        FROM unified_settlements
+        WHERE order_item_id = $1 AND (marketplace IS DISTINCT FROM 'meesho' OR seller_account = $2)
+        ORDER BY payment_date, neft_id
+      `, [id, meeshoAccount]),
       client.query(auditQuery.text, auditQuery.values),
       ]);
+      // Meesho: every payment posting, return event and order event of the suborder (additive; the keys above are unchanged).
+      const isMeesho = (await client.query(
+        'SELECT 1 FROM meesho_suborders WHERE seller_account = $2 AND suborder_no = $1', [id, meeshoAccount],
+      )).rows.length > 0;
+      if (isMeesho) {
+        const [postings, returnEvents, orderEvents] = await Promise.all([
+          meeshoDrawerRows(client, 'meesho_payment_postings', 't.payment_date, t.transaction_id', id, meeshoAccount),
+          meeshoDrawerRows(client, 'meesho_return_events', 't.return_created_date, t.id', id, meeshoAccount),
+          meeshoDrawerRows(client, 'meesho_order_events', 't.event_date, t.id', id, meeshoAccount),
+        ]);
+        meesho = { account: meeshoAccount, postings, returnEvents, orderEvents };
+      }
       await client.query('COMMIT');
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
@@ -1383,7 +1428,7 @@ router.get('/order/:orderItemId', async (req, res) => {
 
     // ── Rate-card check: the same engine, columns and ±₹2 rule as Payment Check ──
     let rcAudit = null;
-    const auditRow = auditRes.rows[0];
+    const auditRow = auditRes.rows.find(r => r.marketplace !== 'meesho' || r.seller_account === meeshoAccount) || null;
     if (auditRow && auditRow.marketplace !== 'amazon') {
       // No swallow: loadRateCard throws only when its query failed (an
       // unconfigured card loads as empty rows), so a failure must surface as
@@ -1421,10 +1466,11 @@ router.get('/order/:orderItemId', async (req, res) => {
       refundAmount:  Math.abs(refundTotal),
       settlementStatus,
       rcAudit,
+      meesho,
     });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
@@ -1445,6 +1491,20 @@ router.get('/settlement/non-order-detail', async (req, res) => {
 
     const mpCond = marketplace ? `AND COALESCE(marketplace,'flipkart') = $2` : '';
     const params = marketplace ? [month, marketplace] : [month];
+
+    // Meesho's account-level lines (signed as exported: ads and recoveries negative), for the chosen seller account.
+    const meeshoLineSources = { meesho_ads: "= 'ads'", meesho_referral: "= 'referral'", meesho_platform: "IN ('platform_compensation', 'platform_recovery')" };
+    if (Object.hasOwn(meeshoLineSources, source)) {
+      const account = meeshoStatementAccount(req);
+      const { rows } = await pool.query(`
+        SELECT TO_CHAR(n.line_date,'YYYY-MM-DD') AS date, n.kind, n.reference, n.description, n.seller_account AS "sellerAccount", n.amount
+        FROM (${meeshoNonOrderLinesSql()}) n
+        WHERE n.kind ${meeshoLineSources[source]}
+          AND n.line_date >= TO_DATE($1, 'YYYY-MM') AND n.line_date < (TO_DATE($1, 'YYYY-MM') + INTERVAL '1 month')::date
+          AND ($2::text IS NULL OR n.seller_account = $2::text)
+        ORDER BY n.line_date, n.reference LIMIT 500`, [month, account]);
+      return res.json({ source, month, total: rows.reduce((t, r) => t + (+r.amount || 0), 0), rows });
+    }
 
     let sql;
     switch (source) {
@@ -1549,8 +1609,12 @@ router.get('/settlement/monthly-statement', async (req, res) => {
     const mpParams = marketplace ? [marketplace] : [];
     const includeFlipkartOnlyCharges = !marketplace || marketplace === 'flipkart';
     const M = `TO_CHAR(payment_date, 'YYYY-MM')`;
+    // Meesho payment rows are signed postings (a charge positive, a credit negative; no paid-row gate, no ABS): they are summed by
+    // their own query below and never go through the generic paid-row / ABS statement.
+    const includeMeesho = !marketplace || marketplace === 'meesho';
+    const meeshoAccount = includeMeesho ? meeshoStatementAccount(req) : null;
 
-    const [ordRes, spfRes, storRes, adsRes, gadsRes] = await Promise.all([
+    const [ordRes, spfRes, storRes, adsRes, gadsRes, meeshoRes, meeshoLinesRes] = await Promise.all([
       pool.query(`
         SELECT ${M} AS month,
           TO_CHAR(MIN(payment_date), 'YYYY-MM-DD') AS period_start,
@@ -1572,7 +1636,7 @@ router.get('/settlement/monthly-statement', async (req, res) => {
           SUM(CASE WHEN bank_settlement>0 THEN ABS(COALESCE(gst_on_mp_fees,0))   ELSE 0 END) AS gst_on_mp_fees,
           COUNT(DISTINCT CASE WHEN bank_settlement>0 THEN order_item_id END) AS sale_count,
           COUNT(DISTINCT CASE WHEN bank_settlement<0 THEN order_item_id END) AS return_count
-        FROM unified_settlements WHERE payment_date IS NOT NULL ${mpCond}
+        FROM unified_settlements WHERE payment_date IS NOT NULL AND marketplace IS DISTINCT FROM 'meesho' ${mpCond}
         GROUP BY ${M}`, mpParams),
 
       pool.query(`
@@ -1593,10 +1657,44 @@ router.get('/settlement/monthly-statement', async (req, res) => {
       pool.query(`
         SELECT ${M} AS month, SUM(settlement_value) AS google_ads_total
         FROM fk_google_ads WHERE payment_date IS NOT NULL ${includeFlipkartOnlyCharges ? '' : 'AND 1=0'} GROUP BY ${M}`),
+
+      includeMeesho ? pool.query(`
+        SELECT ${M} AS month,
+          TO_CHAR(MIN(payment_date), 'YYYY-MM-DD') AS period_start,
+          TO_CHAR(MAX(payment_date), 'YYYY-MM-DD') AS period_end,
+          SUM(COALESCE(sale_amount, 0))      AS gross_sales,
+          -SUM(COALESCE(refund, 0))          AS returns_reversal,
+          SUM(bank_settlement)               AS net_orders,
+          SUM(COALESCE(commission, 0))       AS commission,
+          SUM(COALESCE(fixed_fee, 0))        AS fixed_fee,
+          SUM(COALESCE(pick_pack_fee, 0))    AS pick_pack_fee,
+          SUM(COALESCE(shipping_fee, 0))     AS shipping_fee,
+          SUM(COALESCE(reverse_shipping, 0)) AS reverse_shipping,
+          SUM(COALESCE(tcs, 0))              AS tcs,
+          SUM(COALESCE(tds, 0))              AS tds,
+          SUM(COALESCE(gst_on_mp_fees, 0))   AS gst_on_mp_fees,
+          SUM(COALESCE(mp_other_fee, 0))     AS meesho_other_fee,
+          SUM(COALESCE(spf_received_amount, 0)) AS meesho_claims,
+          COUNT(DISTINCT CASE WHEN COALESCE(sale_amount, 0) > 0 THEN order_item_id END) AS sale_count,
+          COUNT(DISTINCT CASE WHEN COALESCE(refund, 0) < 0 THEN order_item_id END)      AS return_count
+        FROM unified_settlements
+        WHERE payment_date IS NOT NULL AND marketplace = 'meesho' AND ($1::text IS NULL OR seller_account = $1::text)
+        GROUP BY ${M}`, [meeshoAccount]) : Promise.resolve({ rows: [] }),
+
+      // Ads, referral payments and platform compensation / recovery: paid outside every order settlement, so they add to the net.
+      includeMeesho ? pool.query(`
+        SELECT TO_CHAR(n.line_date, 'YYYY-MM') AS month,
+          SUM(CASE WHEN n.kind = 'ads' THEN n.amount ELSE 0 END)      AS meesho_ads,
+          SUM(CASE WHEN n.kind = 'referral' THEN n.amount ELSE 0 END) AS meesho_referral,
+          SUM(CASE WHEN n.kind IN ('platform_compensation', 'platform_recovery') THEN n.amount ELSE 0 END) AS meesho_platform
+        FROM (${meeshoNonOrderLinesSql()}) n
+        WHERE ($1::text IS NULL OR n.seller_account = $1::text)
+        GROUP BY TO_CHAR(n.line_date, 'YYYY-MM')`, [meeshoAccount]) : Promise.resolve({ rows: [] }),
     ]);
 
     const mm = {};
     for (const r of ordRes.rows)  { mm[r.month] = { ...r }; }
+    for (const r of [...meeshoRes.rows, ...meeshoLinesRes.rows]) { if (!mm[r.month]) mm[r.month] = { month: r.month }; mergeMonthRow(mm[r.month], r); }
     for (const r of spfRes.rows)  { if (!mm[r.month]) mm[r.month] = { month: r.month }; mm[r.month].spf_total = r.spf_total; }
     for (const r of storRes.rows) { if (!mm[r.month]) mm[r.month] = { month: r.month }; Object.assign(mm[r.month], { storage_total: r.storage_total, recall_total: r.recall_total, stor_total: r.stor_total }); }
     for (const r of adsRes.rows)  { if (!mm[r.month]) mm[r.month] = { month: r.month }; mm[r.month].ads_total = r.ads_total; }
@@ -1622,24 +1720,31 @@ router.get('/settlement/monthly-statement', async (req, res) => {
       if ((d.returns_reversal||0) > 0.01)    allData.push(row('Returns Reversal',        'Return Cost', -(+(d.returns_reversal)||0), 0, +(d.returns_reversal)||0));
       if (Math.abs(+(d.offer_amount)||0) > 0.01) allData.push(row('Offer Amount (MP Share)', 'Adjustment', +(d.offer_amount)||0));
       if (Math.abs(+(d.my_share)||0) > 0.01) allData.push(row('My Share (Seller Offers)','Adjustment',  +(d.my_share)||0));
-      if ((d.commission||0) > 0.01)          allData.push(row('Commission',              'Marketplace Fee',-(d.commission||0)));
-      if ((d.fixed_fee||0) > 0.01)           allData.push(row('Fixed Fee',               'Marketplace Fee',-(d.fixed_fee||0)));
-      if ((d.collection_fee||0) > 0.01)      allData.push(row('Collection Fee',          'Marketplace Fee',-(d.collection_fee||0)));
-      if ((d.pick_pack_fee||0) > 0.01)       allData.push(row('Pick & Pack Fee',         'Marketplace Fee',-(d.pick_pack_fee||0)));
-      if ((d.shipping_fee||0) > 0.01)        allData.push(row('Shipping Fee',            'Marketplace Fee',-(d.shipping_fee||0)));
-      if ((d.reverse_shipping||0) > 0.01)    allData.push(row('Reverse Shipping',        'Marketplace Fee',-(d.reverse_shipping||0)));
-      if ((d.franchise_fee||0) > 0.01)       allData.push(row('Franchise Fee',           'Marketplace Fee',-(d.franchise_fee||0)));
-      if ((d.tcs||0) > 0.01)                 allData.push(row('TCS',                     'Tax',         -(d.tcs||0)));
-      if ((d.tds||0) > 0.01)                 allData.push(row('TDS',                     'Tax',         -(d.tds||0)));
-      if ((d.gst_on_mp_fees||0) > 0.01)      allData.push(row('GST on MP Fees',          'Tax',         -(d.gst_on_mp_fees||0)));
+      if (Math.abs(+d.commission||0) > 0.01)          allData.push(row('Commission',              'Marketplace Fee',-(d.commission||0)));
+      if (Math.abs(+d.fixed_fee||0) > 0.01)           allData.push(row('Fixed Fee',               'Marketplace Fee',-(d.fixed_fee||0)));
+      if (Math.abs(+d.collection_fee||0) > 0.01)      allData.push(row('Collection Fee',          'Marketplace Fee',-(d.collection_fee||0)));
+      if (Math.abs(+d.pick_pack_fee||0) > 0.01)       allData.push(row('Pick & Pack Fee',         'Marketplace Fee',-(d.pick_pack_fee||0)));
+      if (Math.abs(+d.shipping_fee||0) > 0.01)        allData.push(row('Shipping Fee',            'Marketplace Fee',-(d.shipping_fee||0)));
+      if (Math.abs(+d.reverse_shipping||0) > 0.01)    allData.push(row('Reverse Shipping',        'Marketplace Fee',-(d.reverse_shipping||0)));
+      if (Math.abs(+d.franchise_fee||0) > 0.01)       allData.push(row('Franchise Fee',           'Marketplace Fee',-(d.franchise_fee||0)));
+      if (Math.abs(+d.tcs||0) > 0.01)                 allData.push(row('TCS',                     'Tax',         -(d.tcs||0)));
+      if (Math.abs(+d.tds||0) > 0.01)                 allData.push(row('TDS',                     'Tax',         -(d.tds||0)));
+      if (Math.abs(+d.gst_on_mp_fees||0) > 0.01)      allData.push(row('GST on MP Fees',          'Tax',         -(d.gst_on_mp_fees||0)));
       if ((d.fk_other_fee||0) > 0.01)        allData.push(row('Other Amazon Fees',       'Amazon Fee',  -(d.fk_other_fee||0)));
+      if (Math.abs(+d.meesho_other_fee||0) > 0.01) allData.push(row('Other Meesho fees',      'Marketplace Fee',-(+d.meesho_other_fee||0)));
+      // Meesho claims are already inside the settled amount (net_orders): shown as a line, never added to the total again.
+      if (Math.abs(+d.meesho_claims||0) > 0.01)    allData.push(row('Meesho claims (in settled amount)', 'Adjustment', +(d.meesho_claims||0)));
       if (d.spf_total)                        allData.push(row('SPF Claims',              'Adjustment',  +(d.spf_total||0)));
       if (d.storage_total)                    allData.push(row('Storage Fee',             'Marketplace Fee',+(d.storage_total||0)));
       if (d.recall_total)                     allData.push(row('Recall / Removal Fee',    'Marketplace Fee',+(d.recall_total||0)));
       if (d.ads_total)                        allData.push(row('Marketplace Ads',            'Marketplace Fee',+(d.ads_total||0)));
       if (d.google_ads_total)                 allData.push(row('Google Ads',              'Marketplace Fee',+(d.google_ads_total||0)));
+      if (Math.abs(+d.meesho_ads||0) > 0.01)      allData.push(row('Meesho ads',              'Marketplace Fee',+(d.meesho_ads||0)));
+      if (Math.abs(+d.meesho_referral||0) > 0.01) allData.push(row('Meesho referral payments', 'Adjustment',    +(d.meesho_referral||0)));
+      if (Math.abs(+d.meesho_platform||0) > 0.01) allData.push(row('Meesho platform compensation / recovery', 'Adjustment', +(d.meesho_platform||0)));
 
-      const totalNet = +(d.net_orders||0) + +(d.spf_total||0) + +(d.stor_total||0) + +(d.ads_total||0) + +(d.google_ads_total||0);
+      const totalNet = +(d.net_orders||0) + +(d.spf_total||0) + +(d.stor_total||0) + +(d.ads_total||0) + +(d.google_ads_total||0)
+        + +(d.meesho_ads||0) + +(d.meesho_referral||0) + +(d.meesho_platform||0);
       allData.push(row('NET SETTLED', 'Total', totalNet, totalNet >= 0 ? totalNet : 0, totalNet < 0 ? -totalNet : 0));
     }
 
@@ -1725,6 +1830,13 @@ router.get('/settlement/sale-statement', async (req, res) => {
       mpParams.push(marketplace);
       mpCond = `AND ${orderMarketplaceFilterSql(`$${mpParams.length}`)}`;
       settlementMpCond = `AND COALESCE(marketplace, 'flipkart') = $${mpParams.length}`;
+    }
+    // Meesho: one seller account ('default' unless named, 'all' = every account); its cash comes from signed postings (below).
+    const includeMeesho = !marketplace || marketplace === 'meesho';
+    const meeshoAccount = includeMeesho ? meeshoStatementAccount(req) : null;
+    if (marketplace === 'meesho' && meeshoAccount) {
+      mpParams.push(meeshoAccount);
+      mpCond += ` AND o.seller_account = $${mpParams.length}`;
     }
 
     // Per-sale-month aggregation. Fees are order_settlement_totals' paid-row
@@ -1830,10 +1942,43 @@ router.get('/settlement/sale-statement', async (req, res) => {
         0                                                      AS storage,
         0                                                      AS ads
       FROM unified_settlements
-      WHERE payment_date IS NOT NULL ${settlementMpCond}
+      WHERE payment_date IS NOT NULL AND marketplace IS DISTINCT FROM 'meesho' ${settlementMpCond}
       GROUP BY DATE_TRUNC('month', payment_date)
       ORDER BY DATE_TRUNC('month', payment_date)
-    `, mpParams);
+    `, marketplace === 'meesho' ? [marketplace] : mpParams);
+
+    // Meesho cash by payment month: the settled amount of every posting (already net of every fee, claims and compensation) plus the
+    // account-level lines that are paid outside any order settlement. Each is counted once; fees are not subtracted a second time.
+    if (includeMeesho) {
+      const [postings, lines] = await Promise.all([
+        pool.query(`
+          SELECT TO_CHAR(DATE_TRUNC('month', payment_date), 'Mon-YYYY') AS payment_month, DATE_TRUNC('month', payment_date) AS month_sort,
+                 COUNT(DISTINCT order_item_id) AS settled_count, SUM(bank_settlement) AS cash_in
+          FROM unified_settlements
+          WHERE payment_date IS NOT NULL AND marketplace = 'meesho' AND ($1::text IS NULL OR seller_account = $1::text)
+          GROUP BY DATE_TRUNC('month', payment_date)`, [meeshoAccount]),
+        pool.query(`
+          SELECT TO_CHAR(DATE_TRUNC('month', n.line_date), 'Mon-YYYY') AS payment_month, DATE_TRUNC('month', n.line_date) AS month_sort,
+                 SUM(CASE WHEN n.kind = 'ads' THEN n.amount ELSE 0 END)      AS ads,
+                 SUM(CASE WHEN n.kind = 'referral' THEN n.amount ELSE 0 END) AS referral,
+                 SUM(CASE WHEN n.kind IN ('platform_compensation', 'platform_recovery') THEN n.amount ELSE 0 END) AS platform
+          FROM (${meeshoNonOrderLinesSql()}) n
+          WHERE ($1::text IS NULL OR n.seller_account = $1::text)
+          GROUP BY DATE_TRUNC('month', n.line_date)`, [meeshoAccount]),
+      ]);
+      const byMonth = new Map(cashRows.map(r => [String(+r.month_sort), r]));
+      for (const r of [...postings.rows, ...lines.rows]) {
+        const key = String(+r.month_sort);
+        const into = byMonth.get(key) || { payment_month: r.payment_month, month_sort: r.month_sort, settled_count: 0, cash_in: 0, cash_out: 0, spf: 0, storage: 0, ads: 0 };
+        into.settled_count = (+into.settled_count || 0) + (+r.settled_count || 0);
+        into.cash_in = (+into.cash_in || 0) + (+r.cash_in || 0);
+        into.ads = (+into.ads || 0) + (+r.ads || 0);
+        into.referral = (+into.referral || 0) + (+r.referral || 0);
+        into.platform = (+into.platform || 0) + (+r.platform || 0);
+        if (!byMonth.has(key)) { byMonth.set(key, into); cashRows.push(into); }
+      }
+      cashRows.sort((a, b) => a.month_sort - b.month_sort);
+    }
 
     const cashFlow = cashRows.map(r => {
       const cashIn  = +r.cash_in  || 0;
@@ -1841,12 +1986,15 @@ router.get('/settlement/sale-statement', async (req, res) => {
       const spf     = +r.spf     || 0;
       const storage = +r.storage  || 0;
       const ads     = +r.ads      || 0;
+      // Meesho lines the generic months do not have (additive keys; 0 for every other marketplace).
+      const referral = +r.referral || 0;
+      const platform = +r.platform || 0;
       return {
         paymentMonth:  r.payment_month,
         monthSort:     r.month_sort,
         settledCount:  +r.settled_count,
-        cashIn, cashOut, spf, storage, ads,
-        totalReceived: cashIn - cashOut + spf + storage + ads,
+        cashIn, cashOut, spf, storage, ads, referral, platform,
+        totalReceived: cashIn - cashOut + spf + storage + ads + referral + platform,
       };
     });
 

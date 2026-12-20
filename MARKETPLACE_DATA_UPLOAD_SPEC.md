@@ -422,37 +422,14 @@ Amazon settlement reports mix operational account-level charges with order trans
 
 ## 5. Meesho Ingestion Pipeline
 
-Meesho processing handles Orders, Returns, and the consolidated Payments Excel export.
+Meesho uses a native event pipeline. The generic Flipkart-shaped `/orders` and `/returns` importers reject `marketplace=meesho`. Full contract: [`docs/MEESHO_RECONCILIATION.md`](docs/MEESHO_RECONCILIATION.md).
 
-### 5.1 Meesho Orders & Returns
-- **Routes**:
-  - Orders: `POST /api/upload/orders` with `marketplace = 'meesho'`.
-  - Returns: `POST /api/upload/returns` with `marketplace = 'meesho'`.
-- **Validation**: Same base validation as Flipkart generic routes.
-
-### 5.2 Meesho Settlement / Payments
-- **Route**: `POST /api/upload/meesho-settlement`
-- **Target Table**: `meesho_settlement_items`
-- **Auto-Sheet Discovery**:
-  - Automatically searches for sheet name containing `'Order Payments'`.
-  - If file has a `Disclaimer` sheet, defaults to the second sheet (index 1).
-- **Header Row Offset**: Uses `range: 1` when parsing the sheet to bypass the top-level group header row and read field names from row 2.
-- **Field Mappings**:
-  - `Sub Order No` -> `order_item_id`
-  - `Supplier SKU` -> `sku`
-  - `Payment Date` / `Order Date` -> `payment_date`
-  - `Final Settlement Amount` -> `bank_settlement`
-  - `Total Sale Amount (Incl. Shipping & GST)` -> `sale_amount`
-  - `Meesho Commission (Incl. GST)` -> `commission_fee`
-  - `Fixed Fee (Incl. GST)` -> `fixed_fee`
-  - `Shipping Charge (Incl. GST)` -> `shipping_fee`
-  - `Return Shipping Charge (Incl. GST)` -> `reverse_shipping`
-  - `TCS` / `TDS` -> `tcs` / `tds`
-  - `Compensation` / `Recovery` / `Claims` -> `claims`
-  - `Live Order Status` -> `transaction_type`
-  - `Transaction ID` -> `settlement_id`
-- **Automated SKU Backfill**: After inserting settlement items, the backend updates `orders.sku` for any matching Meesho order item where SKU was previously null or blank.
-- **Downstream Rollups**: Executes `refreshOrderSettlementTotals(pool)`.
+- **Identity:** `marketplace='meesho'` + `seller_account` + full text `Sub Order No`. Never `Number()` an id.
+- **Uploads (jobs):** `POST /api/upload/meesho/orders|returns|payment` → 202 `{jobId}`; progress `GET /api/upload/meesho/jobs/:id`. `POST /api/upload/meesho-settlement` stays as a payment alias.
+- **Storage:** `meesho_order_events`, `meesho_return_events`, `meesho_payment_postings` plus ads / referral / compensation tables; one `meesho_suborder_rollup` row per identity. Orders and returns are projected into the generic tables without overwriting manual tracking.
+- **Payment workbook:** five sheets, positional Order Payments columns, signed amounts, posting key `(account, transaction_id, suborder_no)`.
+- **Clear:** `meesho_orders` / `meesho_returns` / `meesho_settlements`, scoped by seller account.
+- **Reports:** Payment Check → Meesho reads `/api/meesho/*`.
 
 ---
 

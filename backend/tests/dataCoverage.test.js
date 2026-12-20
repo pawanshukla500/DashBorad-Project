@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   pool: { query: vi.fn(), connect: vi.fn() },
   refreshOrderSettlementTotals: vi.fn(),
   rebuildAjioSorLedger: vi.fn(),
+  refreshMeeshoDerived: vi.fn(),
 }));
 vi.mock('../db/index.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -16,6 +17,10 @@ vi.mock('../db/index.js', async (importOriginal) => ({
 vi.mock('../services/orderSettlementTotals.js', async (importOriginal) => ({
   ...(await importOriginal()),
   refreshOrderSettlementTotals: mocks.refreshOrderSettlementTotals,
+}));
+vi.mock('../services/meesho/rollup.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  refreshMeeshoDerived: mocks.refreshMeeshoDerived,
 }));
 vi.mock('../services/sorMirror.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -68,6 +73,8 @@ describe('buildDataCoverage', () => {
       });
     }
     expect(coverage.meesho_settlement).toMatchObject({ marketplace: 'meesho', logTypes: ['meesho_settlements'] });
+    expect(coverage.meesho_orders).toMatchObject({ marketplace: 'meesho', logTypes: ['meesho_orders', 'orders'] });
+    expect(coverage.meesho_returns).toMatchObject({ marketplace: 'meesho', logTypes: ['meesho_returns', 'returns'] });
     expect(coverage.ajio_invoices).toMatchObject({ marketplace: 'ajio', logTypes: ['ajio_invoices'] });
   });
 
@@ -88,10 +95,21 @@ describe('buildDataCoverage', () => {
   it('scopes the last upload to the source marketplace', () => {
     const coverage = buildDataCoverage([], [
       upload('flipkart', 'orders', '2026-11-01T10:00:00Z'),
-      upload('meesho', 'orders', '2026-11-20T10:00:00Z'),
+      upload('meesho', 'meesho_orders', '2026-11-20T10:00:00Z'),
     ]);
     expect(coverage.orders.lastUploadedAt).toBe('2026-11-01T10:00:00Z');
     expect(coverage.meesho_orders.lastUploadedAt).toBe('2026-11-20T10:00:00Z');
+  });
+
+  it('dates the Meesho tiles from the native upload types and still from an older generic upload', () => {
+    const coverage = buildDataCoverage([], [
+      upload('meesho', 'orders', '2026-09-01T10:00:00Z'),
+      upload('meesho', 'meesho_returns', '2026-11-12T10:00:00Z'),
+      upload('meesho', 'meesho_settlements', '2026-11-13T10:00:00Z'),
+    ]);
+    expect(coverage.meesho_orders.lastUploadedAt).toBe('2026-09-01T10:00:00Z');
+    expect(coverage.meesho_returns.lastUploadedAt).toBe('2026-11-12T10:00:00Z');
+    expect(coverage.meesho_settlement.lastUploadedAt).toBe('2026-11-13T10:00:00Z');
   });
 
   it('takes the newest of every log type that loads a source', () => {
@@ -126,7 +144,13 @@ describe('GET /api/upload/status source', () => {
     expect(statusRoute).toContain("FROM orders WHERE (marketplace = 'flipkart' OR marketplace IS NULL)");
     expect(statusRoute).toContain("FROM returns WHERE (marketplace = 'flipkart' OR marketplace IS NULL)");
     expect(statusRoute).toContain('AS row_count');
-    expect(statusRoute).toMatch(/SELECT 'meesho_settlement', payment_date\s+FROM meesho_settlement_items/);
+    // Meesho coverage reads the native tables (rows = event / posting rows, period = their business date) for one seller account;
+    // the legacy settlement rows only count until a native posting supersedes them.
+    expect(statusRoute).toMatch(/SELECT 'meesho_orders', event_date\s+FROM meesho_order_events WHERE seller_account = \$1::text/);
+    expect(statusRoute).toMatch(/SELECT 'meesho_returns', return_created_date\s+FROM meesho_return_events WHERE seller_account = \$1::text/);
+    expect(statusRoute).toMatch(/SELECT 'meesho_settlement', payment_date\s+FROM meesho_payment_postings WHERE seller_account = \$1::text/);
+    expect(statusRoute).toMatch(/SELECT 'meesho_settlement', deduction_date\s+FROM meesho_ads_cost/);
+    expect(statusRoute).toMatch(/SELECT 'meesho_settlement', l\.payment_date\s+FROM meesho_settlement_items l/);
     expect(statusRoute).toContain("FROM mp_invoices WHERE marketplace = 'ajio'");
     expect(statusRoute).not.toContain('WHERE data_date IS NOT NULL');
     expect(statusRoute).toContain('(SELECT COUNT(*) FROM fk_google_ads)     AS fk_google_ads');
@@ -161,7 +185,7 @@ describe('GET /api/upload/status', () => {
   ];
   const lastUploadRows = [
     { marketplace: 'flipkart', data_type: 'orders', last_uploaded: '2026-12-01T09:00:00.000Z' },
-    { marketplace: 'meesho', data_type: 'orders', last_uploaded: '2026-12-02T09:00:00.000Z' },
+    { marketplace: 'meesho', data_type: 'meesho_orders', last_uploaded: '2026-12-02T09:00:00.000Z' },
   ];
 
   beforeAll(async () => {
@@ -216,6 +240,8 @@ describe('GET /api/upload/status', () => {
 describe('failed upload deep link', () => {
   it('opens Uploads on the failed file source and importer, with the Myntra account', () => {
     expect(failedUploadRoute({ marketplace: 'Meesho', data_type: 'orders' })).toBe('/upload?marketplace=meesho&dataset=orders');
+    expect(failedUploadRoute({ marketplace: 'Meesho', data_type: 'meesho_orders' })).toBe('/upload?marketplace=meesho&dataset=orders');
+    expect(failedUploadRoute({ marketplace: 'meesho', data_type: 'meesho_returns' })).toBe('/upload?marketplace=meesho&dataset=returns');
     expect(failedUploadRoute({ marketplace: null, data_type: 'fk_settlement' }))
       .toBe('/upload?marketplace=flipkart&dataset=fk-settlement');
     expect(failedUploadRoute({ marketplace: 'flipkart', data_type: 'returns' })).toBe('/upload?marketplace=flipkart&dataset=returns');
@@ -276,6 +302,8 @@ describe('DELETE /api/upload/clear for Meesho payments and AJIO invoices', () =>
     mocks.pool.query.mockResolvedValue({ rows: [] });
     mocks.refreshOrderSettlementTotals.mockReset();
     mocks.refreshOrderSettlementTotals.mockImplementation(async () => { calls.push({ sql: 'refreshOrderSettlementTotals' }); });
+    mocks.refreshMeeshoDerived.mockReset();
+    mocks.refreshMeeshoDerived.mockImplementation(async () => { calls.push({ sql: 'refreshMeeshoDerived' }); return {}; });
     mocks.rebuildAjioSorLedger.mockReset();
     mocks.rebuildAjioSorLedger.mockImplementation(async () => {
       calls.push({ sql: 'rebuildAjioSorLedger' });
@@ -290,17 +318,64 @@ describe('DELETE /api/upload/clear for Meesho payments and AJIO invoices', () =>
     body: JSON.stringify({ reason: 'Corrected file' }),
   });
 
-  it('clears Meesho payments, rebuilds settlement totals and keeps the upload records', async () => {
+  it('clears Meesho payments for one account, rebuilds the read models and settlement totals and keeps the upload records', async () => {
     const res = await clear('meesho_settlements', 'meesho');
     expect(res.status).toBe(200);
     const sqls = calls.map(call => call.sql);
-    expect(sqls).toContain('DELETE FROM meesho_settlement_items');
-    expect(sqls.indexOf('refreshOrderSettlementTotals')).toBeGreaterThan(-1);
+    // the merge lock first, the order-settlement-totals lock only later (inside refreshOrderSettlementTotals)
+    expect(sqls[0]).toBe('BEGIN');
+    expect(calls[1]).toEqual({ sql: 'SELECT pg_advisory_xact_lock($1)', params: [7_140_231_121] });
+    // payments before transactions (foreign key), ads / referral / compensation after, then the legacy rows of the default account
+    const deletes = calls.filter(call => call.sql.startsWith('DELETE FROM')).map(call => call.sql.split(' WHERE ')[0]);
+    expect(deletes).toEqual([
+      'DELETE FROM meesho_payment_postings', 'DELETE FROM meesho_transactions', 'DELETE FROM meesho_ads_cost',
+      'DELETE FROM meesho_referral_payments', 'DELETE FROM meesho_compensation_recovery', 'DELETE FROM meesho_source_revisions',
+      'DELETE FROM meesho_settlement_items',
+    ]);
+    expect(calls.find(call => call.sql.startsWith('DELETE FROM meesho_payment_postings')).params).toEqual(['default']);
+    expect(calls.find(call => call.sql.startsWith('DELETE FROM meesho_source_revisions')).params)
+      .toEqual(['default', ['payment_posting', 'ads_cost', 'referral_payment', 'compensation_recovery']]);
+    expect(mocks.refreshMeeshoDerived).toHaveBeenCalledWith(expect.anything(), { account: 'default', keys: null });
+    expect(sqls.indexOf('refreshMeeshoDerived')).toBeLessThan(sqls.indexOf('refreshOrderSettlementTotals'));
     expect(sqls.indexOf('refreshOrderSettlementTotals')).toBeLessThan(sqls.indexOf('COMMIT'));
     const logUpdate = calls.find(call => call.sql.startsWith('UPDATE upload_log'));
-    expect(logUpdate.sql).toContain('data_type IN ($5)');
-    expect(logUpdate.params.slice(4)).toEqual(['meesho_settlements']);
+    expect(logUpdate.sql).toContain('data_type = ANY($5::text[])');
+    expect(logUpdate.params.slice(4)).toEqual([['meesho_settlements']]);
     expect(mocks.rebuildAjioSorLedger).not.toHaveBeenCalled();
+  });
+
+  it('clears Meesho orders and returns of one account only, through the same locked transaction', async () => {
+    for (const [type, table, projected, revisions] of [
+      ['meesho_orders', 'meesho_order_events', 'orders', ['order_event']],
+      ['meesho_returns', 'meesho_return_events', 'returns', ['return_event']],
+    ]) {
+      calls.length = 0;
+      const res = await clear(type, 'meesho');
+      expect(res.status).toBe(200);
+      const sqls = calls.map(call => call.sql);
+      expect(calls[1].params).toEqual([7_140_231_121]);
+      expect(sqls).toContain(`DELETE FROM ${table} WHERE seller_account = $1`);
+      expect(calls.find(call => call.sql.startsWith('DELETE FROM meesho_source_revisions')).params).toEqual(['default', revisions]);
+      expect(calls.find(call => call.sql.startsWith(`DELETE FROM ${projected} `)).sql).toBe(`DELETE FROM ${projected} WHERE marketplace = 'meesho' AND seller_account = $1`);
+      // neither clear touches the payment tables, the legacy rows or the other dataset's events
+      expect(sqls.some(sql => /meesho_payment_postings|meesho_settlement_items|meesho_transactions/.test(sql) && sql.startsWith('DELETE'))).toBe(false);
+      expect(mocks.refreshOrderSettlementTotals).not.toHaveBeenCalled();
+      expect(sqls.indexOf('refreshMeeshoDerived')).toBeLessThan(sqls.indexOf('COMMIT'));
+    }
+  });
+
+  it('refuses a malformed seller account before any delete', async () => {
+    const res = await fetch(`${baseUrl}/clear/meesho_orders?marketplace=meesho&seller_account=Bad%20Account`, {
+      method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reason: 'Corrected file' }),
+    });
+    expect(res.status).toBe(400);
+    expect(calls.some(call => call.sql.startsWith('DELETE'))).toBe(false);
+  });
+
+  it('requires a reason for a Meesho clear', async () => {
+    const res = await fetch(`${baseUrl}/clear/meesho_orders?marketplace=meesho`, { method: 'DELETE' });
+    expect(res.status).toBe(400);
+    expect(mocks.pool.connect).not.toHaveBeenCalled();
   });
 
   it('clears only AJIO invoices and rebuilds the SOR ledger after commit', async () => {

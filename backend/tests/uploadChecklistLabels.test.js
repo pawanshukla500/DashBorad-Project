@@ -10,7 +10,9 @@ describe('Uploads recon checklist labels', () => {
   it('name each step exactly as its Uploads dataset button does', () => {
     const dataTypes = uploadPage.slice(uploadPage.indexOf('const DATA_TYPES = ['), uploadPage.indexOf('\n];', uploadPage.indexOf('const DATA_TYPES = [')));
     const buttonLabel = Object.fromEntries(keyLabels(dataTypes));
-    const checklist = keyLabels(healthRoute.slice(healthRoute.indexOf('checklist:')));
+    // The Meesho helper returns its own checklist first in the file; the Amazon / Flipkart pin is the GET handler's.
+    const handler = healthRoute.slice(healthRoute.indexOf("router.get('/linkage-health'"));
+    const checklist = keyLabels(handler.slice(handler.indexOf('checklist:')));
     expect(checklist.map(([key]) => key)).toEqual([
       'amazon-sale-orders', 'amazon-fba-returns', 'amazon-flex-returns', 'amazon-settlement',
       'orders', 'returns', 'fk-settlement',

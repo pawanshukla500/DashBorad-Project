@@ -130,13 +130,23 @@ router.get('/', async (req, res) => {
         GROUP BY o.marketplace, o.sku
         ORDER BY count DESC LIMIT 25
       `),
+      // Meesho does not write orders.settlement_amount: its delivered-but-unpaid orders come from the suborder rollup (no native
+      // posting yet, and no legacy settlement row on the default account), across every seller account.
       pool.query(`
         SELECT marketplace, COUNT(*) AS count, MIN(order_date) AS oldest
         FROM orders
         WHERE COALESCE(settlement_amount, 0) = 0
+          AND marketplace IS DISTINCT FROM 'meesho'
           AND order_date < CURRENT_DATE - INTERVAL '14 days'
           AND COALESCE(orders_status, '') ILIKE '%deliver%'
         GROUP BY marketplace
+        UNION ALL
+        SELECT 'meesho', COUNT(*), MIN(r.first_order_date)
+        FROM meesho_suborder_rollup r
+        WHERE r.has_order AND r.lifecycle_status = 'Delivered' AND r.posting_count = 0
+          AND r.first_order_date < CURRENT_DATE - INTERVAL '14 days'
+          AND NOT (r.seller_account = 'default' AND EXISTS (SELECT 1 FROM meesho_settlement_items l WHERE l.order_item_id = r.suborder_no))
+        HAVING COUNT(*) > 0
         ORDER BY count DESC
       `),
       pool.query(`

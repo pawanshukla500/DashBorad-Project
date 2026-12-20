@@ -25,6 +25,7 @@ import { runShopsyChannelMigration } from './shopsyChannelMigration.js';
 import { runRateCardMonitoringMigration } from './rateCardMonitoringMigration.js';
 import { runFeeSignalsMigration } from './feeSignalsMigration.js';
 import { runAmazonSpApiMigration, runAmazonReturnsDateMigration } from './amazonSpApiMigration.js';
+import { MEESHO_SCHEMA_VERSION, ensureMeeshoSchemaOn } from './meeshoSchema.js';
 
 // Every item below this version is idempotent but not free: ALTER TABLE takes
 // a table lock even when the column already exists. Record completion so a
@@ -1134,6 +1135,7 @@ export async function initDb() {
       await ensureMarketplaceAnalysisSchema(pool);
       await ensureMyntraLogisticsSchema(pool);
       await ensureMyntraLogisticsZoneSchema(pool);
+      await ensureMeeshoSchema(pool);
       await ensureDbConnectionOptimization(db);
       await ensureRedundantIndexCleanup(pool);
       scheduleBackgroundIndexBuilds(pool);
@@ -1841,6 +1843,7 @@ export async function initDb() {
     await ensureMarketplaceAnalysisSchema(pool);
     await ensureMyntraLogisticsSchema(pool);
     await ensureMyntraLogisticsZoneSchema(pool);
+    await ensureMeeshoSchema(pool);
     await ensureDbConnectionOptimization(db);
     await ensureRedundantIndexCleanup(pool);
     scheduleBackgroundIndexBuilds(pool);
@@ -2444,6 +2447,15 @@ export async function ensureMyntraLogisticsZoneSchema(pool) {
           OR (fee_family IN ('reverse','forward','sjit_incentive') AND zone IS NOT NULL AND zone IN ('L','Z','N'))
         )`);
   });
+}
+
+/**
+ * Meesho native import tables (2026.12.meesho-native-1, DDL in ./meeshoSchema.js).
+ * Additive and self-versioned like the Myntra logistics tables: no
+ * CURRENT_SCHEMA_VERSION bump, and a failure is logged and retried on the next start.
+ */
+export async function ensureMeeshoSchema(pool) {
+  return runVersionedMigration(pool, MEESHO_SCHEMA_VERSION, ensureMeeshoSchemaOn);
 }
 
 /**

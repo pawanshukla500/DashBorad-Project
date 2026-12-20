@@ -4,6 +4,9 @@ import { SETT_CTE } from '../services/settlementSql.js';
 import { ORDER_SETTLEMENT_TOTALS_TABLE } from '../services/orderSettlementTotals.js';
 import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL } from '../services/categorySql.js';
 import { reportCacheMiddleware } from '../services/reportCache.js';
+import {
+  meeshoAccountFrom, meeshoAccountJoinSql, meeshoLegacyUnsupersededSql, meeshoNonOrderLinesSql, meeshoPaidSql,
+} from '../services/meeshoConsumerSql.js';
 
 // Category breakdowns group by the master category (services/categorySql.js),
 // never the raw marketplace taxonomy in orders.category: "Women Kurtas",
@@ -67,7 +70,7 @@ router.get('/marketplace-summary', async (req, res) => {
           COALESCE(s.shipping_fee,0)
         ), 0)                                                                     AS total_fees
       FROM orders o
-      LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id
+      LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id ${meeshoAccountJoinSql('r')}
       LEFT JOIN sett s ON s.order_item_id = o.order_item_id
       WHERE 1=1 ${where}
       GROUP BY CASE
@@ -97,7 +100,7 @@ router.get('/return-heatmap', async (req, res) => {
           COALESCE(SUM(CASE WHEN r.order_item_id IS NOT NULL THEN o.final_invoice_amount ELSE 0 END),0) AS return_value
         FROM orders o
         ${MASTER_CATEGORY_JOINS}
-        LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id
+        LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id ${meeshoAccountJoinSql('r')}
         WHERE 1=1 ${where}
           AND o.delivery_state IS NOT NULL AND o.delivery_state <> '' AND o.delivery_state <> '-'
         GROUP BY 1, o.delivery_state, o.marketplace
@@ -113,7 +116,7 @@ router.get('/return-heatmap', async (req, res) => {
           COALESCE(SUM(CASE WHEN r.order_item_id IS NOT NULL THEN o.final_invoice_amount ELSE 0 END),0) AS return_value
         FROM orders o
         ${MASTER_CATEGORY_JOINS}
-        LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id
+        LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id ${meeshoAccountJoinSql('r')}
         WHERE 1=1 ${where}
         GROUP BY 1, o.marketplace
         ORDER BY returns DESC NULLS LAST
@@ -125,7 +128,7 @@ router.get('/return-heatmap', async (req, res) => {
           COUNT(r.order_item_id)  AS returns,
           ROUND(COUNT(r.order_item_id)::numeric / NULLIF(COUNT(o.order_item_id),0)*100,1) AS return_rate
         FROM orders o
-        LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id
+        LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id ${meeshoAccountJoinSql('r')}
         WHERE 1=1 ${where}
           AND o.delivery_state IS NOT NULL AND o.delivery_state <> '' AND o.delivery_state <> '-'
         GROUP BY o.delivery_state, o.marketplace
@@ -137,7 +140,7 @@ router.get('/return-heatmap', async (req, res) => {
           r.return_reason, ${CATEGORY} AS category, o.marketplace,
           COUNT(*) AS count
         FROM order_returns r
-        JOIN orders o ON o.order_item_id = r.order_item_id
+        JOIN orders o ON o.order_item_id = r.order_item_id ${meeshoAccountJoinSql('o', 'r')}
         ${MASTER_CATEGORY_JOINS}
         WHERE r.return_reason IS NOT NULL AND r.return_reason <> '' ${where}
         GROUP BY r.return_reason, 2, o.marketplace
@@ -173,7 +176,7 @@ router.get('/rto-risk', async (req, res) => {
           COALESCE(SUM(CASE WHEN r.order_item_id IS NOT NULL THEN o.final_invoice_amount ELSE 0 END),0) AS return_value
         FROM orders o
         ${MASTER_CATEGORY_JOINS}
-        LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id
+        LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id ${meeshoAccountJoinSql('r')}
         WHERE 1=1 ${where}
           AND o.sku IS NOT NULL AND o.sku <> ''
         GROUP BY o.sku, 2, o.marketplace
@@ -189,7 +192,7 @@ router.get('/rto-risk', async (req, res) => {
           ROUND(COUNT(r.order_item_id)::numeric / NULLIF(COUNT(o.order_item_id),0)*100,1) AS return_rate
         FROM orders o
         ${MASTER_CATEGORY_JOINS}
-        LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id
+        LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id ${meeshoAccountJoinSql('r')}
         WHERE 1=1 ${where}
           AND o.delivery_state IS NOT NULL AND o.delivery_state <> '' AND o.delivery_state <> '-'
         GROUP BY o.delivery_state, 2, o.marketplace
@@ -241,7 +244,7 @@ router.get('/fulfilment-pl', async (req, res) => {
           COUNT(r.order_item_id)                                                  AS returns,
           ROUND(COUNT(r.order_item_id)::numeric / NULLIF(COUNT(o.order_item_id),0)*100,1) AS return_rate
         FROM orders o
-        LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id
+        LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id ${meeshoAccountJoinSql('r')}
         LEFT JOIN sett s ON s.order_item_id = o.order_item_id
         WHERE 1=1 ${where}
         GROUP BY ft, o.marketplace
@@ -256,7 +259,7 @@ router.get('/fulfilment-pl', async (req, res) => {
           COUNT(r.order_item_id)            AS returns
         FROM orders o
         ${MASTER_CATEGORY_JOINS}
-        LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id
+        LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id ${meeshoAccountJoinSql('r')}
         WHERE 1=1 ${where}
         GROUP BY 1, ft, o.marketplace
         ORDER BY revenue DESC
@@ -267,7 +270,27 @@ router.get('/fulfilment-pl', async (req, res) => {
   } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 });
 
-export function buildSpfQueries(rawMp) {
+// Meesho money-in lines of a posting, one row per non-zero field: claims (AM, positive), compensation (AL, positive) and recovery
+// (AN, negative), plus the legacy claims no native posting has superseded. $1 is the seller account (null = every account).
+const MEESHO_SPF_LINES = `(
+      SELECT p.seller_account, p.id::text || ':' || x.kind AS id, p.suborder_no AS order_item_id, p.payment_date, p.supplier_sku AS sku,
+             x.val, COALESCE(NULLIF(x.reason, ''), x.label) AS reason
+      FROM meesho_payment_postings p
+      CROSS JOIN LATERAL (VALUES
+        ('claim', p.claims, p.claims_reason, 'Meesho claim'),
+        ('compensation', p.compensation, p.compensation_reason, 'Meesho compensation'),
+        ('recovery', p.recovery, p.recovery_reason, 'Meesho recovery')
+      ) AS x(kind, val, reason, label)
+      WHERE x.val IS NOT NULL AND x.val <> 0 AND ($1::text IS NULL OR p.seller_account = $1::text)
+      UNION ALL
+      SELECT 'default', l.id::text, l.order_item_id, l.payment_date, l.sku, l.claims, 'Settlement Claim'
+      FROM meesho_settlement_items l
+      WHERE l.claims > 0 AND l.order_item_id IS NOT NULL AND l.order_item_id <> ''
+        AND ($1::text IS NULL OR $1::text = 'default') AND ${meeshoLegacyUnsupersededSql('l')}
+    ) m`;
+
+/** @param {string} rawMp @param {string|null} meeshoAccount seller account for the Meesho lines (null = all); bound as $1 only when Meesho is included */
+export function buildSpfQueries(rawMp, meeshoAccount = null) {
   const targetMp = rawMp && rawMp !== 'all' ? String(rawMp).trim().toLowerCase() : null;
 
   const includeFk = !targetMp || targetMp === 'flipkart';
@@ -419,32 +442,29 @@ export function buildSpfQueries(rawMp) {
 
   if (includeMeesho) {
     cteClaimsParts.push(`
-      SELECT 'meesho' AS marketplace, id::text AS id, claims AS val, payment_date::text AS last_date
-      FROM meesho_settlement_items
-      WHERE claims > 0
+      SELECT 'meesho' AS marketplace, m.id, m.val, m.payment_date::text AS last_date
+      FROM ${MEESHO_SPF_LINES}
     `);
     cteReasonsParts.push(`
-      SELECT 'meesho' AS marketplace, 'Settlement Claim' AS protection_reason, claims AS val
-      FROM meesho_settlement_items
-      WHERE claims > 0
+      SELECT 'meesho' AS marketplace, m.reason AS protection_reason, m.val
+      FROM ${MEESHO_SPF_LINES}
     `);
     cteOrderSummaryParts.push(`
-      SELECT 'meesho' AS marketplace, order_item_id, claims AS val, payment_date
-      FROM meesho_settlement_items
-      WHERE claims > 0 AND order_item_id IS NOT NULL AND order_item_id != ''
+      SELECT 'meesho' AS marketplace, m.order_item_id, m.val, m.payment_date
+      FROM ${MEESHO_SPF_LINES}
+      WHERE m.order_item_id IS NOT NULL AND m.order_item_id <> ''
     `);
     cteOrderDetailParts.push(`
       SELECT
         m.order_item_id, m.order_item_id AS order_id,
         TO_CHAR(m.payment_date,'YYYY-MM-DD') AS payment_date,
-        m.claims AS spf_amount,
+        m.val AS spf_amount,
         'meesho' AS marketplace,
         m.sku, o.category, o.delivery_state,
-        COALESCE(o.final_invoice_amount, m.sale_amount, 0) AS final_invoice_amount,
-        'Meesho Claim' AS claim_reason
-      FROM meesho_settlement_items m
-      LEFT JOIN orders o ON o.order_item_id = m.order_item_id
-      WHERE m.claims > 0
+        COALESCE(o.final_invoice_amount, 0) AS final_invoice_amount,
+        m.reason AS claim_reason
+      FROM ${MEESHO_SPF_LINES}
+      LEFT JOIN orders o ON o.marketplace = 'meesho' AND o.seller_account = m.seller_account AND o.order_item_id = m.order_item_id
     `);
   }
 
@@ -484,7 +504,7 @@ export function buildSpfQueries(rawMp) {
     SELECT * FROM all_order_details ORDER BY spf_amount DESC LIMIT 200
   `;
 
-  return { totalSql, reasonsSql, orderSummarySql, orderDetailSql };
+  return { totalSql, reasonsSql, orderSummarySql, orderDetailSql, params: includeMeesho ? [meeshoAccount] : [] };
 }
 
 // GET /api/insights/cash-flow
@@ -493,6 +513,11 @@ router.get('/cash-flow', async (req, res) => {
     if (!(await isDbConfigured())) return res.status(503).json({ error: 'DB not configured' });
     const pool = getPool();
     const rawMp = req.query.marketplace;
+    const requestedAccount = String(req.query.seller_account || req.query.account || '').trim();
+    // marketplace=meesho reads one seller account ('default' unless named, 'all' = every account); the other views read all of them.
+    const meeshoAccount = String(rawMp || '').trim().toLowerCase() === 'meesho'
+      ? (requestedAccount.toLowerCase() === 'all' ? null : meeshoAccountFrom(requestedAccount))
+      : (requestedAccount && requestedAccount.toLowerCase() !== 'all' && /^[a-z0-9_-]{1,32}$/.test(requestedAccount.toLowerCase()) ? requestedAccount.toLowerCase() : null);
     let mpWhere = '';
     let mpWhereS = '';
     let omWhere = '';
@@ -514,12 +539,20 @@ router.get('/cash-flow', async (req, res) => {
         mpWhere = `AND marketplace = $${mpVals.length}`;
         mpWhereS = `AND s.marketplace = $${mpVals.length}`;
         omWhere = `AND o.marketplace = $${mpVals.length}`;
+        // A Meesho suborder number is unique only inside its seller account: 'default' unless one (or 'all') is asked for.
+        if (mp === 'meesho' && meeshoAccount) {
+          mpVals.push(meeshoAccount);
+          mpWhere += ` AND seller_account = $${mpVals.length}`;
+          mpWhereS += ` AND s.seller_account = $${mpVals.length}`;
+          omWhere += ` AND o.seller_account = $${mpVals.length}`;
+        }
       }
     }
 
-    const { totalSql, reasonsSql, orderSummarySql, orderDetailSql } = buildSpfQueries(rawMp);
+    const { totalSql, reasonsSql, orderSummarySql, orderDetailSql, params: spfParams } = buildSpfQueries(rawMp, meeshoAccount);
+    const includeMeeshoLines = !rawMp || String(rawMp).trim().toLowerCase() === 'all' || String(rawMp).trim().toLowerCase() === 'meesho';
 
-    const [settRes, unsettledRes, spfTotalRes, spfReasonRes, neftRes, orderSpfSummaryRes, orderSpfDetailRes] = await Promise.all([
+    const [settRes, unsettledRes, spfTotalRes, spfReasonRes, neftRes, orderSpfSummaryRes, orderSpfDetailRes, meeshoLinesRes] = await Promise.all([
       pool.query(`
         SELECT
           TO_CHAR(payment_date,'YYYY-MM-DD') AS date,
@@ -542,15 +575,16 @@ router.get('/cash-flow', async (req, res) => {
           MAX(TO_CHAR(o.order_date, 'YYYY-MM-DD')) AS newest
         FROM orders o
         LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} fk ON fk.order_item_id = o.order_item_id
-        LEFT JOIN returns ret ON ret.order_item_id = o.order_item_id
-        WHERE fk.order_item_id IS NULL
+        LEFT JOIN returns ret ON ret.order_item_id = o.order_item_id ${meeshoAccountJoinSql('ret')}
+        -- Meesho is unsettled until its own seller account holds a posting (order_settlement_totals cannot tell accounts apart).
+        WHERE (CASE WHEN o.marketplace = 'meesho' THEN NOT ${meeshoPaidSql('o.seller_account', 'o.order_item_id')} ELSE fk.order_item_id IS NULL END)
           AND COALESCE(o.orders_status, '') NOT IN ('Cancelled','CANCELLED','cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned')
           AND o.return_type IS NULL
           AND ret.order_item_id IS NULL ${omWhere}
         GROUP BY o.marketplace
       `, mpVals),
-      pool.query(totalSql),
-      pool.query(reasonsSql),
+      pool.query(totalSql, spfParams),
+      pool.query(reasonsSql, spfParams),
       pool.query(`
         SELECT
           neft_id,
@@ -565,12 +599,29 @@ router.get('/cash-flow', async (req, res) => {
         ORDER BY date DESC
         LIMIT 30
       `, mpVals),
-      pool.query(orderSummarySql),
-      pool.query(orderDetailSql),
+      pool.query(orderSummarySql, spfParams),
+      pool.query(orderDetailSql, spfParams),
+      // Ads, referral payments and platform compensation / recovery are paid outside every order settlement (they are not in
+      // unified_settlements), so they are separate lines here: counted once, never added back into an order's settlement.
+      includeMeeshoLines
+        ? pool.query(`
+          SELECT TO_CHAR(n.line_date,'YYYY-MM-DD') AS date,
+                 SUM(CASE WHEN n.amount > 0 THEN n.amount ELSE 0 END) AS inflow,
+                 SUM(CASE WHEN n.amount < 0 THEN -n.amount ELSE 0 END) AS outflow,
+                 SUM(n.amount) AS net,
+                 0 AS neft_count,
+                 'meesho' AS marketplace,
+                 n.kind AS line
+          FROM (${meeshoNonOrderLinesSql()}) n
+          WHERE n.line_date >= CURRENT_DATE - INTERVAL '120 days' AND ($1::text IS NULL OR n.seller_account = $1::text)
+          GROUP BY date, n.kind
+          ORDER BY date ASC
+        `, [meeshoAccount])
+        : Promise.resolve({ rows: [] }),
     ]);
 
     res.json({
-      settlementHistory: settRes.rows,
+      settlementHistory: [...settRes.rows, ...meeshoLinesRes.rows].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)),
       unsettled: unsettledRes.rows,
       spfTotals: spfTotalRes.rows,
       spfReasons: spfReasonRes.rows,
@@ -578,7 +629,7 @@ router.get('/cash-flow', async (req, res) => {
       orderSpfSummary: orderSpfSummaryRes.rows,
       orderSpfDetail: orderSpfDetailRes.rows,
     });
-  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+  } catch (err) { console.error(err); res.status(err.status || 500).json({ error: err.message }); }
 });
 
 export default router;

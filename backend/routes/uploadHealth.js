@@ -2,8 +2,71 @@ import express from 'express';
 import { getPool, isDbConfigured } from '../db/index.js';
 import { collectDataHealth, repairMyntraPaymentColumns } from '../services/dataHealth.js';
 import { refreshOrderSettlementTotals } from '../services/orderSettlementTotals.js';
+import { meeshoAccountFrom } from '../services/meeshoConsumerSql.js';
 
 const router = express.Router();
+
+const pct = (n, d) => (d > 0 ? +(n / d * 100).toFixed(1) : 0);
+
+/**
+ * Meesho linkage from the suborder identity flags (one row per (account, suborder), kept current by every import and
+ * clear): orders with at least one native posting, returns that have their order, and the account-level row counts.
+ * `account` null = every Meesho account. Same response shape as the other marketplaces, plus a `meesho` block.
+ */
+async function meeshoLinkage(pool, account) {
+  const [flags, counts] = await Promise.all([
+    pool.query(`
+      SELECT
+        COUNT(*) FILTER (WHERE has_order)::int                         AS orders,
+        COUNT(*) FILTER (WHERE has_order AND has_payment)::int         AS settled,
+        COUNT(*) FILTER (WHERE has_order AND NOT has_payment)::int     AS orders_missing_payments,
+        COUNT(*) FILTER (WHERE has_return)::int                        AS returns,
+        COUNT(*) FILTER (WHERE has_return AND has_order)::int          AS returns_matched,
+        COUNT(*) FILTER (WHERE has_return AND NOT has_order)::int      AS returns_without_order,
+        COUNT(*) FILTER (WHERE has_payment AND NOT has_order)::int     AS payments_without_order
+      FROM meesho_suborders
+      WHERE ($1::text IS NULL OR seller_account = $1)
+    `, [account]),
+    pool.query(`
+      SELECT
+        (SELECT COUNT(*) FROM meesho_ads_cost WHERE ($1::text IS NULL OR seller_account = $1))::int              AS ads,
+        (SELECT COUNT(*) FROM meesho_referral_payments WHERE ($1::text IS NULL OR seller_account = $1))::int     AS referral,
+        (SELECT COUNT(*) FROM meesho_compensation_recovery WHERE ($1::text IS NULL OR seller_account = $1))::int AS compensation,
+        (SELECT COUNT(*) FROM meesho_settlement_items WHERE $1::text IS NULL OR $1::text = 'default')::int       AS legacy_payment_rows
+    `, [account]),
+  ]);
+  const f = flags.rows[0];
+  const c = counts.rows[0];
+  return {
+    configured: true,
+    marketplace: 'meesho',
+    account,
+    orders: f.orders,
+    withItemId: f.orders,
+    missingItemId: 0,
+    itemIdPct: f.orders > 0 ? 100 : 0,
+    returns: f.returns,
+    settled: f.settled,
+    unsettled: f.orders_missing_payments,
+    settledPct: pct(f.settled, f.orders),
+    returnsMatched: f.returns_matched,
+    returnsMatchedPct: pct(f.returns_matched, f.returns),
+    meesho: {
+      ordersMissingPayments: f.orders_missing_payments,
+      returnsWithoutOrder: f.returns_without_order,
+      paymentsWithoutOrder: f.payments_without_order,
+      adsRows: c.ads,
+      referralRows: c.referral,
+      compensationRows: c.compensation,
+      legacyPaymentRows: c.legacy_payment_rows,
+    },
+    checklist: [
+      { key: 'orders', label: 'Sales / orders', required: true },
+      { key: 'returns', label: 'Returns', required: true },
+      { key: 'meesho-settlement', label: 'Settlement (payment)', required: true },
+    ],
+  };
+}
 
 /**
  * GET /api/upload/linkage-health?marketplace=flipkart|amazon|all
@@ -19,6 +82,10 @@ router.get('/linkage-health', async (req, res) => {
     const marketplace = requestedMarketplace && requestedMarketplace !== 'all'
       ? requestedMarketplace
       : null;
+    if (requestedMarketplace === 'meesho') {
+      const requestedAccount = req.query.account || req.query.seller_account;
+      return res.json(await meeshoLinkage(pool, requestedAccount ? meeshoAccountFrom(requestedAccount) : null));
+    }
 
     // Do not query the unified_settlements VIEW here. For Amazon it expands and
     // aggregates every settlement line before the order match; five browser
@@ -88,7 +155,6 @@ router.get('/linkage-health', async (req, res) => {
                        FROM amazon_reimbursements r`).catch(() => ({ rows: [{ total: 0, linked: 0 }] })),
       ]);
       const f = facts?.rows[0]; const m = reimb.rows[0];
-      const pct = (n, d) => (d > 0 ? +(n / d * 100).toFixed(1) : 0);
       if (f) {
         amazonLinks = {
           paymentMethodPct: pct(f.with_payment_method, f.orders), warehousePct: pct(f.with_warehouse, f.orders),
@@ -130,7 +196,7 @@ router.get('/linkage-health', async (req, res) => {
     });
   } catch (e) {
     console.error('[linkage-health]', e);
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ error: e.message });
   }
 });
 
