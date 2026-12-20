@@ -39,9 +39,9 @@ describe('upload history service', () => {
     expect(params).toEqual(['amazon', 'ok', '%settlement%', 10, 10]);
   });
 
-  it('stores skipped-row details in 5,000-row chunks', async () => {
+  it('stores skipped-row details in 10,000-row chunks', async () => {
     const pool = { query: vi.fn(async () => ({ rowCount: 0 })) };
-    const skippedRows = Array.from({ length: 5001 }, (_, index) => ({
+    const skippedRows = Array.from({ length: 10001 }, (_, index) => ({
       rowNum: index + 2,
       reason: 'Missing ID',
       data: { index },
@@ -50,7 +50,7 @@ describe('upload history service', () => {
     await saveSkippedRows(pool, 42, skippedRows);
 
     expect(pool.query).toHaveBeenCalledTimes(2);
-    expect(pool.query.mock.calls[0][1]).toHaveLength(5000 * 4);
+    expect(pool.query.mock.calls[0][1]).toHaveLength(10000 * 4);
     expect(pool.query.mock.calls[1][1]).toHaveLength(4);
   });
 

@@ -483,7 +483,7 @@ Meesho uses a native event pipeline. Uploads → Meesho posts to `/api/upload/me
 When adding new marketplace features or maintaining existing upload routines:
 1. **Never bypass account guards**: Myntra VB (`10708`) and EJ (`45833`) must remain completely separate across orders, returns, and invoices.
 2. **Never generate synthetic keys for Amazon**: Preserve natural keys (`Amazon Order Id`, `Merchant SKU`, `LPN`, `RMA ID`).
-3. **Always use `forEachDbBatch`**: Any multi-row database write must be batched to respect PostgreSQL's 65,535 positional parameter boundary.
+3. **Always use `forEachDbBatch`**: Any multi-row database write is saved in batches of 10,000 rows (fewer when the row is wide enough to hit PostgreSQL's 65,535 positional parameter boundary), with a 1 second pause before the next batch.
 4. **Always trigger downstream rollups**: After ingesting orders or settlement rows, call `refreshOrderSettlementTotals(pool)` and marketplace-specific rollups.
 5. **Always log uploads and skipped rows**: Use `logUpload` and `saveSkippedRows` so data health is auditable in the Data Hub UI.
 

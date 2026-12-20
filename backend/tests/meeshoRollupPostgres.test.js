@@ -181,6 +181,16 @@ describe.skipIf(!url)('Meesho rollup and projections (PostgreSQL)', () => {
     expect(await count('meesho_suborder_rollup', 'suborder_no = $1', [gone])).toBe(0);
   });
 
+  it('recreates the orders identity index when only the legacy order_item_id unique remains', async () => {
+    const s = sub(60);
+    await seedOrderEvent(client, { suborder_no: s, quantity: 1, discounted_price: '100' });
+    await client.query('DROP INDEX IF EXISTS uq_orders_market_account_item');
+    await client.query('ALTER TABLE orders ADD CONSTRAINT uq_orders_item UNIQUE (order_item_id)');
+    await expect(refresh([s])).resolves.toMatchObject({ ordersProjected: 1 });
+    expect((await client.query(`SELECT qty FROM orders WHERE order_item_id = $1`, [s])).rows[0].qty).toBe(1);
+    await client.query('ALTER TABLE orders DROP CONSTRAINT IF EXISTS uq_orders_item');
+  });
+
   it('projects derived columns into orders and returns, never touches manual data, and is idempotent', async () => {
     const s = sub(61);
     await client.query(`INSERT INTO sku_master (master_sku, marketplace, listing_sku, category) VALUES ('VB-ALL', 'all', 'SKU-P', 'Shared'), ('VB-1', 'meesho', 'SKU-P', 'Kurtas')`);

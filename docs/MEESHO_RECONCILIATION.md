@@ -108,6 +108,7 @@ refreshing, committing, done`. Percent 100 only after commit. A heartbeat marks 
 Historical `meesho_settlement_items` rows keep their known signed bank values and are superseded per posting as
 the original payment workbooks are re-uploaded (oldest to newest). Orders/returns already projected by the generic importer
 remain until native events arrive; native import then updates only derived columns (never manual tracking/SPF/dispute data).
+The projection upserts on `uq_orders_market_account_item` / `uq_returns_market_account_item`; those indexes are recreated if missing.
 
 ## 7. Known limitations
 
