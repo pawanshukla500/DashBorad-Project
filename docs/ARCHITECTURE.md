@@ -253,7 +253,7 @@ The **Outstanding Payments** workspace (`/outstanding-payments`) provides an aud
 
 ## Meesho native reconciliation
 
-Meesho orders, returns and the payment workbook are imported as persisted jobs into account-scoped event tables, rolled up per sub-order, and shown on Payment Check → Meesho (`/api/meesho/*`). Design: [`MEESHO_RECONCILIATION.md`](MEESHO_RECONCILIATION.md).
+Meesho orders, returns and the payment workbook are imported as persisted jobs into account-scoped event tables, rolled up per sub-order, and shown on Payment Check → Meesho (`/api/meesho/*`). A Meesho file posted to the generic `/orders` or `/returns` route is detected and imported by the same native pipeline instead of the Flipkart column mapper (which would otherwise report missing `Order Item ID`, `QTY` and `Amount`). Design: [`MEESHO_RECONCILIATION.md`](MEESHO_RECONCILIATION.md).
 
 ## Amazon SP-API sync
 

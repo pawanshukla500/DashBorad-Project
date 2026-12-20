@@ -117,14 +117,12 @@ export const mergeSpec = name => {
 // Sheet plans: which parsed sheet feeds which entity. Order matters for the payment workbook (postings first).
 const DATASETS = {
   orders: {
-    logType: 'meesho_orders', label: 'Order',
-    parse: sheets => parseOrderWorkbook(singleSheet(sheets)),
-    sheets: [{ name: 'Sheet1', entity: 'order_event' }],
+    logType: 'meesho_orders', label: 'Order', entity: 'order_event',
+    parse: sheets => parseOrderWorkbook(sheets, { firstRow: FIRST_ROW }),
   },
   returns: {
-    logType: 'meesho_returns', label: 'Return',
-    parse: sheets => parseReturnWorkbook(singleSheet(sheets)),
-    sheets: [{ name: 'Sheet1', entity: 'return_event' }],
+    logType: 'meesho_returns', label: 'Return', entity: 'return_event',
+    parse: sheets => parseReturnWorkbook(sheets, { firstRow: FIRST_ROW }),
   },
   payment: {
     logType: 'meesho_settlements', label: 'Payment',
@@ -138,9 +136,17 @@ const DATASETS = {
   },
 };
 
+function sheetPlan(dataset, parsed) {
+  const plan = DATASETS[dataset];
+  if (plan.sheets) return plan.sheets;
+  return Object.keys(parsed.sheets ?? {})
+    .filter(name => ['ok', 'empty'].includes(parsed.sheets[name]?.status))
+    .map(name => ({ name, entity: plan.entity }));
+}
+
 export const uploadLogType = dataset => DATASETS[dataset]?.logType;
 
-/** Orders and returns are one sheet: Sheet1 when the workbook has one, otherwise the first sheet. */
+/** Fallback when a caller still passes a one-sheet orders/returns parse that used the default name. */
 function singleSheet(sheets) {
   const names = Object.keys(sheets);
   const name = names.find(n => n.trim().toLowerCase() === 'sheet1') ?? names[0];
@@ -409,15 +415,16 @@ export async function ingestMeeshoFile(pool, ctx) {
   emit({ stage: 'parsing' });
   const sheetsByName = await readWorkbook(buffer, dataset);
   const parsed = plan.parse(sheetsByName);
+  const sheetsToMerge = sheetPlan(dataset, parsed);
   // The rows of a sheet as read from the file, for the raw copy of a rejected row.
-  const rawOf = name => (dataset === 'payment' ? sheetsByName[parsed.sheets[name]?.sourceName ?? name] : singleSheet(sheetsByName)) ?? [];
+  const rawOf = name => sheetsByName[parsed.sheets[name]?.sourceName ?? name] ?? singleSheet(sheetsByName) ?? [];
   if (parsed.blocking.length) {
     throw new MeeshoImportError(parsed.blocking.join(' '), { code: 'blocking', result: { dataset, account, fileName, blocking: parsed.blocking } });
   }
 
   // ---- validating: map, decide in-file duplicates / conflicts, count
   emit({ stage: 'validating' });
-  const prepared = plan.sheets.map(s => ({ ...s, ...prepareSheet(s.entity, s.name, parsed.sheets[s.name], account, rawOf(s.name)) }));
+  const prepared = sheetsToMerge.map(s => ({ ...s, ...prepareSheet(s.entity, s.name, parsed.sheets[s.name], account, rawOf(s.name)) }));
   const totalDataRows = prepared.reduce((t, p) => t + p.dataRows, 0);
   if (totalDataRows === 0) {
     throw new MeeshoImportError(`The ${plan.label.toLowerCase()} file has headers but no data rows. Nothing was saved.`, { code: 'no_rows', result: { dataset, account, fileName } });

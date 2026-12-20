@@ -1,7 +1,8 @@
 // Meesho "Order" export (Sheet1, headers on row 1) -> canonical order-event rows. One input row is one order
 // EVENT (suborder x credit status x order date x packet): a suborder legitimately appears several times
 // (delivered, then exchanged, then returned), so rows are never collapsed per suborder here.
-import { scanSheet, singleSheetResult, sha1, moneyCell, wholeNumber } from './common.js';
+import { sha1, moneyCell, wholeNumber } from './common.js';
+import { parseNamedWorkbook } from './workbook.js';
 import { normalizeId, normalizeSuborder, parentOrderId, textOf, isBlank } from './ids.js';
 import { parseSourceDate } from './dates.js';
 import { normalizeOrderStatus } from './status.js';
@@ -13,6 +14,28 @@ export const ORDER_HEADERS = [
   'SKU', 'Size', 'Quantity', 'Supplier Listed Price (Incl. GST + Commission)', 'Supplier Discounted Price (Incl GST and Commision)',
   'Packet Id',
 ];
+
+export const ORDER_HEADER_ALIASES = {
+  'Reason for Credit Entry': ['Credit Status', 'Credit Entry', 'Order Status', 'Reason For Credit Entry'],
+  'Sub Order No': ['Suborder Number', 'Sub Order Number', 'Suborder No', 'Suborder', 'Sub Order'],
+  'Catalog ID': ['Catalog Id', 'Catalogue ID', 'Catalogue Id'],
+  'Order Date': ['Ordered Date', 'Order date'],
+  'Order source': ['Order Source'],
+  'Customer State': ['State', 'Customer state'],
+  'Product Name': ['Product name', 'Product'],
+  SKU: ['Supplier SKU', 'Sku'],
+  Quantity: ['Qty', 'QTY'],
+  'Supplier Listed Price (Incl. GST + Commission)': [
+    'Supplier Listed Price (Incl GST + Commission)', 'Supplier Listed Price', 'Listed Price',
+  ],
+  'Supplier Discounted Price (Incl GST and Commision)': [
+    'Supplier Discounted Price (Incl. GST and Commission)', 'Supplier Discounted Price (Incl GST and Commission)',
+    'Supplier Discounted Price', 'Discounted Price',
+  ],
+  'Packet Id': ['Packet ID', 'Packet Id'],
+};
+
+export const ORDER_REQUIRED_HEADERS = ['Reason for Credit Entry', 'Sub Order No', 'Order Date', 'Quantity'];
 
 /** event_key = sha1(suborder|credit_status_norm|order_date|packet_id_or_empty); an unknown status hashes its own text. */
 export const orderEventKey = (suborder, statusKey, eventDate, packetId) => sha1(`${suborder}|${statusKey}|${eventDate}|${packetId ?? ''}`);
@@ -66,14 +89,15 @@ function buildOrder(c, rowNo, warn) {
 }
 
 /**
- * @param {unknown[][]} rows positional rows (array index + firstRow is the physical Excel row)
+ * @param {unknown[][]|Record<string, unknown[][]>} input rows of one sheet, or every sheet of a workbook
  * @param {{ firstRow?: number }} [opts]
  */
-export function parseOrderRows(rows, { firstRow = 1 } = {}) {
-  const sheet = scanSheet({
-    sheet: ORDER_SHEET, label: 'Meesho Order file', headers: ORDER_HEADERS, rows, firstRow, build: buildOrder,
+export function parseOrderRows(input, { firstRow = 1 } = {}) {
+  return parseNamedWorkbook({
+    dataset: 'orders', defaultSheet: ORDER_SHEET, label: 'Meesho Order file', headers: ORDER_HEADERS,
+    aliases: ORDER_HEADER_ALIASES, required: ORDER_REQUIRED_HEADERS, periodField: 'event_date',
+    build: buildOrder, input, firstRow,
   });
-  return singleSheetResult('orders', ORDER_SHEET, sheet, 'event_date');
 }
 
 export const parseOrderWorkbook = parseOrderRows;

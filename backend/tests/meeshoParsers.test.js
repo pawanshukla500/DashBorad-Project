@@ -10,6 +10,7 @@ import {
   PARSER_VERSION, ORDER_HEADERS as PARSER_ORDER_HEADERS, parseDecimal, toUnits, fromUnits, serialToDate, parseSourceDate, normalizeId,
   normalizeSuborder, parentOrderId, normalizeOrderStatus, normalizeLiveStatus, normalizeReturnType, normalizeSubtype, normalizeHeader,
   columnLetter, parseOrderRows, parseReturnRows, parsePaymentWorkbook, summarizePayment, classifyInFile, postingKey, adsKey,
+  detectMeeshoKind,
   ORDER_PAYMENT_FIELDS, SETTLEMENT_FORMULA_FIELDS, awbFields,
 } from '../services/meesho/index.js';
 import { parseSpreadsheet } from '../services/spreadsheetWorker.js';
@@ -244,10 +245,16 @@ describe('header matching', () => {
   it('names a missing or renamed required header', () => {
     const headers = [...ORDER_HEADERS];
     headers[1] = 'Suborder';
-    const res = parseOrderRows([headers, orderRow()]);
-    expect(res.blocking[0]).toContain('column B should be "Sub Order No" but is "Suborder"');
+    const aliased = parseOrderRows([headers, orderRow()]);
+    expect(aliased.blocking).toEqual([]);
+    expect(aliased.sheets.Sheet1.rows[0].suborder_no).toBe(orderRow()[1]);
+    const missing = [...ORDER_HEADERS];
+    missing[1] = 'Not An Order Id';
+    const res = parseOrderRows([missing, orderRow()]);
+    expect(res.blocking[0]).toMatch(/Sub Order No|not the expected export/);
     const short = parseOrderRows([ORDER_HEADERS.slice(0, 12), orderRow().slice(0, 12)]);
-    expect(short.blocking[0]).toContain('column M should be "Packet Id" but is empty');
+    expect(short.blocking).toEqual([]);
+    expect(short.sheets.Sheet1.rows[0].packet_id).toBeNull();
   });
 
   it('warns about extra trailing columns and ignores them', () => {
@@ -279,7 +286,7 @@ describe('order parser', () => {
     const [row] = res.sheets.Sheet1.rows;
     expect(res.dataset).toBe('orders');
     expect(res.parserVersion).toBe(PARSER_VERSION);
-    expect(PARSER_VERSION).toBe('meesho-2026.12.1');
+    expect(PARSER_VERSION).toBe('meesho-2026.12.2');
     expect(row).toMatchObject({
       suborder_no: sub(1), parent_order_id: '316000000000000001', credit_status_raw: 'DELIVERED', credit_status: 'DELIVERED', catalog_id: '270120248',
       event_date: '2026-08-05', order_source_raw: 'Ad order', is_ad_order: true, state_raw: 'Delhi', product_name: 'Test Kurti', sku: 'SKU-1', size: 'XL',
@@ -886,6 +893,25 @@ describe('real workbook through the importer options', () => {
     expect(pay.blocking).toEqual([]);
     expect(pay.sheets['Order Payments'].rows[0]).toMatchObject({ _row: 4, final_settlement_amount: '673', calculated_settlement: '673', residual_over_tolerance: false });
     expect(pay.sheets['Referral Payments'].status).toBe('empty');
+  });
+
+  it('reads every order sheet, skips a summary sheet, and accepts header aliases', () => {
+    const aliased = ORDER_HEADERS.map(h => (h === 'Quantity' ? 'Qty' : h === 'Sub Order No' ? 'Suborder Number' : h));
+    const reordered = [...aliased].reverse();
+    const row = orderRow();
+    const res = parseOrderRows({
+      Summary: [['Meesho orders'], ['Total', 2]],
+      Sheet1: [reordered, [...row].reverse()],
+      August: [ORDER_HEADERS, orderRow({ suborder: sub(2) })],
+    });
+    expect(res.blocking).toEqual([]);
+    expect(res.meta.usedSheets).toEqual(['Sheet1', 'August']);
+    expect(res.meta.skippedSheets).toContain('Summary');
+    expect(res.sheets.Sheet1.rows).toHaveLength(1);
+    expect(res.sheets.August.rows[0].suborder_no).toBe(sub(2));
+    expect(detectMeeshoKind({ Summary: [['x']], Sheet1: orderRows(orderRow()) })).toBe('orders');
+    expect(detectMeeshoKind({ Sheet1: returnRows(returnRow()) })).toBe('returns');
+    expect(detectMeeshoKind(paymentSheets())).toBe('payment');
   });
 
   it('parses 30,000 payment rows of 43 columns in a few seconds', () => {

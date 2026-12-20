@@ -2,7 +2,8 @@
 // The suborder (text) is the only link to orders and payments. The file's "Order Number" is a float Excel
 // rounded, so it is kept as raw text plus its cell type and never joined. "S No" is a row counter of that
 // export: audit only, outside the identity and the fingerprint.
-import { scanSheet, singleSheetResult, sha1, optionalDate, wholeNumber } from './common.js';
+import { sha1, optionalDate, wholeNumber } from './common.js';
+import { parseNamedWorkbook } from './workbook.js';
 import { normalizeId, normalizeSuborder, parentOrderId, textOf, isBlank, MAX_ID_LENGTH } from './ids.js';
 import { parseDecimal } from './decimal.js';
 import { parseSourceDate } from './dates.js';
@@ -15,6 +16,28 @@ export const RETURN_HEADERS = [
   'Return Created Date', 'Type of Return', 'Sub Type', 'Expected Delivery Date', 'Courier Partner', 'AWB Number', 'Status', 'Attempt',
   'Tracking Link', 'Return Price Type', 'Return Reason', 'Detailed Return Reason',
 ];
+
+export const RETURN_HEADER_ALIASES = {
+  'S No': ['S. No', 'SNo', 'Sr No', 'Serial No'],
+  'Product Name': ['Product name'],
+  SKU: ['Supplier SKU', 'Sku'],
+  Qty: ['Quantity', 'QTY'],
+  'Order Number': ['Order No', 'Order Id', 'Order ID'],
+  'Suborder Number': ['Sub Order No', 'Sub Order Number', 'Suborder No', 'Suborder'],
+  'Dispatch Date': ['Dispatched Date'],
+  'Return Created Date': ['Return Date', 'Return created date'],
+  'Type of Return': ['Return Type', 'Type Of Return'],
+  'Sub Type': ['Subtype', 'Return Sub Type'],
+  'Expected Delivery Date': ['Expected Date'],
+  'Courier Partner': ['Courier'],
+  'AWB Number': ['AWB', 'Tracking ID', 'Tracking Id'],
+  Status: ['Return Status'],
+  'Tracking Link': ['Tracking URL', 'Tracking Url'],
+  'Return Reason': ['Reason'],
+  'Detailed Return Reason': ['Detailed Reason', 'Return Sub Reason'],
+};
+
+export const RETURN_REQUIRED_HEADERS = ['Suborder Number', 'Qty', 'Return Created Date', 'Type of Return'];
 
 /** return_event_id = 'mre_' + sha1(suborder|return_created_date|type_norm|subtype_norm). */
 export const returnEventId = (suborder, createdDate, type, subtype) => `mre_${sha1(`${suborder}|${createdDate}|${type}|${subtype ?? ''}`)}`;
@@ -122,15 +145,15 @@ function buildReturn(c, rowNo, warn) {
 }
 
 /**
- * @param {unknown[][]} rows positional rows (array index + firstRow is the physical Excel row)
+ * @param {unknown[][]|Record<string, unknown[][]>} input rows of one sheet, or every sheet of a workbook
  * @param {{ firstRow?: number }} [opts]
  */
-export function parseReturnRows(rows, { firstRow = 1 } = {}) {
-  const sheet = scanSheet({
-    sheet: RETURN_SHEET, label: 'Meesho Return file', headers: RETURN_HEADERS, rows, firstRow, build: buildReturn,
-    omit: ['source_serial'],
+export function parseReturnRows(input, { firstRow = 1 } = {}) {
+  return parseNamedWorkbook({
+    dataset: 'returns', defaultSheet: RETURN_SHEET, label: 'Meesho Return file', headers: RETURN_HEADERS,
+    aliases: RETURN_HEADER_ALIASES, required: RETURN_REQUIRED_HEADERS, periodField: 'return_created_date',
+    build: buildReturn, omit: ['source_serial'], input, firstRow,
   });
-  return singleSheetResult('returns', RETURN_SHEET, sheet, 'return_created_date');
 }
 
 export const parseReturnWorkbook = parseReturnRows;

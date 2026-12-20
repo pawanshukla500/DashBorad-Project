@@ -65,9 +65,21 @@ const MYNTRA_ACCOUNT_TABS = [
 ];
 
 const MYNTRA_DATA_TYPES = new Set(['myntra-orders', 'myntra-returns', 'myntra-invoices']);
+const MEESHO_DATASET_COPY = {
+  orders: {
+    uniqueKey: 'Sub Order No',
+    blurb: 'Meesho Order export. Sub Order No is the order-item key. Extra sheets are read when they carry the same columns; summary sheets are skipped. No Flipkart column mapping is required.',
+  },
+  returns: {
+    uniqueKey: 'Suborder Number',
+    blurb: 'Meesho Return export. Suborder Number joins to the order and payment Sub Order No. Order Number is stored as exported and is never used as the join key.',
+  },
+};
 const dataTypesForMarketplace = marketplace => {
   const allowed = new Set(DATA_TYPE_KEYS_BY_MARKETPLACE[marketplace] || []);
-  return DATA_TYPES.filter(type => allowed.has(type.key));
+  return DATA_TYPES.filter(type => allowed.has(type.key)).map(type => (
+    marketplace === 'meesho' && MEESHO_DATASET_COPY[type.key] ? { ...type, ...MEESHO_DATASET_COPY[type.key] } : type
+  ));
 };
 const firstDataTypeKey = marketplace => dataTypesForMarketplace(marketplace)[0]?.key || 'orders';
 
@@ -495,7 +507,7 @@ export default function UploadPage() {
 
           {/* Per-type blurb — explains what file goes into this tile */}
           {(() => {
-            const dt = DATA_TYPES.find(d => d.key === dataType);
+            const dt = dataTypesForMarketplace(marketplace).find(d => d.key === dataType);
             if (!dt?.blurb) return null;
             return (
               <p className="mt-3 text-xs text-secondary bg-surface-container-low border border-border rounded-lg px-3 py-2">
@@ -505,7 +517,7 @@ export default function UploadPage() {
           })()}
 
           {/* Template download with sample rows */}
-          {['orders','returns','amazon-sale-orders','amazon-fba-returns','amazon-flex-returns','amazon-settlement','mp-invoices', ...MYNTRA_DATA_TYPES].includes(dataType) && (
+          {marketplace !== 'meesho' && ['orders','returns','amazon-sale-orders','amazon-fba-returns','amazon-flex-returns','amazon-settlement','mp-invoices', ...MYNTRA_DATA_TYPES].includes(dataType) && (
             <button
               type="button"
               onClick={async () => {
