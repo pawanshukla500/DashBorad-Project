@@ -49,12 +49,29 @@ export async function applyShipmentCentres(pool, rows, { calculateZone }) {
       payload.push({ order_id: r.order_id, sku: r.sku, fc: r.fc, fc_type: info?.fc_type || null, zone: info ? calculateZone(info.city, info.state, p.delivery_city, p.delivery_state) : null, order_item_id: r.order_item_id || null });
     }
     if (!payload.length) return;
-    // One source row per order line, so a later centre cannot win an ambiguous UPDATE.
-    const first = new Map();
+    const centres = payload.filter(row => row.order_item_id).map(row => ({
+      order_item_id: row.order_item_id, warehouse_id: row.fc, order_id: row.order_id, sku: row.sku,
+    }));
+    if (centres.length) {
+      await pool.query(
+        `INSERT INTO amazon_order_item_warehouses (order_item_id, warehouse_id, order_id, sku)
+         SELECT order_item_id, warehouse_id, order_id, sku
+           FROM jsonb_to_recordset($1::jsonb) AS x(order_item_id text, warehouse_id text, order_id text, sku text)
+         ON CONFLICT DO NOTHING`,
+        [JSON.stringify(centres)],
+      );
+    }
+    // Place a centre only when that line has one centre. A SKU-only shipment
+    // updates a stored row only when that order and SKU have exactly one row.
+    const byLine = new Map();
     for (const row of payload) {
       const key = row.order_item_id || `${row.order_id}\u0001${row.sku}`;
-      if (!first.has(key)) first.set(key, row);
+      const seen = byLine.get(key);
+      if (!seen) byLine.set(key, { ...row, centres: new Set([row.fc]) });
+      else seen.centres.add(row.fc);
     }
+    const placeable = [...byLine.values()].filter(row => row.centres.size === 1).map(({ centres, ...row }) => row);
+    if (!placeable.length) return;
     const res = await pool.query(
       `UPDATE orders o SET
           fulfilment_type = CASE WHEN o.warehouse_id IS NULL THEN COALESCE(x.fc_type, o.fulfilment_type) ELSE o.fulfilment_type END,
@@ -64,9 +81,13 @@ export async function applyShipmentCentres(pool, rows, { calculateZone }) {
         WHERE o.marketplace = 'amazon' AND o.order_id = x.order_id
           AND (
             (x.order_item_id IS NOT NULL AND o.order_item_id = x.order_item_id)
-            OR (o.sku = x.sku AND (x.order_item_id IS NULL OR o.order_item_id IS NULL OR o.order_item_id LIKE 'AMZ:%'))
+            OR (
+              o.sku = x.sku
+              AND (x.order_item_id IS NULL OR o.order_item_id IS NULL OR o.order_item_id LIKE 'AMZ:%')
+              AND (SELECT count(*) FROM orders y WHERE y.marketplace = 'amazon' AND y.order_id = o.order_id AND y.sku = o.sku) = 1
+            )
           )`,
-      [JSON.stringify([...first.values()])]);
+      [JSON.stringify(placeable)]);
     updated += res.rowCount;
   });
   return { updated, unknownCentres: [...unknown] };

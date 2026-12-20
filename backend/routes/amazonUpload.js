@@ -1249,9 +1249,11 @@ router.post('/amazon-sale-orders', upload.single('file'), async (req, res) => {
           await client.query(
             `UPDATE orders SET
                 fnsku = COALESCE($3, fnsku), fsn = COALESCE($4, fsn),
-                warehouse_id = COALESCE($5, warehouse_id), fulfilment_type = COALESCE($6, fulfilment_type),
+                warehouse_id = CASE WHEN $11 THEN COALESCE($5, warehouse_id) ELSE warehouse_id END,
+                fulfilment_type = CASE WHEN $11 THEN COALESCE($6, fulfilment_type) ELSE fulfilment_type END,
                 delivery_city = COALESCE($7, delivery_city), delivery_state = COALESCE($8, delivery_state),
-                delivery_pincode = COALESCE($9, delivery_pincode), shipping_zone = COALESCE($10, shipping_zone),
+                delivery_pincode = COALESCE($9, delivery_pincode),
+                shipping_zone = CASE WHEN $11 THEN COALESCE($10, shipping_zone) ELSE shipping_zone END,
                 qty = CASE WHEN $11 THEN COALESCE($12, qty) ELSE qty END,
                 product_amount = CASE WHEN $11 THEN COALESCE($13, product_amount) ELSE product_amount END,
                 item_tax = CASE WHEN $11 THEN COALESCE($14, item_tax) ELSE item_tax END,
@@ -1458,13 +1460,15 @@ router.post('/amazon-order-summary', upload.single('file'), async (req, res) => 
           await pool.query(
             `UPDATE orders SET
                 fnsku = COALESCE($3, fnsku), fsn = COALESCE($4, fsn), category = COALESCE($5, category),
-                fulfilment_type = COALESCE($6, fulfilment_type), warehouse_id = COALESCE($7, warehouse_id),
-                ship_from_city = COALESCE($8, ship_from_city), ship_from_state = COALESCE($9, ship_from_state),
+                fulfilment_type = CASE WHEN $12 THEN COALESCE($6, fulfilment_type) ELSE fulfilment_type END,
+                warehouse_id = CASE WHEN $12 THEN COALESCE($7, warehouse_id) ELSE warehouse_id END,
+                ship_from_city = CASE WHEN $12 THEN COALESCE($8, ship_from_city) ELSE ship_from_city END,
+                ship_from_state = CASE WHEN $12 THEN COALESCE($9, ship_from_state) ELSE ship_from_state END,
                 delivery_city = COALESCE($10, delivery_city), delivery_state = COALESCE($11, delivery_state),
                 final_invoice_amount = CASE WHEN $12 THEN COALESCE($13, final_invoice_amount) ELSE final_invoice_amount END,
                 qty = CASE WHEN $12 THEN COALESCE($14, qty) ELSE qty END,
                 order_date = COALESCE($15, order_date), selling_zone = COALESCE($16, selling_zone),
-                shipping_zone = COALESCE($17, shipping_zone), uploaded_at = NOW()
+                shipping_zone = CASE WHEN $12 THEN COALESCE($17, shipping_zone) ELSE shipping_zone END, uploaded_at = NOW()
               WHERE marketplace = 'amazon' AND order_id = $1 AND sku = $2`,
             [orderId, sku, fnsku, fsn, category, fulType, warehouseId, shipFromCity, shipFromSt,
               deliveryCity, deliveryStat, money, sellingPrice, qty, orderDate, sellingZone, shippingZone],
