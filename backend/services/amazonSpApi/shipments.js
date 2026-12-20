@@ -49,12 +49,24 @@ export async function applyShipmentCentres(pool, rows, { calculateZone }) {
       payload.push({ order_id: r.order_id, sku: r.sku, fc: r.fc, fc_type: info?.fc_type || null, zone: info ? calculateZone(info.city, info.state, p.delivery_city, p.delivery_state) : null, order_item_id: r.order_item_id || null });
     }
     if (!payload.length) return;
+    // One source row per order line, so a later centre cannot win an ambiguous UPDATE.
+    const first = new Map();
+    for (const row of payload) {
+      const key = row.order_item_id || `${row.order_id}\u0001${row.sku}`;
+      if (!first.has(key)) first.set(key, row);
+    }
     const res = await pool.query(
-      `UPDATE orders o SET warehouse_id = COALESCE(o.warehouse_id, x.fc), fulfilment_type = COALESCE(o.fulfilment_type, x.fc_type), shipping_zone = COALESCE(o.shipping_zone, x.zone)
+      `UPDATE orders o SET
+          fulfilment_type = CASE WHEN o.warehouse_id IS NULL THEN COALESCE(x.fc_type, o.fulfilment_type) ELSE o.fulfilment_type END,
+          shipping_zone = CASE WHEN o.warehouse_id IS NULL THEN COALESCE(x.zone, o.shipping_zone) ELSE o.shipping_zone END,
+          warehouse_id = COALESCE(o.warehouse_id, x.fc)
          FROM jsonb_to_recordset($1::jsonb) AS x(order_id text, sku text, fc text, fc_type text, zone text, order_item_id text)
         WHERE o.marketplace = 'amazon' AND o.order_id = x.order_id
-          AND ((x.order_item_id IS NOT NULL AND o.order_item_id = x.order_item_id) OR (x.order_item_id IS NULL AND o.sku = x.sku))`,
-      [JSON.stringify(payload)]);
+          AND (
+            (x.order_item_id IS NOT NULL AND o.order_item_id = x.order_item_id)
+            OR (o.sku = x.sku AND (x.order_item_id IS NULL OR o.order_item_id IS NULL OR o.order_item_id LIKE 'AMZ:%'))
+          )`,
+      [JSON.stringify([...first.values()])]);
     updated += res.rowCount;
   });
   return { updated, unknownCentres: [...unknown] };

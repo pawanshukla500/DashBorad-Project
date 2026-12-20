@@ -35,4 +35,18 @@ describe('shipments report', () => {
       { order_id: '1', sku: 'B', fc: 'NEW1', fc_type: null, zone: null, order_item_id: null }, // unknown centre: warehouse only, never a guessed zone
     ]);
   });
+
+  it('sends one centre per line so a later warehouse cannot replace the first', async () => {
+    const updates = [];
+    const pool = { query: vi.fn(async (sql, p) => {
+      if (/FROM amazon_fc_master/.test(sql)) return { rows: [{ fc_code: 'QWHF', city: 'Surat', state: 'Gujarat', fc_type: 'Flex' }, { fc_code: 'BLR8', city: 'Bengaluru', state: 'Karnataka', fc_type: 'FBA' }] };
+      if (/SELECT order_id, sku, delivery_city/.test(sql)) return { rows: [{ order_id: '1', sku: 'A', delivery_city: 'Pune', delivery_state: 'Maharashtra' }] };
+      updates.push(JSON.parse(p[0])); return { rowCount: 1 };
+    }) };
+    await applyShipmentCentres(pool, [
+      { order_id: '1', sku: 'A', fc: 'QWHF', order_item_id: '11' },
+      { order_id: '1', sku: 'A', fc: 'BLR8', order_item_id: '11' },
+    ], { calculateZone: () => 'Regional' });
+    expect(updates[0]).toEqual([{ order_id: '1', sku: 'A', fc: 'QWHF', fc_type: 'Flex', zone: 'Regional', order_item_id: '11' }]);
+  });
 });

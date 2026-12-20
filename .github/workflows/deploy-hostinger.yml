@@ -106,8 +106,8 @@ jobs:
           set +x
           # 0600 here means scp also creates the VPS copy as 0600.
           umask 077
-          if [ -z "$LWA_CLIENT_ID" ] || [ -z "$LWA_CLIENT_SECRET" ] || [ -z "$SP_API_REFRESH_TOKEN" ]; then
-            echo "Amazon SP-API secrets LWA_CLIENT_ID, LWA_CLIENT_SECRET and SP_API_REFRESH_TOKEN must be set."
+          if [ "$AMAZON_SYNC_ENABLED" = "true" ] && { [ -z "$LWA_CLIENT_ID" ] || [ -z "$LWA_CLIENT_SECRET" ] || [ -z "$SP_API_REFRESH_TOKEN" ]; }; then
+            echo "Amazon SP-API secrets LWA_CLIENT_ID, LWA_CLIENT_SECRET and SP_API_REFRESH_TOKEN must be set when AMAZON_SYNC_ENABLED is true."
             exit 1
           fi
           # Create production .env file

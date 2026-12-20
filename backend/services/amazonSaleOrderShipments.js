@@ -140,6 +140,7 @@ export async function applyShipmentTotalsToOrders(client, orderSkuPairs) {
     WHERE o.marketplace = 'amazon'
       AND o.order_id = s.order_id
       AND o.sku = s.sku
+      AND (SELECT count(*) FROM orders x WHERE x.marketplace = 'amazon' AND x.order_id = o.order_id AND x.sku = o.sku) = 1
       AND (o.qty, o.order_type, o.product_amount, o.item_tax, o.sale_shipping_amount, o.sale_gift_amount, o.final_invoice_amount, o.order_date)
           IS DISTINCT FROM
           (s.qty, s.order_type, s.product_amount, s.item_tax, s.sale_shipping_amount, s.sale_gift_amount, s.product_amount, COALESCE(s.first_shipment, o.order_date))
