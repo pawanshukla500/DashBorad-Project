@@ -34,6 +34,13 @@ export async function applyShipmentCentres(pool, rows, { calculateZone }) {
   const { rows: fcRows } = await pool.query('SELECT fc_code, city, state, fc_type FROM amazon_fc_master');
   const fcMap = new Map(fcRows.map(r => [String(r.fc_code).toUpperCase(), r]));
   const unknown = new Set(); let updated = 0;
+  // Decide split centres on the whole report, so a second centre in a later batch cannot be missed.
+  const centresByLine = new Map();
+  for (const row of rows) {
+    const key = row.order_item_id || `${row.order_id}\u0001${row.sku}`;
+    if (!centresByLine.has(key)) centresByLine.set(key, new Set());
+    centresByLine.get(key).add(row.fc);
+  }
   await forEachDbBatch(rows, 3, async batch => {
     const { rows: places } = await pool.query(
       `SELECT order_id, sku, delivery_city, delivery_state FROM orders WHERE marketplace = 'amazon'
@@ -70,7 +77,7 @@ export async function applyShipmentCentres(pool, rows, { calculateZone }) {
       if (!seen) byLine.set(key, { ...row, centres: new Set([row.fc]) });
       else seen.centres.add(row.fc);
     }
-    const placeable = [...byLine.values()].filter(row => row.centres.size === 1).map(({ centres, ...row }) => row);
+    const placeable = [...byLine.values()].filter(row => (centresByLine.get(row.order_item_id || `${row.order_id}\u0001${row.sku}`)?.size || 0) === 1).map(({ centres, ...row }) => row);
     if (!placeable.length) return;
     const res = await pool.query(
       `UPDATE orders o SET

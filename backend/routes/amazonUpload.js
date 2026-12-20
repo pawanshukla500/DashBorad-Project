@@ -967,9 +967,9 @@ export async function amazonOrderReportsHandler(req, res) {
       await pool.query(
         `UPDATE orders SET order_item_id = $1
           WHERE marketplace = 'amazon' AND order_id = $2 AND sku = $3
-            AND order_item_id LIKE 'AMZ:%'
+            AND (order_item_id IS NULL OR order_item_id LIKE 'AMZ:%')
             AND NOT EXISTS (SELECT 1 FROM orders x WHERE x.marketplace = 'amazon' AND x.order_item_id = $1)
-            AND (SELECT count(*) FROM orders y WHERE y.marketplace = 'amazon' AND y.order_id = $2 AND y.sku = $3 AND y.order_item_id LIKE 'AMZ:%') = 1`,
+            AND (SELECT count(*) FROM orders y WHERE y.marketplace = 'amazon' AND y.order_id = $2 AND y.sku = $3) = 1`,
         [row.order_item_id, row.order_id, row.sku],
       );
     }
