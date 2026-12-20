@@ -24,7 +24,7 @@ import { runRateCardShopsyLegacyMigration } from './rateCardShopsyLegacyMigratio
 import { runShopsyChannelMigration } from './shopsyChannelMigration.js';
 import { runRateCardMonitoringMigration } from './rateCardMonitoringMigration.js';
 import { runFeeSignalsMigration } from './feeSignalsMigration.js';
-import { runAmazonSpApiMigration, runAmazonReturnsDateMigration } from './amazonSpApiMigration.js';
+import { runAmazonSpApiMigration, runAmazonReturnsDateMigration, runAmazonOrderItemIdentityMigration } from './amazonSpApiMigration.js';
 import { MEESHO_SCHEMA_VERSION, ensureMeeshoSchemaOn } from './meeshoSchema.js';
 import { ensureOrdersAccountIdentityOn } from '../services/meesho/rollup.js';
 
@@ -1768,11 +1768,17 @@ export async function initDb() {
     await db.query(`ALTER TABLE orders ALTER COLUMN order_item_id DROP NOT NULL`).catch(e => {
       console.warn('[db] orders.order_item_id DROP NOT NULL:', e.message);
     });
+    await db.query(`DROP INDEX IF EXISTS uq_orders_amazon_natural`).catch(e => console.warn('[db] drop uq_orders_amazon_natural:', e.message));
     await db.query(`
-      CREATE UNIQUE INDEX IF NOT EXISTS uq_orders_amazon_natural
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_orders_amazon_item
+        ON orders (order_item_id)
+        WHERE marketplace = 'amazon' AND order_item_id IS NOT NULL AND order_item_id NOT LIKE 'AMZ:%'
+    `).catch(e => console.warn('[db] uq_orders_amazon_item:', e.message));
+    await db.query(`
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_orders_amazon_pending
         ON orders (order_id, sku)
-        WHERE marketplace = 'amazon'
-    `).catch(e => console.warn('[db] uq_orders_amazon_natural:', e.message));
+        WHERE marketplace = 'amazon' AND (order_item_id IS NULL OR order_item_id LIKE 'AMZ:%')
+    `).catch(e => console.warn('[db] uq_orders_amazon_pending:', e.message));
 
     // Amazon Sale Orders do not include Amazon's native order-item code. A
     // deterministic internal key lets settlement and return reports join on
@@ -3821,6 +3827,7 @@ export async function ensureAmazonSpApiSchema(pool) {
   setFeatureReadiness('amazon-sync', result !== false, 'Amazon SP-API sync tables are being prepared; try again after the next start.');
   // A data fix that is independent of the sync tables: a failure is logged and retried on the next start, it never disables the sync.
   await runAmazonReturnsDateMigration(pool, runVersionedMigration);
+  await runAmazonOrderItemIdentityMigration(pool, runVersionedMigration);
   return result !== false;
 }
 

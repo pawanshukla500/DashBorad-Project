@@ -143,22 +143,15 @@ async function parseFile(buffer, preferredSheets = [], { read = REPORT_READ } = 
 //  - trailing/leading whitespace (e.g. Amazon's "order-item-id ")
 //  - case differences
 //  - underscore vs hyphen vs space
-const SUMMED_ORDER_FIELDS = ['qty', 'final_invoice_amount', 'item_tax', 'shipping_fee', 'shipping_tax', 'gift_wrap_price', 'gift_wrap_tax', 'item_promotion_discount', 'ship_promotion_discount'];
-
 // One stored row per (order_id, sku). A repeated order-item-id is a duplicate line (keep the last). Two different
 // order-item-ids with the same SKU in one order are two real lines of that SKU: their quantities and amounts add up
 // instead of one silently replacing the other.
 export function mergeAmazonOrderLines(rows) {
+  // One row per Amazon order-item-id. Two lines of the same SKU stay separate.
+  // A repeated order-item-id is the same line and is kept once.
   const byItemId = new Map();
   for (const r of rows) byItemId.set(r.order_item_id, r);
-  const merged = new Map();
-  for (const r of byItemId.values()) {
-    const key = `${r.order_id}|${r.sku}`;
-    const prior = merged.get(key);
-    if (!prior) { merged.set(key, { ...r }); continue; }
-    for (const f of SUMMED_ORDER_FIELDS) if (r[f] != null || prior[f] != null) prior[f] = Math.round(((prior[f] || 0) + (r[f] || 0)) * 100) / 100;
-  }
-  return [...merged.values()];
+  return [...byItemId.values()];
 }
 
 export function buildHeaderIndex(headers) {
@@ -967,6 +960,20 @@ export async function amazonOrderReportsHandler(req, res) {
 
     const updateSetParts = orderReportUpdateSet(FIELDS);
 
+    // A sale-order row may already exist under the legacy AMZ: key. Give that
+    // row the real order-item-id when this SKU has only one pending row and
+    // the real id is not stored yet, so the upsert updates it instead of inserting a second line.
+    for (const row of dedupedRows) {
+      await pool.query(
+        `UPDATE orders SET order_item_id = $1
+          WHERE marketplace = 'amazon' AND order_id = $2 AND sku = $3
+            AND (order_item_id IS NULL OR order_item_id LIKE 'AMZ:%')
+            AND NOT EXISTS (SELECT 1 FROM orders x WHERE x.marketplace = 'amazon' AND x.order_item_id = $1)
+            AND (SELECT count(*) FROM orders y WHERE y.marketplace = 'amazon' AND y.order_id = $2 AND y.sku = $3) = 1`,
+        [row.order_item_id, row.order_id, row.sku],
+      );
+    }
+
     await forEachDbBatch(dedupedRows, FIELDS.length, async batch => {
       const values = [];
       const groups = batch.map(r => {
@@ -976,7 +983,7 @@ export async function amazonOrderReportsHandler(req, res) {
       });
       const { rows: rrows } = await pool.query(`
         INSERT INTO orders (${FIELDS.join(',')}) VALUES ${groups.join(',')}
-        ON CONFLICT (order_id, sku) WHERE marketplace = 'amazon' DO UPDATE SET
+        ON CONFLICT (order_item_id) WHERE marketplace = 'amazon' AND order_item_id IS NOT NULL AND order_item_id NOT LIKE 'AMZ:%' DO UPDATE SET
             ${updateSetParts},
             uploaded_at = NOW()
         RETURNING (xmax = 0) AS inserted
@@ -1225,15 +1232,52 @@ router.post('/amazon-sale-orders', upload.single('file'), async (req, res) => {
     try {
       await client.query('BEGIN');
       await forEachDbBatch(rows, fields.length, async batch => {
+        const { rows: existing } = await client.query(
+          `SELECT order_id, sku, count(*)::int AS n FROM orders
+            WHERE marketplace = 'amazon' AND (order_id, sku) IN (SELECT * FROM unnest($1::text[], $2::text[]))
+            GROUP BY order_id, sku`,
+          [batch.map(r => r.order_id), batch.map(r => r.sku)],
+        );
+        const counts = new Map(existing.map(r => [`${r.order_id}\u0001${r.sku}`, r.n]));
+        const fresh = [];
+        for (const record of batch) {
+          const n = counts.get(`${record.order_id}\u0001${record.sku}`) || 0;
+          if (!n) { fresh.push(record); continue; }
+          // A real order-item row already owns this SKU. Update it; do not insert a second AMZ: row.
+          // Quantity and amounts move only when the SKU has one stored line.
+          const money = n === 1;
+          await client.query(
+            `UPDATE orders SET
+                fnsku = COALESCE($3, fnsku), fsn = COALESCE($4, fsn),
+                warehouse_id = CASE WHEN $11 THEN COALESCE($5, warehouse_id) ELSE warehouse_id END,
+                fulfilment_type = CASE WHEN $11 THEN COALESCE($6, fulfilment_type) ELSE fulfilment_type END,
+                delivery_city = COALESCE($7, delivery_city), delivery_state = COALESCE($8, delivery_state),
+                delivery_pincode = COALESCE($9, delivery_pincode),
+                shipping_zone = CASE WHEN $11 THEN COALESCE($10, shipping_zone) ELSE shipping_zone END,
+                qty = CASE WHEN $11 THEN COALESCE($12, qty) ELSE qty END,
+                product_amount = CASE WHEN $11 THEN COALESCE($13, product_amount) ELSE product_amount END,
+                item_tax = CASE WHEN $11 THEN COALESCE($14, item_tax) ELSE item_tax END,
+                sale_shipping_amount = CASE WHEN $11 THEN COALESCE($15, sale_shipping_amount) ELSE sale_shipping_amount END,
+                sale_gift_amount = CASE WHEN $11 THEN COALESCE($16, sale_gift_amount) ELSE sale_gift_amount END,
+                final_invoice_amount = CASE WHEN $11 THEN COALESCE($17, final_invoice_amount) ELSE final_invoice_amount END,
+                uploaded_at = NOW()
+              WHERE marketplace = 'amazon' AND order_id = $1 AND sku = $2`,
+            [record.order_id, record.sku, record.fnsku, record.fsn, record.warehouse_id, record.fulfilment_type,
+              record.delivery_city, record.delivery_state, record.delivery_pincode, record.shipping_zone, money,
+              record.qty, record.product_amount, record.item_tax, record.sale_shipping_amount, record.sale_gift_amount, record.final_invoice_amount],
+          );
+          updated++;
+        }
+        if (!fresh.length) return;
         const values = [];
-        const groups = batch.map(record => {
+        const groups = fresh.map(record => {
           const start = values.length;
           for (const field of fields) values.push(record[field] ?? null);
           return `(${fields.map((_, column) => `$${start + column + 1}`).join(',')})`;
         });
         const result = await client.query(`
           INSERT INTO orders (${fields.join(',')}) VALUES ${groups.join(',')}
-          ON CONFLICT (order_id, sku) WHERE marketplace = 'amazon' DO UPDATE SET
+          ON CONFLICT (order_id, sku) WHERE marketplace = 'amazon' AND (order_item_id IS NULL OR order_item_id LIKE 'AMZ:%') DO UPDATE SET
               ${updateSet},
               uploaded_at = NOW()
           RETURNING (xmax = 0) AS inserted
@@ -1407,6 +1451,31 @@ router.post('/amazon-order-summary', upload.single('file'), async (req, res) => 
       // unique index uq_orders_amazon_natural makes this work. order_item_id
       // stays NULL until Order Reports uploader fills it in.
       try {
+        const { rows: existing } = await pool.query(
+          `SELECT count(*)::int AS n FROM orders WHERE marketplace = 'amazon' AND order_id = $1 AND sku = $2`,
+          [orderId, sku],
+        );
+        if (existing[0].n > 0) {
+          const money = existing[0].n === 1;
+          await pool.query(
+            `UPDATE orders SET
+                fnsku = COALESCE($3, fnsku), fsn = COALESCE($4, fsn), category = COALESCE($5, category),
+                fulfilment_type = CASE WHEN $12 THEN COALESCE($6, fulfilment_type) ELSE fulfilment_type END,
+                warehouse_id = CASE WHEN $12 THEN COALESCE($7, warehouse_id) ELSE warehouse_id END,
+                ship_from_city = CASE WHEN $12 THEN COALESCE($8, ship_from_city) ELSE ship_from_city END,
+                ship_from_state = CASE WHEN $12 THEN COALESCE($9, ship_from_state) ELSE ship_from_state END,
+                delivery_city = COALESCE($10, delivery_city), delivery_state = COALESCE($11, delivery_state),
+                final_invoice_amount = CASE WHEN $12 THEN COALESCE($13, final_invoice_amount) ELSE final_invoice_amount END,
+                qty = CASE WHEN $12 THEN COALESCE($14, qty) ELSE qty END,
+                order_date = COALESCE($15, order_date), selling_zone = COALESCE($16, selling_zone),
+                shipping_zone = CASE WHEN $12 THEN COALESCE($17, shipping_zone) ELSE shipping_zone END, uploaded_at = NOW()
+              WHERE marketplace = 'amazon' AND order_id = $1 AND sku = $2`,
+            [orderId, sku, fnsku, fsn, category, fulType, warehouseId, shipFromCity, shipFromSt,
+              deliveryCity, deliveryStat, money, sellingPrice, qty, orderDate, sellingZone, shippingZone],
+          );
+          updated++;
+          continue;
+        }
         const res2 = await pool.query(`
           INSERT INTO orders (
             order_id, sku, fnsku, fsn, category, fulfilment_type, warehouse_id,
@@ -1415,7 +1484,7 @@ router.post('/amazon-order-summary', upload.single('file'), async (req, res) => 
           ) VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17, 'amazon'
           )
-          ON CONFLICT (order_id, sku) WHERE marketplace = 'amazon' DO UPDATE SET
+          ON CONFLICT (order_id, sku) WHERE marketplace = 'amazon' AND (order_item_id IS NULL OR order_item_id LIKE 'AMZ:%') DO UPDATE SET
             fnsku                = COALESCE(EXCLUDED.fnsku,                orders.fnsku),
             fsn                  = COALESCE(EXCLUDED.fsn,                  orders.fsn),
             category             = COALESCE(EXCLUDED.category,             orders.category),

@@ -34,7 +34,7 @@ describe.skipIf(!url)('Amazon first fetch and order links (PostgreSQL)', () => {
         return_type TEXT, fulfilment_type TEXT, warehouse_id TEXT, shipping_zone TEXT, payment_method TEXT, final_invoice_amount NUMERIC(14,2),
         shipping_fee NUMERIC(14,2), delivery_city TEXT, delivery_state TEXT, delivery_pincode TEXT, selling_channel TEXT, ship_service_level TEXT,
         is_replacement_order BOOLEAN, original_order_id TEXT, vb_export_sku TEXT, uploaded_at TIMESTAMPTZ DEFAULT NOW());
-      CREATE UNIQUE INDEX uq_orders_amazon_natural ON orders (order_id, sku) WHERE marketplace = 'amazon';
+      CREATE UNIQUE INDEX uq_orders_amazon_item ON orders (order_item_id) WHERE marketplace = 'amazon' AND order_item_id IS NOT NULL AND order_item_id NOT LIKE 'AMZ:%';
       CREATE TABLE returns (
         id SERIAL PRIMARY KEY, order_item_id TEXT NOT NULL, return_id TEXT, license_plate_number TEXT, order_id TEXT, sku TEXT, marketplace TEXT,
         quantity INT, warehouse_id TEXT, disposition TEXT, return_reason TEXT, return_type TEXT, fulfilment_type TEXT, return_status TEXT,
@@ -57,7 +57,7 @@ describe.skipIf(!url)('Amazon first fetch and order links (PostgreSQL)', () => {
     const FIELDS = ['order_id', 'sku', 'marketplace', 'order_item_id', 'qty', 'shipping_zone', 'fulfilment_type'];
     const upsert = (row) => pool.query(
       `INSERT INTO orders (${FIELDS.join(',')}) VALUES ($1,$2,$3,$4,$5,$6,$7)
-       ON CONFLICT (order_id, sku) WHERE marketplace = 'amazon' DO UPDATE SET ${orderReportUpdateSet(FIELDS)}`,
+       ON CONFLICT (order_item_id) WHERE marketplace = 'amazon' AND order_item_id IS NOT NULL AND order_item_id NOT LIKE 'AMZ:%' DO UPDATE SET ${orderReportUpdateSet(FIELDS)}`,
       FIELDS.map(f => row[f] ?? null));
 
     it('keeps the zone and fulfilment type of a line the shipments stream placed, and still updates the rest', async () => {

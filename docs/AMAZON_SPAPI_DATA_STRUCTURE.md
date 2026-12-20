@@ -68,10 +68,9 @@ lines that never shipped; a line that later ships returns with a real id). The `
 
 * The order report has one line per item. Each line becomes its own `orders` row with the same `order_id`
   and its own `sku`, so one order can have many rows.
-* Two lines with the same SKU in one order (different `order-item-id`) are added into one row: `qty` and every
-  amount column are summed (`mergeAmazonOrderLines`, tested). A repeated `order-item-id` is a duplicate and
-  is kept once. The sum is made within one report file; if the two same-SKU lines arrive in different windows, the later
-  upsert replaces the quantity and amounts instead of adding (not seen live; the order trail shows the stored quantity).
+* Two lines with the same SKU in one order stay two rows, one per `order-item-id` (`mergeAmazonOrderLines`).
+  A repeated `order-item-id` is a duplicate and is kept once. A sale-order row that still has only the legacy
+  `AMZ:` key is upgraded to the real id when that SKU has a single pending row.
 * `payment_method` is a property of the order, so it is applied to all of its lines.
 
 ## 2. Returns

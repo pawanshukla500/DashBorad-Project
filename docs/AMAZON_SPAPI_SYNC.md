@@ -141,26 +141,12 @@ deduped per run / per slot). Needs `RESEND_API_KEY` and `RESEND_FROM_EMAIL`; rec
 | `POST /api/amazon-sync/run` `{ "streams": [...] }` or `{ "mode": "first-fetch" }` | operator / admin | starts a background run, answers 202 (409 while a run is in progress, 400 for an unknown stream) |
 | `GET /api/amazon-sync/order/:orderId` | signed in | everything stored for one Amazon order id (400 for a malformed id, 404 when nothing is stored) |
 
-## Secrets (Google Secret Manager)
+## Secrets
 
-The three credentials are read at runtime from Secret Manager and cached in memory for 10 minutes. They are never
-written to `.env`, config, logs, the audit log or the repo.
-
-1. Create a service account `amazon-spapi-reader` with only `roles/secretmanager.secretAccessor`, and a
-   separate admin identity (yours) to write secrets.
-2. From a trusted machine that has the three variables in its environment:
-   `GCP_PROJECT_ID=<project> node backend/scripts/amazon-spapi-push-secrets.js` (dry run), then `--apply`.
-   It creates `amazon-spapi-lwa-client-id`, `-lwa-client-secret`, `-refresh-token` (prefix
-   `AMAZON_SPAPI_SECRET_PREFIX`). Then delete the variables from every local `.env` and shell history.
-3. On the VPS: put the reader's key at `/opt/reconcentral/secrets/amazon-spapi-reader.json` (`chmod 600`, directory
-   `700`; it is mounted read-only at `/run/secrets/gcp`). If your GCP org blocks service-account keys, use
-   Workload Identity Federation instead and point `GOOGLE_APPLICATION_CREDENTIALS` at its config file.
-4. GitHub repo variables: `GCP_PROJECT_ID`, and `AMAZON_SYNC_ENABLED=true` once the first manual run is verified.
-   The deploy writes them to the container env; the Amazon secrets are not GitHub secrets.
-5. Rotate: add a new Secret Manager version; the container picks it up within 10 minutes (or restart).
-
-Production refuses the env-var fallback (`LWA_*`, `SP_API_REFRESH_TOKEN`) unless `AMAZON_SPAPI_ALLOW_ENV=true`;
-when `GCP_PROJECT_ID` is set the sync fails closed on any Secret Manager error.
+The three credentials are GitHub Actions secrets `LWA_CLIENT_ID`, `LWA_CLIENT_SECRET` and `SP_API_REFRESH_TOKEN`.
+The deploy workflow writes them into the VPS `.env` with `set +x` and `chmod 600`. The container reads them from
+the environment. LWA access tokens are cached in memory only and are never stored. A missing credential fails the
+sync closed. Rotate by updating the GitHub secret and deploying again.
 
 ## Historical reset from 1 April
 
@@ -240,7 +226,7 @@ groups and events (one settlement matched the V2 total to the paisa); External F
 
 | Threat | Control |
 |---|---|
-| Credential leak (repo, logs, backups) | Secret Manager only; redaction in client errors; audit log sanitises `token` / `secret` keys; no secret in GitHub secrets or `.env` |
+| Credential leak (repo, logs, backups) | GitHub Secrets written to the VPS `.env` (mode 600); redaction in client errors; audit log sanitises `token` / `secret` keys; no secret in the repo or API responses |
 | SSRF via endpoint override | `SP_API_ENDPOINT` must match `https://sellingpartnerapi-*.amazon.com` |
 | Over-privileged runtime identity | reader service account has `secretAccessor` only; read-only mount |
 | Zip-bomb / oversized report | 200 MB decompressed cap, streamed in memory |

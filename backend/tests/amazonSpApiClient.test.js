@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { gzipSync } from 'node:zlib';
 import { createSpApiClient, collectPages, redactForLog, SpApiError } from '../services/amazonSpApi/client.js';
-import { createCredentialProvider, secretNames, SecretsError } from '../services/amazonSpApi/secrets.js';
+import { createCredentialProvider, SecretsError } from '../services/amazonSpApi/secrets.js';
 
 const CREDS = { clientId: 'cid', clientSecret: 'csecret', refreshToken: 'rtoken' };
 const json = (body, status = 200, headers = {}) => ({
@@ -119,41 +119,13 @@ describe('SP-API client', () => {
 });
 
 describe('SP-API credential provider', () => {
-  const secretClient = (store, calls = []) => ({
-    accessSecretVersion: vi.fn(async ({ name }) => {
-      calls.push(name);
-      const value = store[name.split('/secrets/')[1].split('/')[0]];
-      if (value === undefined) throw Object.assign(new Error('NOT_FOUND ' + name), { code: 5 });
-      return [{ payload: { data: Buffer.from(value) } }];
-    }),
+  it('reads the three environment credentials and never needs Secret Manager', async () => {
+    const get = createCredentialProvider({ env: { LWA_CLIENT_ID: 'a', LWA_CLIENT_SECRET: 'b', SP_API_REFRESH_TOKEN: 'c', GCP_PROJECT_ID: 'proj' } });
+    await expect(get()).resolves.toEqual({ clientId: 'a', clientSecret: 'b', refreshToken: 'c' });
   });
 
-  it('reads the three secrets from Secret Manager and caches them', async () => {
-    const calls = [];
-    const names = secretNames({});
-    const client = secretClient({ [names.clientId]: 'cid', [names.clientSecret]: 'cs', [names.refreshToken]: 'rt' }, calls);
-    const get = createCredentialProvider({ env: { GCP_PROJECT_ID: 'proj', AMAZON_SPAPI_SECRET_VERSION: '3' }, clientFactory: async () => client });
-    await expect(get()).resolves.toEqual({ clientId: 'cid', clientSecret: 'cs', refreshToken: 'rt' });
-    await get();
-    expect(calls).toHaveLength(3);
-    expect(calls[0]).toBe('projects/proj/secrets/amazon-spapi-lwa-client-id/versions/3');
-  });
-
-  it('fails closed when a secret is missing and never falls back to env', async () => {
-    const get = createCredentialProvider({
-      env: { GCP_PROJECT_ID: 'proj', LWA_CLIENT_ID: 'x', LWA_CLIENT_SECRET: 'y', SP_API_REFRESH_TOKEN: 'z' },
-      clientFactory: async () => secretClient({}),
-    });
-    await expect(get()).rejects.toBeInstanceOf(SecretsError);
-  });
-
-  it('refuses env credentials in production unless explicitly allowed', async () => {
-    const env = { NODE_ENV: 'production', LWA_CLIENT_ID: 'x', LWA_CLIENT_SECRET: 'y', SP_API_REFRESH_TOKEN: 'z' };
-    await expect(createCredentialProvider({ env })()).rejects.toThrow(/Secret Manager/);
-    await expect(createCredentialProvider({ env: { ...env, AMAZON_SPAPI_ALLOW_ENV: 'true' } })()).resolves.toMatchObject({ clientId: 'x' });
-  });
-
-  it('uses env in development', async () => {
-    await expect(createCredentialProvider({ env: { LWA_CLIENT_ID: 'a', LWA_CLIENT_SECRET: 'b', SP_API_REFRESH_TOKEN: 'c' } })()).resolves.toEqual({ clientId: 'a', clientSecret: 'b', refreshToken: 'c' });
+  it('fails closed when a credential is missing, including in production', async () => {
+    await expect(createCredentialProvider({ env: { NODE_ENV: 'production', LWA_CLIENT_ID: 'x' } })()).rejects.toBeInstanceOf(SecretsError);
+    await expect(createCredentialProvider({ env: { NODE_ENV: 'production', LWA_CLIENT_ID: 'x' } })()).rejects.toThrow(/LWA_CLIENT_SECRET/);
   });
 });

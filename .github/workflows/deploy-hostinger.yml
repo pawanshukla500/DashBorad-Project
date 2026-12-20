@@ -94,16 +94,23 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RESEND_FROM_EMAIL: ${{ secrets.RESEND_FROM_EMAIL }}
           RATE_CARD_NOTIFICATION_TO: ${{ secrets.RATE_CARD_NOTIFICATION_TO }}
-          # Amazon SP-API: only non-secret settings travel here. The LWA client id/secret
-          # and refresh token live in Google Secret Manager (docs/AMAZON_SPAPI_SYNC.md).
-          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          # Amazon SP-API credentials come from GitHub Secrets and are written only into the VPS .env.
+          LWA_CLIENT_ID: ${{ secrets.LWA_CLIENT_ID }}
+          LWA_CLIENT_SECRET: ${{ secrets.LWA_CLIENT_SECRET }}
+          SP_API_REFRESH_TOKEN: ${{ secrets.SP_API_REFRESH_TOKEN }}
           AMAZON_SYNC_ENABLED: ${{ vars.AMAZON_SYNC_ENABLED || 'false' }}
           HOSTINGER_HOST: ${{ secrets.HOSTINGER_HOST }}
           HOSTINGER_USER: ${{ secrets.HOSTINGER_USER }}
           HOSTINGER_PORT: ${{ secrets.HOSTINGER_SSH_PORT || 22 }}
         run: |
+          set +x
           # 0600 here means scp also creates the VPS copy as 0600.
           umask 077
+          sync_flag=$(printf '%s' "$AMAZON_SYNC_ENABLED" | tr '[:upper:]' '[:lower:]')
+          if { [ "$sync_flag" = "1" ] || [ "$sync_flag" = "true" ] || [ "$sync_flag" = "yes" ]; } && { [ -z "$LWA_CLIENT_ID" ] || [ -z "$LWA_CLIENT_SECRET" ] || [ -z "$SP_API_REFRESH_TOKEN" ]; }; then
+            echo "Amazon SP-API secrets LWA_CLIENT_ID, LWA_CLIENT_SECRET and SP_API_REFRESH_TOKEN must be set when AMAZON_SYNC_ENABLED is true."
+            exit 1
+          fi
           # Create production .env file
           cat <<EOF > /tmp/hostinger.env
           NODE_ENV=production
@@ -126,10 +133,15 @@ jobs:
           RESEND_API_KEY=${RESEND_API_KEY}
           RESEND_FROM_EMAIL=${RESEND_FROM_EMAIL}
           RATE_CARD_NOTIFICATION_TO=${RATE_CARD_NOTIFICATION_TO}
-          GCP_PROJECT_ID=${GCP_PROJECT_ID}
           AMAZON_SYNC_ENABLED=${AMAZON_SYNC_ENABLED}
-          GOOGLE_APPLICATION_CREDENTIALS=/run/secrets/gcp/amazon-spapi-reader.json
+          SP_API_REGION=EU
+          SP_API_ENDPOINT=https://sellingpartnerapi-eu.amazon.com
+          MARKETPLACE_ID=A21TJRUUN4KGV
+          LWA_CLIENT_ID=${LWA_CLIENT_ID}
+          LWA_CLIENT_SECRET=${LWA_CLIENT_SECRET}
+          SP_API_REFRESH_TOKEN=${SP_API_REFRESH_TOKEN}
           EOF
+          chmod 600 /tmp/hostinger.env
 
           # Append single-line JSON secret
           if [ -n "$FIREBASE_SERVICE_ACCOUNT_JSON" ]; then
