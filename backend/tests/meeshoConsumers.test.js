@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { meeshoAccountFrom } from '../services/meeshoConsumerSql.js';
+import { parseScope } from '../services/meesho/reports.js';
 
 const read = path => fs.readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -27,6 +29,14 @@ describe('Meesho consumer SQL guards', () => {
     const sql = read('../services/meeshoConsumerSql.js');
     expect(sql).toContain("meesho:' || ${alias}.seller_account || ':' || ${alias}.order_item_id");
     expect(sql).toContain('mpp.seller_account = ${account} AND mpp.suborder_no = ${suborder}');
+  });
+
+  it('accepts the same seller_account ids on reports and consumers', () => {
+    expect(meeshoAccountFrom('Sales.2026')).toBe('Sales.2026');
+    expect(parseScope({ seller_account: 'Sales.2026' }).account).toBe('Sales.2026');
+    expect(meeshoAccountFrom('Brand_A')).toBe('Brand_A');
+    expect(() => meeshoAccountFrom('bad account')).toThrow(/seller_account/);
+    expect(() => parseScope({ seller_account: 'bad account' })).toThrow(/seller_account/);
   });
 
   it('rejects generic Meesho order and return uploads and keeps the native coverage keys', () => {

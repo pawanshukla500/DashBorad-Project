@@ -621,7 +621,7 @@ router.get('/by-order', async (req, res) => {
   try {
     const pool = getPool();
     // A Meesho suborder number is unique only inside its seller account: 'default' unless one (or 'all') is asked for.
-    const meeshoAccount = meeshoAccountFrom(String(req.query.seller_account || req.query.sellerAccount || '').trim().toLowerCase());
+    const meeshoAccount = meeshoAccountFrom(String(req.query.seller_account || req.query.sellerAccount || '').trim());
     const { rows } = await pool.query(`
       SELECT
         o.order_id,

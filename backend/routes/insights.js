@@ -513,11 +513,11 @@ router.get('/cash-flow', async (req, res) => {
     if (!(await isDbConfigured())) return res.status(503).json({ error: 'DB not configured' });
     const pool = getPool();
     const rawMp = req.query.marketplace;
-    const requestedAccount = String(req.query.seller_account || req.query.account || '').trim().toLowerCase();
+    const requestedAccount = String(req.query.seller_account || req.query.account || '').trim();
     // marketplace=meesho reads one seller account ('default' unless named, 'all' = every account); the other views read all of them.
     const meeshoAccount = String(rawMp || '').trim().toLowerCase() === 'meesho'
-      ? (requestedAccount === 'all' ? null : meeshoAccountFrom(requestedAccount))
-      : (requestedAccount && requestedAccount !== 'all' && /^[a-z0-9_-]{1,32}$/.test(requestedAccount) ? requestedAccount : null);
+      ? (requestedAccount.toLowerCase() === 'all' ? null : meeshoAccountFrom(requestedAccount))
+      : (requestedAccount && requestedAccount.toLowerCase() !== 'all' && /^[a-z0-9_-]{1,32}$/.test(requestedAccount.toLowerCase()) ? requestedAccount.toLowerCase() : null);
     let mpWhere = '';
     let mpWhereS = '';
     let omWhere = '';

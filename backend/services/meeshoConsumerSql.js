@@ -11,7 +11,8 @@
 /** Transaction-scoped advisory lock of every Meesho merge/clear/rebuild; taken before the order-settlement-totals lock (…117). */
 export const MEESHO_MERGE_LOCK_KEY = 7_140_231_121;
 
-export const MEESHO_ACCOUNT_PATTERN = /^[a-z0-9_-]{1,32}$/;
+// Same shape the Meesho report API and import jobs accept: registry ids may be mixed case and contain '.' .
+export const MEESHO_ACCOUNT_PATTERN = /^[A-Za-z0-9_.-]{1,64}$/;
 
 class MeeshoInputError extends Error {
   constructor(message) {
@@ -24,7 +25,7 @@ class MeeshoInputError extends Error {
 export function meeshoAccountFrom(value) {
   const account = String(value ?? '').trim() || 'default';
   if (!MEESHO_ACCOUNT_PATTERN.test(account)) {
-    throw new MeeshoInputError('seller_account must be 1 to 32 characters: lowercase letters, digits, "_" or "-".');
+    throw new MeeshoInputError('seller_account must be 1 to 64 characters: letters, digits, ".", "_" or "-".');
   }
   return account;
 }

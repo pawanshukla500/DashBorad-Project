@@ -8,6 +8,7 @@ import XLSX from 'xlsx';
 import { MEESHO_PAYMENT_AMOUNT_COLUMNS } from '../../db/meeshoSchema.js';
 import { fromUnits, toUnits } from './decimal.js';
 import { MEESHO_ROLLUP_COLUMNS } from './rollup.js';
+import { meeshoAccountFrom } from '../meeshoConsumerSql.js';
 
 export class ReportInputError extends Error {
   constructor(message, status = 400) {
@@ -26,7 +27,6 @@ export const LIFECYCLES = Object.freeze(['Delivered', 'Cancelled', 'RTO', 'Excha
 const SETTLEMENT_CLASSES = ['none', 'positive', 'negative', 'zero'];
 const LINKAGES = ['complete', 'order_only', 'return_only', 'payment_only', 'order_return', 'order_payment', 'return_payment'];
 const RETURN_TYPES = ['customer_return', 'courier_return', 'both', 'none'];
-const ACCOUNT_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 const ID_RE = /^[A-Za-z0-9_.-]{1,80}$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -59,8 +59,12 @@ function choices(value, allowed, label) {
 
 /** seller_account (default 'default'), date basis (default order) and an inclusive from / to day range. */
 export function parseScope(query = {}) {
-  const account = textOf(query.seller_account ?? query.account) || 'default';
-  if (!ACCOUNT_RE.test(account)) throw new ReportInputError('seller_account is invalid');
+  let account;
+  try {
+    account = meeshoAccountFrom(textOf(query.seller_account ?? query.account));
+  } catch (error) {
+    throw new ReportInputError(error.message);
+  }
   const basis = choice(query.basis, BASES, 'basis') ?? 'order';
   const from = day(query.from, 'from');
   const to = day(query.to, 'to');

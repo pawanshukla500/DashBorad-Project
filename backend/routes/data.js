@@ -1256,8 +1256,8 @@ router.get('/settlement/unsettled-summary', async (req, res) => {
 // Seller account of a Meesho statement: 'default' unless ?seller_account= names one, 'all' = every account (null). Only the Meesho
 // parts of a statement read it; every other marketplace ignores it.
 const meeshoStatementAccount = req => {
-  const requested = String(req.query.seller_account || req.query.account || '').trim().toLowerCase();
-  return requested === 'all' ? null : meeshoAccountFrom(requested);
+  const requested = String(req.query.seller_account || req.query.account || '').trim();
+  return requested.toLowerCase() === 'all' ? null : meeshoAccountFrom(requested);
 };
 
 // Sums two statement rows of the same month (an all-marketplace statement adds the Meesho figures to the generic ones).
@@ -1282,7 +1282,7 @@ router.get('/order/:orderItemId', async (req, res) => {
     const pool = getPool();
     const id = req.params.orderItemId;
     // A Meesho suborder number is unique only inside its seller account ('default' unless ?account= names one).
-    const meeshoAccount = meeshoAccountFrom(String(req.query.account || req.query.seller_account || '').trim().toLowerCase());
+    const meeshoAccount = meeshoAccountFrom(String(req.query.account || req.query.seller_account || '').trim());
     const auditQuery = buildFeeAuditQuery({ orderItemId: id });
     // One REPEATABLE READ snapshot for the whole drawer: the settlement
     // lines (unified_settlements) and the fee audit (order_settlement_totals)
