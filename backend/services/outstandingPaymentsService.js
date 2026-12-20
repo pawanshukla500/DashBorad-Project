@@ -1,4 +1,10 @@
 import { ORDER_SETTLEMENT_TOTALS_TABLE } from './orderSettlementTotals.js';
+import { meeshoAccountJoinSql, meeshoNonOrderLinesSql, meeshoPaidSql } from './meeshoConsumerSql.js';
+
+// An order is unsettled while nothing has paid it. Every marketplace but Meesho reads that from order_settlement_totals (unchanged);
+// a Meesho order is paid when its own account holds a native posting (or, default account, a legacy settlement row), because
+// order_settlement_totals is keyed by the suborder number alone and cannot tell two accounts apart.
+const UNSETTLED_SQL = `CASE WHEN o.marketplace = 'meesho' THEN NOT ${meeshoPaidSql('o.seller_account', 'o.order_item_id')} ELSE ost.order_item_id IS NULL END`;
 
 export const DEFAULT_B2C_CHANNELS = [
   { key: 'myntra', name: 'Myntra', icon: 'myntra', defaultGrace: 15, defaultCycle: 15, cashback: 0 },
@@ -152,6 +158,8 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
       -- Returns Amount: settled refund amount from settlement + un-settled return invoice amounts from orders/returns
       ROUND(COALESCE(SUM(
         CASE 
+          -- Meesho: only the refund its payment file states (column Q); a returned order that is not paid yet adds no assumed refund.
+          WHEN o.marketplace = 'meesho' THEN COALESCE(ost.refund_amount, 0)
           WHEN COALESCE(ost.refund_amount, 0) > 0 THEN ost.refund_amount
           WHEN o.orders_status IN ('Cancelled', 'RTO', 'Customer Return', 'Return', 'Refunded', 'Returned') 
                OR o.return_type IS NOT NULL 
@@ -177,7 +185,7 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
 
       -- Delivered Unsettled Orders: active orders pending settlement (excluding returns & cancellations)
       COUNT(CASE 
-        WHEN ost.order_item_id IS NULL 
+        WHEN ${UNSETTLED_SQL}
          AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned')
          AND o.return_type IS NULL 
          AND rt.order_item_id IS NULL 
@@ -186,7 +194,7 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
 
       ROUND(COALESCE(SUM(
         CASE 
-          WHEN ost.order_item_id IS NULL 
+          WHEN ${UNSETTLED_SQL}
            AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned')
            AND o.return_type IS NULL 
            AND rt.order_item_id IS NULL 
@@ -197,7 +205,7 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
 
       ROUND(COALESCE(SUM(
         CASE 
-          WHEN ost.order_item_id IS NULL 
+          WHEN ${UNSETTLED_SQL}
            AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned')
            AND o.return_type IS NULL 
            AND rt.order_item_id IS NULL 
@@ -209,7 +217,7 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
 
       ROUND(COALESCE(SUM(
         CASE 
-          WHEN ost.order_item_id IS NULL 
+          WHEN ${UNSETTLED_SQL}
            AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned')
            AND o.return_type IS NULL 
            AND rt.order_item_id IS NULL 
@@ -221,7 +229,7 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
 
       ROUND(COALESCE(SUM(
         CASE 
-          WHEN ost.order_item_id IS NULL 
+          WHEN ${UNSETTLED_SQL}
            AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned')
            AND o.return_type IS NULL 
            AND rt.order_item_id IS NULL 
@@ -233,7 +241,7 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
 
       ROUND(COALESCE(SUM(
         CASE 
-          WHEN ost.order_item_id IS NULL 
+          WHEN ${UNSETTLED_SQL}
            AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned')
            AND o.return_type IS NULL 
            AND rt.order_item_id IS NULL 
@@ -254,9 +262,10 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
     FROM orders o
     LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} ost ON ost.order_item_id = o.order_item_id
     LEFT JOIN (
-      SELECT DISTINCT ON (order_item_id) order_item_id, return_type, return_reason
+      SELECT DISTINCT ON (order_item_id, CASE WHEN marketplace = 'meesho' THEN seller_account END)
+             order_item_id, marketplace, seller_account, return_type, return_reason
       FROM order_returns
-    ) rt ON rt.order_item_id = o.order_item_id
+    ) rt ON rt.order_item_id = o.order_item_id ${meeshoAccountJoinSql('rt')}
     GROUP BY LOWER(o.marketplace), COALESCE(o.seller_account, 'default')
     ORDER BY LOWER(o.marketplace), seller_account
   `);
@@ -285,6 +294,20 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
     fkNetAdj = Number(fkRes.rows[0]?.net_adj || 0);
   } catch (e) {
     fkNetAdj = 0;
+  }
+
+  // 4b. Meesho account-level lines (ads, referral, platform compensation / recovery) sit outside every order settlement: shown as
+  // "settled adjusted" per account, never added to the totals (the same rule as the Flipkart non-order lines).
+  const meeshoAdjByAccount = new Map();
+  try {
+    const adjRes = await pool.query(`
+      SELECT n.seller_account, ROUND(COALESCE(SUM(n.amount), 0), 2) AS net_adj
+      FROM (${meeshoNonOrderLinesSql()}) n
+      GROUP BY n.seller_account
+    `);
+    for (const r of adjRes.rows) meeshoAdjByAccount.set(r.seller_account, Number(r.net_adj || 0));
+  } catch (e) {
+    meeshoAdjByAccount.clear();
   }
 
   // Group database rows by marketplace
@@ -496,7 +519,7 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
           payment_received: pd,
           unsettled: un,
           settled_not_paid: accInvPending,
-          settled_adjusted: 0,
+          settled_adjusted: chKey === 'meesho' ? (meeshoAdjByAccount.get(r.seller_account) || 0) : 0,
           total: un + accInvPending,
           overdue: od,
           due_in_grace: ig,
@@ -526,7 +549,7 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
       payment_received: chPaid,
       unsettled: chUnsettled,
       settled_not_paid: channelInvPending,
-      settled_adjusted: chKey === 'flipkart' ? fkNetAdj : 0,
+      settled_adjusted: chKey === 'flipkart' ? fkNetAdj : chKey === 'meesho' ? Math.round([...meeshoAdjByAccount.values()].reduce((a, b) => a + b, 0) * 100) / 100 : 0,
       total: chTotalOutstanding,
       overdue: chOverdue,
       overdue_31_60: chOverdue3160,

@@ -1221,6 +1221,11 @@ const handleMonthlySummary = async (req, res) => {
   try {
     const pool = getPool();
     const marketplace = str(req.query.marketplace) || 'myntra';
+    // This summary reads invoice rows (mp_invoices). Meesho is paid per transaction and never writes invoice rows, so the answer
+    // would be an empty month list that reads like "nothing was paid": refuse it and point at the native Meesho report.
+    if (marketplace.toLowerCase() === 'meesho') {
+      return res.status(400).json({ error: 'The monthly settlement summary does not cover Meesho. Meesho payments are reported per transaction by GET /api/meesho/summary and /api/meesho/transactions.' });
+    }
     const sellerAcc = str(req.query.seller_account || req.query.sellerAccount) || 'all';
 
     // Bound as $2 — the value comes straight from the query string.

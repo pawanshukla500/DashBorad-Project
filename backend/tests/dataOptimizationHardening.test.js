@@ -10,7 +10,7 @@ import { optionalNumber } from '../utils/valueParsers.js';
 import { buildDateFormatMap, normalizeSqlDate } from '../utils/dateNormalizer.js';
 import { transactionIdleTimeoutMs, transactionSessionLimitsSql } from '../db/index.js';
 import { healAmazonOrderItemIds, refreshOrderSettlementTotals } from '../services/orderSettlementTotals.js';
-import { MEESHO_SETTLEMENT_LOCK_KEY } from '../routes/meeshoUpload.js';
+import { MEESHO_MERGE_LOCK_KEY } from '../services/meesho/ingest.js';
 import { ORDER_SETTLEMENT_TOTALS_LOCK_KEY } from '../services/orderSettlementTotals.js';
 import { parseSpreadsheet } from '../services/spreadsheetWorker.js';
 
@@ -228,13 +228,18 @@ describe('order settlement totals maintenance', () => {
 });
 
 describe('concurrent upload and maintenance safety', () => {
-  it('serializes Meesho settlement replacement before its DELETE', () => {
-    expect(MEESHO_SETTLEMENT_LOCK_KEY).not.toBe(ORDER_SETTLEMENT_TOTALS_LOCK_KEY);
-    const meesho = source('routes/meeshoUpload.js');
-    const lock = meesho.indexOf('pg_advisory_xact_lock($1)\', [MEESHO_SETTLEMENT_LOCK_KEY]');
-    const remove = meesho.indexOf('DELETE FROM meesho_settlement_items');
+  it('serializes every Meesho merge before it writes and before the settlement totals refresh', () => {
+    expect(MEESHO_MERGE_LOCK_KEY).not.toBe(ORDER_SETTLEMENT_TOTALS_LOCK_KEY);
+    const ingest = source('services/meesho/ingest.js');
+    // The merge (the only caller of refreshTotals, i.e. of the totals lock) starts after the Meesho lock is taken.
+    const lock = ingest.indexOf("pg_advisory_xact_lock($1)', [MEESHO_MERGE_LOCK_KEY]");
+    const merge = ingest.indexOf('outcome = await merge(client)');
     expect(lock).toBeGreaterThan(0);
-    expect(lock).toBeLessThan(remove);
+    expect(lock).toBeLessThan(merge);
+    expect(ingest.match(/refreshTotals\(client\)/g)).toHaveLength(1);
+    expect(ingest.match(/pg_advisory_xact_lock/g)).toHaveLength(1);
+    // The old payment importer (DELETE + re-insert by settlement id) is gone: the alias route only creates a job.
+    expect(source('routes/meeshoUpload.js')).not.toMatch(/DELETE FROM meesho_settlement_items/);
   });
 
   it('refreshes settlement totals after Myntra payment edits, deletes and clears', () => {

@@ -21,9 +21,9 @@ being shown under another marketplace.
 | Myntra (VB) | `myntra-orders` | Sales / orders | Myntra Order Layout importer, VB scope |
 | Myntra (VB) | `myntra-returns` | Returns | Myntra Return Layout importer, VB scope |
 | Myntra (VB) | `myntra-invoices` | Invoice / payment | Account-scoped Myntra invoice importer, VB scope |
-| Meesho | `orders` | Sales / orders | Generic order importer, `marketplace=meesho` |
-| Meesho | `returns` | Returns | Generic return importer, `marketplace=meesho` |
-| Meesho | `meesho-settlement` | Settlement (payment) | Meesho Payments importer (`POST /api/upload/meesho-settlement`) |
+| Meesho | `orders` | Sales / orders | Native Meesho order job (`POST /api/upload/meesho/orders`) |
+| Meesho | `returns` | Returns | Native Meesho return job (`POST /api/upload/meesho/returns`) |
+| Meesho | `meesho-settlement` | Settlement (payment) | Native Meesho payment job (`POST /api/upload/meesho/payment`; `/meesho-settlement` remains an alias) |
 | AJIO | `mp-invoices` | AJIO invoices | AJIO `mp_invoices` importer, account `ajio_main`; every upload refreshes the SOR ledger (Reliance Retail Ltd (AJIO)) |
 
 Myntra has the same three-stage business flow as Flipkart (orders, returns,
@@ -57,7 +57,7 @@ when its button is no longer valid for the new marketplace.
 
 Uploads is the only page that runs the marketplace order / return /
 settlement / invoice importers (`uploadDataFile`, `uploadFkSettlement`,
-`uploadAmazonSettlement`, `uploadMeeshoSettlement`, `uploadMyntraData`,
+`uploadAmazonSettlement`, `uploadMeeshoFile` (and the `uploadMeeshoSettlement` alias), `uploadMyntraData`,
 `uploadMpInvoices`). Other pages link here instead of uploading the file
 themselves.
 

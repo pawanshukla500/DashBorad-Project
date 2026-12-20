@@ -285,7 +285,7 @@ describe('third pass: search index, month-pl totals, Myntra repair', () => {
 
   it('order_settlement_totals keeps the paid-row reverse shipping and SPF columns', () => {
     const totals = source('services/orderSettlementTotals.js');
-    expect(totals).toContain('ELSE 0 END) AS settled_reverse_shipping');
+    expect(totals).toContain("paidFee('reverse_shipping'))}) AS settled_reverse_shipping");
     expect(totals).toContain("['settled_protection_fund', 'NUMERIC(14,2) NOT NULL DEFAULT 0']");
   });
 

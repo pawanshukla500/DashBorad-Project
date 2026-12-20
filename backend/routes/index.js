@@ -6,6 +6,8 @@ import rateCardRoutes from './rateCard.js';
 import returnTrackingRoutes from './returnTracking.js';
 import amazonUploadRoutes from './amazonUpload.js';
 import meeshoUploadRoutes from './meeshoUpload.js';
+import meeshoImportRoutes from './meeshoImport.js';
+import meeshoReconcileRoutes from './meeshoReconcile.js';
 import amazonFcRoutes from './amazonFc.js';
 import amazonSyncRoutes from './amazonSync.js';
 import uploadRoutes from './upload.js';
@@ -121,6 +123,9 @@ export function mountApiRoutes(app) {
   // Dedicated layouts: Myntra uses Order Release ID / Order Line ID rather
   // than the generic marketplace header convention.
   app.use('/api/upload/myntra', myntraUploadRoutes);
+  // Meesho native import jobs (orders / returns / payment). Before the generic /api/upload mount below, which would otherwise
+  // answer these paths. The old synchronous payment importer's URL stays as a deprecated alias of the payment job.
+  app.use('/api/upload/meesho', meeshoImportRoutes);
   app.use('/api/upload', uploadHealthRoutes);
   app.use('/api/upload', amazonUploadRoutes);
   app.use('/api/upload/meesho-settlement', meeshoUploadRoutes);
@@ -144,6 +149,10 @@ export function mountApiRoutes(app) {
   // need operator / admin and deletes need admin (mutationAccessGuard).
   protectMutations(app, '/api/mp-analysis');
   app.use('/api/mp-analysis', marketplaceAnalysisRoutes);
+
+  // Meesho reconciliation read model (suborder rollup, reports). Reads follow the router's own role checks; writes need operator / admin.
+  protectMutations(app, '/api/meesho');
+  app.use('/api/meesho', meeshoReconcileRoutes);
 
   // SOR (Sales Order Reconciliation) — invoice-grain outstanding ledger
   // across Myntra Jabong, Zepto, AJIO, Cocoblu. Read-only endpoints —

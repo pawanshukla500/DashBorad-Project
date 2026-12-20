@@ -251,6 +251,10 @@ The **Outstanding Payments** workspace (`/outstanding-payments`) provides an aud
    - **Pending Invoices**: Invoice-level reconciliation matching billed invoices against actual payments.
    - Interactive `OrderDetailDrawer` for item-level fee and journey audit.
 
+## Meesho native reconciliation
+
+Meesho orders, returns and the payment workbook are imported as persisted jobs into account-scoped event tables, rolled up per sub-order, and shown on Payment Check → Meesho (`/api/meesho/*`). Design: [`MEESHO_RECONCILIATION.md`](MEESHO_RECONCILIATION.md).
+
 ## Amazon SP-API sync
 
 Automatic fetch of Amazon orders, warehouse (QWHF) per line, FBA returns, reimbursements, settlements and COD/prepaid

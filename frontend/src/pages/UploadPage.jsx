@@ -5,7 +5,7 @@ import AmazonSyncPanel from '../components/AmazonSyncPanel';
 import DataHealthPanel from '../components/DataHealthPanel';
 import { useAuth } from '../context/AuthContext';
 import { hasRole } from '../utils/roles';
-import { fetchUploadStatus, fetchUploadHistory, downloadTemplate, uploadDataFile, uploadFkSettlement, pollFkProgress, saveUploadRemark, clearUploadData, fetchSkippedRows, pushSettlementReport, uploadAmazonSettlement, pollAmazonSettlementProgress, uploadMeeshoSettlement, fetchLinkageHealth, downloadMpInvoiceTemplate, uploadMpInvoices, downloadMyntraTemplate, uploadMyntraData, invalidateApiReadCache } from '../api/client';
+import { fetchUploadStatus, fetchUploadHistory, downloadTemplate, uploadDataFile, uploadFkSettlement, pollFkProgress, saveUploadRemark, clearUploadData, fetchSkippedRows, pushSettlementReport, uploadAmazonSettlement, pollAmazonSettlementProgress, uploadMeeshoFile, pollMeeshoJob, fetchMeeshoJobs, fetchLinkageHealth, downloadMpInvoiceTemplate, uploadMpInvoices, downloadMyntraTemplate, uploadMyntraData, invalidateApiReadCache } from '../api/client';
 import { DATA_TYPE_KEYS_BY_MARKETPLACE } from '../utils/uploadLinks';
 import { pollJob } from '../utils/pollJob';
 import { formatUploadTime, num } from '../utils/format';
@@ -42,6 +42,22 @@ const DATA_TYPES = [
   { key: 'settlements', label: 'Settlement (payment)', uniqueKey: 'settlement_id',
     blurb: 'Generic settlement / payment file upload.' },
 ];
+
+const MEESHO_DATASET = { orders: 'orders', returns: 'returns', 'meesho-settlement': 'payment' };
+const meeshoAccountOf = account => account || 'default';
+const meeshoUploadResult = poll => {
+  const result = poll.result || {};
+  const totals = result.rowTotals || {};
+  return {
+    ...result,
+    inserted: totals.inserted ?? 0,
+    updated: totals.updated ?? 0,
+    skipped: (totals.rejected || 0) + (totals.conflict || 0) + (totals.duplicate || 0),
+    total: ['inserted', 'updated', 'unchanged', 'duplicate', 'rejected', 'conflict'].reduce((sum, key) => sum + (totals[key] || 0), 0),
+    logId: result.uploadLogId,
+    jobId: poll.jobId,
+  };
+};
 
 const MYNTRA_ACCOUNT_TABS = [
   { marketplace: 'myntra', sellerAccount: 'myntra_ej', label: 'Myntra (EJ)', active: 'bg-pink-600 border-pink-600 text-white shadow-sm' },
@@ -118,7 +134,7 @@ export default function UploadPage() {
     const requestId = ++statusRequestRef.current;
     const [status, health] = await Promise.allSettled([
       fetchUploadStatus(),
-      ['flipkart', 'amazon'].includes(marketplace) ? fetchLinkageHealth(marketplace) : Promise.resolve(null),
+      ['flipkart', 'amazon', 'meesho'].includes(marketplace) ? fetchLinkageHealth(marketplace) : Promise.resolve(null),
     ]);
     if (requestId !== statusRequestRef.current) return;
     if (status.status === 'fulfilled') {
@@ -175,14 +191,56 @@ export default function UploadPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlSource.marketplace, urlSource.sellerAccount, urlSource.dataType]);
 
+  // A Meesho import keeps running after a refresh: resume the active job for this dataset.
+  useEffect(() => {
+    if (marketplace !== 'meesho' || uploading) return undefined;
+    const dataset = MEESHO_DATASET[dataType];
+    if (!dataset) return undefined;
+    const account = meeshoAccountOf(sellerAccount);
+    let cancelled = false;
+    fetchMeeshoJobs({ dataset, account, active: true }).then(async ({ jobs } = {}) => {
+      const job = jobs?.[0];
+      if (!job || cancelled) return;
+      const run = ++uploadRunRef.current;
+      const isCurrentRun = () => uploadRunRef.current === run && !cancelled;
+      setStep('uploading');
+      setUploading(true);
+      setError(null);
+      try {
+        const poll = await pollJob(() => pollMeeshoJob(job.jobId, account), {
+          maxAttempts: 600,
+          isCurrent: isCurrentRun,
+          onProgress: setProgress,
+          timeoutMessage: SETTLEMENT_TIMEOUT_MESSAGE,
+        });
+        if (!poll || !isCurrentRun()) return;
+        setResult(meeshoUploadResult(poll));
+        setResultContext({ marketplace, sellerAccount, dataType });
+        setStep('result');
+        refreshStatus();
+      } catch (e) {
+        if (!isCurrentRun()) return;
+        setError(e?.response?.data?.error || e.message || 'Upload failed');
+        setStep('map');
+      }
+      if (isCurrentRun()) setUploading(false);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  // Resume only when the Meesho dataset selection changes, not on every uploading toggle.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [marketplace, dataType, sellerAccount]);
+
   const handleFileDrop = useCallback(async (f) => {
     if (!f) return;
     setError(null);
     const extension = f.name.split('.').pop()?.toLowerCase();
     const basicErrors = [];
-    if (!['xlsx', 'xls', 'csv'].includes(extension)) basicErrors.push('Use an XLSX, XLS, or CSV file.');
+    if (marketplace === 'meesho') {
+      if (!['xlsx', 'csv', 'tsv'].includes(extension)) basicErrors.push('Use an XLSX, CSV or TSV file. Old .xls files must be saved as .xlsx first.');
+    } else if (!['xlsx', 'xls', 'csv'].includes(extension)) basicErrors.push('Use an XLSX, XLS, or CSV file.');
     if (f.size === 0) basicErrors.push('The selected file is empty.');
-    if (f.size > 50 * 1024 * 1024) basicErrors.push('The file is larger than the 50 MB upload limit.');
+    const sizeLimit = marketplace === 'meesho' ? 100 * 1024 * 1024 : 50 * 1024 * 1024;
+    if (f.size > sizeLimit) basicErrors.push(`The file is larger than the ${marketplace === 'meesho' ? 100 : 50} MB upload limit.`);
 
     if (basicErrors.length) {
       setError(basicErrors.join(' '));
@@ -198,7 +256,7 @@ export default function UploadPage() {
       // we still need the map step if they need user selection, but fk-settlement
       // handles its own flow. Actually fk-settlement needs to select sheets!
       // Let's just set step to 'map' for fk-settlement, otherwise auto upload.
-      if (dataType === 'fk-settlement' || dataType === 'amazon-settlement' || dataType === 'meesho-settlement') {
+      if (dataType === 'fk-settlement' || dataType === 'amazon-settlement' || dataType === 'meesho-settlement' || (marketplace === 'meesho' && (dataType === 'orders' || dataType === 'returns'))) {
         setStep('map');
       } else {
         // We will pass the file directly to avoid state race conditions
@@ -266,8 +324,18 @@ export default function UploadPage() {
           } else {
             res = startRes;
           }
-        } else if (uploadContext.dataType === 'meesho-settlement') {
-          res = await uploadMeeshoSettlement(uploadFd);
+        } else if (uploadContext.marketplace === 'meesho' && MEESHO_DATASET[uploadContext.dataType]) {
+          const account = meeshoAccountOf(uploadContext.sellerAccount);
+          uploadFd.append('seller_account', account);
+          const startRes = await uploadMeeshoFile(MEESHO_DATASET[uploadContext.dataType], uploadFd);
+          const poll = await pollJob(() => pollMeeshoJob(startRes.jobId, account), {
+            maxAttempts: 600,
+            isCurrent: isCurrentRun,
+            onProgress: setProgress,
+            timeoutMessage: SETTLEMENT_TIMEOUT_MESSAGE,
+          });
+          if (!poll) return;
+          res = meeshoUploadResult(poll);
         } else if (uploadContext.dataType === 'myntra-invoices') {
           // The endpoint validates this selected account against the active
           // Myntra directory before importing. EJ and VB therefore stay
@@ -314,6 +382,7 @@ export default function UploadPage() {
     'amazon-flex-returns':   'amazon_flex_returns',
     'amazon-settlement':     'amazon_settlement',
     'meesho-settlement':     'meesho_settlements',
+    ...(marketplace === 'meesho' ? { orders: 'meesho_orders', returns: 'meesho_returns' } : {}),
   };
   const logTypeKey = MYNTRA_DATA_TYPES.has(dataType)
     ? myntraLogType(sellerAccount, dataType)
@@ -492,16 +561,16 @@ export default function UploadPage() {
           />
         )}
         {/* Meesho had no panel at all: the flow stopped on a blank card. */}
-        {isSettlementStep && dataType === 'meesho-settlement' && (
+        {isSettlementStep && marketplace === 'meesho' && MEESHO_DATASET[dataType] && (
           <MeeshoSettlementReady
-            file={file} uploading={uploading} progress={progress} error={error}
+            file={file} uploading={uploading} progress={progress} error={error} dataType={dataType}
             onUpload={handleUpload} onReset={resetFlow}
           />
         )}
         {step === 'drop' && marketplace === 'amazon' && dataType === 'amazon-sale-orders' && (
           <AmazonOrdersGuide />
         )}
-        {step === 'uploading' && dataType !== 'fk-settlement' && dataType !== 'amazon-settlement' && dataType !== 'meesho-settlement' && (
+        {step === 'uploading' && dataType !== 'fk-settlement' && dataType !== 'amazon-settlement' && !(marketplace === 'meesho' && MEESHO_DATASET[dataType]) && (
           <ColumnMapper
             file={file} uploading={uploading} progress={progress} error={error}
             onUpload={handleUpload} onReset={resetFlow}
@@ -670,7 +739,10 @@ function UploadProgressBar({ progress, className = '' }) {
         <span className="text-xs font-medium text-on-primary-container">{progress?.msg || 'Ingesting data…'}</span>
         <span className="text-xs text-on-primary-container font-medium tabular-nums">{pct != null ? `${pct}%` : 'Working…'}</span>
       </div>
-      <div className="w-full h-2 bg-surface rounded-full overflow-hidden">
+      <div
+        className="w-full h-2 bg-surface rounded-full overflow-hidden"
+        role="progressbar" aria-label="Upload progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? 0}
+      >
         <div className="h-2 bg-primary rounded-full transition-[width] duration-300" style={{ width: pct != null ? `${pct}%` : '15%' }} />
       </div>
     </div>
@@ -692,21 +764,32 @@ function UploadProgress({ label, progress, error }) {
   );
 }
 
-function MeeshoSettlementReady({ file, uploading, progress, error, onUpload, onReset }) {
-  if (uploading) return <UploadProgress label="Importing Meesho settlement" progress={progress} error={error} />;
+function MeeshoSettlementReady({ file, uploading, progress, error, dataType, onUpload, onReset }) {
+  const labels = { orders: 'order file', returns: 'return file', 'meesho-settlement': 'payment workbook' };
+  const kind = labels[dataType] || 'file';
+  if (uploading) return <UploadProgress label={`Importing Meesho ${kind}`} progress={progress} error={error} />;
   return (
     <div className="px-6 py-5">
       <div className="flex items-center justify-between mb-4">
-        <SectionLabel n={3} label="Uploading & AI mapping" />
+        <SectionLabel n={3} label="Confirm and import" />
         <div className="flex items-center gap-3 text-xs text-secondary">
           <span className="font-medium text-secondary">{file?.name}</span>
         </div>
       </div>
       <div className="mt-6 mb-8 text-center bg-surface-container-low rounded-xl p-8 border border-border">
-        <h3 className="text-sm font-semibold text-ink">Meesho payments file</h3>
+        <h3 className="text-sm font-semibold text-ink">Meesho {kind}</h3>
         <p className="text-xs text-secondary max-w-md mx-auto mt-1">
-          This file will be parsed and loaded directly. The backend automatically extracts Order Payments, Ads Cost, and Referrals. No manual column mapping required.
+          {dataType === 'meesho-settlement'
+            ? 'The payment workbook is imported as one job: Order Payments, Ads Cost, Referral Payments, and Compensation and Recovery. No column mapping is required.'
+            : 'The native Meesho importer keeps every event. A later file never deletes rows it does not mention. No column mapping is required.'}
         </p>
+        {progress?.sheets && (
+          <ul className="mt-4 text-left text-xs text-secondary space-y-1">
+            {Object.entries(progress.sheets).map(([name, sheet]) => (
+              <li key={name}>{name}: {sheet.status || 'queued'}{sheet.total != null ? ` (${sheet.done || 0}/${sheet.total})` : ''}</li>
+            ))}
+          </ul>
+        )}
       </div>
       {/* A failed import returns here (uploading=false); keep the reason visible next to the retry. */}
       {error && (
@@ -717,7 +800,7 @@ function MeeshoSettlementReady({ file, uploading, progress, error, onUpload, onR
       <div className="flex items-center justify-between mt-6 pt-5 border-t border-border">
         <button onClick={onReset} disabled={uploading} className="px-4 py-2 text-sm font-medium text-secondary hover:text-ink transition-colors disabled:opacity-40">Back</button>
         <button onClick={() => onUpload('')} className="px-5 py-2 text-sm font-medium text-on-primary bg-primary rounded-lg hover:bg-indigo-dark transition-colors shadow-sm">
-          {error ? 'Retry payment file' : 'Process payment file'}
+          {error ? `Retry ${kind}` : `Process ${kind}`}
         </button>
       </div>
     </div>

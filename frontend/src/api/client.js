@@ -734,11 +734,44 @@ export const pollFkProgress = (jobId) =>
 
 // Amazon Settlement
 
-export const uploadMeeshoSettlement = (formData) =>
-  api.post('/upload/meesho-settlement', formData, {
+export const uploadMeeshoFile = (dataset, formData) =>
+  api.post(`/upload/meesho/${dataset}`, formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
-    timeout: 300000,
+    timeout: 120000,
   }).then(r => r.data);
+export const uploadMeeshoSettlement = (formData) => uploadMeeshoFile('payment', formData);
+export const pollMeeshoJob = (jobId, account) =>
+  api.get(`/upload/meesho/jobs/${encodeURIComponent(jobId)}`, {
+    params: account ? { account } : {},
+    cache: false,
+  }).then(r => r.data);
+export const fetchMeeshoJobs = ({ dataset, account, active } = {}) =>
+  api.get('/upload/meesho/jobs', {
+    params: { ...(dataset ? { dataset } : {}), ...(account ? { account } : {}), ...(active ? { active: '1' } : {}) },
+    cache: false,
+  }).then(r => r.data);
+export const retryMeeshoJob = (jobId, account) =>
+  api.post(`/upload/meesho/jobs/${encodeURIComponent(jobId)}/retry`, {}, {
+    params: account ? { account } : {},
+  }).then(r => r.data);
+export const downloadMeeshoRejects = (jobId, account) =>
+  api.get(`/upload/meesho/jobs/${encodeURIComponent(jobId)}/rejects`, {
+    params: account ? { account } : {},
+    responseType: 'blob',
+    cache: false,
+  }).then(r => r.data);
+export const fetchMeeshoSummary = (params = {}) =>
+  api.get('/meesho/summary', { params }).then(r => r.data);
+export const fetchMeeshoSuborders = (params = {}) =>
+  api.get('/meesho/suborders', { params }).then(r => r.data);
+export const fetchMeeshoSuborder = (suborderNo, params = {}) =>
+  api.get(`/meesho/suborders/${encodeURIComponent(suborderNo)}`, { params }).then(r => r.data);
+export const fetchMeeshoNonOrder = (params = {}) =>
+  api.get('/meesho/non-order', { params }).then(r => r.data);
+export const fetchMeeshoLinkage = (params = {}) =>
+  api.get('/meesho/linkage', { params }).then(r => r.data);
+export const downloadMeeshoExport = (params = {}) =>
+  api.get('/meesho/export', { params, responseType: 'blob', timeout: 300000, cache: false }).then(r => r.data);
 
 export const uploadAmazonSettlement    = (formData) =>
   api.post('/upload/amazon-settlement', formData, {

@@ -56,8 +56,22 @@ describe('settlement reporting read models', () => {
 
   it('takes the fee-audit price base and units from paid rows with MAX, never SUM', () => {
     const select = ORDER_SETTLEMENT_TOTALS_SELECT.replace(/\s+/g, ' ');
-    expect(select).toContain('COALESCE(MAX(CASE WHEN bank_settlement > 0 THEN sale_amount END), 0) AS settled_sale_amount');
-    expect(select).toContain('MAX(CASE WHEN bank_settlement > 0 THEN quantity END) AS settled_quantity');
+    // Every marketplace but Meesho keeps its original paid-row expression in the ELSE branch.
+    expect(select).toContain("COALESCE(MAX(CASE WHEN marketplace = 'meesho' THEN CASE WHEN sale_amount > 0 THEN sale_amount END ELSE CASE WHEN bank_settlement > 0 THEN sale_amount END END), 0) AS settled_sale_amount");
+    expect(select).toContain("MAX(CASE WHEN marketplace = 'meesho' THEN CASE WHEN sale_amount > 0 THEN quantity END ELSE CASE WHEN bank_settlement > 0 THEN quantity END END) AS settled_quantity");
+  });
+
+  it('sums Meesho rows signed with no paid-row filter and keeps the paid-row ABS expression for everyone else', () => {
+    const select = ORDER_SETTLEMENT_TOTALS_SELECT.replace(/\s+/g, ' ');
+    for (const column of ['commission', 'fixed_fee', 'collection_fee', 'pick_pack_fee', 'shipping_fee', 'franchise_fee', 'tcs', 'tds', 'gst_on_mp_fees']) {
+      expect(select).toContain(`SUM(CASE WHEN marketplace = 'meesho' THEN COALESCE(${column},0) ELSE CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(${column},0)) ELSE 0 END END) AS ${column}`);
+    }
+    expect(select).toContain("SUM(CASE WHEN marketplace = 'meesho' THEN COALESCE(reverse_shipping,0) ELSE ABS(COALESCE(reverse_shipping,0)) END) AS reverse_shipping");
+    expect(select).toContain("SUM(CASE WHEN marketplace = 'meesho' THEN COALESCE(reverse_shipping,0) ELSE CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(reverse_shipping,0)) ELSE 0 END END) AS settled_reverse_shipping");
+    expect(select).toContain("COUNT(CASE WHEN marketplace = 'meesho' OR bank_settlement > 0 THEN 1 END) AS settled_row_count");
+    // The refund is the explicit negative `refund` cell only; the bank sign is never used to infer one.
+    expect(select).toContain('SUM(CASE WHEN refund < 0 THEN ABS(refund) ELSE 0 END) AS refund_amount');
+    expect(select).toContain('SUM(bank_settlement) AS net_bank');
   });
 
   it('opens and commits a transaction when called with a pool', async () => {

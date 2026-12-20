@@ -35,6 +35,12 @@ function number(value) {
 // The uploaded Amazon and Flipkart order layouts do not provide a separate
 // delivered-date field. For those sources, a positive final settlement with no
 // negative lifecycle evidence is the reliable delivered-sale signal.
+const MEESHO_ELIGIBLE_SQL = `r.has_order AND NOT r.has_return AND r.lifecycle_status = 'Delivered'
+      AND NOT r.status_conflict AND NOT r.order_ambiguous
+      AND r.first_order_date IS NOT NULL
+      AND COALESCE(r.final_settlement, 0) > 0 AND COALESCE(r.signed_return_sale, 0) = 0
+      AND NULLIF(TRIM(r.sku), '') IS NOT NULL`;
+
 function sourceSql(marketplace) {
   if (marketplace === 'flipkart') {
     return `
@@ -120,8 +126,25 @@ function sourceSql(marketplace) {
        AND NOT BOOL_OR(COALESCE(a.has_refund, FALSE) OR COALESCE(a.has_fee_refund, FALSE))
   `;
 
-  // Myntra and Meesho use the invoice settlement importer. `invoice_date` is
-  // their stored sale/order date, so it controls the month selector; payment
+  // Meesho is read from its suborder rollup (native payment postings), never from invoice rows: the order month is the first order
+  // event, the paid amount is the suborder's whole final settlement (one suborder can be paid in several transactions), and a
+  // suborder needs to be delivered, paid a positive amount and carry no return event, refund, conflict or ambiguity.
+  if (marketplace === 'meesho') return `
+    SELECT
+      DATE_TRUNC('month', r.first_order_date)::date AS order_month,
+      r.seller_account AS seller_account,
+      r.suborder_no AS order_item_key,
+      NULLIF(TRIM(r.sku), '') AS sku,
+      GREATEST(COALESCE(r.original_qty, 1), 1)::numeric AS quantity,
+      r.final_settlement::numeric AS net_settlement
+    FROM meesho_suborder_rollup r
+    WHERE ${MEESHO_ELIGIBLE_SQL}
+      AND r.first_order_date >= $1::date
+      AND r.first_order_date < $2::date
+  `;
+
+  // Myntra uses the invoice settlement importer. `invoice_date` is
+  // its stored sale/order date, so it controls the month selector; payment
   // date is intentionally not used. Paid status and a positive received amount
   // prevent open, blank, and negative invoice rows from entering the median.
   // The invoice id remains in the key because one invoice can legitimately
@@ -191,6 +214,13 @@ function monthsSql(marketplace) {
     ORDER BY month DESC
     LIMIT 24
   `;
+  if (marketplace === 'meesho') return `
+    SELECT DISTINCT TO_CHAR(DATE_TRUNC('month', r.first_order_date), 'YYYY-MM') AS month
+    FROM meesho_suborder_rollup r
+    WHERE ${MEESHO_ELIGIBLE_SQL}
+    ORDER BY month DESC
+    LIMIT 24
+  `;
   return `
     SELECT DISTINCT TO_CHAR(DATE_TRUNC('month', invoice_date), 'YYYY-MM') AS month
     FROM mp_invoices
@@ -207,7 +237,7 @@ function monthsSql(marketplace) {
 export async function getSkuSettlementMonths(pool, marketplace) {
   const normalized = String(marketplace || '').toLowerCase();
   if (!BENCHMARK_MARKETPLACES.includes(normalized)) throw new Error('Unsupported marketplace');
-  const invoiceMarketplace = normalized === 'myntra' || normalized === 'meesho';
+  const invoiceMarketplace = normalized === 'myntra';
   const result = await pool.query(monthsSql(normalized), invoiceMarketplace ? [normalized] : []);
   return result.rows.map(row => row.month).filter(isMonth);
 }
@@ -340,7 +370,7 @@ export async function getSkuSettlementBenchmark(pool, { marketplace, month }) {
       ON p.seller_account = c.seller_account AND p.sku = c.sku
     ORDER BY has_change_alert DESC, ABS(COALESCE(c.representative_settlement - p.representative_settlement, 0)) DESC, c.delivered_orders DESC, c.sku
   `;
-  const invoiceMarketplace = normalized === 'myntra' || normalized === 'meesho';
+  const invoiceMarketplace = normalized === 'myntra';
   const result = await pool.query(
     sql,
     invoiceMarketplace
@@ -362,7 +392,9 @@ export async function getSkuSettlementBenchmark(pool, { marketplace, month }) {
     month: selectedMonth,
     previousMonth,
     sourceReady: true,
-    sourceMessage: invoiceMarketplace
+    sourceMessage: normalized === 'meesho'
+      ? 'The selected month is the Meesho order month, not payment month. Only delivered suborders with a positive total settlement (all of their payment postings added together) and no return event or refund are included. Seller accounts stay separate; multi-quantity suborders are converted to a per-unit value.'
+      : invoiceMarketplace
       ? 'The selected month is the invoice/order month, not payment month. Only paid, positive invoice rows are included. Myntra VB and EJ stay separate by seller account; multi-quantity lines are converted to a per-unit value.'
       : 'The selected month is the uploaded order month, not payment or settlement month. Only positive completed sales with no return, refund, cancellation, or RTO evidence are included. Multi-quantity lines are converted to a per-unit value.',
     availableMonths: months,

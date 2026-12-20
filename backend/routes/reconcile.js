@@ -10,6 +10,9 @@ import {
 } from '../services/outstandingPaymentsService.js';
 import { reportCacheMiddleware } from '../services/reportCache.js';
 import { MASTER_CATEGORY_SQL, MASTER_CATEGORY_JOINS, masterCategoryScalarSql } from '../services/categorySql.js';
+import {
+  meeshoAccountFrom, meeshoAccountJoinSql, meeshoLegacyUnsupersededSql, meeshoNonOrderLinesSql, unsettledOrderSql,
+} from '../services/meeshoConsumerSql.js';
 
 const router = express.Router();
 
@@ -55,8 +58,8 @@ router.get('/unified-linkup', async (req, res) => {
           COUNT(s.neft_id) AS settlement_count
         FROM orders o
         ${MASTER_CATEGORY_JOINS}
-        LEFT JOIN order_returns rt ON rt.order_item_id = o.order_item_id
-        LEFT JOIN unified_settlements s ON s.order_item_id = o.order_item_id
+        LEFT JOIN order_returns rt ON rt.order_item_id = o.order_item_id ${meeshoAccountJoinSql('rt')}
+        LEFT JOIN unified_settlements s ON s.order_item_id = o.order_item_id ${meeshoAccountJoinSql('s')}
         WHERE 1=1 ${where}
         GROUP BY o.order_id, o.order_item_id, o.order_date, o.marketplace, o.seller_account,
                  o.sku, ${MASTER_CATEGORY_SQL}, o.fulfilment_type, o.orders_status, o.final_invoice_amount,
@@ -73,7 +76,7 @@ router.get('/unified-linkup', async (req, res) => {
 
     res.json({ data: data.rows, total: +cnt.rows[0].total, page, pageSize });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ error: e.message });
   }
 });
 
@@ -84,12 +87,15 @@ router.get('/unified-linkup', async (req, res) => {
 // and the summary then fell through to its all-marketplace branch.
 export function marketplaceScope(q = {}) {
   let marketplace = q.marketplace && q.marketplace !== 'all' ? String(q.marketplace).toLowerCase() : null;
-  let sellerAccount = q.seller_account || q.sellerAccount || null;
+  const requestedAccount = q.seller_account || q.sellerAccount || null;
+  let sellerAccount = requestedAccount;
   if (sellerAccount === 'all') sellerAccount = null;
   if (marketplace === 'myntra_vb' || marketplace === 'myntra_ej') {
     sellerAccount = sellerAccount || marketplace;
     marketplace = 'myntra';
   }
+  // A Meesho suborder number is only unique inside its seller account: Meesho reports always have one, 'all' asks for every account.
+  if (marketplace === 'meesho' && !requestedAccount) sellerAccount = 'default';
   return { mkt: marketplace, sellerAcc: sellerAccount };
 }
 
@@ -115,13 +121,17 @@ export function buildFilters(q, {
   if (q.neftId)         { conds.push(`${neftAlias}.neft_id = $${values.push(q.neftId)}`); }
   if (q.orderId)        { conds.push(`(${alias}.order_id = $${values.push(q.orderId)} OR ${alias}.order_item_id = $${values.push(q.orderId)})`); }
   if (q.suspiciousOnly === '1') {
-    conds.push(`(${neftAlias}.bank_settlement < 0 AND NOT EXISTS (SELECT 1 FROM returns rx WHERE rx.order_item_id = ${alias}.order_item_id))`);
+    conds.push(`(${alias}.marketplace IS DISTINCT FROM 'meesho' AND ${neftAlias}.bank_settlement < 0 AND NOT EXISTS (SELECT 1 FROM returns rx WHERE rx.order_item_id = ${alias}.order_item_id))`);
   }
   return { where: conds.length ? ' AND ' + conds.join(' AND ') : '', values };
 }
 
-// Total deduction expression (ABS since fees are stored as negative)
-const DEDUCTIONS_SQL = `
+// Total deduction expression (ABS since fees are stored as negative). A Meesho posting row carries signed net fees (a charge is
+// positive, a credit negative) that are summed as they are: an ABS would turn a credit into a charge.
+const DEDUCTIONS_SQL = `CASE WHEN fko.marketplace = 'meesho' THEN
+    COALESCE(fko.commission,0) + COALESCE(fko.fixed_fee,0) + COALESCE(fko.pick_pack_fee,0) + COALESCE(fko.shipping_fee,0) +
+    COALESCE(fko.reverse_shipping,0) + COALESCE(fko.tcs,0) + COALESCE(fko.tds,0) + COALESCE(fko.gst_on_mp_fees,0) + COALESCE(fko.mp_other_fee,0)
+  ELSE
   ABS(COALESCE(fko.commission,0))              + ABS(COALESCE(fko.fixed_fee,0))          +
   ABS(COALESCE(fko.collection_fee,0))          + ABS(COALESCE(fko.pick_pack_fee,0))      +
   ABS(COALESCE(fko.shipping_fee,0))            + ABS(COALESCE(fko.reverse_shipping,0))   +
@@ -130,7 +140,16 @@ const DEDUCTIONS_SQL = `
   ABS(COALESCE(fko.customer_addon_recovery,0)) + ABS(COALESCE(fko.franchise_fee,0))      +
   ABS(COALESCE(fko.shopsy_marketing_fee,0))    + ABS(COALESCE(fko.cancellation_fee,0))   +
   ABS(COALESCE(fko.tcs,0)) + ABS(COALESCE(fko.tds,0)) + ABS(COALESCE(fko.gst_on_mp_fees,0))
+  END
 `;
+
+// Meesho claims (column AM) are a positive money-in on a posting; the legacy table kept them per settlement row. `account` is the
+// bind parameter holding the seller account (null = every account); without one the totals cover all accounts.
+const accountOnly = (account, column) => (account ? ` AND (${account}::text IS NULL OR ${column} = ${account}::text)` : '');
+const meeshoClaimsTotalSql = account => `
+          COALESCE((SELECT SUM(p.claims) FROM meesho_payment_postings p WHERE COALESCE(p.claims, 0) <> 0${accountOnly(account, 'p.seller_account')}), 0) +
+          COALESCE((SELECT SUM(l.claims) FROM meesho_settlement_items l WHERE COALESCE(l.claims, 0) <> 0${accountOnly(account, "'default'")} AND ${meeshoLegacyUnsupersededSql('l')}), 0)`;
+const meeshoLineTotalSql = (kind, account) => `COALESCE((SELECT SUM(n.amount) FROM (${meeshoNonOrderLinesSql()}) n WHERE n.kind ${kind}${accountOnly(account, 'n.seller_account')}), 0)`;
 
 // ── GET /api/reconcile/summary ────────────────────────────────────────────────
 router.get('/summary', async (req, res) => {
@@ -190,11 +209,13 @@ router.get('/summary', async (req, res) => {
         SELECT
           0 AS spf_total,
           0 AS storage_total,
-          0 AS ads_total,
+          ${meeshoLineTotalSql("= 'ads'", '$1')} AS ads_total,
           0 AS google_ads_total,
           0 AS myntra_nod_total,
-          COALESCE((SELECT SUM(claims) FROM meesho_settlement_items WHERE COALESCE(claims, 0) <> 0), 0) AS meesho_claims_total
-      `);
+          ${meeshoClaimsTotalSql('$1')} AS meesho_claims_total,
+          ${meeshoLineTotalSql("= 'referral'", '$1')} AS meesho_referral_total,
+          ${meeshoLineTotalSql("IN ('platform_compensation', 'platform_recovery')", '$1')} AS meesho_platform_total
+      `, [sellerAcc]);
     } else {
       nonOrdQuery = pool.query(`
         SELECT
@@ -203,10 +224,13 @@ router.get('/summary', async (req, res) => {
           COALESCE((SELECT SUM(settlement_value) FROM fk_storage_recall), 0) +
           COALESCE((SELECT SUM(amount) FROM amazon_settlement_lines WHERE (amount_type ILIKE '%Storage%' OR amount_type ILIKE '%Removal%')), 0) AS storage_total,
           COALESCE((SELECT SUM(settlement_value) FROM fk_ads),            0) +
-          COALESCE((SELECT SUM(amount) FROM amazon_settlement_lines WHERE amount_type = 'Cost of Advertising'), 0) AS ads_total,
+          COALESCE((SELECT SUM(amount) FROM amazon_settlement_lines WHERE amount_type = 'Cost of Advertising'), 0) +
+          ${meeshoLineTotalSql("= 'ads'")} AS ads_total,
           COALESCE((SELECT SUM(settlement_value) FROM fk_google_ads),     0) AS google_ads_total,
           COALESCE((SELECT SUM(amount_received) FROM mp_invoices WHERE marketplace = 'myntra' AND (order_type = 'nod' OR notes ILIKE '%nod%' OR invoice_number ILIKE '%nod%')), 0) AS myntra_nod_total,
-          COALESCE((SELECT SUM(claims) FROM meesho_settlement_items WHERE COALESCE(claims, 0) <> 0), 0) AS meesho_claims_total
+          ${meeshoClaimsTotalSql()} AS meesho_claims_total,
+          ${meeshoLineTotalSql("= 'referral'")} AS meesho_referral_total,
+          ${meeshoLineTotalSql("IN ('platform_compensation', 'platform_recovery')")} AS meesho_platform_total
       `);
     }
 
@@ -221,18 +245,21 @@ router.get('/summary', async (req, res) => {
           SUM(COALESCE(fko.bank_settlement, 0))       AS bank_received,
           COUNT(DISTINCT CASE WHEN r.return_id IS NOT NULL THEN fko.order_item_id END)
                                                       AS returned_items,
-          SUM(CASE WHEN sc.cnt > 1 THEN 1 ELSE 0 END) AS multi_settled_rows,
+          -- Several postings for one Meesho suborder are the normal shape (one per transaction), never a duplicate settlement,
+          -- and a negative posting is an RTO / return-shipping row: neither is counted for Meesho.
+          SUM(CASE WHEN fko.marketplace IS DISTINCT FROM 'meesho' AND sc.cnt > 1 THEN 1 ELSE 0 END) AS multi_settled_rows,
           SUM(CASE
-                WHEN fko.bank_settlement < 0 AND r.return_id IS NULL THEN 1 ELSE 0
+                WHEN fko.marketplace IS DISTINCT FROM 'meesho' AND fko.bank_settlement < 0 AND r.return_id IS NULL THEN 1 ELSE 0
               END)                                    AS suspicious_negative,
           MIN(fko.payment_date)                       AS period_start,
           MAX(fko.payment_date)                       AS period_end,
           COUNT(DISTINCT fko.neft_id)                 AS neft_count
         FROM unified_settlements fko
-        LEFT JOIN order_returns r ON r.order_item_id = fko.order_item_id
+        LEFT JOIN order_returns r ON r.order_item_id = fko.order_item_id ${meeshoAccountJoinSql('r', 'fko')}
         LEFT JOIN (
           SELECT order_item_id, COUNT(*) AS cnt
           FROM   unified_settlements
+          WHERE  marketplace IS DISTINCT FROM 'meesho'
           GROUP BY order_item_id
         ) sc ON sc.order_item_id = fko.order_item_id
         WHERE 1=1 ${where}
@@ -242,13 +269,11 @@ router.get('/summary', async (req, res) => {
           COUNT(*)                                      AS unsettled_items,
           SUM(COALESCE(o.final_invoice_amount, 0))      AS unsettled_amount
         FROM orders o
-        WHERE NOT EXISTS (
-          SELECT 1 FROM ${ORDER_SETTLEMENT_TOTALS_TABLE} s WHERE s.order_item_id = o.order_item_id
-        )
+        WHERE ${unsettledOrderSql('o')}
         AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Return', 'Refunded', 'Returned')
         AND o.return_type IS NULL
         AND NOT EXISTS (
-          SELECT 1 FROM order_returns ret WHERE ret.order_item_id = o.order_item_id
+          SELECT 1 FROM order_returns ret WHERE ret.order_item_id = o.order_item_id ${meeshoAccountJoinSql('ret')}
         )
         ${unsettleWhere}
       `, unsettleVals),
@@ -261,7 +286,7 @@ router.get('/summary', async (req, res) => {
       nonOrder: nonOrd.rows[0],
     });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ error: e.message });
   }
 });
 
@@ -294,16 +319,16 @@ router.get('/items', async (req, res) => {
           fko.tcs, fko.tds, fko.gst_on_mp_fees,
           fko.offer_amount_discount_mp, fko.total_discount_mp_fee,
           (${DEDUCTIONS_SQL}) AS total_deductions,
-          COUNT(*) OVER (PARTITION BY fko.order_item_id) AS settlement_count,
+          COUNT(*) OVER (PARTITION BY fko.order_item_id, CASE WHEN fko.marketplace = 'meesho' THEN fko.seller_account END) AS settlement_count,
           CASE
-            WHEN fko.bank_settlement < 0 AND r.return_id IS NULL THEN 1
+            WHEN fko.marketplace IS DISTINCT FROM 'meesho' AND fko.bank_settlement < 0 AND r.return_id IS NULL THEN 1
             ELSE 0
           END AS suspicious_negative,
           r.return_status, r.return_reason, r.return_type AS ret_type,
           o.category AS order_category, o.orders_status
         FROM unified_settlements fko
-        LEFT JOIN orders  o ON o.order_item_id = fko.order_item_id
-        LEFT JOIN order_returns r ON r.order_item_id = fko.order_item_id
+        LEFT JOIN orders  o ON o.order_item_id = fko.order_item_id ${meeshoAccountJoinSql('o', 'fko')}
+        LEFT JOIN order_returns r ON r.order_item_id = fko.order_item_id ${meeshoAccountJoinSql('r', 'fko')}
         WHERE 1=1 ${where}
         ORDER BY fko.payment_date DESC, fko.order_item_id, fko.neft_id
         LIMIT ${pageSizeParam} OFFSET ${offsetParam}
@@ -317,7 +342,7 @@ router.get('/items', async (req, res) => {
 
     res.json({ data: data.rows, total: +cnt.rows[0].total, page, pageSize });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ error: e.message });
   }
 });
 
@@ -351,10 +376,8 @@ router.get('/unsettled', async (req, res) => {
           o.weight_slab, o.shipping_zone, o.marketplace, o.seller_account,
           rt.return_status, rt.return_type AS ret_type, rt.return_reason
         FROM orders o
-        LEFT JOIN order_returns rt ON rt.order_item_id = o.order_item_id
-        WHERE NOT EXISTS (
-          SELECT 1 FROM ${ORDER_SETTLEMENT_TOTALS_TABLE} s WHERE s.order_item_id = o.order_item_id
-        )
+        LEFT JOIN order_returns rt ON rt.order_item_id = o.order_item_id ${meeshoAccountJoinSql('rt')}
+        WHERE ${unsettledOrderSql('o')}
         AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Return', 'Refunded', 'Returned')
         AND o.return_type IS NULL
         AND rt.order_item_id IS NULL
@@ -365,10 +388,8 @@ router.get('/unsettled', async (req, res) => {
       pool.query(`
         SELECT COUNT(*) AS total
         FROM orders o
-        LEFT JOIN order_returns rt ON rt.order_item_id = o.order_item_id
-        WHERE NOT EXISTS (
-          SELECT 1 FROM ${ORDER_SETTLEMENT_TOTALS_TABLE} s WHERE s.order_item_id = o.order_item_id
-        )
+        LEFT JOIN order_returns rt ON rt.order_item_id = o.order_item_id ${meeshoAccountJoinSql('rt')}
+        WHERE ${unsettledOrderSql('o')}
         AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Return', 'Refunded', 'Returned')
         AND o.return_type IS NULL
         AND rt.order_item_id IS NULL
@@ -378,7 +399,7 @@ router.get('/unsettled', async (req, res) => {
 
     res.json({ data: data.rows, total: +cnt.rows[0].total, page, pageSize });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ error: e.message });
   }
 });
 
@@ -391,7 +412,7 @@ router.get('/outstanding/summary', async (req, res) => {
     const result = await computeOutstandingMatrix(pool, req.query);
     res.json(result);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ error: e.message });
   }
 });
 
@@ -403,7 +424,7 @@ router.get('/outstanding/config', async (req, res) => {
     const configs = await getOutstandingConfig(pool);
     res.json({ success: true, data: configs });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ error: e.message });
   }
 });
 
@@ -434,7 +455,7 @@ router.put('/outstanding/config/:channelKey', async (req, res) => {
     }
     res.json({ success: true, data: updated });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ error: e.message });
   }
 });
 
@@ -506,10 +527,8 @@ router.get('/outstanding/orders', async (req, res) => {
           COALESCE(rt.return_type, o.return_type) AS ret_type,
           rt.return_reason
         FROM orders o
-        LEFT JOIN order_returns rt ON rt.order_item_id = o.order_item_id
-        WHERE NOT EXISTS (
-          SELECT 1 FROM ${ORDER_SETTLEMENT_TOTALS_TABLE} s WHERE s.order_item_id = o.order_item_id
-        ) ${filterSql}
+        LEFT JOIN order_returns rt ON rt.order_item_id = o.order_item_id ${meeshoAccountJoinSql('rt')}
+        WHERE ${unsettledOrderSql('o')} ${filterSql}
         ORDER BY o.order_date DESC NULLS LAST, o.order_item_id
         LIMIT $${vals.length + 1} OFFSET $${vals.length + 2}
       `, dataVals),
@@ -518,10 +537,8 @@ router.get('/outstanding/orders', async (req, res) => {
           COUNT(*) AS total,
           ROUND(COALESCE(SUM(o.final_invoice_amount), 0), 2) AS total_amount
         FROM orders o
-        LEFT JOIN order_returns rt ON rt.order_item_id = o.order_item_id
-        WHERE NOT EXISTS (
-          SELECT 1 FROM ${ORDER_SETTLEMENT_TOTALS_TABLE} s WHERE s.order_item_id = o.order_item_id
-        ) ${filterSql}
+        LEFT JOIN order_returns rt ON rt.order_item_id = o.order_item_id ${meeshoAccountJoinSql('rt')}
+        WHERE ${unsettledOrderSql('o')} ${filterSql}
       `, vals),
     ]);
 
@@ -534,7 +551,7 @@ router.get('/outstanding/orders', async (req, res) => {
       type,
     });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ error: e.message });
   }
 });
 
@@ -591,7 +608,7 @@ router.get('/outstanding/invoices', async (req, res) => {
       pageSize,
     });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ error: e.message });
   }
 });
 
@@ -603,9 +620,13 @@ router.get('/by-order', async (req, res) => {
   if (!orderId) return res.json({ data: [] });
   try {
     const pool = getPool();
+    // A Meesho suborder number is unique only inside its seller account: 'default' unless one (or 'all') is asked for.
+    const meeshoAccount = meeshoAccountFrom(String(req.query.seller_account || req.query.sellerAccount || '').trim().toLowerCase());
     const { rows } = await pool.query(`
       SELECT
         o.order_id,
+        o.marketplace,
+        o.seller_account,
         o.order_item_id,
         o.order_date,
         o.sku,
@@ -635,20 +656,24 @@ router.get('/by-order', async (req, res) => {
         rt.return_reason,
         CASE WHEN fko.order_item_id IS NOT NULL THEN true ELSE false END AS is_settled
       FROM orders o
-      LEFT JOIN unified_settlements fko ON fko.order_item_id = o.order_item_id
-      LEFT JOIN order_returns rt ON rt.order_item_id = o.order_item_id
+      LEFT JOIN unified_settlements fko ON fko.order_item_id = o.order_item_id ${meeshoAccountJoinSql('fko')}
+      LEFT JOIN order_returns rt ON rt.order_item_id = o.order_item_id ${meeshoAccountJoinSql('rt')}
       WHERE o.order_id = $1
+        AND (o.marketplace IS DISTINCT FROM 'meesho' OR $2::text = 'all' OR o.seller_account = $2::text)
       ORDER BY o.order_item_id, fko.payment_date
-    `, [orderId]);
+    `, [orderId, meeshoAccount]);
 
-    const totalInvoice   = rows.reduce((s, r) => s + (+r.final_invoice_amount || 0), 0);
+    // A Meesho suborder paid in several transactions comes back as several rows: its invoice and its item count once.
+    const seenMeesho = new Set();
+    const orderLines = rows.filter(r => r.marketplace !== 'meesho' || (!seenMeesho.has(`${r.seller_account}|${r.order_item_id}`) && seenMeesho.add(`${r.seller_account}|${r.order_item_id}`)));
+    const totalInvoice   = orderLines.reduce((s, r) => s + (+r.final_invoice_amount || 0), 0);
     const totalSettled   = rows.filter(r => r.is_settled).reduce((s, r) => s + (+r.bank_settlement || 0), 0);
     const settledItems   = [...new Set(rows.filter(r => r.is_settled).map(r => r.order_item_id))];
     const unsettledItems = [...new Set(rows.filter(r => !r.is_settled).map(r => r.order_item_id))];
 
     res.json({
       orderId,
-      totalItems:    rows.length,
+      totalItems:    orderLines.length,
       settledCount:  settledItems.length,
       unsettledCount: unsettledItems.length,
       totalInvoice:  +totalInvoice.toFixed(2),
@@ -656,7 +681,7 @@ router.get('/by-order', async (req, res) => {
       items: rows,
     });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ error: e.message });
   }
 });
 
@@ -731,18 +756,29 @@ router.get('/non-order', async (req, res) => {
         ORDER BY payment_date DESC
       `, myntraParams),
 
+      // Claims (AM) of every posting, plus the account-level lines that sit outside any order settlement: ads, referral
+      // payments and platform compensation / recovery. Signed as exported (a cost or a recovery is negative). `type` and
+      // `account` are new; the legacy columns keep their names.
       nonOrderQuery('meeshoClaims', `
-        SELECT
-          settlement_id AS neft_id,
-          payment_date,
-          order_item_id,
-          sku,
-          claims AS settlement_value,
-          COALESCE(transaction_type, 'Claims/Compensation') AS description
-        FROM meesho_settlement_items
-        WHERE COALESCE(claims, 0) <> 0
-        ORDER BY payment_date DESC
-      `),
+        SELECT neft_id, payment_date, order_item_id, sku, settlement_value, description, transaction_id, type, account
+        FROM (
+          SELECT p.transaction_id AS neft_id, p.payment_date, p.suborder_no AS order_item_id, p.supplier_sku AS sku,
+                 p.claims AS settlement_value, COALESCE(NULLIF(p.claims_reason, ''), 'Claims') AS description,
+                 p.transaction_id, 'claim'::text AS type, p.seller_account AS account
+          FROM meesho_payment_postings p
+          WHERE COALESCE(p.claims, 0) <> 0 AND ($1::text IS NULL OR p.seller_account = $1::text)
+          UNION ALL
+          SELECT n.reference, n.line_date, NULL, NULL, n.amount, n.description, n.reference, n.kind, n.seller_account
+          FROM (${meeshoNonOrderLinesSql()}) n
+          WHERE $1::text IS NULL OR n.seller_account = $1::text
+          UNION ALL
+          SELECT l.settlement_id, l.payment_date, l.order_item_id, l.sku, l.claims,
+                 COALESCE(l.transaction_type, 'Claims/Compensation'), l.settlement_id, 'claim', 'default'
+          FROM meesho_settlement_items l
+          WHERE COALESCE(l.claims, 0) <> 0 AND ($1::text IS NULL OR $1::text = 'default') AND ${meeshoLegacyUnsupersededSql('l')}
+        ) x
+        ORDER BY payment_date DESC NULLS LAST
+      `, [sellerAcc]),
     ]);
 
     const enrichedMyntraNod = myntraNod.rows.map(row => {
@@ -767,7 +803,7 @@ router.get('/non-order', async (req, res) => {
       meeshoClaims: meeshoClaims.rows,
     });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ error: e.message });
   }
 });
 

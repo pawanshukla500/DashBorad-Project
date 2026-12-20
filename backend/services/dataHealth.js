@@ -22,6 +22,8 @@ const CHECKS = [
       FROM returns r
       JOIN orders o ON o.order_item_id = r.order_item_id
                    AND COALESCE(o.marketplace, 'flipkart') = COALESCE(r.marketplace, 'flipkart')
+                   -- A Meesho suborder number is only unique within its seller account.
+                   AND (o.marketplace IS DISTINCT FROM 'meesho' OR o.seller_account = r.seller_account)
       WHERE COALESCE(r.marketplace, 'flipkart') <> 'amazon'
         AND r.return_requested_date < o.order_date
       GROUP BY 1`,
@@ -79,6 +81,8 @@ const CHECKS = [
       WHERE l.data_cleared_at IS NULL
         AND s.skip_reason ~* '(date|amount)'
         AND s.skip_reason ~* '(invalid|empty)'
+        -- Native Meesho files quarantine unreadable rows on purpose (downloadable from the job); uploading the same file again never recovers them.
+        AND l.data_type NOT IN ('meesho_orders', 'meesho_returns', 'meesho_settlements')
       GROUP BY l.id, l.filename, l.data_type, l.uploaded_at
       ORDER BY l.uploaded_at DESC
       LIMIT 50`,
@@ -104,6 +108,70 @@ const CHECKS = [
             AND COALESCE(i.order_type, '') <> 'nod'
         )
       GROUP BY 1`,
+  },
+  {
+    key: 'meesho-payment-before-order',
+    title: 'Meesho payments dated before their order',
+    detail: 'A Meesho payment cannot be made before the order exists. The order date or the payment date was most likely read the wrong way round.',
+    action: 'Re-upload the Meesho Order file and the Payment workbook for these dates.',
+    sql: `
+      SELECT 'meesho / ' || p.seller_account AS scope, COUNT(*)::int AS count,
+             MIN(r.first_order_date)::text AS first_date, MAX(r.first_order_date)::text AS last_date
+      FROM meesho_payment_postings p
+      JOIN meesho_suborder_rollup r ON r.seller_account = p.seller_account AND r.suborder_no = p.suborder_no
+      WHERE r.first_order_date IS NOT NULL AND p.payment_date < r.first_order_date
+      GROUP BY p.seller_account`,
+  },
+  {
+    key: 'meesho-payment-without-order',
+    title: 'Meesho payments whose order is missing from the Order file',
+    detail: 'Only orders dated inside the uploaded Order file are counted: a payment for an older order is expected and not listed. These suborders were ordered on a day the Order file covers, but the file has no row for them.',
+    action: 'Upload the Meesho Order file that covers these order dates.',
+    sql: `
+      WITH covered AS (
+        SELECT seller_account, MIN(event_date) AS first_day, MAX(event_date) AS last_day
+        FROM meesho_order_events GROUP BY seller_account
+      )
+      SELECT 'meesho / ' || p.seller_account AS scope, COUNT(DISTINCT p.suborder_no)::int AS count,
+             MIN(p.order_datetime::date)::text AS first_date, MAX(p.order_datetime::date)::text AS last_date
+      FROM meesho_payment_postings p
+      JOIN covered c ON c.seller_account = p.seller_account
+      JOIN meesho_suborders s ON s.seller_account = p.seller_account AND s.suborder_no = p.suborder_no AND NOT s.has_order
+      WHERE p.order_datetime::date BETWEEN c.first_day AND c.last_day
+      GROUP BY p.seller_account`,
+  },
+  {
+    key: 'meesho-return-without-order',
+    title: 'Meesho returns whose order is missing from the Order file',
+    detail: 'Only returns of orders dispatched inside the uploaded Order file are counted: a return of an older order is expected and not listed.',
+    action: 'Upload the Meesho Order file that covers these dispatch dates.',
+    sql: `
+      WITH covered AS (
+        SELECT seller_account, MIN(event_date) AS first_day, MAX(event_date) AS last_day
+        FROM meesho_order_events GROUP BY seller_account
+      )
+      SELECT 'meesho / ' || e.seller_account AS scope, COUNT(DISTINCT e.suborder_no)::int AS count,
+             MIN(e.return_created_date)::text AS first_date, MAX(e.return_created_date)::text AS last_date
+      FROM meesho_return_events e
+      JOIN covered c ON c.seller_account = e.seller_account
+      JOIN meesho_suborders s ON s.seller_account = e.seller_account AND s.suborder_no = e.suborder_no AND NOT s.has_order
+      WHERE COALESCE(e.dispatch_date, e.return_created_date) BETWEEN c.first_day AND c.last_day
+      GROUP BY e.seller_account`,
+  },
+  {
+    key: 'meesho-future-dates',
+    title: 'Meesho dates in the future',
+    detail: 'Meesho order, return or payment dates after today usually mean the date was read with the day and month swapped.',
+    action: 'Re-upload the Meesho file that contains these rows.',
+    sql: `
+      SELECT 'meesho orders / ' || seller_account AS scope, COUNT(*)::int AS count, MIN(event_date)::text AS first_date, MAX(event_date)::text AS last_date
+      FROM meesho_order_events WHERE event_date > CURRENT_DATE + 1 GROUP BY seller_account
+      UNION ALL
+      SELECT 'meesho returns / ' || seller_account, COUNT(*)::int, MIN(return_created_date)::text, MAX(return_created_date)::text
+      FROM meesho_return_events WHERE return_created_date > CURRENT_DATE + 1 GROUP BY seller_account
+      UNION ALL
+      SELECT 'meesho payments / ' || seller_account, COUNT(*)::int, MIN(payment_date)::text, MAX(payment_date)::text
+      FROM meesho_payment_postings WHERE payment_date > CURRENT_DATE + 1 GROUP BY seller_account`,
   },
   {
     key: 'amazon-orders-before-shipment-ledger',

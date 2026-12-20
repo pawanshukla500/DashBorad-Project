@@ -23,6 +23,12 @@ const api = vi.hoisted(() => ({
   fetchReconciliationItems: vi.fn(),
   fetchReconciliationSummary: vi.fn(),
   fetchSkuSettlementBenchmark: vi.fn(),
+  fetchMeeshoSummary: vi.fn(),
+  fetchMeeshoSuborders: vi.fn(),
+  fetchMeeshoSuborder: vi.fn(),
+  fetchMeeshoNonOrder: vi.fn(),
+  fetchMeeshoLinkage: vi.fn(),
+  downloadMeeshoExport: vi.fn(),
   invalidateApiReadCache: vi.fn(),
   sendSkuSettlementBenchmarkNotification: vi.fn(),
   updateDisputeStatus: vi.fn(),
@@ -81,6 +87,10 @@ beforeEach(() => {
   api.fetchMyntraMonthlySummary.mockResolvedValue({ data: [] });
   api.fetchReconciliationItems.mockResolvedValue({ data: [], total: 0 });
   api.fetchNonOrderDeductions.mockResolvedValue({ myntraNod: [], myntraNodSummary: {}, meeshoClaims: [] });
+  api.fetchMeeshoSummary.mockResolvedValue({ payments: {}, returns: {}, bridge: {} });
+  api.fetchMeeshoSuborders.mockResolvedValue({ data: [], total: 0 });
+  api.fetchMeeshoNonOrder.mockResolvedValue({ ads: [], referral: [], platform: [], totals: {}, bridge: {} });
+  api.fetchMeeshoLinkage.mockResolvedValue({ sets: {}, pending: {}, intersections: {} });
   api.fetchMpInvoices.mockResolvedValue({ data: [], total: 0, summary: [], rate_audit: { configured: false, rulesCount: 0 } });
   api.fetchOrderDetail.mockResolvedValue(null);
 });

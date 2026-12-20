@@ -6,6 +6,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { mountApiRoutes } from './routes/index.js';
 import { startRateCardAlertSweeper } from './services/rateCardAlerts.js';
+import { recoverMeeshoJobs } from './services/meesho/jobs.js';
 import { getAmazonSyncEngine } from './services/amazonSpApi/index.js';
 import { startAmazonSyncScheduler } from './services/amazonSpApi/sync.js';
 import { initDb, finishSorSchema, finishMarketplaceAnalysisSchema, schemaMigrationsEnabled } from './db/initDb.js';
@@ -276,6 +277,10 @@ async function initialiseDatabaseWhenReachable() {
       void finishSorSchema(getPool()).catch(error => console.error('[db] SOR schema finish failed:', error.message));
       void finishMarketplaceAnalysisSchema(getPool()).catch(error => console.error('[db] Marketplace Analysis schema finish failed:', error.message));
       startRateCardAlertSweeper(getPool());
+      // Meesho imports cut short by the previous process: marked interrupted and resumed from their stored file.
+      void recoverMeeshoJobs(getPool())
+        .then(r => console.log(`[meesho] import jobs: ${r.interrupted} interrupted, ${r.requeued} resumed, ${r.purgedFiles} expired files and ${r.purgedRejects} rejected-row lists purged.`))
+        .catch(error => console.error('[meesho] job recovery failed:', error.message));
       // Weekly Amazon SP-API sync: off unless AMAZON_SYNC_ENABLED=true, and (like every writer here) only where migrations are enabled.
       startAmazonSyncScheduler({ pool: getPool(), engine: getAmazonSyncEngine(getPool()), runInBackground });
     }
