@@ -41,7 +41,7 @@ describe('Meesho consumer SQL guards', () => {
 
   it('rejects generic Meesho order and return uploads and keeps the native coverage keys', () => {
     const upload = read('../routes/upload.js');
-    expect(upload).toContain("if (marketplace === 'meesho') throw new InputError(MEESHO_NATIVE_UPLOAD_MESSAGE)");
+    expect(upload).toContain('handleMeeshoGenericUpload');
     expect(upload).toContain("meesho_orders:");
     expect(upload).toContain("meesho_returns:");
     expect(upload).toContain("meesho_settlement:");

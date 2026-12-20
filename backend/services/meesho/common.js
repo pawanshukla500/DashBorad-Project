@@ -6,7 +6,7 @@ import { isBlank } from './ids.js';
 import { parseDecimal, toUnits, fromUnits } from './decimal.js';
 import { parseSourceDate } from './dates.js';
 
-export const PARSER_VERSION = 'meesho-2026.12.1';
+export const PARSER_VERSION = 'meesho-2026.12.2';
 
 export const sha1 = text => createHash('sha1').update(text).digest('hex');
 
@@ -191,3 +191,12 @@ export function singleSheetResult(dataset, sheetName, sheet, periodField) {
     periodStart: start, periodEnd: end, meta: {}, blocking: blocking ? [blocking] : [],
   };
 }
+
+/** Contract result when a workbook contributed one or more data sheets. */
+export function workbookResult(dataset, sheets, periodField, blocking, meta = {}) {
+  const rows = Object.values(sheets).flatMap(sheet => sheet.rows ?? []);
+  const { start, end } = periodOf(rows, periodField);
+  return { dataset, parserVersion: PARSER_VERSION, sheets, periodStart: start, periodEnd: end, meta, blocking };
+}
+
+export const isSheetMap = value => value !== null && typeof value === 'object' && !Array.isArray(value);

@@ -27,6 +27,7 @@ import { rebuildAjioSorLedger } from '../services/sorMirror.js';
 import { clearSkuSettlementBenchmarkCache } from '../services/skuSettlementBenchmark.js';
 import { refreshMeeshoDerived } from '../services/meesho/rollup.js';
 import { MEESHO_MERGE_LOCK_KEY, meeshoAccountFrom, meeshoLegacyUnsupersededSql } from '../services/meeshoConsumerSql.js';
+import { handleMeeshoGenericUpload } from '../services/meesho/genericBridge.js';
 
 const router = express.Router();
 // /status aggregates every upload table; upload_log and the data tables are
@@ -238,13 +239,6 @@ function genericMarketplace(value) {
   }
   return marketplace;
 }
-
-// Checked before the import starts so a refused Meesho file is not logged as a failed Flipkart upload.
-const refusesMeesho = (req, res) => {
-  if (String(req.body?.marketplace || '').trim().toLowerCase() !== 'meesho') return false;
-  res.status(400).json({ error: MEESHO_NATIVE_UPLOAD_MESSAGE });
-  return true;
-};
 
 function rowData(rawRow) {
   return Object.fromEntries(Object.entries(rawRow).filter(([, value]) => value !== ''));
@@ -1577,7 +1571,11 @@ router.delete('/clear/:type', async (req, res) => {
 router.post('/orders', upload.single('file'), async (req, res) => {
   if (!(await isDbConfigured())) return res.status(503).json({ error: 'Database not configured' });
   if (!req.file) return res.status(400).json({ error: 'No file provided' });
-  if (refusesMeesho(req, res)) return;
+  try {
+    if (await handleMeeshoGenericUpload(req, res, 'orders', getPool())) return;
+  } catch (e) {
+    return res.status(e.status || 500).json({ error: e.message });
+  }
 
   let inserted = 0, updated = 0, skipped = 0;
   let marketplace = 'flipkart';
@@ -1638,7 +1636,11 @@ router.post('/orders', upload.single('file'), async (req, res) => {
 router.post('/returns', upload.single('file'), async (req, res) => {
   if (!(await isDbConfigured())) return res.status(503).json({ error: 'Database not configured' });
   if (!req.file) return res.status(400).json({ error: 'No file provided' });
-  if (refusesMeesho(req, res)) return;
+  try {
+    if (await handleMeeshoGenericUpload(req, res, 'returns', getPool())) return;
+  } catch (e) {
+    return res.status(e.status || 500).json({ error: e.message });
+  }
 
   let inserted = 0, updated = 0, skipped = 0;
   let marketplace = 'flipkart';

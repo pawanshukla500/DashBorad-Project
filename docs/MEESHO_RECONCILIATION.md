@@ -55,7 +55,7 @@ counted inside `unchanged`). `physical data rows = inserted + updated + unchange
 
 ## 3. Parser contract (`backend/services/meesho/`, pure, no DB)
 
-`parseOrderWorkbook(rows)`, `parseReturnWorkbook(rows)`, `parsePaymentWorkbook(sheets)` take **positional** 2-D arrays from
+`parseOrderWorkbook` / `parseReturnWorkbook` accept either one sheet's rows or every sheet of a workbook. Columns are matched by name (and known aliases), so a reordered export still imports. Empty and summary sheets are skipped. `parsePaymentWorkbook(sheets)` stays positional because Order Payments repeats headings. All three take 2-D arrays from
 `parseSpreadsheet({ read: { cellDates: false, raw: true }, json: { header: 1, defval: null, blankrows: true, raw: true } })`
 so the array index + 1 (+ the sheet's first row) is the physical Excel row. Dates arrive as Excel serials (no machine time-zone
 dependence) or text. All amounts are parsed from cell text/number into canonical decimal **strings** (never floats);

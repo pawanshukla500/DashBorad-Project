@@ -422,7 +422,7 @@ Amazon settlement reports mix operational account-level charges with order trans
 
 ## 5. Meesho Ingestion Pipeline
 
-Meesho uses a native event pipeline. The generic Flipkart-shaped `/orders` and `/returns` importers reject `marketplace=meesho`. Full contract: [`docs/MEESHO_RECONCILIATION.md`](docs/MEESHO_RECONCILIATION.md).
+Meesho uses a native event pipeline. Uploads → Meesho posts to `/api/upload/meesho/*`. The generic `/orders` and `/returns` routes also recognise a Meesho workbook (by marketplace or by headers) and import it through that same pipeline, so a Meesho Order file is never mapped as Flipkart `Order Item ID` / `QTY` / `Amount`. Full contract: [`docs/MEESHO_RECONCILIATION.md`](docs/MEESHO_RECONCILIATION.md).
 
 - **Identity:** `marketplace='meesho'` + `seller_account` + full text `Sub Order No`. Never `Number()` an id.
 - **Uploads (jobs):** `POST /api/upload/meesho/orders|returns|payment` → 202 `{jobId}`; progress `GET /api/upload/meesho/jobs/:id`. `POST /api/upload/meesho-settlement` stays as a payment alias.
