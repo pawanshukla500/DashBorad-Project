@@ -765,9 +765,11 @@ async function batchUpsert(pool, table, keyCol, fields, rowObjs, updateOnConflic
       for (const f of fields) values.push(r[f] ?? null);
       return `(${fields.map((_, ci) => `$${start + ci + 1}`).join(',')})`;
     });
+    // returns lost the single-column unique key when identity became marketplace + account + line.
+    const conflictTarget = table === 'returns' ? 'marketplace, seller_account, order_item_id' : keyCol;
     const conflictClause = updateOnConflict
-      ? `ON CONFLICT (${keyCol}) DO UPDATE SET ${updates}, uploaded_at = NOW() RETURNING (xmax = 0) AS inserted`
-      : `ON CONFLICT (${keyCol}) DO NOTHING RETURNING 1`;
+      ? `ON CONFLICT (${conflictTarget}) DO UPDATE SET ${updates}, uploaded_at = NOW() RETURNING (xmax = 0) AS inserted`
+      : `ON CONFLICT (${conflictTarget}) DO NOTHING RETURNING 1`;
     const sql = `INSERT INTO ${table} (${cols}) VALUES ${groups.join(',')} ${conflictClause}`;
     const { rows } = await pool.query(sql, values);
     if (updateOnConflict) {

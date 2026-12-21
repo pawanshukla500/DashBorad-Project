@@ -412,7 +412,7 @@ describe.skipIf(!url)('Meesho import (PostgreSQL)', () => {
       expect(done.result.sheets.Sheet1).toMatchObject({ dataRows: 2, inserted: 2 });
       expect(done.sheets.Sheet1).toMatchObject({ inserted: 2 });
       expect(done.periodStart).toBe('2026-08-05');
-      expect(done.uploadLogId).toBeGreaterThan(0);
+      expect(String(done.uploadLogId)).toMatch(/^[1-9]\d*$/);
       expect(await q(`SELECT count(*)::int AS n FROM meesho_import_files WHERE job_id = $1`, [first.jobId])).toEqual([{ n: 0 }]);
 
       // Not queued any more: a second run is a no-op, and the same file may be uploaded again as a new job.

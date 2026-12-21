@@ -25,7 +25,7 @@ import { runShopsyChannelMigration } from './shopsyChannelMigration.js';
 import { runRateCardMonitoringMigration } from './rateCardMonitoringMigration.js';
 import { runFeeSignalsMigration } from './feeSignalsMigration.js';
 import { runAmazonSpApiMigration, runAmazonReturnsDateMigration, runAmazonOrderItemIdentityMigration } from './amazonSpApiMigration.js';
-import { MEESHO_SCHEMA_VERSION, ensureMeeshoSchemaOn } from './meeshoSchema.js';
+import { MEESHO_SCHEMA_VERSION, MEESHO_UPLOAD_LOG_ID_VERSION, ensureMeeshoSchemaOn, widenUploadLogIds } from './meeshoSchema.js';
 import { ensureOrdersAccountIdentityOn } from '../services/meesho/rollup.js';
 
 // Every item below this version is idempotent but not free: ALTER TABLE takes
@@ -2464,7 +2464,9 @@ export async function ensureMyntraLogisticsZoneSchema(pool) {
  * CURRENT_SCHEMA_VERSION bump, and a failure is logged and retried on the next start.
  */
 export async function ensureMeeshoSchema(pool) {
-  return runVersionedMigration(pool, MEESHO_SCHEMA_VERSION, ensureMeeshoSchemaOn);
+  const created = await runVersionedMigration(pool, MEESHO_SCHEMA_VERSION, ensureMeeshoSchemaOn);
+  await runVersionedMigration(pool, MEESHO_UPLOAD_LOG_ID_VERSION, widenUploadLogIds);
+  return created;
 }
 
 export const ORDERS_ACCOUNT_IDENTITY_VERSION = '2026.12.orders-account-identity-1';
