@@ -183,7 +183,7 @@ Add these repository secrets:
 | `HOSTINGER_SSH_KEY` | Private key for that user |
 | `HOSTINGER_SSH_PORT` | Usually `22` |
 
-Pushes to `master` run tests and the frontend build before the deploy job.
+Pushes to `master` run tests and the frontend build, then deploy to the VPS when those checks pass. Pull requests run the same checks and do not deploy. A manual `workflow_dispatch` can redeploy `master` or run a rollback drill.
 The deploy job uploads the checked-out source and a generated `.env` to
 `/opt/reconcentral`, then pipes
 [`scripts/deploy/hostinger-deploy.sh`](../scripts/deploy/hostinger-deploy.sh)
