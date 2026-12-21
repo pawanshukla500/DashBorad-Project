@@ -29,4 +29,9 @@ describe('Amazon performance and report structure', () => {
     expect(routeSource).toContain("const headers = rows[0].map(h => (h + '').trim());");
     expect(routeSource).not.toContain("rows[0].map(h => (h + '').trim()).filter(Boolean)");
   });
+
+  it('upserts Amazon returns on the marketplace, account and line key', () => {
+    expect(routeSource).toContain("table === 'returns' ? 'marketplace, seller_account, order_item_id' : keyCol");
+    expect(routeSource).not.toMatch(/batchUpsert\(pool, 'returns', 'order_item_id'[\s\S]{0,80}ON CONFLICT \(order_item_id\)/);
+  });
 });

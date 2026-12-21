@@ -13,7 +13,7 @@ Uploads stay on Data & Setup → Uploads; the reconciliation view is Reconciliat
 - A suborder can exist (`meesho_suborders`) before any order row arrives; payment-first / return-first uploads link later.
   No fake `orders` rows are created from returns or payments.
 
-## 2. Tables (migration `2026.12.meesho-native-1`, `runVersionedMigration`, no `CURRENT_SCHEMA_VERSION` bump)
+## 2. Tables (migration `2026.12.meesho-native-1`, then `2026.12.meesho-upload-log-id-1`, `runVersionedMigration`, no `CURRENT_SCHEMA_VERSION` bump)
 
 Money: `NUMERIC(20,8)` signed as exported; percentages `NUMERIC(12,6)`; ids TEXT; dates DATE; order/payment timestamps
 `TIMESTAMP` (IST wall clock as exported, no zone shift).
@@ -94,6 +94,8 @@ printed formula; non-zero values surface as residuals. Residual > 0.01 per posti
   `meesho_suborder_rollup` (documented limitation: the same suborder text under two Meesho accounts mixes in the generic totals).
 
 ## 5. Jobs and progress
+
+A finished job stores `upload_log.id` in `meesho_import_jobs.upload_log_id`. That id is `BIGINT` (`2026.12.meesho-upload-log-id-1`); an `INT` column overflowed after the import had already committed, so the job was reported as failed even though the rows were saved.
 
 `POST /api/upload/meesho/{orders|returns|payment}` (operator/admin) → `202 {jobId,status:'queued'}`; the file is hashed,
 stored in `meesho_import_files`, and parsed/merged in `runInBackground`. `GET /api/upload/meesho/jobs/:id` returns the

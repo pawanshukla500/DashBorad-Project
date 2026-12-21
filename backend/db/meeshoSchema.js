@@ -12,6 +12,8 @@
  * UNIQUE key silently stops the key from de-duplicating a re-upload.
  */
 export const MEESHO_SCHEMA_VERSION = '2026.12.meesho-native-1';
+// upload_log.id is wider than INT on the live database; storing that id in an INT column fails the job after a successful import.
+export const MEESHO_UPLOAD_LOG_ID_VERSION = '2026.12.meesho-upload-log-id-1';
 
 const MONEY = 'NUMERIC(20,8)';
 const PCT = 'NUMERIC(12,6)';
@@ -74,7 +76,7 @@ const STATEMENTS = [
         warnings       JSONB DEFAULT '[]'::jsonb,
         period_start   DATE,
         period_end     DATE,
-        upload_log_id  INT,
+        upload_log_id  BIGINT,
         attempts       INT NOT NULL DEFAULT 0,
         duplicate_of   UUID REFERENCES meesho_import_jobs (job_id) ON DELETE SET NULL,
         created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -365,4 +367,33 @@ export async function ensureMeeshoSchemaOn(client) {
       IF to_regproc('gen_random_uuid') IS NULL THEN CREATE EXTENSION IF NOT EXISTS pgcrypto; END IF;
     END $$`);
   for (const statement of STATEMENTS) await client.query(statement);
+}
+
+/** Widen every column that stores upload_log.id so a finished Meesho job can record the audit row. */
+export async function widenUploadLogIds(client) {
+  await client.query(`
+    DO $$
+    BEGIN
+      IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'upload_log' AND column_name = 'id' AND data_type <> 'bigint'
+      ) THEN
+        ALTER TABLE upload_log ALTER COLUMN id TYPE BIGINT;
+      END IF;
+      IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'S' AND c.relname = 'upload_log_id_seq' AND n.nspname = current_schema()) THEN
+        ALTER SEQUENCE upload_log_id_seq AS BIGINT;
+      END IF;
+      IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'upload_skipped_rows' AND column_name = 'upload_log_id' AND data_type <> 'bigint'
+      ) THEN
+        ALTER TABLE upload_skipped_rows ALTER COLUMN upload_log_id TYPE BIGINT;
+      END IF;
+      IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'meesho_import_jobs' AND column_name = 'upload_log_id' AND data_type <> 'bigint'
+      ) THEN
+        ALTER TABLE meesho_import_jobs ALTER COLUMN upload_log_id TYPE BIGINT;
+      END IF;
+    END $$`);
 }
