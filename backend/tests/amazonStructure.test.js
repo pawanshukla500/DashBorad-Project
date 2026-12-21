@@ -31,7 +31,8 @@ describe('Amazon performance and report structure', () => {
   });
 
   it('upserts Amazon returns on the marketplace, account and line key', () => {
-    expect(routeSource).toContain("table === 'returns' ? 'marketplace, seller_account, order_item_id' : keyCol");
-    expect(routeSource).not.toMatch(/batchUpsert\(pool, 'returns', 'order_item_id'[\s\S]{0,80}ON CONFLICT \(order_item_id\)/);
+    expect(routeSource).toContain("const conflictTarget = table === 'returns' ? 'marketplace, seller_account, order_item_id' : keyCol");
+    expect(routeSource).toContain('ON CONFLICT (${conflictTarget})');
+    expect(routeSource).not.toContain('ON CONFLICT (${keyCol})');
   });
 });
