@@ -22,6 +22,12 @@ const overallText = (state, enabled) => ({
     : 'Partly fetched from 1 April. Automatic fetching is off on this server, so start a run to continue.',
   not_started: 'The first fetch has not started yet.',
 })[state];
+// Windows that failed while the server still read Google Secret Manager keep that error until a later run retries them.
+const shownChunkError = (text, credentialsConfigured) => (
+  credentialsConfigured && /Secret Manager could not read secret/.test(String(text || ''))
+    ? 'Failed before the Amazon credentials were stored on this server. The next run retries them.'
+    : text
+);
 const POLL_RUNNING_MS = 15_000;
 const POLL_BEHIND_MS = 60_000;
 const AWAIT_MS = 30_000; // after a start, until the new run shows up in the status
@@ -104,7 +110,7 @@ export default function AmazonSyncPanel({ linkage }) {
     );
   }
 
-  const { firstFetch, notes = [], failingChunks = [], enabled } = status;
+  const { firstFetch, notes = [], failingChunks = [], enabled, credentialsConfigured } = status;
   const links = linkage?.amazonLinks;
   const busy = running || awaiting || starting;
   return (
@@ -121,7 +127,7 @@ export default function AmazonSyncPanel({ linkage }) {
           <span className="text-sm font-semibold text-ink whitespace-nowrap">{firstFetch.percent}%</span>
           {canRun && firstFetch.state !== 'complete' && (
             <button
-              type="button" onClick={start} disabled={busy}
+              type="button" onClick={start} disabled={busy || credentialsConfigured === false}
               className="min-h-10 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary text-on-primary hover:bg-indigo-dark disabled:opacity-60 transition-colors"
             >
               {busy ? (starting ? 'Starting…' : 'Running…') : 'Run first fetch now'}
@@ -129,6 +135,7 @@ export default function AmazonSyncPanel({ linkage }) {
           )}
         </div>
       </div>
+      {credentialsConfigured === false && <p role="alert" className="text-2xs text-rose-700">Amazon credentials are not set on this server, so the sync cannot fetch.</p>}
       {error && <p role="alert" className="text-2xs text-rose-700">Could not refresh the progress ({error}). Showing the last known state.</p>}
       {message && (message.kind === 'error' || busy) && <p role="status" className="text-xs text-secondary">{message.text}</p>}
 
@@ -150,7 +157,7 @@ export default function AmazonSyncPanel({ linkage }) {
               <p className="mt-1.5 text-2xs text-secondary">
                 {stream.syncedThrough ? `Fetched through ${formatUploadTime(stream.syncedThrough)}` : 'Nothing fetched yet'}
               </p>
-              {stream.lastError && <p className="mt-1 text-2xs text-rose-700 break-words">{stream.chunksFailing} window(s) failing: {stream.lastError}</p>}
+              {stream.lastError && <p className="mt-1 text-2xs text-rose-700 break-words">{stream.chunksFailing} window(s) failing: {shownChunkError(stream.lastError, credentialsConfigured)}</p>}
             </li>
           );
         })}
@@ -173,7 +180,7 @@ export default function AmazonSyncPanel({ linkage }) {
           <summary className="flex min-h-6 cursor-pointer items-center font-semibold text-ink">{failingChunks.length} fetch window(s) failed and will be retried</summary>
           <ul className="mt-1 space-y-0.5">
             {failingChunks.map(c => (
-              <li key={`${c.stream}-${c.window_start}-${c.window_end}`} className="break-words">{c.stream} {istDay(c.window_start)} → {istDay(c.window_end)}: {c.last_error}</li>
+              <li key={`${c.stream}-${c.window_start}-${c.window_end}`} className="break-words">{c.stream} {istDay(c.window_start)} → {istDay(c.window_end)}: {shownChunkError(c.last_error, credentialsConfigured)}</li>
             ))}
           </ul>
         </details>

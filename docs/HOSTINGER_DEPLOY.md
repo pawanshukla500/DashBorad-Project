@@ -182,6 +182,14 @@ Add these repository secrets:
 | `HOSTINGER_USER` | Non-root deployment user |
 | `HOSTINGER_SSH_KEY` | Private key for that user |
 | `HOSTINGER_SSH_PORT` | Usually `22` |
+| `LWA_CLIENT_ID` | Amazon SP-API LWA client id |
+| `LWA_CLIENT_SECRET` | Amazon SP-API LWA client secret |
+| `SP_API_REFRESH_TOKEN` | Amazon SP-API refresh token |
+
+The deploy writes the three Amazon secrets into the VPS `.env` and refuses to continue if any is empty. After the
+container is healthy it checks that the process has all three and logs only that they are present. Repository
+variable `AMAZON_SYNC_ENABLED` set to `1`, `true` or `yes` (any case) turns the weekly Amazon fetch and its catch-up on;
+any other value leaves the scheduler off.
 
 Pushes to `master` run tests and the frontend build, then deploy to the VPS when those checks pass. Pull requests run the same checks and do not deploy. A manual `workflow_dispatch` can redeploy `master` or run a rollback drill.
 The deploy job uploads the checked-out source and a generated `.env` to
@@ -238,7 +246,7 @@ Each deploy runs these steps in order:
      restore point (see "Database backups" above).
 5. Runs `docker compose ... up -d --no-build`. The new container applies its
    startup migrations.
-6. Runs the private-DB-route, `/health` and public HTTPS checks. If any check
+6. Runs the private-DB-route, `/health`, Amazon credential-presence and public HTTPS checks. If any check
    fails, the script:
    - saves the failed container's last 500 log lines to
      `/opt/reconcentral/deploy-logs/<time>_<sha12>.app.log` (root-only,

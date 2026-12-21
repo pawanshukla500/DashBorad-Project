@@ -151,6 +151,13 @@ case "$cmd" in
       cid="$(running_id)" || exit 1
       case "$*" in
         */health*) if [ -f "$S/bad/$cid" ]; then exit 1; fi ;;
+        *LWA_CLIENT_ID*)
+          if [ "${FAKE_AMAZON_CREDS:-present}" = missing ]; then
+            echo "Amazon SP-API credentials missing in the container: LWA_CLIENT_ID" >&2
+            exit 1
+          fi
+          echo "Amazon SP-API credentials are present in the container; automatic fetch is off."
+          ;;
       esac
       exit 0
     fi
@@ -302,6 +309,7 @@ check "whole archive read back" grep -q -- 'pg_restore -f /dev/null' "$FAKE_STAT
 check "previous release dir removed" [ ! -e "$ROOT/ReconCentral.prev" ]
 check "run log kept on the server" grep -qF "Deploying reconcentral:$A" "$ROOT"/deploy-logs/*.deploy.log
 check "no secret in output" not_in_output s3cret
+check "container credential check ran" in_output 'Amazon SP-API credentials are present in the container'
 show_output_on_failure "$before"
 
 echo "2. unhealthy release rolls back to the previous commit tag"
@@ -556,6 +564,17 @@ check "exit non-zero" [ "$RC" -ne 0 ]
 check "no dump added" [ "$(nightly_count)" = 3 ]
 check "no partial dump left behind" [ -z "$(find "$ROOT/nightly" -name '*.partial')" ]
 check "error names the incomplete archive" in_output 'is not a complete archive'
+show_output_on_failure "$before"
+
+echo "18. missing Amazon credentials roll the release back"
+new_scenario creds; seed_legacy_server; before=$FAILURES
+deploy "$A"
+check "seed deploy exit 0" [ "$RC" -eq 0 ]
+deploy "$B" FAKE_AMAZON_CREDS=missing
+check "exit non-zero" [ "$RC" -ne 0 ]
+check "container back on reconcentral:$A" [ "$(running_ref)" = "reconcentral:$A" ]
+check "says the credentials are missing" in_output 'Amazon SP-API credentials are not present in the container'
+check "does not print a credential value" not_in_output 'amzn1.'
 show_output_on_failure "$before"
 
 echo "17d. nightly script's login and rotation helpers match the deploy script"

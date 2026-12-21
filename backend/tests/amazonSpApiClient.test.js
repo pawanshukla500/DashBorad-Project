@@ -51,6 +51,13 @@ describe('SP-API client', () => {
     expect(sleep).toHaveBeenCalledWith(1000);
   });
 
+  it('waits the documented createReport gap before asking Amazon for another report', async () => {
+    const { client, sleep } = makeClient(async () => json({ reportId: 'R1' }));
+    await client.reports.create({ reportType: 'X' });
+    await client.reports.create({ reportType: 'Y' });
+    expect(sleep).toHaveBeenCalledWith(60_000);
+  });
+
   it('slows down to the rate Amazon reports in x-amzn-RateLimit-Limit', async () => {
     const { client, sleep } = makeClient(async () => json({ ok: true }, 200, { 'x-amzn-ratelimit-limit': '0.2' }));
     await client.request('getOrder', 'GET', '/a');

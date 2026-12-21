@@ -121,7 +121,7 @@ its pick-up date because the RMA file has no return date. Uploads → Amazon sho
 
 ## Schedule
 
-In-process scheduler in the API container, off unless `AMAZON_SYNC_ENABLED=true`. Due every Monday 03:00 IST
+In-process scheduler in the API container, off unless `AMAZON_SYNC_ENABLED` is `1`, `true` or `yes` (any case). Due every Monday 03:00 IST
 (`AMAZON_SYNC_WEEKDAY`, `AMAZON_SYNC_HOUR_IST`); checked every 30 min plus once 60 s after boot, so a restart or
 a missed week catches up. A failed run retries with the backoff above. Default streams (`DEFAULT_STREAM_ORDER`) are the
 weekly ones; `settlements_history` runs in the first fetch and in the catch-up when it is more than 30 days old.
@@ -144,9 +144,14 @@ deduped per run / per slot). Needs `RESEND_API_KEY` and `RESEND_FROM_EMAIL`; rec
 ## Secrets
 
 The three credentials are GitHub Actions secrets `LWA_CLIENT_ID`, `LWA_CLIENT_SECRET` and `SP_API_REFRESH_TOKEN`.
-The deploy workflow writes them into the VPS `.env` with `set +x` and `chmod 600`. The container reads them from
-the environment. LWA access tokens are cached in memory only and are never stored. A missing credential fails the
-sync closed. Rotate by updating the GitHub secret and deploying again.
+The deploy workflow writes them into the VPS `.env` with `set +x` and `chmod 600`, and refuses to deploy if any of
+the three is empty, so a later deploy cannot wipe them. After the container is healthy the deploy checks that the
+running process has all three, and logs only that they are present. The container reads them from the environment.
+LWA access tokens are cached in memory only and are never stored. A missing credential fails the sync closed.
+`GET /api/amazon-sync/status` returns `credentialsConfigured` and never the values. A window that failed earlier with
+the old Secret Manager error stays on the card until the next successful retry; once the credentials are configured
+the card says that retry is what clears it. Rotate by updating the GitHub secret and deploying again. Automatic fetch
+stays off unless the repository variable `AMAZON_SYNC_ENABLED` is `1`, `true` or `yes` (any case).
 
 ## Historical reset from 1 April
 
@@ -228,7 +233,7 @@ groups and events (one settlement matched the V2 total to the paisa); External F
 |---|---|
 | Credential leak (repo, logs, backups) | GitHub Secrets written to the VPS `.env` (mode 600); redaction in client errors; audit log sanitises `token` / `secret` keys; no secret in the repo or API responses |
 | SSRF via endpoint override | `SP_API_ENDPOINT` must match `https://sellingpartnerapi-*.amazon.com` |
-| Over-privileged runtime identity | reader service account has `secretAccessor` only; read-only mount |
+| Over-privileged runtime identity | the API process reads the three LWA values from its environment only; no cloud secret-manager role |
 | Zip-bomb / oversized report | 200 MB decompressed cap, streamed in memory |
 | Unauthorised trigger | `POST /run` is operator/admin through `protectMutations`; role-checked and audited |
 | Destructive reset by mistake | dry run default, fresh backup required (written outside the repo, 0600), advisory lock, single transaction, amazon + date scope asserted by tests, one-command restore |

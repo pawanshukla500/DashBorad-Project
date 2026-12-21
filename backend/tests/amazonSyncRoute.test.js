@@ -89,6 +89,26 @@ describe('GET /api/amazon-sync/status', () => {
     query.mockImplementation(async (sql) => (/FROM amazon_fc_master/.test(sql) ? { rows: [{ fc_type: 'Flex' }] } : { rows: [{ rows: 0 }], rowCount: 0 }));
     expect((await call('/status')).body.notes).toEqual([]);
   });
+
+  it('reports whether the three SP-API credentials are set, and never returns their values', async () => {
+    const saved = { LWA_CLIENT_ID: process.env.LWA_CLIENT_ID, LWA_CLIENT_SECRET: process.env.LWA_CLIENT_SECRET, SP_API_REFRESH_TOKEN: process.env.SP_API_REFRESH_TOKEN };
+    query.mockImplementation(async () => ({ rows: [], rowCount: 0 }));
+    try {
+      process.env.LWA_CLIENT_ID = 'client-id-value';
+      process.env.LWA_CLIENT_SECRET = 'client-secret-value';
+      process.env.SP_API_REFRESH_TOKEN = 'refresh-token-value';
+      const ready = await call('/status');
+      expect(ready.body.credentialsConfigured).toBe(true);
+      expect(JSON.stringify(ready.body)).not.toMatch(/client-id-value|client-secret-value|refresh-token-value/);
+      delete process.env.SP_API_REFRESH_TOKEN;
+      expect((await call('/status')).body.credentialsConfigured).toBe(false);
+    } finally {
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
 });
 
 describe('GET /api/amazon-sync/order/:orderId', () => {

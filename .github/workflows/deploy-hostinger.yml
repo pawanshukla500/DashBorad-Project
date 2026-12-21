@@ -106,9 +106,9 @@ jobs:
           set +x
           # 0600 here means scp also creates the VPS copy as 0600.
           umask 077
-          sync_flag=$(printf '%s' "$AMAZON_SYNC_ENABLED" | tr '[:upper:]' '[:lower:]')
-          if { [ "$sync_flag" = "1" ] || [ "$sync_flag" = "true" ] || [ "$sync_flag" = "yes" ]; } && { [ -z "$LWA_CLIENT_ID" ] || [ -z "$LWA_CLIENT_SECRET" ] || [ -z "$SP_API_REFRESH_TOKEN" ]; }; then
-            echo "Amazon SP-API secrets LWA_CLIENT_ID, LWA_CLIENT_SECRET and SP_API_REFRESH_TOKEN must be set when AMAZON_SYNC_ENABLED is true."
+          # Always written to the VPS .env. An empty secret would wipe the running credentials on the next deploy.
+          if [ -z "$LWA_CLIENT_ID" ] || [ -z "$LWA_CLIENT_SECRET" ] || [ -z "$SP_API_REFRESH_TOKEN" ]; then
+            echo "Amazon SP-API secrets LWA_CLIENT_ID, LWA_CLIENT_SECRET and SP_API_REFRESH_TOKEN must be set."
             exit 1
           fi
           # Create production .env file
