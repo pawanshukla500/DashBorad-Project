@@ -3,11 +3,11 @@ import { describe, expect, it } from 'vitest';
 
 const workflow = fs.readFileSync(new URL('../../.github/workflows/deploy-hostinger.yml', import.meta.url), 'utf8');
 
-describe('production deployment approval gate', () => {
-  it('runs CI on master pushes but requires a manual dispatch to deploy', () => {
+describe('production deployment gate', () => {
+  it('deploys master after CI on a push or a manual dispatch, and never from a pull request', () => {
     expect(workflow).toContain('push:');
     expect(workflow).toContain('branches: [master]');
-    expect(workflow).toContain("if: github.ref == 'refs/heads/master' && github.event_name == 'workflow_dispatch'");
-    expect(workflow).not.toContain("github.event_name == 'push' || github.event_name == 'workflow_dispatch'");
+    expect(workflow).toContain("if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')");
+    expect(workflow).not.toMatch(/if:.*pull_request/);
   });
 });
