@@ -88,6 +88,21 @@ describe('Amazon sync panel', () => {
     await screen.findByText(/Everything from 1 April is fetched/);
     expect(screen.queryByRole('button', { name: 'Run first fetch now' })).toBeNull();
   });
+
+  it('does not keep showing the old Secret Manager error once the server has the credentials', async () => {
+    const failed = status({ credentialsConfigured: true });
+    failed.firstFetch.streams[0] = { ...failed.firstFetch.streams[0], state: 'failing', chunksFailing: 1, lastError: 'Secret Manager could not read secret "amazon-spapi-lwa-client-id" (ENOENT)' };
+    spies.fetchAmazonSyncStatus.mockResolvedValue(failed);
+    render(<AmazonSyncPanel />);
+    expect(await screen.findByText(/failed before the Amazon credentials were stored on this server/)).toBeTruthy();
+    expect(screen.queryByText(/Secret Manager/)).toBeNull();
+  });
+
+  it('says so when the server has no Amazon credentials', async () => {
+    spies.fetchAmazonSyncStatus.mockResolvedValue(status({ credentialsConfigured: false }));
+    render(<AmazonSyncPanel />);
+    expect((await screen.findByRole('alert')).textContent).toContain('Amazon credentials are not set on this server');
+  });
 });
 
 const TRAIL = {

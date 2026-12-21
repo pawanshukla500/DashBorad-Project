@@ -33,7 +33,9 @@ router.get('/status', async (req, res) => {
       notes.push('Orders shipped from QWHF are typed FBA, while their manual Flex returns are typed Flex. Set QWHF to Flex in Administration → Amazon FCs if you want them to match.');
     }
     res.json({
-      enabled: /^(1|true|yes)$/i.test(String(process.env.AMAZON_SYNC_ENABLED || '')), runs: runs.rows, cursors: cursors.rows, failingChunks: failing.rows,
+      enabled: /^(1|true|yes)$/i.test(String(process.env.AMAZON_SYNC_ENABLED || '')),
+      credentialsConfigured: ['LWA_CLIENT_ID', 'LWA_CLIENT_SECRET', 'SP_API_REFRESH_TOKEN'].every(name => String(process.env[name] || '').trim()),
+      runs: runs.rows, cursors: cursors.rows, failingChunks: failing.rows,
       firstFetch, notes,
     });
   } catch (error) {

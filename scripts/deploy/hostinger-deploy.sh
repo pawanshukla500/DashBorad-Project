@@ -351,6 +351,11 @@ check_container_health() {
   timeout "$PROBE_TIMEOUT" docker exec "$APP_CONTAINER" node -e "fetch('http://127.0.0.1:3001/health',{signal:AbortSignal.timeout(10000)}).then(async r=>{const body=await r.json().catch(()=>({})); const database=body.database || {}; if(!r.ok || !body.dbConnected || database.schemaReady !== true || database.transport?.productionReady !== true){console.error(JSON.stringify({status:r.status,dbConnected:body.dbConnected,schemaReady:database.schemaReady,transport:database.transport,pool:database.pool})); process.exit(1);} console.log(JSON.stringify({status:r.status,dbConnected:body.dbConnected,schemaReady:database.schemaReady,transport:database.transport,pool:database.pool}));}).catch(error=>{console.error(error.message); process.exit(1);})"
 }
 
+# Presence only. The values never leave the container environment.
+check_amazon_credentials() {
+  timeout "$PROBE_TIMEOUT" docker exec "$APP_CONTAINER" node -e "const missing=['LWA_CLIENT_ID','LWA_CLIENT_SECRET','SP_API_REFRESH_TOKEN'].filter(n=>!String(process.env[n]||'').trim()); if(missing.length){console.error('Amazon SP-API credentials missing in the container: '+missing.join(', ')); process.exit(1);} const sync=/^(1|true|yes)$/i.test(String(process.env.AMAZON_SYNC_ENABLED||''))?'on':'off'; console.log('Amazon SP-API credentials are present in the container; automatic fetch is '+sync+'.');"
+}
+
 # Returns non-zero instead of exiting so the caller can roll back. errexit is
 # suspended inside functions called from `if`, so every step is checked here.
 verify_release() {
@@ -378,6 +383,12 @@ verify_release() {
   done
   if [ "$healthy" -ne 1 ]; then
     log "ReconCentral did not become database-ready in time."
+    return 1
+  fi
+
+  log "Verifying Amazon SP-API credentials are present in the container..."
+  if ! check_amazon_credentials; then
+    log "Amazon SP-API credentials are not present in the container."
     return 1
   fi
 
