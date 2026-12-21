@@ -94,7 +94,7 @@ describe('Amazon sync panel', () => {
     failed.firstFetch.streams[0] = { ...failed.firstFetch.streams[0], state: 'failing', chunksFailing: 1, lastError: 'Secret Manager could not read secret "amazon-spapi-lwa-client-id" (ENOENT)' };
     spies.fetchAmazonSyncStatus.mockResolvedValue(failed);
     render(<AmazonSyncPanel />);
-    expect(await screen.findByText(/failed before the Amazon credentials were stored on this server/)).toBeTruthy();
+    expect(await screen.findByText(/Failed before the Amazon credentials were stored on this server/)).toBeTruthy();
     expect(screen.queryByText(/Secret Manager/)).toBeNull();
   });
 
@@ -102,6 +102,7 @@ describe('Amazon sync panel', () => {
     spies.fetchAmazonSyncStatus.mockResolvedValue(status({ credentialsConfigured: false }));
     render(<AmazonSyncPanel />);
     expect((await screen.findByRole('alert')).textContent).toContain('Amazon credentials are not set on this server');
+    expect(screen.getByRole('button', { name: 'Run first fetch now' }).disabled).toBe(true);
   });
 });
 

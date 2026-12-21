@@ -25,7 +25,7 @@ const overallText = (state, enabled) => ({
 // Windows that failed while the server still read Google Secret Manager keep that error until a later run retries them.
 const shownChunkError = (text, credentialsConfigured) => (
   credentialsConfigured && /Secret Manager could not read secret/.test(String(text || ''))
-    ? 'This window failed before the Amazon credentials were stored on this server. The next run retries it.'
+    ? 'Failed before the Amazon credentials were stored on this server. The next run retries them.'
     : text
 );
 const POLL_RUNNING_MS = 15_000;
@@ -127,7 +127,7 @@ export default function AmazonSyncPanel({ linkage }) {
           <span className="text-sm font-semibold text-ink whitespace-nowrap">{firstFetch.percent}%</span>
           {canRun && firstFetch.state !== 'complete' && (
             <button
-              type="button" onClick={start} disabled={busy}
+              type="button" onClick={start} disabled={busy || credentialsConfigured === false}
               className="min-h-10 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary text-on-primary hover:bg-indigo-dark disabled:opacity-60 transition-colors"
             >
               {busy ? (starting ? 'Starting…' : 'Running…') : 'Run first fetch now'}

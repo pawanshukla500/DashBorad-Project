@@ -188,8 +188,8 @@ Add these repository secrets:
 
 The deploy writes the three Amazon secrets into the VPS `.env` and refuses to continue if any is empty. After the
 container is healthy it checks that the process has all three and logs only that they are present. Repository
-variable `AMAZON_SYNC_ENABLED=true` turns the weekly Amazon fetch and its catch-up on; any other value leaves the
-scheduler off.
+variable `AMAZON_SYNC_ENABLED` set to `1`, `true` or `yes` (any case) turns the weekly Amazon fetch and its catch-up on;
+any other value leaves the scheduler off.
 
 Pushes to `master` run tests and the frontend build, then deploy to the VPS when those checks pass. Pull requests run the same checks and do not deploy. A manual `workflow_dispatch` can redeploy `master` or run a rollback drill.
 The deploy job uploads the checked-out source and a generated `.env` to

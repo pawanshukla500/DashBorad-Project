@@ -121,7 +121,7 @@ its pick-up date because the RMA file has no return date. Uploads → Amazon sho
 
 ## Schedule
 
-In-process scheduler in the API container, off unless `AMAZON_SYNC_ENABLED=true`. Due every Monday 03:00 IST
+In-process scheduler in the API container, off unless `AMAZON_SYNC_ENABLED` is `1`, `true` or `yes` (any case). Due every Monday 03:00 IST
 (`AMAZON_SYNC_WEEKDAY`, `AMAZON_SYNC_HOUR_IST`); checked every 30 min plus once 60 s after boot, so a restart or
 a missed week catches up. A failed run retries with the backoff above. Default streams (`DEFAULT_STREAM_ORDER`) are the
 weekly ones; `settlements_history` runs in the first fetch and in the catch-up when it is more than 30 days old.
@@ -151,7 +151,7 @@ LWA access tokens are cached in memory only and are never stored. A missing cred
 `GET /api/amazon-sync/status` returns `credentialsConfigured` and never the values. A window that failed earlier with
 the old Secret Manager error stays on the card until the next successful retry; once the credentials are configured
 the card says that retry is what clears it. Rotate by updating the GitHub secret and deploying again. Automatic fetch
-stays off unless the repository variable `AMAZON_SYNC_ENABLED` is `true`.
+stays off unless the repository variable `AMAZON_SYNC_ENABLED` is `1`, `true` or `yes` (any case).
 
 ## Historical reset from 1 April
 
