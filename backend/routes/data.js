@@ -6,7 +6,8 @@ import { auditOrder, buildFeeAuditQuery, loadRateCard } from '../services/feeAud
 import {
   COGS_JOINS, COGS_TOTAL_SQL, COGS_UNIT_SQL, NET_CASH_SQL, SETT_CTE as SHARED_SETT_CTE, SETT_FEE_SQL, applyChargesConfig,
 } from '../services/settlementSql.js';
-import { ORDER_SETTLEMENT_TOTALS_TABLE } from '../services/orderSettlementTotals.js';
+import { ORDER_SETTLEMENT_TOTALS_TABLE, SETTLEMENT_FEE_SUMS_SQL } from '../services/orderSettlementTotals.js';
+import { nonOrderCashLinesSql } from '../services/statementCash.js';
 import { forEachDbBatch } from '../utils/dbBatch.js';
 import { optionalQueryText, pagination } from '../utils/requestParams.js';
 import { invalidateReportCache, reportCacheMiddleware } from '../services/reportCache.js';
@@ -1922,35 +1923,28 @@ router.get('/settlement/sale-statement', async (req, res) => {
       };
     });
 
-    // Cash flow view: actual bank receipts grouped by FK payment month
+    // Cash flow view: money received, by payment month. bank_settlement is already net of fees and includes SPF, so
+    // neither is applied again; only Myntra keeps the refunded principal in it (see NET_CASH_SQL). Fees use the
+    // order_settlement_totals rule and, like SPF, are information only.
     const { rows: cashRows } = await pool.query(`
-      SELECT
-        TO_CHAR(DATE_TRUNC('month', payment_date), 'Mon-YYYY')  AS payment_month,
-        DATE_TRUNC('month', payment_date)                      AS month_sort,
-        COUNT(DISTINCT order_item_id)                          AS settled_count,
-        SUM(bank_settlement)                                   AS cash_in,
-        -- Fees of paid rows, plus all reverse shipping.
-        -- shortcut: not the signed Flipkart rule of order_settlement_totals, and
-        -- totalReceived subtracts these from a bank figure already net of them;
-        -- fix both together when the cash view is reworked.
-        SUM(CASE WHEN bank_settlement > 0 THEN
-              ABS(COALESCE(commission,0)) + ABS(COALESCE(fixed_fee,0)) +
-              ABS(COALESCE(collection_fee,0)) + ABS(COALESCE(pick_pack_fee,0)) +
-              ABS(COALESCE(shipping_fee,0)) + ABS(COALESCE(franchise_fee,0)) +
-              ABS(COALESCE(tcs,0)) + ABS(COALESCE(tds,0)) + ABS(COALESCE(gst_on_mp_fees,0))
-            ELSE 0 END
-            + ABS(COALESCE(reverse_shipping,0)))                AS cash_out,
-        SUM(ABS(COALESCE(protection_fund,0)))                  AS spf,
-        0                                                      AS storage,
-        0                                                      AS ads
-      FROM unified_settlements
-      WHERE payment_date IS NOT NULL AND marketplace IS DISTINCT FROM 'meesho' ${settlementMpCond}
-      GROUP BY DATE_TRUNC('month', payment_date)
-      ORDER BY DATE_TRUNC('month', payment_date)
+      SELECT TO_CHAR(s.month_sort, 'Mon-YYYY') AS payment_month, s.month_sort, s.settled_count, s.cash_in, s.spf,
+        ${SETT_FEE_SQL} AS cash_out
+      FROM (
+        SELECT
+          DATE_TRUNC('month', payment_date)   AS month_sort,
+          COUNT(DISTINCT order_item_id)       AS settled_count,
+          SUM(bank_settlement + CASE WHEN marketplace = 'myntra' THEN refund ELSE 0 END) AS cash_in,
+          SUM(protection_fund)                AS spf,
+          ${SETTLEMENT_FEE_SUMS_SQL}
+        FROM unified_settlements
+        WHERE payment_date IS NOT NULL AND marketplace IS DISTINCT FROM 'meesho' ${settlementMpCond}
+        GROUP BY DATE_TRUNC('month', payment_date)
+      ) s
+      ORDER BY s.month_sort
     `, marketplace === 'meesho' ? [marketplace] : mpParams);
 
-    // Meesho cash by payment month: the settled amount of every posting (already net of every fee, claims and compensation) plus the
-    // account-level lines that are paid outside any order settlement. Each is counted once; fees are not subtracted a second time.
+    // Meesho cash by payment month: the settled amount of every posting (already net of every fee, claims and compensation).
+    const extraRows = [];
     if (includeMeesho) {
       const [postings, lines] = await Promise.all([
         pool.query(`
@@ -1968,35 +1962,42 @@ router.get('/settlement/sale-statement', async (req, res) => {
           WHERE ($1::text IS NULL OR n.seller_account = $1::text)
           GROUP BY DATE_TRUNC('month', n.line_date)`, [meeshoAccount]),
       ]);
-      const byMonth = new Map(cashRows.map(r => [String(+r.month_sort), r]));
-      for (const r of [...postings.rows, ...lines.rows]) {
-        const key = String(+r.month_sort);
-        const into = byMonth.get(key) || { payment_month: r.payment_month, month_sort: r.month_sort, settled_count: 0, cash_in: 0, cash_out: 0, spf: 0, storage: 0, ads: 0 };
-        into.settled_count = (+into.settled_count || 0) + (+r.settled_count || 0);
-        into.cash_in = (+into.cash_in || 0) + (+r.cash_in || 0);
-        into.ads = (+into.ads || 0) + (+r.ads || 0);
-        into.referral = (+into.referral || 0) + (+r.referral || 0);
-        into.platform = (+into.platform || 0) + (+r.platform || 0);
-        if (!byMonth.has(key)) { byMonth.set(key, into); cashRows.push(into); }
-      }
-      cashRows.sort((a, b) => a.month_sort - b.month_sort);
+      extraRows.push(...postings.rows, ...lines.rows);
     }
+    // Account-level lines paid or deducted outside any order settlement (ads, storage, claims, deductions).
+    const nonOrderSql = nonOrderCashLinesSql(marketplace);
+    if (nonOrderSql) {
+      const { rows } = await pool.query(`
+        SELECT TO_CHAR(DATE_TRUNC('month', line_date), 'Mon-YYYY') AS payment_month, DATE_TRUNC('month', line_date) AS month_sort,
+               SUM(CASE WHEN kind = 'ads' THEN amount ELSE 0 END)     AS ads,
+               SUM(CASE WHEN kind = 'storage' THEN amount ELSE 0 END) AS storage,
+               SUM(CASE WHEN kind = 'other' THEN amount ELSE 0 END)   AS other
+        FROM (${nonOrderSql}) n
+        WHERE line_date IS NOT NULL
+        GROUP BY DATE_TRUNC('month', line_date)`);
+      extraRows.push(...rows);
+    }
+    const byMonth = new Map(cashRows.map(r => [String(+r.month_sort), r]));
+    for (const r of extraRows) {
+      const key = String(+r.month_sort);
+      const into = byMonth.get(key) || { payment_month: r.payment_month, month_sort: r.month_sort };
+      for (const field of ['settled_count', 'cash_in', 'ads', 'storage', 'referral', 'platform', 'other']) {
+        into[field] = (+into[field] || 0) + (+r[field] || 0);
+      }
+      if (!byMonth.has(key)) { byMonth.set(key, into); cashRows.push(into); }
+    }
+    cashRows.sort((a, b) => a.month_sort - b.month_sort);
 
     const cashFlow = cashRows.map(r => {
-      const cashIn  = +r.cash_in  || 0;
-      const cashOut = +r.cash_out || 0;
-      const spf     = +r.spf     || 0;
-      const storage = +r.storage  || 0;
-      const ads     = +r.ads      || 0;
-      // Meesho lines the generic months do not have (additive keys; 0 for every other marketplace).
-      const referral = +r.referral || 0;
-      const platform = +r.platform || 0;
+      const [cashIn, cashOut, spf, storage, ads, referral, platform, other] =
+        [r.cash_in, r.cash_out, r.spf, r.storage, r.ads, r.referral, r.platform, r.other].map(v => +v || 0);
       return {
         paymentMonth:  r.payment_month,
         monthSort:     r.month_sort,
-        settledCount:  +r.settled_count,
-        cashIn, cashOut, spf, storage, ads, referral, platform,
-        totalReceived: cashIn - cashOut + spf + storage + ads + referral + platform,
+        settledCount:  +r.settled_count || 0,
+        cashIn, cashOut, spf, storage, ads, referral, platform, other,
+        // cashOut (fees) and spf are already inside cashIn.
+        totalReceived: cashIn + storage + ads + referral + platform + other,
       };
     });
 

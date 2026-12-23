@@ -425,8 +425,9 @@ All now answer 404 (API) or redirect (pages):
 - **Flipkart fee totals** (2026-12) are signed over all rows. They were `ABS()`
   over paid rows, which overstated commission, TCS and TDS and understated GST,
   fixed and pick & pack fees. Net bank and profit did not change.
-- **Not fixed:** the Statements cash view still uses the paid-row rule and
-  subtracts fees from a bank figure that is already net of them.
+- **Statements cash view** (Bank receipts by payment month, 2026-12): Total
+  received no longer subtracts fees from a bank figure already net of them, or
+  adds again the SPF already inside it (Flipkart). See §7a.
 - **Myntra expected fees** use `total_share_amount` as the base.
 - **Multi-unit lines** look up bands on the unit price and multiply flat fees by
   the quantity.
@@ -442,6 +443,35 @@ All now answer 404 (API) or redirect (pages):
   account.
 - Viewers lose the old Reconciliation-tab CSV; the fee-audit exports are
   analyst+.
+
+## 7a. Statements: bank receipts by payment month
+
+`cashFlow` in `GET /api/settlement/sale-statement` is money received, grouped by
+payment month.
+
+What `bank_settlement` in `unified_settlements` already contains (checked
+read-only against production):
+
+| Marketplace | Fees | SPF / claims | Refunds | Money from orders |
+|---|---|---|---|---|
+| Flipkart | netted | included (`protection_fund`) | netted | `bank_settlement` |
+| Amazon | netted (sum of every settlement line) | included | netted | `bank_settlement` |
+| Myntra | netted | none on order rows | **not** netted | `bank_settlement + refund` (`refund` is negative) |
+| Meesho | netted | included | netted | `bank_settlement` |
+
+- **Cash in** is the money from order settlements (last column above).
+- **Ads, Storage, Other** are account-level lines in the same transfers that
+  belong to no order (`services/statementCash.js`; Meesho:
+  `meeshoNonOrderLinesSql`): Flipkart `fk_ads`, `fk_google_ads`,
+  `fk_storage_recall` and `fk_spf_claims`; Amazon settlement lines without an
+  order id; Myntra non-order deductions; Meesho referral and platform lines.
+- **Total received** = Cash in + Ads + Storage + Other.
+- **Fees in cash in** (the `order_settlement_totals` rule, summed by payment
+  month) and **SPF in cash in** (`protection_fund`) are information only.
+- **Not included:** the Flipkart workbook's MP Fee Rebate, Value Added
+  Services, TCS_Recovery and TDS sheets are not imported.
+
+Test: `backend/tests/statementCashFlow.test.js`.
 
 ## 8. Tests
 

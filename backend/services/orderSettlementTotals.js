@@ -22,16 +22,8 @@ const feeSum = (column, alias = column) =>
 const OTHER_FEE = ['commission', 'fixed_fee', 'collection_fee', 'pick_pack_fee', 'shipping_fee', 'reverse_shipping', 'franchise_fee']
   .reduce((expression, column) => `${expression} + COALESCE(${column},0)`, signed('marketplace_fee'));
 
-export const ORDER_SETTLEMENT_TOTALS_SELECT = `
-  SELECT
-    order_item_id,
-    SUM(bank_settlement)                                             AS net_bank,
-    SUM(CASE WHEN bank_settlement < 0 THEN ABS(bank_settlement) ELSE 0 END) AS negative_bank_amount,
-    SUM(CASE WHEN refund < 0 THEN ABS(refund) ELSE 0 END)           AS refund_amount,
-    MIN(payment_date)                                               AS payment_date,
-    COUNT(*)                                                        AS row_count,
-    COUNT(CASE WHEN refund < 0 THEN 1 END)                          AS refund_count,
-    COUNT(CASE WHEN marketplace = 'meesho' OR bank_settlement > 0 THEN 1 END) AS settled_row_count,
+/** The per-group fee columns of the read model; the Statements cash view sums them by payment month with SETT_FEE_SQL. */
+export const SETTLEMENT_FEE_SUMS_SQL = `
     ${feeSum('commission')},
     ${feeSum('fixed_fee')},
     ${feeSum('collection_fee')},
@@ -42,7 +34,20 @@ export const ORDER_SETTLEMENT_TOTALS_SELECT = `
     ${feeSum('tcs')},
     ${feeSum('tds')},
     ${feeSum('gst_on_mp_fees')},
-    SUM(CASE WHEN marketplace = 'flipkart' THEN ${OTHER_FEE} ELSE 0 END) AS other_fee,
+    SUM(CASE WHEN marketplace = 'flipkart' THEN ${OTHER_FEE} ELSE 0 END) AS other_fee
+`;
+
+export const ORDER_SETTLEMENT_TOTALS_SELECT = `
+  SELECT
+    order_item_id,
+    SUM(bank_settlement)                                             AS net_bank,
+    SUM(CASE WHEN bank_settlement < 0 THEN ABS(bank_settlement) ELSE 0 END) AS negative_bank_amount,
+    SUM(CASE WHEN refund < 0 THEN ABS(refund) ELSE 0 END)           AS refund_amount,
+    MIN(payment_date)                                               AS payment_date,
+    COUNT(*)                                                        AS row_count,
+    COUNT(CASE WHEN refund < 0 THEN 1 END)                          AS refund_count,
+    COUNT(CASE WHEN marketplace = 'meesho' OR bank_settlement > 0 THEN 1 END) AS settled_row_count,
+    ${SETTLEMENT_FEE_SUMS_SQL},
     -- Month P&L counts reverse shipping and SPF on paid rows only (unlike
     -- reverse_shipping above); these let it read this model instead of
     -- re-aggregating unified_settlements on every request.
