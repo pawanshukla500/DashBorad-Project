@@ -265,57 +265,60 @@ function SaleStatementView({ data, marketplace }) {
       {/* Cash flow collapsible */}
       <div className="bg-surface rounded-xl border border-border overflow-hidden">
         <button
+          type="button"
+          aria-expanded={showCash}
+          aria-controls="cash-receipts-panel"
           onClick={() => setShowCash(v => !v)}
-          className="w-full px-5 py-3.5 flex items-center justify-between hover:bg-surface-container-low transition-colors"
+          className="w-full px-5 pt-3.5 pb-1 flex items-center justify-between gap-3 hover:bg-surface-container-low transition-colors"
         >
-          <div>
-            <p className="text-sm font-semibold text-ink text-left">Bank receipts by payment month</p>
-            <p className="text-xs text-secondary mt-0.5 text-left">Money received, by payment date (not sale date). Cash in is what order settlements paid after fees and refunds, including any SPF paid on them; ads, storage and other account lines are added to it.</p>
-          </div>
-          <svg aria-hidden="true" className={`w-4 h-4 text-outline transition-transform ${showCash?'rotate-180':''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <span className="text-sm font-semibold text-ink text-left">Bank receipts by payment month</span>
+          <svg aria-hidden="true" className={`w-4 h-4 shrink-0 text-outline transition-transform ${showCash?'rotate-180':''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
           </svg>
         </button>
-        {showCash && cashFlow.length > 0 && (
-          <div className="border-t border-border overflow-x-auto">
-            <table className="finance-table">
-              <thead>
-                <tr className="bg-surface-container-low border-b border-border">
-                  {['Payment month','Orders settled','Cash in','Ads','Storage','Other','Total received','Fees in cash in','SPF in cash in'].map(h => (
-                    <th key={h} className={`px-4 py-2.5 text-secondary font-medium whitespace-nowrap ${h==='Payment month'?'text-left':'text-right'}`}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {cashFlow.map(c => (
-                  <tr key={c.paymentMonth} className="hover:bg-surface-container-low/60">
-                    <td className="px-4 py-2.5 font-medium text-ink whitespace-nowrap">{c.paymentMonth}</td>
-                    <td className="px-4 py-2.5 text-right text-secondary">{c.settledCount}</td>
-                    <td className="px-4 py-2.5 text-right text-emerald-700 font-medium">{currencyFull(c.cashIn)}</td>
-                    {[c.ads, c.storage, otherCash(c)].map((v, i) => (
-                      <td key={i} className="px-4 py-2.5 text-right">{v ? currencyFull(v) : <span className="text-secondary">—</span>}</td>
-                    ))}
-                    <td className="px-4 py-2.5 text-right font-semibold text-ink">{currencyFull(c.totalReceived)}</td>
-                    {[c.cashOut, c.spf].map((v, i) => (
-                      <td key={i} className="px-4 py-2.5 text-right text-secondary">{v ? currencyFull(v) : '—'}</td>
+        <p className="px-5 pb-3.5 text-xs text-secondary">Money received, by payment date (not sale date). Cash in is what order settlements paid after fees and refunds, including any SPF paid on them; ads, storage and other account lines are added to it.</p>
+        <div id="cash-receipts-panel">
+          {showCash && cashFlow.length > 0 && (
+            <div className="border-t border-border overflow-x-auto">
+              <table className="finance-table">
+                <thead>
+                  <tr className="bg-surface-container-low border-b border-border">
+                    {['Payment month','Orders settled','Cash in','Ads','Storage','Other','Total received','Fees in cash in','SPF in cash in'].map(h => (
+                      <th key={h} className={`px-4 py-2.5 text-secondary font-medium whitespace-nowrap ${h==='Payment month'?'text-left':'text-right'}`}>{h}</th>
                     ))}
                   </tr>
-                ))}
-                <tr className="bg-emerald-50 border-t-2 border-emerald-200 font-medium">
-                  <td className="px-4 py-3 text-emerald-800" colSpan={2}>Total cash received</td>
-                  {[c => c.cashIn, c => c.ads, c => c.storage, otherCash, c => c.totalReceived, c => c.cashOut, c => c.spf].map((pick, i) => (
-                    <td key={i} className="px-4 py-3 text-right text-emerald-800">{currencyFull(cashFlow.reduce((s, c) => s + pick(c), 0))}</td>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {cashFlow.map(c => (
+                    <tr key={c.paymentMonth} className="hover:bg-surface-container-low/60">
+                      <td className="px-4 py-2.5 font-medium text-ink whitespace-nowrap">{c.paymentMonth}</td>
+                      <td className="px-4 py-2.5 text-right text-secondary">{c.settledCount}</td>
+                      <td className="px-4 py-2.5 text-right text-emerald-700 font-medium">{currencyFull(c.cashIn)}</td>
+                      {[c.ads, c.storage, otherCash(c)].map((v, i) => (
+                        <td key={i} className="px-4 py-2.5 text-right">{v ? currencyFull(v) : <span className="text-secondary">—</span>}</td>
+                      ))}
+                      <td className="px-4 py-2.5 text-right font-semibold text-ink">{currencyFull(c.totalReceived)}</td>
+                      {[c.cashOut, c.spf].map((v, i) => (
+                        <td key={i} className="px-4 py-2.5 text-right text-secondary">{v ? currencyFull(v) : '—'}</td>
+                      ))}
+                    </tr>
                   ))}
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        )}
-        {showCash && cashFlow.length === 0 && (
-          <div className="border-t border-border p-6 text-center text-sm text-secondary">
-            No payment date data in settlement sheet
-          </div>
-        )}
+                  <tr className="bg-emerald-50 border-t-2 border-emerald-200 font-medium">
+                    <td className="px-4 py-3 text-emerald-800" colSpan={2}>Total cash received</td>
+                    {[c => c.cashIn, c => c.ads, c => c.storage, otherCash, c => c.totalReceived, c => c.cashOut, c => c.spf].map((pick, i) => (
+                      <td key={i} className="px-4 py-3 text-right text-emerald-800">{currencyFull(cashFlow.reduce((s, c) => s + pick(c), 0))}</td>
+                    ))}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          )}
+          {showCash && cashFlow.length === 0 && (
+            <div className="border-t border-border p-6 text-center text-sm text-secondary">
+              No payment date data in settlement sheet
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
