@@ -270,7 +270,7 @@ function SaleStatementView({ data, marketplace }) {
         >
           <div>
             <p className="text-sm font-semibold text-ink text-left">Bank receipts by payment month</p>
-            <p className="text-xs text-secondary mt-0.5 text-left">Money received, by payment date (not sale date). Cash in is already net of fees and includes SPF; ads, storage and other account charges are added to it.</p>
+            <p className="text-xs text-secondary mt-0.5 text-left">Money received, by payment date (not sale date). Cash in is what order settlements paid after fees and refunds, including any SPF paid on them; ads, storage and other account lines are added to it.</p>
           </div>
           <svg aria-hidden="true" className={`w-4 h-4 text-outline transition-transform ${showCash?'rotate-180':''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />

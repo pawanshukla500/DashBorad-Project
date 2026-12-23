@@ -426,8 +426,8 @@ All now answer 404 (API) or redirect (pages):
   over paid rows, which overstated commission, TCS and TDS and understated GST,
   fixed and pick & pack fees. Net bank and profit did not change.
 - **Statements cash view** (Bank receipts by payment month, 2026-12): Total
-  received no longer subtracts fees from, or adds SPF to, a bank figure that
-  already nets both. See §7a.
+  received no longer subtracts fees from a bank figure already net of them, or
+  adds again the SPF already inside it (Flipkart). See §7a.
 - **Myntra expected fees** use `total_share_amount` as the base.
 - **Multi-unit lines** look up bands on the unit price and multiply flat fees by
   the quantity.
