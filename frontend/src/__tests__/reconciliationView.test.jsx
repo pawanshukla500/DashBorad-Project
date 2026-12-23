@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ fetchRateCardReconcile: vi.fn() }));
+const api = vi.hoisted(() => ({ fetchRateCardReconcile: vi.fn(), invalidateApiReadCache: vi.fn() }));
 vi.mock('../api/client', () => api);
 
 const { default: ReconciliationView, lastMonth } = await import('../pages/ReconciliationView');
@@ -67,5 +67,18 @@ describe('ReconciliationView', () => {
     view({ marketplace: 'flipkart', sellerAccount: 'all' });
     expect((await screen.findByRole('alert')).textContent).toContain('Server unavailable');
     expect(screen.queryByText(/No orders with this status/)).toBeNull();
+  });
+
+  it('keeps the verified report under the error when a refresh fails', async () => {
+    api.fetchRateCardReconcile.mockResolvedValueOnce(DATA).mockRejectedValue(new Error('Server unavailable'));
+    view({ marketplace: 'flipkart', sellerAccount: 'all' });
+    await screen.findByRole('table', { name: 'Reconciliation summary' });
+
+    const later = Date.now() + 60_000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later);
+    fireEvent(document, new Event('visibilitychange'));
+    expect((await screen.findByRole('alert')).textContent).toContain('Server unavailable');
+    expect(screen.getByRole('table', { name: 'Reconciliation summary' })).toBeTruthy();
+    clock.mockRestore();
   });
 });

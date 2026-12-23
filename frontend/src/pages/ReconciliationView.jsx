@@ -4,7 +4,7 @@ import useResettingPage from '../hooks/useResettingPage';
 import { fetchRateCardReconcile } from '../api/client';
 import { currencyFull, num } from '../utils/format';
 import ExportButton from '../components/ExportButton';
-import ReportError from '../components/ReportError';
+import ReportRegion from '../components/ReportRegion';
 import { SkeletonTable } from '../components/Skeleton';
 import { OrderIdCell } from '../components/OrderDetailDrawer';
 
@@ -124,10 +124,11 @@ export default function ReconciliationView({ scope, fileLabel, canExport, onOpen
   };
   const requestKey = JSON.stringify(request);
   const [page, setPage] = useResettingPage(requestKey);
-  const { data, loading, stale, error, refetch } = useFetch(
+  const report = useFetch(
     () => fetchRateCardReconcile({ ...request, issuesPage: page, issuesPageSize: PAGE_SIZE }),
     [requestKey, page],
   );
+  const { data, stale } = report;
 
   const search = event => {
     event.preventDefault();
@@ -187,8 +188,8 @@ export default function ReconciliationView({ scope, fileLabel, canExport, onOpen
         </div>
       )}
 
-      {error && (!data || stale) ? <ReportError msg={error} onRetry={refetch} />
-        : loading || stale || !data ? <SkeletonTable rows={10} />
+      <ReportRegion label="Reconciliation report" report={report} className="space-y-4">{current => (
+        !current ? <SkeletonTable rows={10} />
         : !orders.total ? (
           <p className="rounded-xl border border-border bg-surface p-10 text-center text-sm text-secondary">
             {orderId ? `No Flipkart order matches ${orderId}.` : 'No orders with this status in these dates.'}
@@ -265,7 +266,8 @@ export default function ReconciliationView({ scope, fileLabel, canExport, onOpen
               </div>
             </div>
           </>
-        )}
+        )
+      )}</ReportRegion>
     </div>
   );
 }

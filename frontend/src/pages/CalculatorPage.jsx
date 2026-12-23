@@ -299,7 +299,7 @@ function FeeResult({ result, loading, price, error }) {
     { key: 'commission',     label: FEE_LABELS.commission,     value: result.commission,    extra: result.commissionRate ? `${(result.commissionRate*100).toFixed(1)}% of price` : null, meta: result.commissionMeta },
     { key: 'fixedFee',       label: FEE_LABELS.fixedFee,       value: result.fixedFee,      extra: 'flat per item', meta: result.fixedFeeMeta },
     { key: 'collectionFee',  label: FEE_LABELS.collectionFee,  value: result.collectionFee, extra: result.collectionFeeRate ? `${(result.collectionFeeRate*100).toFixed(2)}% of price` : null, meta: result.collectionFeeMeta },
-    { key: 'gstOnFees',      label: FEE_LABELS.gstOnFees,      value: result.gstOnFees,     extra: '18% on fees, 5% on reverse shipping', meta: null },
+    { key: 'gstOnFees',      label: FEE_LABELS.gstOnFees,      value: result.gstOnFees,     extra: result.reverseShipping ? '18% on fees; reverse shipping 18% before 3 Nov 2026, 5% from then' : '18% on fees', meta: null },
     ...(result.reverseShipping ? [{ key: 'reverseShipping', label: FEE_LABELS.reverseShipping, value: result.reverseShipping, extra: null, meta: null }] : []),
   ].filter(f => f.value !== null && f.value !== undefined);
 
