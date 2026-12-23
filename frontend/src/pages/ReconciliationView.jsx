@@ -192,14 +192,14 @@ export default function ReconciliationView({ scope, fileLabel, canExport, onOpen
         !current ? <SkeletonTable rows={10} />
         : !orders.total ? (
           <p className="rounded-xl border border-border bg-surface p-10 text-center text-sm text-secondary">
-            {orderId ? `No Flipkart order matches ${orderId}.` : 'No orders with this status in these dates.'}
+            {orderId ? `No order matches ${orderId}.` : 'No orders with this status in these dates.'}
           </p>
         ) : (
           <>
             <div className="max-w-3xl overflow-x-auto rounded-xl border border-border bg-surface">
               <div className="border-b border-border px-4 py-3">
                 <h3 className="text-sm font-semibold text-ink">Reconciliation summary</h3>
-                <p className="text-xs text-secondary">Total of the {num(orders.total)} order items listed below</p>
+                <p className="text-xs text-secondary">Total of all {num(orders.total)} matching order items, across every page</p>
               </div>
               <ParticularsTable rows={data.particulars} caption="Reconciliation summary" />
             </div>

@@ -62,13 +62,15 @@ const pct = value => `${Number(value || 0).toFixed(1)}%`;
 const signed = value => `${value > 0 ? '+' : value < 0 ? '−' : ''}${currencyFull(Math.abs(value || 0))}`;
 const sumBy = (rows, key) => rows.reduce((total, row) => total + Number(row[key] || 0), 0);
 
-export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown', onViewChange, month = '', onMonthChange, status = 'issues', onStatusChange }) {
+export function FeeAuditPanel({ marketplace, account = 'all', view: requestedView = 'breakdown', onViewChange, month = '', onMonthChange, status = 'issues', onStatusChange }) {
   const { filters, refreshKey } = useFilters();
   const { user } = useAuth();
   const canDispute = hasRole(user?.role, OPS_ROLES);
   const canExport = hasRole(user?.role, EXPORT_ROLES);
   // The settlement reconciliation is Flipkart's (Shopsy settles through it); it loads itself.
   const hasReconciliation = marketplace === 'flipkart' || marketplace === 'shopsy';
+  // Only Flipkart and Shopsy have the tab; elsewhere a ?view=reconciliation link shows the breakdown.
+  const view = requestedView === 'reconciliation' && !hasReconciliation ? 'breakdown' : requestedView;
   const reconciling = hasReconciliation && view === 'reconciliation';
   const scope = {
     marketplace,
