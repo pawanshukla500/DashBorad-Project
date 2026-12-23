@@ -249,7 +249,7 @@ function RcFeeComparison({ rcAudit, order }) {
           </table>
         </div>
       )}
-      <p className="text-2xs text-secondary">Taxes (GST on fees, TCS, TDS) and shipping are shown in the NEFT cycles above, not compared.</p>
+      <p className="text-2xs text-secondary">Taxes (GST on fees, TCS, TDS){/^(flipkart|shopsy)$/i.test(order?.marketplace || 'flipkart') ? '' : ' and shipping'} are shown in the NEFT cycles above, not compared.</p>
     </div>
   );
 }

@@ -45,6 +45,15 @@ describe('Flipkart settlement reconciliation', () => {
     expect(audit.lines.find(item => item.key === 'reverse_shipping')).toMatchObject({ expected: 233, actual: 244, diff: 11 });
   });
 
+  it('prices a settled order by the order date on the settlement, not the orders row', () => {
+    const october = { category: 'ethnic_set', priceMin: 501, priceMax: 1000, weightSlab: '0kg-0.5kg', local: 147, zonal: 167, national: 207, startDate: '2026-09-11', endDate: '2026-10-31' };
+    const history = { ...rc, fixedFee: [{ ...rc.fixedFee[0], startDate: '2026-09-11' }], reverseShipping: [...rc.reverseShipping, october] };
+    const late = { ...returned, ledger: { ...returned.ledger, order_date: '2026-10-30' } };
+    const audit = auditOrder(history, late);
+    expect(audit.lines.find(item => item.key === 'reverse_shipping')).toMatchObject({ expected: 207 });
+    expect(audit.orderDate).toBe('2026-11-05');
+  });
+
   it('charges no reverse shipping on RTO and reads a charged reverse fee as a customer return', () => {
     const rto = { ...returned, ledger: { sale_amount: 955, refund: -955, return_type: 'Logistics Return' } };
     const [rtoRow] = aggregateReconciliation([rto], cards, { status: 'all' }).orders.rows;
