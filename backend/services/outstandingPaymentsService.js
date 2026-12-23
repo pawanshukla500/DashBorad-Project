@@ -180,7 +180,8 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
         COALESCE(ost.franchise_fee, 0) + 
         COALESCE(ost.tcs, 0) + 
         COALESCE(ost.tds, 0) + 
-        COALESCE(ost.gst_on_mp_fees, 0)
+        COALESCE(ost.gst_on_mp_fees, 0) +
+        COALESCE(ost.other_fee, 0)
       ), 0), 2) AS marketplace_fees,
 
       -- Delivered Unsettled Orders: active orders pending settlement (excluding returns & cancellations)

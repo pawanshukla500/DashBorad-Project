@@ -20,7 +20,7 @@ describe('reverse-shipping price bands', () => {
     const heavier = calculateFees(rc, { category: 'Kurta', price: 200, weight: 0.8, zone: 'local', isReturn: true });
 
     expect(lowerBand.reverseShipping).toBe(100);
-    expect(lowerBand.totalFees).toBe(100);
+    expect(lowerBand.totalFees).toBe(105); // with 5% GST on reverse shipping
     expect(lowerBand.reverseShippingMeta).toMatchObject({ priceMin: 0, priceMax: 500, weightSlab: '0-0.5 kg' });
     expect(higherBand.reverseShipping).toBe(170);
     expect(heavier.reverseShipping).toBe(160);
@@ -33,6 +33,6 @@ describe('reverse-shipping price bands', () => {
     const result = calculateFees(rc, { category: 'kurta', price: 9999, weight: 0.5, zone: 'local', isReturn: true });
 
     expect(result.reverseShipping).toBe(82);
-    expect(result.totalFees).toBe(82);
+    expect(result.totalFees).toBe(86.1);
   });
 });

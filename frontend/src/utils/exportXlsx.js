@@ -107,6 +107,9 @@ export const PROFIT_FEE_COMPONENTS = [
   { chargeKey: 'gst_on_mp_fees',   feeKey: 'gstOnFees',       label: 'GST on Fees' },
 ];
 
+// The breakdown also shows what no stored fee column holds; it has no Admin › Charges setting.
+export const FEE_BREAKDOWN_ROWS = [...PROFIT_FEE_COMPONENTS, { feeKey: 'otherFee', label: 'Other Marketplace Fees' }];
+
 export const CUSTOM_CHARGE_TYPE_LABELS = {
   per_order: 'Custom charges (per order)',
   pct_revenue: 'Custom charges (% of revenue)',
@@ -154,7 +157,7 @@ export function buildProfitAnalysisExport(data) {
 
   // Sheet 2 – Fee Breakdown (settlement components, then custom charges)
   const feeRows = [
-    ...PROFIT_FEE_COMPONENTS.map(({ chargeKey, feeKey, label }) => [
+    ...FEE_BREAKDOWN_ROWS.map(({ chargeKey, feeKey, label }) => [
       label, num(fees[feeKey] || 0), hiddenKeys.has(chargeKey) ? 'Hidden in Charges settings' : 'Included',
     ]),
     ...(adjustment.customByType || []).map(entry => [

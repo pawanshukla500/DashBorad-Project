@@ -15,7 +15,8 @@ WITH sett AS (
 export const SETT_FEE_SQL = `
   COALESCE(s.commission,0)+COALESCE(s.fixed_fee,0)+COALESCE(s.collection_fee,0)+
   COALESCE(s.pick_pack_fee,0)+COALESCE(s.shipping_fee,0)+COALESCE(s.reverse_shipping,0)+
-  COALESCE(s.franchise_fee,0)+COALESCE(s.tcs,0)+COALESCE(s.tds,0)+COALESCE(s.gst_on_mp_fees,0)
+  COALESCE(s.franchise_fee,0)+COALESCE(s.tcs,0)+COALESCE(s.tds,0)+COALESCE(s.gst_on_mp_fees,0)+
+  COALESCE(s.other_fee,0)
 `;
 
 /**

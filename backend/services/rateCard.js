@@ -1,4 +1,5 @@
 import { createRequire } from 'module';
+import { reverseGstRate as flipkartReverseGstRate } from './flipkartReco.js';
 import { normalizeSqlDate } from '../utils/dateNormalizer.js';
 import { getPool, isDbConfigured } from '../db/index.js';
 import { optionalNumber, optionalString } from '../utils/valueParsers.js';
@@ -686,6 +687,7 @@ export function calculateFees(rc, params) {
     brandName = null,
     quantity = 1,
     sellerAccount = null,
+    reverseGstRate = flipkartReverseGstRate(orderDate),
   } = params;
 
   const cat = normalizeCategory(category);
@@ -721,10 +723,11 @@ export function calculateFees(rc, params) {
   const franRow     = matchFranchiseFee(rc, cat, unit, orderDate, brandName);
   const franchiseFee = perUnit(franRow?.rate ?? null);
 
-  // GST basis = Commission + Fixed Fee + Franchise Fee (all three are FK-taxable fees)
-  const feesForGst = (commission || 0) + (fixedFee || 0) + (franchiseFee || 0);
-  const gstOnFees  = (commission !== null || franchiseFee !== null)
-    ? +(feesForGst * 0.18).toFixed(2)
+  // Every marketplace service fee is taxable: 18%, reverse shipping at Flipkart's dated rate.
+  const taxable = [commission, fixedFee, collectionFee, pickPack, franchiseFee, reverseShipping];
+  const gstOnFees = taxable.some(value => value !== null)
+    ? +(taxable.slice(0, 5).reduce((sum, value) => sum + (value || 0), 0) * 0.18
+        + (reverseShipping || 0) * reverseGstRate).toFixed(2)
     : null;
 
   const tcs = +(p * 0.01).toFixed(2);

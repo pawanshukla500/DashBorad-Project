@@ -86,9 +86,9 @@ mocks.answer = async (rawSql) => {
 
 const FEES = {
   commission: 100, fixed_fee: 10, collection_fee: 20, pick_pack_fee: 30, shipping_fee: 40,
-  reverse_shipping: 5, franchise_fee: 7, tcs: 3, tds: 2, gst_on_mp_fees: 18,
+  reverse_shipping: 5, franchise_fee: 7, tcs: 3, tds: 2, gst_on_mp_fees: 18, other_fee: 4,
 };
-const FEE_TOTAL = 235;
+const FEE_TOTAL = 239;
 const order = (marketplace, s = {}) => ({
   o: { marketplace, final_invoice_amount: 1500 },
   s: { net_bank: 1000, refund_amount: 200, ...FEES, ...s },

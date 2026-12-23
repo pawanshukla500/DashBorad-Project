@@ -17,13 +17,15 @@ import TabGroup from '../components/TabGroup';
 import ReportError from '../components/ReportError';
 import { SkeletonKpiGrid, SkeletonTable } from '../components/Skeleton';
 import OrderDetailDrawer, { OrderIdCell } from '../components/OrderDetailDrawer';
+import ReconciliationView from './ReconciliationView';
 
 // Payment Check's order-grain fee audit (backend/services/feeAudit.js behind
-// GET /api/rate-card/reconcile). One request serves all three views; the
+// GET /api/rate-card/reconcile). One request serves the three fee views; the
 // parent owns view, month and the issue status filter in the URL
 // (?view=&month=&status=).
 
 const PAGE_SIZE = 50;
+const RECONCILIATION_TAB = { id: 'reconciliation', label: 'Reconciliation' };
 const VIEWS = [
   { id: 'breakdown', label: 'Fee breakdown' },
   { id: 'monthly', label: 'By month' },
@@ -60,11 +62,16 @@ const pct = value => `${Number(value || 0).toFixed(1)}%`;
 const signed = value => `${value > 0 ? '+' : value < 0 ? '−' : ''}${currencyFull(Math.abs(value || 0))}`;
 const sumBy = (rows, key) => rows.reduce((total, row) => total + Number(row[key] || 0), 0);
 
-export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown', onViewChange, month = '', onMonthChange, status = 'issues', onStatusChange }) {
+export function FeeAuditPanel({ marketplace, account = 'all', view: requestedView = 'breakdown', onViewChange, month = '', onMonthChange, status = 'issues', onStatusChange }) {
   const { filters, refreshKey } = useFilters();
   const { user } = useAuth();
   const canDispute = hasRole(user?.role, OPS_ROLES);
   const canExport = hasRole(user?.role, EXPORT_ROLES);
+  // The settlement reconciliation is Flipkart's (Shopsy settles through it); it loads itself.
+  const hasReconciliation = marketplace === 'flipkart' || marketplace === 'shopsy';
+  // Only Flipkart and Shopsy have the tab; elsewhere a ?view=reconciliation link shows the breakdown.
+  const view = requestedView === 'reconciliation' && !hasReconciliation ? 'breakdown' : requestedView;
+  const reconciling = hasReconciliation && view === 'reconciliation';
   const scope = {
     marketplace,
     sellerAccount: account,
@@ -84,8 +91,9 @@ export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown'
   const disputePending = useRef(new Map());
 
   const { data, loading, stale, error, refetch } = useFetch(
-    () => fetchRateCardReconcile({ ...scope, status, issuesPage: page, issuesPageSize: PAGE_SIZE }),
-    [scopeKey, page],
+    () => (reconciling ? Promise.resolve(null)
+      : fetchRateCardReconcile({ ...scope, status, issuesPage: page, issuesPageSize: PAGE_SIZE })),
+    [scopeKey, page, reconciling],
   );
 
   const name = MARKETPLACE_NAMES[marketplace] || marketplace;
@@ -152,10 +160,12 @@ export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown'
             {scopeLabel} rate card check
           </h2>
           <p className="mt-0.5 text-xs text-secondary">
-            Charged fees on each order&apos;s paid settlement row against the rate card, within ±₹2. Fee base: {marketplace === 'myntra' ? 'the Myntra share amount.' : 'the settled sale price.'}
+            {hasReconciliation
+              ? 'All of each order’s settlement rows against the rate card, within ±₹2. Fee base: the settled sale price plus offer adjustments.'
+              : <>Charged fees on each order&apos;s paid settlement row against the rate card, within ±₹2. Fee base: {marketplace === 'myntra' ? 'the Myntra share amount.' : 'the settled sale price.'}</>}
           </p>
         </div>
-        <TabGroup tabs={VIEWS} value={view} onChange={onViewChange} label="Fee audit view" />
+        <TabGroup tabs={hasReconciliation ? [RECONCILIATION_TAB, ...VIEWS] : VIEWS} value={view} onChange={onViewChange} label="Fee audit view" />
       </div>
 
       {!stale && data && data.rulesConfigured === false && (
@@ -176,7 +186,9 @@ export function FeeAuditPanel({ marketplace, account = 'all', view = 'breakdown'
         </div>
       )}
 
-      {error && (!data || stale) ? <ReportError msg={error} onRetry={refetch} focusRef={headingRef} />
+      {reconciling ? (
+        <ReconciliationView scope={scope} fileLabel={fileLabel} canExport={canExport} onOpen={setSelectedId} />
+      ) : error && (!data || stale) ? <ReportError msg={error} onRetry={refetch} focusRef={headingRef} />
         : loading || stale ? <div className="space-y-4"><SkeletonKpiGrid count={4} /><SkeletonTable rows={6} /></div>
         : view === 'monthly' ? (
           <MonthlyView

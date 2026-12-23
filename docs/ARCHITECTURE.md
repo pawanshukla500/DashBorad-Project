@@ -76,7 +76,7 @@ Analytics → **Profit & Loss** (`/profit-analysis`, `frontend/src/pages/ProfitA
 |---|---|
 | Bank Received | `SUM(s.net_bank)`: the settled amount as each marketplace reports it. Never overwritten. |
 | Refund Debited | `SUM(s.refund_amount)`, shown for reference. |
-| Marketplace Fees | `SUM(SETT_FEE_SQL)`: commission, fixed, collection, pick & pack, shipping, reverse shipping, franchise, TCS, TDS and GST on fees. This is the same total as `/summary`. |
+| Marketplace Fees | `SUM(SETT_FEE_SQL)`: commission, fixed, collection, pick & pack, shipping, reverse shipping, franchise, TCS, TDS, GST on fees and `other_fee` (Flipkart add-on recovery, cancellation and any fee without its own column). Flipkart is the signed sum of all settlement rows (a reversal is a credit; equals Payment Check → Reconciliation); other marketplaces keep their own rule in `orderSettlementTotals.js`. This is the same total as `/summary`. |
 | Net Bank Receipt | `SUM(NET_CASH_SQL)`, where `NET_CASH_SQL` = `COALESCE(s.net_bank,0) - CASE WHEN o.marketplace = 'myntra' THEN COALESCE(s.refund_amount,0) ELSE 0 END`. Only Myntra refunds are deducted. |
 | Gross Profit | Net Bank Receipt − COGS, where COGS is `SUM(COGS_TOTAL_SQL)`: unit COGS from `COGS_UNIT_SQL` (listing mapping, then master SKU, then catalog COGS, via `COGS_JOINS`) × qty. |
 

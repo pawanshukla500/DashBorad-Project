@@ -200,7 +200,7 @@ router.get('/summary', async (req, res) => {
         COALESCE(SUM(COALESCE(s.fixed_fee,0)+COALESCE(s.collection_fee,0)+
                      COALESCE(s.pick_pack_fee,0)+COALESCE(s.shipping_fee,0)+
                      COALESCE(s.reverse_shipping,0)+COALESCE(s.franchise_fee,0)+
-                     COALESCE(s.tcs,0)+COALESCE(s.tds,0)+COALESCE(s.gst_on_mp_fees,0)), 0) AS "totalFees",
+                     COALESCE(s.tcs,0)+COALESCE(s.tds,0)+COALESCE(s.gst_on_mp_fees,0)+COALESCE(s.other_fee,0)), 0) AS "totalFees",
         COUNT(*) FILTER (WHERE s.order_item_id IS NULL AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned') AND o.return_type IS NULL AND ret.order_item_id IS NULL) AS "unsettledCount",
         COALESCE(SUM(o.final_invoice_amount) FILTER (WHERE s.order_item_id IS NULL AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned') AND o.return_type IS NULL AND ret.order_item_id IS NULL), 0) AS "unsettledAmount",
         COUNT(ret.order_item_id)                                                   AS "returnCount",
@@ -400,7 +400,8 @@ router.get('/fee-breakdown', async (req, res) => {
         COALESCE(SUM(COALESCE(s.franchise_fee,0)), 0)     AS "franchiseFee",
         COALESCE(SUM(COALESCE(s.tcs,0)), 0)               AS tcs,
         COALESCE(SUM(COALESCE(s.tds,0)), 0)               AS tds,
-        COALESCE(SUM(COALESCE(s.gst_on_mp_fees,0)), 0)    AS "gstOnMp"
+        COALESCE(SUM(COALESCE(s.gst_on_mp_fees,0)), 0)    AS "gstOnMp",
+        COALESCE(SUM(COALESCE(s.other_fee,0)), 0)         AS "otherFee"
       FROM orders o
       LEFT JOIN sett s ON s.order_item_id = o.order_item_id
       WHERE 1=1 ${where}
@@ -415,7 +416,7 @@ router.get('/fee-breakdown', async (req, res) => {
 // ── GET /api/profit-analysis ──────────────────────────────────────────────────
 // The only Profit & Loss report (/profit-loss redirects here in the UI).
 // Every grouping uses the same money: Net Bank Receipt = SUM(NET_CASH_SQL),
-// Gross Profit = Net Bank − COGS, fees = SETT_FEE_SQL (10 components).
+// Gross Profit = Net Bank − COGS, fees = SETT_FEE_SQL (11 components).
 // Groups: summary, trend, category, top listing SKUs, VB EXPORT SKUs,
 // seller account, zone; summary.chargesAdjustment applies charges_config.
 router.get('/profit-analysis', async (req, res) => {
@@ -455,6 +456,7 @@ router.get('/profit-analysis', async (req, res) => {
           COALESCE(SUM(COALESCE(s.tcs,0)),0)                     AS "fkTcs",
           COALESCE(SUM(COALESCE(s.tds,0)),0)                     AS "fkTds",
           COALESCE(SUM(COALESCE(s.gst_on_mp_fees,0)),0)          AS "fkGstOnFees",
+          COALESCE(SUM(COALESCE(s.other_fee,0)),0)               AS "fkOtherFee",
           COUNT(ret.order_item_id)                               AS "returnCount",
           COUNT(DISTINCT COALESCE(o.seller_account,'default'))   AS "accountCount"
         FROM orders o
@@ -661,7 +663,7 @@ router.get('/profit-analysis', async (req, res) => {
       collectionFee: +d.fkCollectionFee, pickPack: +d.fkPickPack,
       shipping: +d.fkShipping, reverseShipping: +d.fkReverseShipping,
       franchiseFee: +d.fkFranchiseFee,
-      tcs: +d.fkTcs, tds: +d.fkTds, gstOnFees: +d.fkGstOnFees,
+      tcs: +d.fkTcs, tds: +d.fkTds, gstOnFees: +d.fkGstOnFees, otherFee: +d.fkOtherFee || 0,
     };
 
     const chargeRows = chargesRes.rows;
@@ -1839,10 +1841,9 @@ router.get('/settlement/sale-statement', async (req, res) => {
       mpCond += ` AND o.seller_account = $${mpParams.length}`;
     }
 
-    // Per-sale-month aggregation. Fees are order_settlement_totals' paid-row
-    // columns (reverse shipping over all rows), the same rule as every other
-    // tab and Payment Check; summing ABS() over every ledger row counted a fee
-    // and its reversal twice.
+    // Per-sale-month aggregation. Fees come from order_settlement_totals, the
+    // same rule as every other tab: Flipkart is the signed sum of all rows
+    // (a reversal is a credit), other marketplaces their paid-row columns.
     const { rows: saleRows } = await pool.query(`
       SELECT
         TO_CHAR(DATE_TRUNC('month', o.order_date), 'Mon-YYYY')            AS sale_month,
@@ -1875,7 +1876,8 @@ router.get('/settlement/sale-statement', async (req, res) => {
         COALESCE(SUM(s.franchise_fee), 0)    AS mp_franchise_fee,
         COALESCE(SUM(s.tcs), 0)              AS mp_tcs,
         COALESCE(SUM(s.tds), 0)              AS mp_tds,
-        COALESCE(SUM(s.gst_on_mp_fees), 0)   AS mp_gst
+        COALESCE(SUM(s.gst_on_mp_fees), 0)   AS mp_gst,
+        COALESCE(SUM(s.other_fee), 0)        AS mp_other
       FROM orders o
       LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} s ON s.order_item_id = o.order_item_id
       WHERE o.order_date IS NOT NULL ${mpCond}
@@ -1894,7 +1896,7 @@ router.get('/settlement/sale-statement', async (req, res) => {
       // Marketplace fees of settled orders; Payment Check owns charged vs expected.
       const totalMpFees = [
         r.mp_commission, r.mp_fixed_fee, r.mp_collection_fee, r.mp_pick_pack_fee, r.mp_shipping_fee,
-        r.mp_reverse_shipping, r.mp_franchise_fee, r.mp_tcs, r.mp_tds, r.mp_gst,
+        r.mp_reverse_shipping, r.mp_franchise_fee, r.mp_tcs, r.mp_tds, r.mp_gst, r.mp_other,
       ].reduce((sum, value) => sum + (+value || 0), 0);
 
       const settlementPct = grossSale > 0 ? +(bankReceived / grossSale * 100).toFixed(1) : 0;
@@ -1927,10 +1929,10 @@ router.get('/settlement/sale-statement', async (req, res) => {
         DATE_TRUNC('month', payment_date)                      AS month_sort,
         COUNT(DISTINCT order_item_id)                          AS settled_count,
         SUM(bank_settlement)                                   AS cash_in,
-        -- Same fee rule as order_settlement_totals (every dashboard tab): fees
-        -- of paid rows, plus all reverse shipping. Summing ABS() over every row
-        -- counted a fee and its reversal twice (commission -100 and its +100
-        -- reversal showed as 200 here but 100 on the Dashboard).
+        -- Fees of paid rows, plus all reverse shipping.
+        -- shortcut: not the signed Flipkart rule of order_settlement_totals, and
+        -- totalReceived subtracts these from a bank figure already net of them;
+        -- fix both together when the cash view is reworked.
         SUM(CASE WHEN bank_settlement > 0 THEN
               ABS(COALESCE(commission,0)) + ABS(COALESCE(fixed_fee,0)) +
               ABS(COALESCE(collection_fee,0)) + ABS(COALESCE(pick_pack_fee,0)) +

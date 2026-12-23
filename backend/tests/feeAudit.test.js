@@ -103,7 +103,7 @@ describe('calculateFees quantity', () => {
     expect(JSON.stringify(rest)).toBe(JSON.stringify({
       category: 'kurta', price: 700, commissionRate: 0.1, commission: 70, fixedFee: 30,
       collectionFeeRate: 0.02, collectionFee: 14, pickPack: null, franchiseFee: null,
-      reverseShipping: null, gstOnFees: 18, tcs: 7, totalFees: 132, netToSeller: 568, marginPct: 81.14,
+      reverseShipping: null, gstOnFees: 20.52, tcs: 7, totalFees: 134.52, netToSeller: 565.48, marginPct: 80.78,
       commissionMeta: meta, fixedFeeMeta: meta, collectionFeeMeta: meta, pickPackMeta: null,
       reverseShippingMeta: null, franchiseFeeMeta: null,
     }));

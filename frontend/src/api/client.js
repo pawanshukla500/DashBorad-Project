@@ -330,9 +330,13 @@ export const compareMarketplaceFees  = (body)  => api.post('/rate-card/compare',
 // global category / brand filters never reach it.
 export const fetchRateCardReconcile = ({
   marketplace, sellerAccount, startDate, endDate, status, issuesPage, issuesPageSize, exportAll, refreshToken,
+  view, recoStatus, orderId,
 } = {}) => api.get('/rate-card/reconcile', {
   params: {
     marketplace,
+    ...(view ? { view } : {}),
+    ...(recoStatus ? { recoStatus } : {}),
+    ...(orderId ? { orderId } : {}),
     ...(sellerAccount && sellerAccount !== 'all' ? { seller_account: sellerAccount } : {}),
     ...(startDate ? { startDate } : {}),
     ...(endDate ? { endDate } : {}),

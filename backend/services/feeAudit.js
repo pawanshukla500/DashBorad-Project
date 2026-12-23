@@ -2,13 +2,15 @@
  * The one order-grain fee audit engine (docs/FEE_AUDIT.md).
  *
  * Expected fees come from the DB rate card through calculateFees(); actual
- * fees are the paid-row columns of order_settlement_totals. Payment Check
+ * fees are the signed Flipkart ledger (flipkartReco.js), or for other
+ * marketplaces the fee columns of order_settlement_totals. Payment Check
  * (GET /api/rate-card/reconcile), the order drawer (GET /api/order/:id) and
  * the Sales estimate (orderFeeService) all use these exports, so a fee never
  * has two expected values. Amazon keeps its own amazon_rate_card_rules engine.
  */
 import { calculateFees, loadFromDb, normalizeCategory, normalizeMarketplaceCategory } from './rateCard.js';
 import { expectedLogisticsFee } from './myntraLogisticsRates.js';
+import { matchesRecoFilter, paise, particularsTotals, reconcileFlipkartOrder, RECO_TOLERANCE, reverseGstRate } from './flipkartReco.js';
 import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL } from './categorySql.js';
 import { ORDER_RATE_MARKETPLACE_SQL, orderMarketplaceFilterSql } from './orderRateChannel.js';
 import { currentDataVersion, reportCacheGeneration } from './reportCache.js';
@@ -16,8 +18,8 @@ import { currentDataVersion, reportCacheGeneration } from './reportCache.js';
 /** A charged fee within ±₹2 of the rate card is not an issue. */
 export const FEE_AUDIT_TOLERANCE = 2;
 
-// `key` matches fee_disputes.fee_type. Shipping and reverse shipping are
-// shown as charged only: the rate card has no comparable forward-order rule.
+// `key` matches fee_disputes.fee_type. Myntra and Meesho show shipping and reverse
+// shipping as charged only; Flipkart compares both (flipkartReco.js).
 export const FEE_LINES = [
   { key: 'commission', label: 'Commission', expected: 'commission', actual: 'commission', compared: true },
   { key: 'fixed_fee', label: 'Fixed fee', expected: 'fixedFee', actual: 'fixed_fee', compared: true },
@@ -29,7 +31,7 @@ export const FEE_LINES = [
 ];
 
 export const TAX_LINES = [
-  { key: 'gst_on_fees', label: 'GST on fees (18% of commission + fixed + franchise)', actual: 'gst_on_mp_fees' },
+  { key: 'gst_on_fees', label: 'GST on fees', actual: 'gst_on_mp_fees' },
   { key: 'tcs', label: 'TCS (1% of fee base)', actual: 'tcs', rate: 0.01 },
   { key: 'tds', label: 'TDS (0.1% of fee base)', actual: 'tds', rate: 0.001 },
 ];
@@ -75,6 +77,44 @@ export function parseWeightKg(slab) {
   const upper = values[values.length - 1];
   const kg = /\d\s*(?:g|gms?|grams?)\b/i.test(text) ? upper / 1000 : upper;
   return kg > 0 ? kg : 0.5;
+}
+
+const isFlipkart = marketplace => marketplace === 'flipkart' || marketplace === 'shopsy';
+
+/** A fee as a positive charge: Flipkart from the signed ledger (a credit stays negative), others as stored. */
+const chargeOf = (row, column) => (row?.ledger ? -num(row.ledger[column]) || 0 : Math.abs(num(row?.[column])));
+
+/** The Flipkart settlement reconciliation of one order (flipkartReco.js). */
+export function reconcileRow(rc, row) {
+  const o = toAuditOrder(row);
+  const L = row?.ledger || null;
+  const base = feeBase(o);
+  const quantity = feeQuantity(o);
+  const hasCard = rulesConfigured(rc) && Boolean(o.rateCategory) && base > 0;
+  const result = reconcileFlipkartOrder({
+    ledger: L,
+    returnInfo: row?.return_info || null,
+    invoiceAmount: o.invoiceAmount,
+    quantity,
+    fulfilmentType: o.fulfilmentType,
+    expectedFees: isReturn => {
+      if (!hasCard) return null;
+      const fees = expectedFeesForOrder(rc, o, {
+        isReturn,
+        // Flipkart measures the parcel and names the zone on the settlement row.
+        weight: Math.max(num(L?.dead_weight), num(L?.volumetric_weight)) || o.weight,
+        zone: String(L?.shipping_zone || o.zone).toLowerCase(),
+      });
+      return fees.commission == null && fees.fixedFee == null && fees.collectionFee == null ? null : fees;
+    },
+  });
+  return {
+    ...result,
+    orderId: row?.order_id ?? null,
+    orderItemId: o.orderItemId,
+    orderDate: o.orderDate,
+    sku: row?.sku ?? null,
+  };
 }
 
 /** Accepts /orders rows (camelCase) and audit-SQL rows (snake_case). */
@@ -139,7 +179,7 @@ export function feeQuantity(order) {
 }
 
 /** Expected marketplace fees for one order line from rate card `rc`. */
-export function expectedFeesForOrder(rc, order) {
+export function expectedFeesForOrder(rc, order, overrides = {}) {
   const o = toAuditOrder(order);
   return calculateFees(rc, {
     category: o.rateCategory,
@@ -151,6 +191,7 @@ export function expectedFeesForOrder(rc, order) {
     orderDate: o.orderDate || undefined,
     price: feeBase(o),
     quantity: feeQuantity(o),
+    ...overrides,
   });
 }
 
@@ -227,6 +268,7 @@ export function auditOrder(rc, row) {
       },
     };
   };
+  if (row?.ledger && isFlipkart(o.marketplace)) return auditLedgerOrder(rc, row, result, disputes);
   if (num(row?.settled_row_count ?? row?.settledRowCount) <= 0) return withLogistics(result);
   // Nothing to compare without a rule, a marketplace category or a price base.
   if (!rulesConfigured(rc) || !o.rateCategory || base <= 0) return withLogistics({ ...result, status: 'no_rule' });
@@ -277,6 +319,51 @@ export function auditOrder(rc, row) {
     totalOvercharge: round2(over),
     totalUndercharge: round2(under),
   });
+}
+
+// Fee-audit line key → flipkartReco fee column.
+const RECO_COLUMN = { pick_pack: 'pick_pack_fee' };
+
+/** auditOrder for a Flipkart order with a ledger: the fee lines of the reconciliation. */
+function auditLedgerOrder(rc, row, result, disputes) {
+  const reco = reconcileRow(rc, row);
+  const o = toAuditOrder(row);
+  if (!rulesConfigured(rc) || reco.status === 'no_rate_card' && !reco.lines.commission.expected) {
+    return { ...result, status: 'no_rule', reco };
+  }
+  let over = 0;
+  let under = 0;
+  const lines = [];
+  const issues = [];
+  for (const line of FEE_LINES) {
+    const column = RECO_COLUMN[line.key] || line.actual;
+    const expected = paise(-reco.lines[column].expected);
+    const actual = paise(-reco.lines[column].actual);
+    // Nothing to compare when neither side moved, or the settlement has not reached the fee yet.
+    if ((expected === 0 && actual === 0) || (reco.status === 'partial' && actual === 0)) continue;
+    const compared = { key: line.key, fee: line.label, expected, actual, diff: paise(actual - expected) };
+    lines.push(compared);
+    if (Math.abs(compared.diff) > RECO_TOLERANCE) {
+      issues.push({ ...compared, overcharged: compared.diff > 0, disputeStatus: disputes[line.key] || null });
+      if (compared.diff > 0) over += compared.diff; else under -= compared.diff;
+    }
+  }
+  return {
+    ...result,
+    status: issues.length === 0 ? 'ok' : (over > 0 ? 'overcharged' : 'undercharged'),
+    lines,
+    issues,
+    reco,
+    expected: {
+      commissionRate: rc && o.rateCategory ? expectedFeesForOrder(rc, o).commissionRate : null,
+      gstOnFees: paise(-reco.lines.gst.expected),
+      tcs: paise(-reco.tax.tcs),
+      tds: paise(-reco.tax.tds),
+      totalFees: paise(lines.reduce((total, line) => total + line.expected, -reco.lines.gst.expected)),
+    },
+    totalOvercharge: round2(over),
+    totalUndercharge: round2(under),
+  };
 }
 
 export const cardKey = (marketplace, account) => `${marketplace}\u0001${account}`;
@@ -340,6 +427,7 @@ export function aggregateFeeAudit(rows, cards = new Map()) {
   const money = { saleValue: 0, invoiceValue: 0, netSettlement: 0, refunds: 0, totalOvercharged: 0, totalUndercharged: 0 };
   const issueRows = [];
   const noRuleRows = [];
+  let statutoryExpected = 0;
 
   for (const row of rows) {
     const o = toAuditOrder(row);
@@ -366,11 +454,18 @@ export function aggregateFeeAudit(rows, cards = new Map()) {
       m.returnAmount += refund;
       if (isReturn) { counts.returnOrders += 1; m.returnOrders += 1; }
       for (const line of lines.values()) {
-        const charged = Math.abs(num(row[line.actual]));
+        const charged = chargeOf(row, line.actual);
         line.charged += charged;
         m.totalDeducted += charged;
       }
+      // Statutory GST on what was actually charged.
+      const taxable = ['commission', 'fixed_fee', 'franchise_fee']
+        .concat(row.ledger ? ['collection_fee', 'pick_pack_fee', 'customer_addon_recovery'] : [])
+        .reduce((sum, column) => sum + chargeOf(row, column), 0);
+      statutoryExpected += taxable * 0.18;
     }
+
+    if (hasSettlement && row.ledger) statutoryExpected += chargeOf(row, 'reverse_shipping') * reverseGstRate(row.ledger.reverse_date);
 
     const audit = auditOrder(cards.get(cardKey(o.marketplace, o.sellerAccount)) || null, row);
     if (audit.status === 'no_settlement') continue;
@@ -388,19 +483,20 @@ export function aggregateFeeAudit(rows, cards = new Map()) {
       line.expected += compared.expected;
       line.chargedCompared += compared.actual;
       line.comparedOrders += 1;
+      line.compared = true;
       m.feeVariance += compared.diff;
     }
     // Taxes: GST from calculateFees' rule; TCS / TDS as a share of the fee base.
     const gst = lines.get('gst_on_fees');
     if (audit.expected?.gstOnFees != null) {
       gst.expected += audit.expected.gstOnFees;
-      gst.chargedCompared += Math.abs(num(row.gst_on_mp_fees));
+      gst.chargedCompared += chargeOf(row, 'gst_on_mp_fees');
       gst.comparedOrders += 1;
     }
     for (const tax of TAX_LINES.filter(item => item.rate)) {
       const line = lines.get(tax.key);
-      line.expected += base * tax.rate;
-      line.chargedCompared += Math.abs(num(row[tax.actual]));
+      line.expected += audit.reco ? audit.expected[tax.key] : base * tax.rate;
+      line.chargedCompared += chargeOf(row, tax.actual);
       line.comparedOrders += 1;
     }
     if (audit.issues.length) {
@@ -430,10 +526,6 @@ export function aggregateFeeAudit(rows, cards = new Map()) {
     pctOfSales: pct(line.charged, money.saleValue),
     pctOfTotal: pct(line.charged, totalDeducted),
   }));
-  // Statutory GST base is commission + fixed fee + franchise only (the same
-  // base calculateFees charges GST on), not every marketplace fee line.
-  const gstBaseCharged = ['commission', 'fixed_fee', 'franchise_fee']
-    .reduce((sum, key) => sum + (lines.get(key)?.charged || 0), 0);
   const gstCharged = lines.get('gst_on_fees').charged;
 
   const byMonth = [...months.values()].sort((a, b) => a.month.localeCompare(b.month)).map(m => ({
@@ -474,10 +566,10 @@ export function aggregateFeeAudit(rows, cards = new Map()) {
     },
     byFee,
     statutoryGst: {
-      label: 'Statutory check: 18% of commission + fixed + franchise',
-      expected: round2(gstBaseCharged * 0.18),
+      label: 'Statutory check: GST on the fees actually charged',
+      expected: round2(statutoryExpected),
       charged: round2(gstCharged),
-      variance: round2(gstCharged - gstBaseCharged * 0.18),
+      variance: round2(gstCharged - statutoryExpected),
     },
     byMonth,
     issueRows,
@@ -518,11 +610,22 @@ export function parseFeeAuditQuery(query = {}) {
 }
 
 /** ONE parameterised query: orders + paid-row settlement totals + dispute state. */
-export function buildFeeAuditQuery({ marketplace, sellerAccount, startDate, endDate, category, orderItemId } = {}) {
+export function buildFeeAuditQuery({ marketplace, sellerAccount, startDate, endDate, category, orderItemId, orderSearch } = {}) {
   const values = [];
   const where = [];
+  // Which settlement rows the Flipkart ledger has to add up.
+  let ledgerWhere = 'order_item_id IS NOT NULL';
   if (orderItemId) {
-    where.push(`o.order_item_id = $${values.push(orderItemId)}`);
+    const param = `$${values.push(orderItemId)}`;
+    where.push(`o.order_item_id = ${param}`);
+    ledgerWhere = `order_item_id = ${param}`;
+  } else if (orderSearch) {
+    // An order id (with or without OD) or an order item id; the date range does not apply.
+    const param = `$${values.push(orderSearch)}`;
+    const match = `(order_item_id = ${param} OR order_id = ${param} OR order_id = 'OD' || ${param})`;
+    where.push(`(o.order_item_id = ${param} OR o.order_id = ${param} OR o.order_id = 'OD' || ${param})`);
+    where.push(`(${orderMarketplaceFilterSql(`$${values.push(marketplace)}`)})`);
+    ledgerWhere = `order_item_id IN (SELECT order_item_id FROM orders WHERE ${match})`;
   } else {
     // Effective date = order date, else the settlement payment date (the
     // SELECT below coalesces the same way); a row with neither has no month.
@@ -537,6 +640,11 @@ export function buildFeeAuditQuery({ marketplace, sellerAccount, startDate, endD
     // The filter is the master category; the rate lookup still uses o.category.
     if (category) where.push(`${MASTER_CATEGORY_SQL} = $${values.push(category)}`);
   }
+  const withLedger = Boolean(orderItemId) || isFlipkart(marketplace);
+  // Zero sums are stripped below: most fee columns are empty on any one order, and a
+  // full-history scope holds one ledger per order in memory.
+  const nonZero = (expression, name) => `NULLIF(${expression}, 0) AS ${name}`;
+  const sum = column => nonZero(`SUM(${column})`, column);
   return {
     values,
     text: `
@@ -544,9 +652,35 @@ export function buildFeeAuditQuery({ marketplace, sellerAccount, startDate, endD
         SELECT order_item_id, jsonb_object_agg(fee_type, dispute_status) AS dispute_statuses
         FROM fee_disputes
         GROUP BY order_item_id
-      )
+      )${withLedger ? `,
+      fk_ledger AS (
+        SELECT order_item_id,
+          ${['sale_amount', 'refund', 'commission', 'fixed_fee', 'collection_fee', 'pick_pack_fee', 'shipping_fee',
+    'reverse_shipping', 'franchise_fee', 'no_cost_emi_fee', 'installation_fee', 'tech_visit_fee', 'uninstallation_fee',
+    'customer_addon_recovery', 'shopsy_marketing_fee', 'cancellation_fee', 'marketplace_fee', 'tcs', 'tds',
+    'gst_on_mp_fees'].map(sum).join(', ')},
+          ${nonZero('SUM(CASE WHEN refund < 0 THEN 0 ELSE COALESCE(total_offer_amount,0) + COALESCE(my_share,0) END)', 'sale_adj')},
+          ${nonZero('SUM(CASE WHEN refund < 0 THEN COALESCE(total_offer_amount,0) + COALESCE(my_share,0) ELSE 0 END)', 'return_adj')},
+          ${nonZero('SUM(COALESCE(protection_fund,0) + COALESCE(offer_adjustments,0) + COALESCE(customer_addons,0))', 'claims')},
+          ${nonZero('SUM(bank_settlement)', 'bank')},
+          MAX(sale_amount + COALESCE(total_offer_amount,0) + COALESCE(my_share,0)) FILTER (WHERE sale_amount > 0) AS sale_price,
+          MAX(return_type) FILTER (WHERE refund < 0) AS return_type,
+          TO_CHAR(MIN(payment_date) FILTER (WHERE reverse_shipping < 0), 'YYYY-MM-DD') AS reverse_date,
+          MAX(dead_weight) AS dead_weight, MAX(volumetric_weight) AS volumetric_weight,
+          MAX(NULLIF(shipping_zone, '')) AS shipping_zone
+        FROM fk_settlement_orders
+        WHERE ${ledgerWhere}
+        GROUP BY order_item_id
+      ),
+      latest_return AS (
+        SELECT DISTINCT ON (order_item_id) order_item_id, return_type, return_status, quantity
+        FROM returns
+        WHERE marketplace = 'flipkart' AND LOWER(COALESCE(return_status, '')) <> 'cancelled' AND ${ledgerWhere}
+        ORDER BY order_item_id, return_approval_date DESC NULLS LAST
+      )` : ''}
       SELECT
-        o.order_item_id,
+        o.order_item_id, o.order_id, o.sku,
+        ${withLedger ? 'jsonb_strip_nulls(to_jsonb(f)) AS ledger, jsonb_strip_nulls(to_jsonb(r)) AS return_info,' : ''}
         TO_CHAR(COALESCE(o.order_date, s.payment_date), 'YYYY-MM-DD') AS order_date,
         TO_CHAR(DATE_TRUNC('month', COALESCE(o.order_date, s.payment_date)), 'YYYY-MM') AS month,
         ${ORDER_RATE_MARKETPLACE_SQL} AS marketplace,
@@ -559,12 +693,15 @@ export function buildFeeAuditQuery({ marketplace, sellerAccount, startDate, endD
         (s.order_item_id IS NOT NULL) AS has_settlement,
         s.commission, s.fixed_fee, s.collection_fee, s.pick_pack_fee, s.franchise_fee,
         s.shipping_fee, s.reverse_shipping, s.tcs, s.tds, s.gst_on_mp_fees,
-        s.net_bank, s.refund_amount, s.settled_row_count, s.settled_sale_amount, s.settled_quantity,
+        s.net_bank, s.refund_amount, s.settled_row_count, s.settled_quantity,
+        ${withLedger ? 'COALESCE(f.sale_price, s.settled_sale_amount) AS settled_sale_amount' : 's.settled_sale_amount'},
         d.dispute_statuses
       FROM orders o
       ${MASTER_CATEGORY_JOINS}
       LEFT JOIN order_settlement_totals s ON s.order_item_id = o.order_item_id
       LEFT JOIN disputes d ON d.order_item_id = o.order_item_id
+      ${withLedger ? `LEFT JOIN fk_ledger f ON f.order_item_id = o.order_item_id
+      LEFT JOIN latest_return r ON r.order_item_id = o.order_item_id` : ''}
       WHERE ${where.join(' AND ')}
     `,
   };
@@ -595,13 +732,7 @@ export async function computeFeeAudit(pool, scope) {
   const work = (async () => {
     const { text, values } = buildFeeAuditQuery(scope);
     const { rows } = await pool.query(text, values);
-    const defaultAccount = scope.marketplace === 'myntra' ? 'myntra_vb' : 'default';
-    const pairs = new Map([[cardKey(scope.marketplace, scope.sellerAccount || defaultAccount), [scope.marketplace, scope.sellerAccount || defaultAccount]]]);
-    for (const row of rows) {
-      const o = toAuditOrder(row);
-      pairs.set(cardKey(o.marketplace, o.sellerAccount), [o.marketplace, o.sellerAccount]);
-    }
-    const cards = await loadRateCards(pairs.values());
+    const cards = await cardsForRows(rows, scope);
     return { ...aggregateFeeAudit(rows, cards), rulesConfigured: [...cards.values()].some(Boolean) };
   })();
   if (key) {
@@ -610,6 +741,67 @@ export async function computeFeeAudit(pool, scope) {
     work.catch(() => memo.delete(key));
   }
   return work;
+}
+
+async function cardsForRows(rows, scope) {
+  const defaultAccount = scope.marketplace === 'myntra' ? 'myntra_vb' : 'default';
+  const account = scope.sellerAccount || defaultAccount;
+  const pairs = new Map([[cardKey(scope.marketplace, account), [scope.marketplace, account]]]);
+  for (const row of rows) {
+    const o = toAuditOrder(row);
+    pairs.set(cardKey(o.marketplace, o.sellerAccount), [o.marketplace, o.sellerAccount]);
+  }
+  return loadRateCards(pairs.values());
+}
+
+// Every order of an export goes out as JSON; beyond this the date range has to be narrowed.
+const EXPORT_MAX_ORDERS = 50_000;
+
+/**
+ * Settlement reconciliation of a scope. The particulars are the sum of exactly
+ * the orders the status filter lists, so summary and order view cannot differ.
+ * Only a sort key is kept per order; the returned page is priced again.
+ * shortcut: recomputed per page (the report cache holds each URL); memoize if
+ * paging a full history gets slow.
+ */
+export function aggregateReconciliation(rows, cards, { status = 'settled', page = 1, pageSize = 50, all = false } = {}) {
+  const reconcile = row => {
+    const o = toAuditOrder(row);
+    return reconcileRow(cards.get(cardKey(o.marketplace, o.sellerAccount)) || null, row);
+  };
+  const counts = {};
+  const totals = particularsTotals();
+  const matched = [];
+  rows.forEach((row, index) => {
+    const result = reconcile(row);
+    counts[result.status] = (counts[result.status] || 0) + 1;
+    if (!matchesRecoFilter(result.status, status)) return;
+    totals.add(result);
+    matched.push([Math.abs(result.difference), String(result.orderItemId), index]);
+  });
+  if (all && matched.length > EXPORT_MAX_ORDERS) {
+    throw inputError(`Export is limited to ${EXPORT_MAX_ORDERS} orders; narrow the date range`);
+  }
+  matched.sort((a, b) => b[0] - a[0] || a[1].localeCompare(b[1]));
+  const slice = all ? matched : matched.slice((page - 1) * pageSize, page * pageSize);
+  return {
+    particulars: totals.rows(),
+    counts,
+    orders: {
+      rows: slice.map(([, , index]) => reconcile(rows[index])),
+      total: matched.length,
+      page: all ? 1 : page,
+      pageSize: all ? matched.length : pageSize,
+      status,
+    },
+  };
+}
+
+export async function computeReconciliation(pool, scope, options) {
+  const { text, values } = buildFeeAuditQuery(scope);
+  const { rows } = await pool.query(text, values);
+  const cards = await cardsForRows(rows, scope);
+  return { ...aggregateReconciliation(rows, cards, options), rulesConfigured: [...cards.values()].some(Boolean) };
 }
 
 /** Issue rows for one status filter (default: overcharged + undercharged). */

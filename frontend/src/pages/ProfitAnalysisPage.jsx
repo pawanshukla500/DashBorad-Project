@@ -28,7 +28,7 @@ import {
   percentageOrDash as pct,
   toNum,
 } from '../utils/format';
-import { buildProfitAnalysisExport, CUSTOM_CHARGE_TYPE_LABELS, PROFIT_FEE_COMPONENTS } from '../utils/exportXlsx';
+import { buildProfitAnalysisExport, CUSTOM_CHARGE_TYPE_LABELS, FEE_BREAKDOWN_ROWS } from '../utils/exportXlsx';
 import { returnRiskBand } from '../utils/returnRisk';
 import { outstandingHref } from '../utils/outstandingLinks';
 import { CHART_COLORS, CHART_PALETTE } from '../components/charts/chartTheme';
@@ -284,9 +284,9 @@ function TrendChart({ data }) {
 function FeeBreakdown({ fees, adjustment, isAdmin }) {
   const hidden = new Set((adjustment?.hiddenFees || []).map(fee => fee.key));
   const items = [
-    ...PROFIT_FEE_COMPONENTS
+    ...FEE_BREAKDOWN_ROWS
       .filter(component => !hidden.has(component.chargeKey))
-      .map(component => ({ key: component.chargeKey, name: component.label, value: +fees?.[component.feeKey] || 0 }))
+      .map(component => ({ key: component.feeKey, name: component.label, value: +fees?.[component.feeKey] || 0 }))
       .filter(item => item.value > 0),
     ...(adjustment?.customByType || []).map(entry => ({
       key: `custom-${entry.customType}`,

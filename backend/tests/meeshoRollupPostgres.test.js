@@ -317,8 +317,9 @@ const LEGACY_TOTALS_SELECT = `
     SUM(CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(gst_on_mp_fees,0))   ELSE 0 END) AS gst_on_mp_fees,
     SUM(CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(reverse_shipping,0)) ELSE 0 END) AS settled_reverse_shipping,
     SUM(CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(protection_fund,0))  ELSE 0 END) AS settled_protection_fund,
-    COALESCE(MAX(CASE WHEN bank_settlement > 0 THEN sale_amount END), 0) AS settled_sale_amount,
-    MAX(CASE WHEN bank_settlement > 0 THEN quantity END)                 AS settled_quantity
+    COALESCE(MAX(CASE WHEN bank_settlement > 0 THEN sale_amount + CASE WHEN marketplace = 'flipkart' THEN COALESCE(total_offer_amount,0) + COALESCE(my_share,0) ELSE 0 END END), 0) AS settled_sale_amount,
+    MAX(CASE WHEN bank_settlement > 0 THEN quantity END)                 AS settled_quantity,
+    0::numeric AS other_fee
   FROM unified_settlements
   WHERE order_item_id IS NOT NULL
   GROUP BY order_item_id
@@ -462,12 +463,13 @@ describe.skipIf(!url)('Meesho unified_settlements branch and settlement totals (
     expect(dayOf(row.payment_date)).toBe('2026-08-05');
   });
 
-  it('leaves every other marketplace exactly as before the Meesho branch', async () => {
+  it('sums Flipkart signed and leaves Myntra and Amazon exactly as before the Meesho branch', async () => {
     await client.query(`
       CREATE TABLE us_mixed (
         order_item_id TEXT, marketplace TEXT, bank_settlement NUMERIC, refund NUMERIC, payment_date DATE, commission NUMERIC, fixed_fee NUMERIC,
         collection_fee NUMERIC, pick_pack_fee NUMERIC, shipping_fee NUMERIC, reverse_shipping NUMERIC, franchise_fee NUMERIC, tcs NUMERIC, tds NUMERIC,
-        gst_on_mp_fees NUMERIC, protection_fund NUMERIC, sale_amount NUMERIC, quantity BIGINT)`);
+        gst_on_mp_fees NUMERIC, protection_fund NUMERIC, sale_amount NUMERIC, quantity BIGINT,
+        total_offer_amount NUMERIC, my_share NUMERIC, marketplace_fee NUMERIC)`);
     const cols = '(order_item_id, marketplace, bank_settlement, refund, payment_date, commission, fixed_fee, collection_fee, pick_pack_fee, shipping_fee, reverse_shipping, franchise_fee, tcs, tds, gst_on_mp_fees, protection_fund, sale_amount, quantity)';
     await client.query(`INSERT INTO us_mixed ${cols} VALUES
       ('OD1', 'flipkart', 800, 0,    '2026-08-01', -100, -10, -5, 0, -20, 0,   -3, -8, -2, -18, 0, 1000, 1),
@@ -477,17 +479,22 @@ describe.skipIf(!url)('Meesho unified_settlements branch and settlement totals (
       ('MYN1', 'myntra', -150, -900,  '2026-08-20', 0, 0, 0, 0, 0, -60, 0, 0, 0, 0, 0, 900, 1),
       ('AMZ1', 'amazon', 300, 0,      '2026-08-04', 25, 5, 0, -3, 0, 0, 0, 0, 0, 0, 0, 450, 2),
       ('AMZ2', 'amazon', -90, -90,    '2026-08-05', 0, 0, 0, 0, 0, 14, 0, 0, 0, 0, 0, NULL, NULL)`);
+    // Marketplace Fee is the sum of the fee columns; OD1's sale also carries a ₹2 add-on recovery that no stored column holds.
+    await client.query(`UPDATE us_mixed SET marketplace_fee = commission + fixed_fee + collection_fee + pick_pack_fee + shipping_fee + reverse_shipping
+      + franchise_fee - CASE WHEN order_item_id = 'OD1' AND bank_settlement > 0 THEN 2 ELSE 0 END`);
     const old = byItem(await totals('us_mixed', LEGACY_TOTALS_SELECT));
     const now = byItem(await totals('us_mixed'));
     expect(Object.keys(now)).toEqual(Object.keys(old));
-    expect(now).toEqual(old);
-    // and the old output really exercised the paid-row filter + ABS the Meesho branch must not touch
+    for (const id of ['MYN1', 'AMZ1', 'AMZ2']) expect(now[id]).toEqual(old[id]);
     expect(old.OD1).toMatchObject({ commission: '100', refund_amount: '300', settled_row_count: '1', reverse_shipping: '45', settled_reverse_shipping: '0' });
+    // Flipkart: the ₹30 commission reversal is a credit, not a second charge, and unpaid rows keep their fees.
+    expect(now.OD1).toMatchObject({ commission: '70', reverse_shipping: '45', fixed_fee: '10', gst_on_mp_fees: '18', other_fee: '2', refund_amount: '300' });
+    expect(now.OD2).toMatchObject({ commission: '50', shipping_fee: '9', gst_on_mp_fees: '3', settled_row_count: '0', other_fee: '0' });
 
     // adding Meesho rows to the same relation changes only Meesho's own order
     await client.query(`INSERT INTO us_mixed ${cols} VALUES ('MS1', 'meesho', 0, 0, '2026-08-06', 86, 0, 0, 0, 10, 0, 0, 2, 2, 0, 0, 100, 1)`);
     const mixed = byItem(await totals('us_mixed'));
-    expect({ ...mixed, MS1: undefined }).toEqual({ ...old, MS1: undefined });
+    expect({ ...mixed, MS1: undefined }).toEqual({ ...now, MS1: undefined });
     expect(mixed.MS1).toMatchObject({ commission: '86', shipping_fee: '10', tcs: '2', settled_row_count: '1', settled_sale_amount: '100' });
     expect(byItem(await totals('us_mixed', LEGACY_TOTALS_SELECT)).MS1).toMatchObject({ commission: '0', settled_row_count: '0', settled_sale_amount: '0' });
   });

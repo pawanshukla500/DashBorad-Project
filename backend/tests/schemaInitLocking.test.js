@@ -239,7 +239,7 @@ describe('replaceViewIfChanged', () => {
 
 const ALL_TOTALS_COLUMNS = [
   'settled_row_count', 'negative_bank_amount', 'settled_reverse_shipping', 'settled_protection_fund',
-  'settled_sale_amount', 'settled_quantity',
+  'settled_sale_amount', 'settled_quantity', 'other_fee',
 ];
 
 describe('ensureOrderSettlementTotals schema guard', () => {
@@ -293,6 +293,7 @@ describe('ensureOrderSettlementTotals schema guard', () => {
     expect(ddl.texts().filter(text => text.startsWith('ALTER TABLE'))).toEqual([
       'ALTER TABLE order_settlement_totals ADD COLUMN IF NOT EXISTS settled_sale_amount NUMERIC(14,2) NOT NULL DEFAULT 0',
       'ALTER TABLE order_settlement_totals ADD COLUMN IF NOT EXISTS settled_quantity INTEGER',
+      'ALTER TABLE order_settlement_totals ADD COLUMN IF NOT EXISTS other_fee NUMERIC(14,2) NOT NULL DEFAULT 0',
     ]);
     expect(pool.connect).toHaveBeenCalledTimes(1);
   });

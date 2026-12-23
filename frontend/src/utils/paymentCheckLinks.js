@@ -1,12 +1,12 @@
 // Links into Payment Check (/payments). URL contract:
-// /payments?mp=<id>&account=<seller_account>&sub=<panel sub-tab>&view=breakdown|monthly|issues&month=YYYY-MM&status=<issue filter>
+// /payments?mp=<id>&account=<seller_account>&sub=<panel sub-tab>&view=reconciliation|breakdown|monthly|issues&month=YYYY-MM&status=<issue filter>
 // Only the order-grain fee audit (FeeAuditPanel) reads view and month, and it
 // runs for Flipkart, Myntra (per account) and Meesho, never Amazon (own engine)
 // or invoice / ledger marketplaces.
 
 const MYNTRA_ACCOUNTS = new Set(['myntra_vb', 'myntra_ej']);
 const FEE_AUDIT_MARKETPLACES = new Set(['flipkart', 'shopsy', 'myntra_vb', 'myntra_ej', 'meesho']);
-export const FEE_AUDIT_VIEWS = ['breakdown', 'monthly', 'issues'];
+export const FEE_AUDIT_VIEWS = ['reconciliation', 'breakdown', 'monthly', 'issues'];
 // Order issues status filter (?status=); 'issues' (all issues) is the default and is never written.
 export const FEE_AUDIT_STATUSES = ['issues', 'overcharged', 'undercharged', 'no_rule'];
 
