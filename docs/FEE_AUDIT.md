@@ -238,7 +238,7 @@ second charge. Net settlement is the sum of `bank_settlement`.
 | Sales returns | Gross × returned fraction |
 | Commission | Rate card, retained share only (reversed on every return) |
 | Fixed, collection, pick & pack, franchise | Rate card; kept on a customer return, reversed on RTO and cancellation. FBF with no pick & pack rule is unverified; non-FBF is 0 |
-| Reverse shipping | Rate card (price band, settled weight and zone), customer returns only |
+| Reverse shipping | Rate card (price band, settled weight and zone), customer returns only; flat per returned unit |
 | Forward shipping, EMI, installation, tech visit, uninstallation, Shopsy marketing, cancellation, other | 0 |
 | Customer add-on recovery, claims | As settled (no rate rule exists) |
 | GST | 18% on service fees; reverse shipping 18% for NEFT dates before 2026-11-03, 5% from then |
@@ -247,6 +247,11 @@ second charge. Net settlement is the sum of `bank_settlement`.
 `other_fee` is `marketplace_fee` minus the known columns, so a new Flipkart fee
 stays visible. A fee with no rate rule is accepted as charged and named in the
 reason.
+
+**Rate date.** A settled line is priced by the `order_date` on its settlement
+rows; the `orders` row is used only when the settlement has none. Flipkart picks
+the rate by its own order date, and some `orders` rows are dated days later,
+which moved them into the next rate period.
 
 **Returns.** A refunded row is classified by the settlement `return_type`
 ("Customer Return", "Logistics Return" = RTO), then the returns report; with
@@ -264,6 +269,18 @@ Fee rows that are zero on both sides are left out.
 rows above, and RTOs carry no reverse shipping. The expected side is only as
 good as the configured rate card: months whose card differs from what Flipkart
 charged show as mismatches until the card is corrected.
+
+**Reverse shipping, observed (2026-12-23).** Charges change by order date, not
+return date. They fall in two category groups (ethnic set, sari, lehenga choli;
+and kurta, top, shirt, dupatta) with price bands from 1 August 2026. A share of
+lines just under the ₹500 and ₹1,000 band edges is charged the next band's rate
+on the settled price; the price Flipkart bands on is not known, so those lines
+stay flagged.
+
+**Reverse shipping rows before 1 November 2026** (Flipkart, `default` account,
+loaded 2026-12-23) come mostly from the charges observed in settlements, not from
+a published Flipkart card. For those dates the audit checks charges for
+consistency; it cannot detect an overcharge that was applied to every order.
 
 **Not in the table:** non-order charges (storage, ads, non-order SPF claims) and
 settled order items that have no row in `orders`.

@@ -101,6 +101,8 @@ export function reconcileRow(rc, row) {
       if (!hasCard) return null;
       const fees = expectedFeesForOrder(rc, o, {
         isReturn,
+        // Flipkart picks the rate by the order date it prints on the settlement; the orders row can be days later.
+        orderDate: L?.order_date || o.orderDate || undefined,
         // Flipkart measures the parcel and names the zone on the settlement row.
         weight: Math.max(num(L?.dead_weight), num(L?.volumetric_weight)) || o.weight,
         zone: String(L?.shipping_zone || o.zone).toLowerCase(),
@@ -355,7 +357,7 @@ function auditLedgerOrder(rc, row, result, disputes) {
     issues,
     reco,
     expected: {
-      commissionRate: rc && o.rateCategory ? expectedFeesForOrder(rc, o).commissionRate : null,
+      commissionRate: rc && o.rateCategory ? expectedFeesForOrder(rc, o, { orderDate: row.ledger.order_date || o.orderDate || undefined }).commissionRate : null,
       gstOnFees: paise(-reco.lines.gst.expected),
       tcs: paise(-reco.tax.tcs),
       tds: paise(-reco.tax.tds),
@@ -666,6 +668,7 @@ export function buildFeeAuditQuery({ marketplace, sellerAccount, startDate, endD
           MAX(sale_amount + COALESCE(total_offer_amount,0) + COALESCE(my_share,0)) FILTER (WHERE sale_amount > 0) AS sale_price,
           MAX(return_type) FILTER (WHERE refund < 0) AS return_type,
           TO_CHAR(MIN(payment_date) FILTER (WHERE reverse_shipping < 0), 'YYYY-MM-DD') AS reverse_date,
+          TO_CHAR(MIN(order_date), 'YYYY-MM-DD') AS order_date,
           MAX(dead_weight) AS dead_weight, MAX(volumetric_weight) AS volumetric_weight,
           MAX(NULLIF(shipping_zone, '')) AS shipping_zone
         FROM fk_settlement_orders
