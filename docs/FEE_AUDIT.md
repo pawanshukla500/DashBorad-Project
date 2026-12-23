@@ -14,7 +14,7 @@ replaced (duplicate set 2 of 11, 2026-12).
 
 | Marketplace | What Payment Check shows | Engine |
 |---|---|---|
-| Flipkart | `FeeAuditPanel` (Fee breakdown · By month · Order issues) with a seller-account picker; default is all accounts | `feeAudit.js` |
+| Flipkart / Shopsy | `FeeAuditPanel` (**Reconciliation** · Fee breakdown · By month · Order issues) with a seller-account picker; default is all accounts | `feeAudit.js` + `flipkartReco.js` (§3a) |
 | Myntra (VB / EJ) | Sub-tabs Month-wise settlement summary (`monthly`) · Reconciled orders (`orders`) · Non-order deductions & credits (`nod`) · **Rate card check** (`rate`). The rate card check needs one account; on All accounts it asks for one | `feeAudit.js` |
 | Meesho | Sub-tabs Sub-orders (`orders`) · Claims & compensations (`claims`) · **Rate card check** (`rate`) | `feeAudit.js` |
 | Amazon | `AmazonReconciliationPanel`: settlement charges vs `amazon_rate_card_rules`. The rules are edited on Rate Cards → Amazon, not here | Amazon rules engine (unchanged) |
@@ -26,7 +26,7 @@ replaced (duplicate set 2 of 11, 2026-12).
 ## 2. URL contract
 
 ```text
-/payments?mp=<id>&account=<seller_account>&sub=<panel sub-tab>&view=breakdown|monthly|issues&month=YYYY-MM&status=overcharged|undercharged|no_rule
+/payments?mp=<id>&account=<seller_account>&sub=<panel sub-tab>&view=reconciliation|breakdown|monthly|issues&month=YYYY-MM&status=overcharged|undercharged|no_rule
 ```
 
 - `mp`: a `mp_config` marketplace id, or `sku-benchmark`. A configured id such as
@@ -36,8 +36,9 @@ replaced (duplicate set 2 of 11, 2026-12).
   anything else, or no value, means all accounts.
 - `sub`: the Myntra / Meesho panel sub-tab. A valid `view` on Myntra or Meesho
   forces `sub=rate`.
-- `view` must be `breakdown`, `monthly` or `issues`, and `month` must be
-  `YYYY-MM`; anything else is ignored.
+- `view` must be `reconciliation` (Flipkart / Shopsy), `breakdown`, `monthly`
+  or `issues`, and `month` must be `YYYY-MM`; anything else is ignored.
+  `breakdown` stays the default.
 - `status` is the Order issues filter (`FEE_AUDIT_STATUSES`); absent or unknown
   means all issues, which is never written to the URL. The Exception Inbox
   opens `view=issues&status=no_rule`.
@@ -103,7 +104,7 @@ Redirects (`frontend/src/App.jsx`): `/rate-audit` → `LegacyFeeAuditRedirect`
 ### Inputs
 
 `buildFeeAuditQuery()` is one parameterised query: `orders` LEFT JOIN
-`order_settlement_totals` (paid-row fee columns, `net_bank`, `refund_amount`,
+`order_settlement_totals` (fee columns, `net_bank`, `refund_amount`,
 `settled_row_count`, `settled_sale_amount`, `settled_quantity`), plus a
 `fee_disputes` CTE (`jsonb_object_agg(fee_type, dispute_status)` per order line).
 Filters: marketplace, optional seller account (absent = all accounts),
@@ -129,9 +130,19 @@ category. No user value is interpolated.
 
 | | Rule |
 |---|---|
-| `feeBase()` | Myntra: `total_share_amount`, else `final_invoice_amount` (orders has no seller price). Others: `settled_sale_amount` when > 0, else `final_invoice_amount` |
+| `feeBase()` | Myntra: `total_share_amount`, else `final_invoice_amount` (orders has no seller price). Others: `settled_sale_amount` when > 0, else `final_invoice_amount`. Flipkart's `settled_sale_amount` is `sale_amount + total_offer_amount + my_share`, the price it charges fees on |
 | `feeQuantity()` | `settled_quantity`, else `qty`, else 1 |
-| `calculateFees(rc, { …, price, quantity })` | Price bands are looked up on the unit price (`price / quantity`); percentage fees apply to the line total; flat fees (fixed, franchise, flat collection, pick & pack, reverse shipping) are multiplied by the quantity. At quantity 1 the output is unchanged. GST is 18% of commission + fixed + franchise, as before |
+| `calculateFees(rc, { …, price, quantity })` | Price bands are looked up on the unit price (`price / quantity`); percentage fees apply to the line total; flat fees (fixed, franchise, flat collection, pick & pack, reverse shipping) are multiplied by the quantity. At quantity 1 the output is unchanged. GST is 18% of commission + fixed + collection + pick & pack + franchise, plus reverse shipping at its dated rate (§3a) |
+
+**Fee columns of `order_settlement_totals`.** Flipkart (which includes Shopsy
+ledger rows) is the negated sum of **all** settlement rows, so a reversal is a
+credit and GST on return rows counts; `other_fee` holds what Marketplace Fee
+contains beyond the stored columns. Meesho is signed as exported. Myntra and
+Amazon sum paid rows (reverse shipping over all rows): their exports carry no
+negative reversal rows. Profit & Loss, `/summary`, Statements MP fees and the
+Outstanding Payments fee column all read these.
+
+Adding the `other_fee` column is what rebuilds an existing model once.
 
 `order_settlement_totals` carries the two new inputs, both over paid rows
 (`bank_settlement > 0`):
@@ -147,11 +158,14 @@ takes an ACCESS EXCLUSIVE lock on a table every report joins, so deploy off-peak
 
 ### Comparison
 
+This table is for Myntra and Meesho. Flipkart orders use the settlement ledger
+(§3a).
+
 | Fee line (`key` = `fee_disputes.fee_type`) | Expected | Charged |
 |---|---|---|
 | `commission`, `fixed_fee`, `collection_fee`, `pick_pack`, `franchise_fee` | `calculateFees()` | paid-row column |
 | `shipping_fee`, `reverse_shipping` | not compared (no forward-order rule) | paid-row column (`reverse_shipping` over all rows) |
-| GST on fees | 18% × (commission + fixed + franchise) | `gst_on_mp_fees` |
+| GST on fees | 18% × (commission + fixed + collection + pick & pack + franchise) | `gst_on_mp_fees` |
 | TCS / TDS | 1% / 0.1% of the fee base | `tcs` / `tds` |
 
 The Fee breakdown also shows a separately labelled "Statutory check: 18% of
@@ -202,6 +216,58 @@ pages, status filters and the export reuse one computation. Each call first
 drops entries of an older generation or version, which can never be served
 again. Nothing is memoised when the data version cannot be read.
 
+## 3a. Flipkart reconciliation (`backend/services/flipkartReco.js`)
+
+Expected vs actual settlement per order item. It is part of the one engine:
+`feeAudit.js` is its only caller, so the Reconciliation view, the fee views and
+the order drawer cannot disagree.
+
+**Sign convention.** Money in is positive, deductions are negative.
+`difference = actual − expected`; negative means short paid. Every column adds
+up to Net settlement.
+
+**Actual** is the signed sum of **all** `fk_settlement_orders` rows of the order
+item (not only the paid rows, and never `ABS()`): a reversal is a credit, not a
+second charge. Net settlement is the sum of `bank_settlement`.
+
+**Expected**, per line:
+
+| Line | Rule |
+|---|---|
+| Gross sales | Settled sale value (`sale_amount` + offer adjustments); the refunded value or the invoice when no sale row exists |
+| Sales returns | Gross × returned fraction |
+| Commission | Rate card, retained share only (reversed on every return) |
+| Fixed, collection, pick & pack, franchise | Rate card; kept on a customer return, reversed on RTO and cancellation. FBF with no pick & pack rule is unverified; non-FBF is 0 |
+| Reverse shipping | Rate card (price band, settled weight and zone), customer returns only |
+| Forward shipping, EMI, installation, tech visit, uninstallation, Shopsy marketing, cancellation, other | 0 |
+| Customer add-on recovery, claims | As settled (no rate rule exists) |
+| GST | 18% on service fees; reverse shipping 18% for NEFT dates before 2026-11-03, 5% from then |
+| TCS, TDS | 0.5% and 0.1% of the taxable value kept |
+
+`other_fee` is `marketplace_fee` minus the known columns, so a new Flipkart fee
+stays visible. A fee with no rate rule is accepted as charged and named in the
+reason.
+
+**Returns.** A refunded row is classified by the settlement `return_type`
+("Customer Return", "Logistics Return" = RTO), then the returns report; with
+neither, a reverse shipping charge means customer return, otherwise cancelled.
+
+**Status** (first match): `pending` (nothing settled) → `partial` (sale row
+missing, or return recorded and refund not settled) → `no_rate_card` →
+`short_paid` / `excess_paid` (net differs by more than ₹2) → `line_mismatch`
+(a line differs by more than ₹2, net does not) → `matched`.
+
+**Summary = order rows.** Both come from one pass; totals are summed in paise.
+Fee rows that are zero on both sides are left out.
+
+**Observed in settlement data (checked read-only, 2026-12):** fees follow the
+rows above, and RTOs carry no reverse shipping. The expected side is only as
+good as the configured rate card: months whose card differs from what Flipkart
+charged show as mismatches until the card is corrected.
+
+**Not in the table:** non-order charges (storage, ads, non-order SPF claims) and
+settled order items that have no row in `orders`.
+
 ## 4. API
 
 `GET /api/rate-card/reconcile` reads explicit params only: `startDate`,
@@ -212,6 +278,15 @@ account), `seller_account` (absent or `all` = all accounts), `category` (master)
 
 Response: `{ marketplace, sellerAccount, rulesConfigured, summary, byFee,
 statutoryGst, byMonth, issues: { rows, total, page, pageSize, status } }`.
+
+`view=reconciliation` (Flipkart / Shopsy, otherwise 400) returns §3a instead:
+`{ marketplace, sellerAccount, rulesConfigured, particulars, counts,
+orders: { rows, total, page, pageSize, status } }`. It takes `recoStatus`
+(`settled` default, `all`, `mismatch` or a status) and `orderId` (order id, with
+or without `OD`, or order item id; at most 40 characters; ignores the dates).
+The summary covers every order of the filter, not only the page. `export=1` is
+analyst+ and limited to 50,000 orders. With no dates picked the page asks for
+last month.
 
 - It goes through `reportCacheMiddleware` and its concurrency gate.
 - `export=1` returns every issue row and is analyst+ (`requireRole`), checked
@@ -311,7 +386,7 @@ a time, and "Download exception file" pages through every invoice
 ### Other entry points
 
 - **Statements** (`/statement`): the Reconciliation tab is gone. The Sale
-  statement's MP fees is `totalMpFees`, the paid-row fees of settled orders from
+  statement's MP fees is `totalMpFees`, the fees of settled orders from
   `order_settlement_totals`. Each Flipkart / Myntra account / Meesho row has a
   "Fee audit" link to `view=monthly&month=<monthKey>` (`monthKey` is `YYYY-MM`
   from SQL, so there is no client-side UTC month shift); the link is hidden for
@@ -345,8 +420,13 @@ All now answer 404 (API) or redirect (pages):
 
 - **% of sales** and the effective rate use the settled sale amount (fee base),
   not the invoice.
-- **Sale statement MP fees** sums paid-row fees from `order_settlement_totals`;
-  the old `ABS()` over every ledger row counted a fee and its reversal twice.
+- **Sale statement MP fees** sums the fees of `order_settlement_totals`; the old
+  `ABS()` over every ledger row counted a fee and its reversal twice.
+- **Flipkart fee totals** (2026-12) are signed over all rows. They were `ABS()`
+  over paid rows, which overstated commission, TCS and TDS and understated GST,
+  fixed and pick & pack fees. Net bank and profit did not change.
+- **Not fixed:** the Statements cash view still uses the paid-row rule and
+  subtracts fees from a bank figure that is already net of them.
 - **Myntra expected fees** use `total_share_amount` as the base.
 - **Multi-unit lines** look up bands on the unit price and multiply flat fees by
   the quantity.
@@ -366,12 +446,12 @@ All now answer 404 (API) or redirect (pages):
 ## 8. Tests
 
 - Backend: `feeAudit.test.js` (engine), `feeAuditRoute.test.js` (route and
-  params), `feeAuditSingleEngine.test.js` (source guard), plus
+  params), `feeAuditSingleEngine.test.js` (source guard), `flipkartReco.test.js` (§3a), plus
   `invoiceRateAudit`, `orderFeeService`, `schemaInitLocking`,
   `settlementReadModels`, `rateCardInputValidation`, `exportValidation`,
   `dataOptimizationFollowups` and `parseMarketplaceFilter` (was
   `orderFeeDetailQuery`).
 - Frontend: `feeAuditPanel.test.jsx`, `paymentCheckLinks.test.js`,
   `paymentCheckRouting.test.jsx`, `feeAuditEntryPoints.test.jsx`,
-  `rateCardLinks.test.js` and `navigation.test.js`. Every `MemoryRouter` uses
+  `rateCardLinks.test.js`, `reconciliationView.test.jsx` and `navigation.test.js`. Every `MemoryRouter` uses
   `useTransitions={false}`.

@@ -460,8 +460,10 @@ bullet here.
   and the uncalled `GET /api/settlement/month-pl` are deleted (404). Every
   grouping (summary, trend, category, top listing SKUs, VB EXPORT SKUs,
   account, zone) uses the same money from `backend/services/settlementSql.js`:
-  fees are `SUM(SETT_FEE_SQL)` (10 components, `franchise_fee` included, the
-  same total as `/summary`); Net Bank Receipt is `SUM(NET_CASH_SQL)`, which is
+  fees are `SUM(SETT_FEE_SQL)` (11 components, `franchise_fee` and `other_fee`
+  included, the same total as `/summary`; Flipkart / Shopsy fees are the signed
+  sum of all settlement rows, so they equal Payment Check → Reconciliation and a
+  reversal is a credit); Net Bank Receipt is `SUM(NET_CASH_SQL)`, which is
   `net_bank` less `refund_amount` for Myntra rows only, because only Myntra
   keeps the refunded principal out of `net_bank` (Flipkart and Amazon
   `bank_settlement` already nets it: production check and owner approval
@@ -547,10 +549,14 @@ bullet here.
   `brand_name`, blank as `Unknown`), displaying the most frequent stored
   spelling, so HERE&NOW/Here&Now and DIVASTRI/Divastri are one line
   (`backend/tests/brandCanonical.test.js`, `brandCanonicalPostgres.test.js`).
-- **Single fee-audit home.** Reconciliation → Payment Check (`/payments`,
+- **Single fee-audit home.** Flipkart expected-vs-actual settlement lives in
+  `backend/services/flipkartReco.js` (only `feeAudit.js` calls it; rules in
+  `docs/FEE_AUDIT.md` §3a): actuals are the signed sum of all settlement rows,
+  never `ABS()` of paid rows, and the summary and order rows come from one pass
+  (`view=reconciliation`). Reconciliation → Payment Check (`/payments`,
   `frontend/src/pages/PaymentReconciliationPage.jsx`) is the only page that
   shows marketplace fees charged vs expected. Its URL contract is
-  `/payments?mp=&account=&sub=&view=breakdown|monthly|issues&month=YYYY-MM&status=`;
+  `/payments?mp=&account=&sub=&view=reconciliation|breakdown|monthly|issues&month=YYYY-MM&status=`;
   links are built only by `paymentCheckHref()` / `legacyFeeAuditHref()`
   (`frontend/src/utils/paymentCheckLinks.js`), and `view` / `month` apply only
   to Flipkart, the Myntra accounts and Meesho. Flipkart renders `FeeAuditPanel`
@@ -586,7 +592,8 @@ bullet here.
   resolved exactly as `toAuditOrder` resolves them, so an order never prices
   three different ways across Sales, the drawer and Payment Check) plus an
   "Audit fees" link; the Sale statement shows
-  `totalMpFees` (paid-row fees; reverse shipping over all settlement rows) and a per-row "Fee audit" link from its SQL `monthKey`.
+  `totalMpFees` (`order_settlement_totals` fees: Flipkart signed over all rows,
+  others paid rows plus all reverse shipping) and a per-row "Fee audit" link from its SQL `monthKey`.
   `order_settlement_totals` carries `settled_sale_amount` (MAX of paid-row
   `sale_amount`, so a re-settlement never doubles it) and `settled_quantity`
   as `LATER_COLUMNS` (one rebuild, no `CURRENT_SCHEMA_VERSION` bump). `/rate-audit`
@@ -674,7 +681,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging deploys**: a push to `master` runs CI and, when that passes, deploys production on Hostinger through `.github/workflows/deploy-hostinger.yml`. A pull request never deploys. `workflow_dispatch` remains available for a rollback drill or a redeploy.
 - **paymentapp backups**: `scripts/deploy/hostinger-deploy.sh` dumps `paymentapp` before every deploy (`/opt/backups/reconcentral-predeploy/`, newest 5) and `reconcentral-paymentapp-backup.timer` runs `scripts/deploy/paymentapp-nightly-backup.sh` at 03:00 IST (`/opt/backups/reconcentral-nightly/`, newest 7). Both log in as `DATABASE_URL`'s user, with its password only in `psql`/`pg_dump`'s environment (`docker exec -e PGPASSWORD`), never on argv or in logs; the shared helpers must stay identical (`test-hostinger-deploy.sh` 17d). Do not dispatch with `skip_predeploy_backup` except to unblock an urgent fix. Details: [`docs/HOSTINGER_DEPLOY.md`](docs/HOSTINGER_DEPLOY.md).
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-21 with the Amazon returns key and Meesho upload-log id fix: 174 files, 1716 tests, of which 13 files / 181 tests are skipped locally without `RATECARD_TEST_DATABASE_URL` (161 files / 1535 tests pass); with the loopback fixture URL all 174 files / 1716 tests pass (`backend/vitest.config.js` runs the files one at a time when that variable is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 42 files, 424 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-23 with the Flipkart reconciliation: 175 files, 1722 tests, of which 13 files / 181 tests are skipped locally without `RATECARD_TEST_DATABASE_URL` (162 files / 1541 tests pass); they run with the loopback fixture URL (`backend/vitest.config.js` runs the files one at a time when that variable is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 43 files, 427 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 

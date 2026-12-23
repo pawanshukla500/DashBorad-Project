@@ -32,7 +32,8 @@ import { alertPendingFeeSignals, acknowledgeFeeSignal, listFeeSignals } from '..
 import { approveRateCardExtraction, listExtractionRuns, processRateCardExtraction, rejectRateCardExtraction } from '../services/rateCardExtractionPipeline.js';
 import { rollbackPublishedVersion } from '../services/rateCardRollback.js';
 import { reportCacheMiddleware } from '../services/reportCache.js';
-import { computeFeeAudit, filterIssueRows, ISSUE_FILTERS, parseFeeAuditQuery } from '../services/feeAudit.js';
+import { computeFeeAudit, computeReconciliation, filterIssueRows, ISSUE_FILTERS, parseFeeAuditQuery } from '../services/feeAudit.js';
+import { RECO_FILTERS } from '../services/flipkartReco.js';
 import { requireRole } from '../utils/authMiddleware.js';
 
 const router = express.Router();
@@ -1286,6 +1287,8 @@ router.get('/accounts', async (req, res) => {
 // (services/feeAudit.js). Explicit params only: startDate, endDate,
 // marketplace, seller_account (absent = all accounts), category (master),
 // status, issuesPage, issuesPageSize (≤ 200) and export=1 (analyst+, all rows).
+// view=reconciliation (Flipkart) answers the settlement reconciliation instead:
+// recoStatus, orderId (search), same paging and export params.
 router.get('/reconcile', async (req, res) => {
   try {
     if (!(await isDbConfigured())) return res.status(503).json({ error: 'Database not configured' });
@@ -1296,6 +1299,22 @@ router.get('/reconcile', async (req, res) => {
     }
     const page = Math.max(1, Number.parseInt(req.query.issuesPage, 10) || 1);
     const pageSize = Math.min(200, Math.max(1, Number.parseInt(req.query.issuesPageSize, 10) || 50));
+
+    if (req.query.view === 'reconciliation') {
+      if (!['flipkart', 'shopsy'].includes(scope.marketplace)) {
+        return res.status(400).json({ error: 'Settlement reconciliation is available for Flipkart and Shopsy' });
+      }
+      const recoStatus = String(req.query.recoStatus || 'settled').trim();
+      if (!RECO_FILTERS.includes(recoStatus)) {
+        return res.status(400).json({ error: `recoStatus must be one of ${RECO_FILTERS.join(', ')}` });
+      }
+      const orderSearch = String(req.query.orderId || '').trim().slice(0, 40) || null;
+      const isExport = req.query.export === '1';
+      if (isExport) res.locals.reportCacheSkip = true;
+      const reco = await computeReconciliation(getPool(), { ...scope, orderSearch },
+        { status: recoStatus, page, pageSize, all: isExport });
+      return res.json({ marketplace: scope.marketplace, sellerAccount: scope.sellerAccount || 'all', ...reco });
+    }
 
     const audit = await computeFeeAudit(getPool(), scope);
     const rows = filterIssueRows(audit, status);

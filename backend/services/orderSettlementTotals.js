@@ -11,8 +11,16 @@ export const ORDER_SETTLEMENT_TOTALS_TABLE = 'order_settlement_totals';
 const meesho = (meeshoExpression, original) =>
   `CASE WHEN marketplace = 'meesho' THEN ${meeshoExpression} ELSE ${original} END`;
 const paidFee = column => `CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(${column},0)) ELSE 0 END`;
+
+// Flipkart ledger rows are signed (a charge is negative, a reversal positive), so the charge is the negated sum of EVERY row.
+// ABS over paid rows counted a reversal as a second charge and dropped the GST and fees of negative (return) rows.
+const flipkart = (flipkartExpression, original) => `CASE WHEN marketplace = 'flipkart' THEN ${flipkartExpression} ELSE ${original} END`;
+const signed = column => `-COALESCE(${column},0)`;
 const feeSum = (column, alias = column) =>
-  `SUM(${meesho(`COALESCE(${column},0)`, paidFee(column))}) AS ${alias}`;
+  `SUM(${meesho(`COALESCE(${column},0)`, flipkart(signed(column), paidFee(column)))}) AS ${alias}`;
+// What Flipkart's Marketplace Fee holds beyond the stored fee columns (add-on recovery, cancellation, any new fee).
+const OTHER_FEE = ['commission', 'fixed_fee', 'collection_fee', 'pick_pack_fee', 'shipping_fee', 'reverse_shipping', 'franchise_fee']
+  .reduce((expression, column) => `${expression} + COALESCE(${column},0)`, signed('marketplace_fee'));
 
 export const ORDER_SETTLEMENT_TOTALS_SELECT = `
   SELECT
@@ -29,11 +37,12 @@ export const ORDER_SETTLEMENT_TOTALS_SELECT = `
     ${feeSum('collection_fee')},
     ${feeSum('pick_pack_fee')},
     ${feeSum('shipping_fee')},
-    SUM(${meesho('COALESCE(reverse_shipping,0)', 'ABS(COALESCE(reverse_shipping,0))')})  AS reverse_shipping,
+    SUM(${meesho('COALESCE(reverse_shipping,0)', flipkart(signed('reverse_shipping'), 'ABS(COALESCE(reverse_shipping,0))'))})  AS reverse_shipping,
     ${feeSum('franchise_fee')},
     ${feeSum('tcs')},
     ${feeSum('tds')},
     ${feeSum('gst_on_mp_fees')},
+    SUM(CASE WHEN marketplace = 'flipkart' THEN ${OTHER_FEE} ELSE 0 END) AS other_fee,
     -- Month P&L counts reverse shipping and SPF on paid rows only (unlike
     -- reverse_shipping above); these let it read this model instead of
     -- re-aggregating unified_settlements on every request.
@@ -42,7 +51,8 @@ export const ORDER_SETTLEMENT_TOTALS_SELECT = `
     -- Fee-audit price base and units: MAX over paid rows, so a re-settlement
     -- that repeats the sale line never doubles the base the way SUM would.
     -- Meesho: MAX over the rows that carry a positive sale (a sale posting can settle to zero).
-    COALESCE(MAX(${meesho('CASE WHEN sale_amount > 0 THEN sale_amount END', 'CASE WHEN bank_settlement > 0 THEN sale_amount END')}), 0) AS settled_sale_amount,
+    -- Flipkart charges fees on the sale price plus offer adjustments, not the sale amount alone.
+    COALESCE(MAX(${meesho('CASE WHEN sale_amount > 0 THEN sale_amount END', "CASE WHEN bank_settlement > 0 THEN sale_amount + CASE WHEN marketplace = 'flipkart' THEN COALESCE(total_offer_amount,0) + COALESCE(my_share,0) ELSE 0 END END")}), 0) AS settled_sale_amount,
     MAX(${meesho('CASE WHEN sale_amount > 0 THEN quantity END', 'CASE WHEN bank_settlement > 0 THEN quantity END')}) AS settled_quantity
   FROM unified_settlements
   -- A null settlement key cannot join an order, so excluding it preserves all
@@ -56,7 +66,7 @@ const COLUMNS = [
   'commission', 'fixed_fee', 'collection_fee', 'pick_pack_fee', 'shipping_fee',
   'reverse_shipping', 'franchise_fee', 'tcs', 'tds', 'gst_on_mp_fees',
   'settled_reverse_shipping', 'settled_protection_fund',
-  'settled_sale_amount', 'settled_quantity',
+  'settled_sale_amount', 'settled_quantity', 'other_fee',
 ];
 
 // Metric columns added after the table first shipped; a database missing any
@@ -68,6 +78,8 @@ const LATER_COLUMNS = [
   ['settled_protection_fund', 'NUMERIC(14,2) NOT NULL DEFAULT 0'],
   ['settled_sale_amount', 'NUMERIC(14,2) NOT NULL DEFAULT 0'],
   ['settled_quantity', 'INTEGER'],
+  // Arrived with the signed Flipkart fees: adding it is also what rebuilds an existing model with them.
+  ['other_fee', 'NUMERIC(14,2) NOT NULL DEFAULT 0'],
 ];
 
 /**
@@ -99,7 +111,8 @@ export async function ensureOrderSettlementTotals(pool, ddl = pool) {
       settled_reverse_shipping NUMERIC(14,2) NOT NULL DEFAULT 0,
       settled_protection_fund NUMERIC(14,2) NOT NULL DEFAULT 0,
       settled_sale_amount NUMERIC(14,2) NOT NULL DEFAULT 0,
-      settled_quantity INTEGER
+      settled_quantity INTEGER,
+      other_fee NUMERIC(14,2) NOT NULL DEFAULT 0
     )
   `);
   // This model evolves independently of the broader schema version. Detect
