@@ -116,11 +116,12 @@ export function createSpApiClient({
     const capacity = Math.max(1, Math.floor(burst * USAGE_SHARE));
     const bucket = buckets.get(op) || { tokens: capacity, at: now() };
     buckets.set(op, bucket);
-    const available = () => Math.min(capacity, bucket.tokens + ((now() - bucket.at) / 1000) * rate);
-    const wait = Math.max(Math.ceil(((1 - available()) / rate) * 1000), lastAnyCall + pauseMs - now());
-    if (wait > 0) await sleep(wait);
-    bucket.tokens = Math.max(0, available() - 1);
+    const tokens = Math.min(capacity, bucket.tokens + ((now() - bucket.at) / 1000) * rate);
+    const wait = Math.max(Math.ceil(((1 - tokens) / rate) * 1000), lastAnyCall + pauseMs - now());
+    // Take the token before sleeping (it may go negative), so concurrent callers queue one behind another.
+    bucket.tokens = tokens - 1;
     bucket.at = now();
+    if (wait > 0) await sleep(wait);
   }
 
   /** Called after every response (success or not): starts the global pause and learns the operation's real rate. */
@@ -128,7 +129,7 @@ export function createSpApiClient({
     lastAnyCall = now();
     const limit = Number(res?.headers?.get?.('x-amzn-ratelimit-limit'));
     if (Number.isFinite(limit) && limit > 0) learnedRate.set(op, limit);
-    if (res?.status === 429) buckets.set(op, { tokens: 0, at: now() }); // Amazon's bucket is empty, so is ours
+    if (res?.status === 429) buckets.set(op, { tokens: Math.min(0, buckets.get(op)?.tokens ?? 0), at: now() }); // Amazon's bucket is empty, so is ours
   }
 
   /** One SP-API call with throttling and retry/backoff on 429, 5xx and network errors. */

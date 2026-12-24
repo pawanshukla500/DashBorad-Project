@@ -131,7 +131,7 @@ export function buildPublishedRules({ stepLevel, categoryMap = {} }) {
 
   addClosing('FLEX', 'ALL', FLEX_CLOSING);
   // shortcut: ₹17 covers items up to 1 kg; add weight bands when heavier items are sold through FBA.
-  add({ fee_code: 'fba_pick_pack', program: 'FBA', rate: PICK_PACK_UP_TO_1KG });
+  add({ fee_code: 'fba_pick_pack', program: 'FBA', weight_slab: '0-1', rate: PICK_PACK_UP_TO_1KG });
 
   for (const [program, card] of Object.entries(WEIGHT_HANDLING)) {
     for (const [zone, [half, one, two]] of Object.entries(card[stepLevel])) {

@@ -35,6 +35,12 @@ describe('Amazon.in published rate card', () => {
     expect(rate(row({ shipping_zone: 'National' }), 'fba_weight_handling')).toBeUndefined(); // weight unknown
   });
 
+  it('prices pick and pack only up to 1 kg', () => {
+    expect(rate(row({ weight_slab: '1.00' }), 'fba_pick_pack')).toBe(17);
+    expect(rate(row({ weight_slab: '1.50' }), 'fba_pick_pack')).toBeUndefined();
+    expect(rate(row(), 'fba_pick_pack')).toBeUndefined(); // weight unknown
+  });
+
   it('leaves an unmapped category and dates before the card unpriced', () => {
     expect(rate(row({ category: 'Other' }), 'commission')).toBeUndefined();
     expect(rate(row({ order_date: '2026-03-15' }), 'commission')).toBeUndefined();
@@ -42,7 +48,7 @@ describe('Amazon.in published rate card', () => {
 
   it('lets a hand-entered rule beat the published one', () => {
     const own = { id: 999, seller_account: 'default', fee_code: 'fba_pick_pack', program: 'FBA', category: 'ALL', rate: 12, source: 'manual' };
-    expect(matchAmazonRateRule([...rules, own], row(), 'fba_pick_pack').rate).toBe(12);
+    expect(matchAmazonRateRule([...rules, own], row({ weight_slab: '0.40' }), 'fba_pick_pack').rate).toBe(12);
   });
 
   it('records the STEP level in the notes, where the page reads it back', () => {

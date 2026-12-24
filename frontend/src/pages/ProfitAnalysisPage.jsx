@@ -913,20 +913,24 @@ function UnmergedListingsSection({ onMerged, canEdit }) {
   const [unmerged, setUnmerged] = useState([]);
   const [loading, setLoading]   = useState(true);
   const [search, setSearch]     = useState('');
-  const [mpFilter, setMpFilter] = useState('all');
+  const portal = useSearchParams()[0].get('portal');
+  const [mpFilter, setMpFilter] = useState(portal || 'all');
+  const latestLoad = useRef(0);
   const [mergeTarget, setMergeTarget] = useState(null);
 
   const loadUnmerged = useCallback(async () => {
+    const load = ++latestLoad.current;
     setLoading(true);
     try {
-      const res = await fetchUnmergedSkus();
-      setUnmerged(res?.unmerged || []);
+      // Filtered on the server too: the list is capped at 200 across all portals.
+      const res = await fetchUnmergedSkus(mpFilter === 'all' ? undefined : { marketplace: mpFilter });
+      if (load === latestLoad.current) setUnmerged(res?.unmerged || []);
     } catch (e) {
       console.warn('[loadUnmerged]', e);
     } finally {
-      setLoading(false);
+      if (load === latestLoad.current) setLoading(false);
     }
-  }, []);
+  }, [mpFilter]);
 
   useEffect(() => { loadUnmerged(); }, [loadUnmerged]);
 
@@ -1458,6 +1462,10 @@ export default function ProfitAnalysisPage() {
   const [tab,           setTab]           = useState(openQueue ? 'cogsconfig' : 'overview');
   const [skuViewMode,   setSkuViewMode]   = useState('vb_master'); // 'vb_master' | 'listing_sku'
   const [cogsSubTab,    setCogsSubTab]    = useState(openQueue ? 'unmerged' : 'vb_catalog'); // 'vb_catalog' | 'listings' | 'unmerged'
+  // The link can also be followed, or revisited with Back/Forward, while this page is open.
+  useEffect(() => {
+    if (openQueue) { setTab('cogsconfig'); setCogsSubTab('unmerged'); }
+  }, [openQueue]);
   const [sellerAccount, setSellerAccount] = useState('all');
   const [editingVbSku,  setEditingVbSku]  = useState(null);
   const tabIdPrefix = useId();

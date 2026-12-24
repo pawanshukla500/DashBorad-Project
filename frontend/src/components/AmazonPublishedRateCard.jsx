@@ -68,7 +68,7 @@ export default function AmazonPublishedRateCard({ sellerAccount, isAdmin, onLoad
       {status && (
         <>
           <p className="mt-1 text-xs text-secondary">
-            Fashion fees from <a className="font-medium text-primary underline" href={status.source.url} target="_blank" rel="noreferrer">sell.amazon.in</a>,
+            Fashion fees from <a className="font-medium text-primary underline" href={status.source.url} target="_blank" rel="noreferrer">sell.amazon.in<span className="sr-only"> (opens in a new tab)</span></a>,
             captured {status.source.capturedOn}, effective from {status.source.effectiveFrom} (closing fees revised {status.source.closingRevisedOn}). Amounts are before 18% GST.
           </p>
           <p className="mt-2 text-xs text-ink">
@@ -78,7 +78,7 @@ export default function AmazonPublishedRateCard({ sellerAccount, isAdmin, onLoad
           {status.unlinked.skus > 0 && (
             <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
               {count(status.unlinked.skus)} Amazon MSKUs ({count(status.unlinked.orders)} order lines) are not linked to a master SKU, so their category and weight may be wrong.{' '}
-              <Link className="font-semibold underline" to="/profit-analysis?queue=unmerged">Link them</Link>
+              <Link className="font-semibold underline" to="/profit-analysis?queue=unmerged&portal=amazon">Link them</Link>
             </p>
           )}
 
@@ -90,12 +90,12 @@ export default function AmazonPublishedRateCard({ sellerAccount, isAdmin, onLoad
             <form onSubmit={submit} className="mt-4 space-y-3">
               <label className="flex flex-col gap-1 text-xs font-medium text-ink sm:w-64">
                 Your Amazon STEP level (sets weight handling)
-                <select required value={stepLevel} onChange={e => setStepLevel(e.target.value)} className="input bg-white">
+                <select required value={stepLevel} onChange={e => setStepLevel(e.target.value)} className="input bg-surface">
                   <option value="">Choose a level</option>
                   {status.stepLevels.map(level => <option key={level} value={level}>{LEVEL_LABELS[level]}</option>)}
                 </select>
               </label>
-              <div className="max-h-72 overflow-auto rounded-xl border border-border">
+              <div role="region" aria-label="Product category mapping" tabIndex={0} className="max-h-72 overflow-auto rounded-xl border border-border">
                 <table className="w-full text-xs">
                   <thead className="sticky top-0 bg-surface-container-low text-left text-secondary">
                     <tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:font-medium">
@@ -111,7 +111,7 @@ export default function AmazonPublishedRateCard({ sellerAccount, isAdmin, onLoad
                         <td className="text-right tabular-nums text-secondary">{count(row.orders)}</td>
                         <td>
                           <select aria-label={`Amazon fee category for ${row.category}`} value={mapping[row.category] || ''}
-                            onChange={e => setMapping(current => ({ ...current, [row.category]: e.target.value }))} className="input w-full bg-white">
+                            onChange={e => setMapping(current => ({ ...current, [row.category]: e.target.value }))} className="input w-full bg-surface">
                             <option value="">Leave unpriced</option>
                             {status.feeCategories.map(name => <option key={name} value={name}>{name}</option>)}
                           </select>
@@ -122,11 +122,11 @@ export default function AmazonPublishedRateCard({ sellerAccount, isAdmin, onLoad
                 </table>
               </div>
               <div className="flex flex-wrap items-center gap-3">
-                <button type="submit" disabled={busy || !mappedCount} aria-busy={busy}
+                <button type="submit" disabled={busy || !mappedCount} aria-busy={busy} aria-describedby="amazon-card-status"
                   className="rounded-full bg-primary px-4 py-2 text-xs font-medium text-on-primary hover:bg-indigo-dark disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2">
                   {busy ? 'Loading…' : status.loadedRules ? 'Reload rate card' : 'Load rate card'}
                 </button>
-                <p role="status" className="text-xs text-secondary">{message}</p>
+                <p id="amazon-card-status" role="status" className="text-xs text-secondary">{mappedCount ? message : 'Map at least one product category to load the card.'}</p>
               </div>
             </form>
           )}

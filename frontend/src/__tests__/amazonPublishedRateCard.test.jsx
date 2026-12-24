@@ -29,7 +29,7 @@ describe('AmazonPublishedRateCard', () => {
     api.fetchAmazonPublishedRateCard.mockResolvedValue(status);
     show();
     await screen.findByText('Women Kurtas');
-    expect(screen.getByRole('link', { name: 'Link them' }).getAttribute('href')).toBe('/profit-analysis?queue=unmerged');
+    expect(screen.getByRole('link', { name: 'Link them' }).getAttribute('href')).toBe('/profit-analysis?queue=unmerged&portal=amazon');
     fireEvent.change(screen.getByLabelText(/STEP level/), { target: { value: 'standard' } });
     fireEvent.click(screen.getByRole('button', { name: 'Load rate card' }));
     await waitFor(() => expect(api.loadAmazonPublishedRateCard).toHaveBeenCalledWith({

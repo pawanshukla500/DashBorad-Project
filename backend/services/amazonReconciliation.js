@@ -194,9 +194,9 @@ function ruleSpecificity(rule, row) {
     rule.program === String(row.program || '').toUpperCase() ? 4 : 0,
     !['', 'ALL'].includes(rule.category.toUpperCase()) ? 2 : 0,
     rule.brandName ? 2 : 0,
+    rule.manual ? 1 : 0, // the seller's own rule beats the published card, whatever weight or zone the card splits by
     rule.weightSlab ? 2 : 0,
     rule.zone ? 2 : 0,
-    rule.manual ? 1 : 0, // the seller's own rule beats the published card at the same scope
     rule.start_date ? 1 : 0,
     rule.priority,
     number(rule.id),

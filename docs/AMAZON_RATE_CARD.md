@@ -45,8 +45,10 @@ API (admin to write): `GET` / `POST /api/upload/amazon-settlement/published-rate
 - Price bands are per item (`sale amount ÷ quantity`); closing fee bands add shipping paid
   by the buyer.
 - A weight slab written `0.5-1` means above 0.5 kg up to 1 kg. The weight comes from the
-  master SKU, then the listing mapping, then the order.
-- At the same scope, a hand-entered rule beats a loaded one.
+  master SKU, then the listing mapping, then the order. A line with no known weight gets no
+  expected pick & pack or weight handling fee.
+- A hand-entered rule beats a loaded one with the same seller account, programme, category and brand,
+  even when the loaded one is split by weight or zone.
 - Waivers are rules with rate 0. A fee Amazon charged where the rate is 0 shows as
   overcharged. Add any other waiver on your account as a rule with rate 0 and its dates.
 - Order lines with a refund are still held for return review, as before.

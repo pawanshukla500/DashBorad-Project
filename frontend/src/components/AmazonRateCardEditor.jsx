@@ -170,7 +170,7 @@ function RuleTable({ rules, onEdit, onDelete, deleting, loading }) {
               </td>
               <td className="px-4 py-3 text-secondary tabular-nums">
                 {rule.price_min > 0 || rule.price_max < 999999 ? `₹${rule.price_min} - ₹${rule.price_max}` : 'Any price'}
-                {rule.weight_slab && <div className="text-xs text-ink">{rule.weight_slab} kg{rule.shipping_zone ? ` · ${rule.shipping_zone}` : ''}</div>}
+                {rule.weight_slab && <div className="text-xs text-ink">{rule.weight_slab}{/^[\d.\s-]+$/.test(rule.weight_slab) ? ' kg' : ''}{rule.shipping_zone ? ` · ${rule.shipping_zone}` : ''}</div>}
               </td>
               <td className="px-4 py-3 text-secondary">{rule.calculation_basis}</td>
               <td className="px-4 py-3 text-right text-ink font-semibold tabular-nums">

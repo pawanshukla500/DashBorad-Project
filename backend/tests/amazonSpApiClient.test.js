@@ -59,6 +59,14 @@ describe('SP-API client', () => {
     expect(sleep).toHaveBeenCalledWith(Math.ceil((1 / (0.0167 * 0.5)) * 1000)); // about 120 s
   });
 
+  it('queues concurrent callers instead of waking them together', async () => {
+    const sleep = vi.fn(async () => {}); // time stands still: every caller reads the same clock
+    const { client } = makeClient(async () => json({ reportId: 'R1' }), { sleep, now: () => 0, pauseMs: 0 });
+    await Promise.all(Array.from({ length: 9 }, () => client.request('createReport', 'POST', '/reports/2021-06-30/reports')));
+    const step = 1 / (0.0167 * 0.5);
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([Math.ceil(step * 1000), Math.ceil(step * 2000)]); // burst of 7, then one slot each
+  });
+
   it('empties its own bucket on a 429', async () => {
     let calls = 0;
     const { client, sleep } = makeClient(async () => (++calls === 1 ? json({}, 429, { 'retry-after': '1' }) : json({ ok: true })), { pauseMs: 0 });
