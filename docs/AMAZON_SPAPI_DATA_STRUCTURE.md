@@ -195,9 +195,10 @@ runs as automatic background passes and never blocks the weekly sync.
 
 ## 4. Rate limits
 
-`createSpApiClient` waits `AMAZON_SPAPI_PAUSE_MS` (default 1000 ms) after every request, never goes faster
-than each operation's documented rate, learns the real limit from `x-amzn-ratelimit-limit`, and on HTTP 429
-waits for `Retry-After` and retries with back-off.
+`createSpApiClient` keeps a token bucket per operation that holds and refills at **half** of Amazon's usage plan
+(`USAGE_PLANS`, `USAGE_SHARE`), waits `AMAZON_SPAPI_PAUSE_MS` (default 1000 ms) after every request, lowers the
+rate when `x-amzn-ratelimit-limit` says so, and on HTTP 429 empties that bucket, waits for `Retry-After` and
+retries with back-off.
 
 ## 5. Warehouse / fulfilment centre (`shipments` stream)
 

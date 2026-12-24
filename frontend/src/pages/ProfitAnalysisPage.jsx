@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef, useId } from 'react';
 import { Banknote, Factory, IndianRupee, Landmark, Package, Receipt, TriangleAlert, Undo2, Zap } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, Legend,
   ResponsiveContainer, CartesianGrid, Cell, PieChart, Pie,
@@ -1453,9 +1453,11 @@ export default function ProfitAnalysisPage() {
   const isAdmin = user?.role === 'admin';
   // /api/upload: POST/PUT need operator+, DELETE needs admin.
   const canEdit = hasRole(user?.role, OPS_ROLES);
-  const [tab,           setTab]           = useState('overview');
+  // ?queue=unmerged (from Rate Cards → Amazon) opens the unlinked listing SKUs.
+  const openQueue = useSearchParams()[0].get('queue') === 'unmerged';
+  const [tab,           setTab]           = useState(openQueue ? 'cogsconfig' : 'overview');
   const [skuViewMode,   setSkuViewMode]   = useState('vb_master'); // 'vb_master' | 'listing_sku'
-  const [cogsSubTab,    setCogsSubTab]    = useState('vb_catalog'); // 'vb_catalog' | 'listings' | 'unmerged'
+  const [cogsSubTab,    setCogsSubTab]    = useState(openQueue ? 'unmerged' : 'vb_catalog'); // 'vb_catalog' | 'listings' | 'unmerged'
   const [sellerAccount, setSellerAccount] = useState('all');
   const [editingVbSku,  setEditingVbSku]  = useState(null);
   const tabIdPrefix = useId();

@@ -796,6 +796,10 @@ export const backfillAmazonOrders = () =>
   api.post('/upload/amazon-settlement/backfill-orders').then(r => r.data);
 export const fetchAmazonReconciliation = (filters = {}) =>
   api.get('/upload/amazon-settlement/reconciliation', { params: filters }).then(r => r.data);
+export const fetchAmazonPublishedRateCard = (sellerAccount = 'default') =>
+  api.get('/upload/amazon-settlement/published-rate-card', { params: { seller_account: sellerAccount } }).then(r => r.data);
+export const loadAmazonPublishedRateCard = (body) =>
+  api.post('/upload/amazon-settlement/published-rate-card', body).then(r => r.data);
 export const fetchAmazonRateRules = (sellerAccount = 'default') =>
   api.get('/upload/amazon-settlement/rate-rules', { params: { seller_account: sellerAccount } }).then(r => r.data);
 export const createAmazonRateRule = (body) =>

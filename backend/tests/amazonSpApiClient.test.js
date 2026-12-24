@@ -47,22 +47,30 @@ describe('SP-API client', () => {
     const { client, sleep } = makeClient(async () => json({ ok: true }));
     await client.request('getReport', 'GET', '/a');
     expect(sleep).not.toHaveBeenCalled(); // first call goes straight out
-    await client.request('getOrder', 'GET', '/b'); // an operation with no per-operation gap
+    await client.request('getReports', 'GET', '/b'); // its bucket is full, only the global pause applies
     expect(sleep).toHaveBeenCalledWith(1000);
   });
 
-  it('waits the documented createReport gap before asking Amazon for another report', async () => {
-    const { client, sleep } = makeClient(async () => json({ reportId: 'R1' }));
-    await client.reports.create({ reportType: 'X' });
+  it('spends half of the documented createReport burst, then asks at half the documented rate', async () => {
+    const { client, sleep } = makeClient(async () => json({ reportId: 'R1' }), { pauseMs: 0 });
+    for (let i = 0; i < 7; i += 1) await client.reports.create({ reportType: 'X' }); // burst 15 -> 7
+    expect(sleep).not.toHaveBeenCalled();
     await client.reports.create({ reportType: 'Y' });
-    expect(sleep).toHaveBeenCalledWith(60_000);
+    expect(sleep).toHaveBeenCalledWith(Math.ceil((1 / (0.0167 * 0.5)) * 1000)); // about 120 s
   });
 
-  it('slows down to the rate Amazon reports in x-amzn-RateLimit-Limit', async () => {
+  it('empties its own bucket on a 429', async () => {
+    let calls = 0;
+    const { client, sleep } = makeClient(async () => (++calls === 1 ? json({}, 429, { 'retry-after': '1' }) : json({ ok: true })), { pauseMs: 0 });
+    await client.request('listTransactions', 'GET', '/a'); // burst would allow 5 in a row
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1000, 3000]); // retry-after, then the refill to one token at 0.25/s
+  });
+
+  it('takes half of the rate Amazon reports in x-amzn-RateLimit-Limit when that is lower', async () => {
     const { client, sleep } = makeClient(async () => json({ ok: true }, 200, { 'x-amzn-ratelimit-limit': '0.2' }));
     await client.request('getOrder', 'GET', '/a');
     await client.request('getOrder', 'GET', '/b');
-    expect(sleep).toHaveBeenCalledWith(5000); // 1 / 0.2 per second
+    expect(sleep).toHaveBeenCalledWith(10_000); // half of 0.2 per second
   });
 
   it('does not retry a 400 and keeps secrets out of the message', async () => {

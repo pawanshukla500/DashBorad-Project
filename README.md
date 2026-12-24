@@ -78,7 +78,7 @@ must use the importer for its own source layout.
 | Selection | Buttons shown, in upload order |
 |---|---|
 | **Flipkart** | Sales / orders → Returns → FK settlement report |
-| **Amazon** | Sale orders → FBA returns → Flex returns → Settlement (payment). The API fetches orders, FBA returns, payments and settlements automatically from 1 April, with a progress card on this page ([`docs/AMAZON_SPAPI_SYNC.md`](docs/AMAZON_SPAPI_SYNC.md), data layout in [`docs/AMAZON_SPAPI_DATA_STRUCTURE.md`](docs/AMAZON_SPAPI_DATA_STRUCTURE.md)); Flex Returns always stay a manual upload, the other uploads only backfill |
+| **Amazon** | Sale orders → FBA returns → Flex returns → Settlement (payment). The API fetches orders, FBA returns, payments and settlements automatically from 1 April, with a progress card on this page ([`docs/AMAZON_SPAPI_SYNC.md`](docs/AMAZON_SPAPI_SYNC.md), data layout in [`docs/AMAZON_SPAPI_DATA_STRUCTURE.md`](docs/AMAZON_SPAPI_DATA_STRUCTURE.md)); Flex Returns always stay a manual upload, the other uploads only backfill. Expected fees: [`docs/AMAZON_RATE_CARD.md`](docs/AMAZON_RATE_CARD.md) |
 | **Myntra (EJ)** | Sales / orders → Returns → Invoice / payment |
 | **Myntra (VB)** | Sales / orders → Returns → Invoice / payment |
 | **Meesho** | Sales / orders → Returns → Settlement (payment). Native jobs; see [`docs/MEESHO_RECONCILIATION.md`](docs/MEESHO_RECONCILIATION.md) |

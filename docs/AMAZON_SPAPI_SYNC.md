@@ -205,8 +205,11 @@ original (`tests/amazonRebuildPostgres.test.js` repeats this in CI).
   Materials, anything else Women's Kurtas & Kurtis), as in the manual upload. Order lines Amazon sends with
   order-item-id 0 or quantity 0 are skipped on purpose: a line that later ships comes back with a real id.
 - Orders cancelled before shipping are not stored for Amazon.
-- Rate limits: every SP-API request is followed by a pause (`AMAZON_SPAPI_PAUSE_MS`, default 1000) on top of each
-  operation's own rate; a 429 waits for `Retry-After` and retries. Data layout per stream:
+- Rate limits: the client spends at most half of each operation's usage plan (burst and refill rate, from
+  [`amzn/selling-partner-api-models`](https://github.com/amzn/selling-partner-api-models)), pauses after every
+  request (`AMAZON_SPAPI_PAUSE_MS`, default 1000), and on a 429 waits for `Retry-After`. At half rate the
+  COD / prepaid stream reads about 100 orders every 6 minutes after its first 10 calls, so a backfill of 100,000 orders
+  would need about 100 hours of run time, spread over the scheduled runs. Data layout per stream:
   [`AMAZON_SPAPI_DATA_STRUCTURE.md`](AMAZON_SPAPI_DATA_STRUCTURE.md).
 - The sync uses Orders API v2026-01-01 (`searchOrders`) and Finances **v0** (`listFinancialEventGroups`,
   `listFinancialEventsByGroupId`); Amazon's newer Finances v2024-06-19 will eventually replace v0, so plan the move before

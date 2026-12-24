@@ -24,7 +24,7 @@ import { runRateCardShopsyLegacyMigration } from './rateCardShopsyLegacyMigratio
 import { runShopsyChannelMigration } from './shopsyChannelMigration.js';
 import { runRateCardMonitoringMigration } from './rateCardMonitoringMigration.js';
 import { runFeeSignalsMigration } from './feeSignalsMigration.js';
-import { runAmazonSpApiMigration, runAmazonReturnsDateMigration, runAmazonOrderItemIdentityMigration } from './amazonSpApiMigration.js';
+import { runAmazonSpApiMigration, runAmazonReturnsDateMigration, runAmazonOrderItemIdentityMigration, runAmazonRateCardMigration } from './amazonSpApiMigration.js';
 import { MEESHO_SCHEMA_VERSION, MEESHO_UPLOAD_LOG_ID_VERSION, ensureMeeshoSchemaOn, widenUploadLogIds } from './meeshoSchema.js';
 import { ensureOrdersAccountIdentityOn } from '../services/meesho/rollup.js';
 
@@ -3830,6 +3830,7 @@ export async function ensureAmazonSpApiSchema(pool) {
   // A data fix that is independent of the sync tables: a failure is logged and retried on the next start, it never disables the sync.
   await runAmazonReturnsDateMigration(pool, runVersionedMigration);
   await runAmazonOrderItemIdentityMigration(pool, runVersionedMigration);
+  await runAmazonRateCardMigration(pool, runVersionedMigration);
   return result !== false;
 }
 

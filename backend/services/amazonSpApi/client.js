@@ -10,19 +10,21 @@ export const INDIA_MARKETPLACE_ID = 'A21TJRUUN4KGV';
 // Amazon.in is served by the Europe endpoint.
 export const DEFAULT_ENDPOINT = 'https://sellingpartnerapi-eu.amazon.com';
 
-// Documented sustained rates (requests/second) turned into a minimum gap in ms,
-// so the client does not provoke 429s. Amazon's dynamic usage plans can only be
-// lower, so a 429 is still retried below.
-const MIN_GAP_MS = Object.freeze({
-  searchOrders: 3_000, // documented 0.0056/s sustained after a burst of 20; the 429 backoff below absorbs the rest
-  createReport: 60_000, // 0.0167/s
-  getReportDocument: 60_000, // 0.0167/s
-  getReports: 45_000, // 0.0222/s
-  getReport: 500,
-  listFinancialEventGroups: 2_000,
-  listFinancialEventsByGroupId: 2_000,
-  listTransactions: 2_000,
+// Documented usage plans, [requests/second, burst], from github.com/amzn/selling-partner-api-models.
+// Each operation has its own token bucket that refills at, and holds, only USAGE_SHARE of its plan,
+// so the sync never uses more than that share of Amazon's quota. A 429 is still retried below.
+const USAGE_SHARE = 0.5;
+const USAGE_PLANS = Object.freeze({
+  searchOrders: [0.0056, 20],
+  createReport: [0.0167, 15],
+  getReportDocument: [0.0167, 15],
+  getReports: [0.0222, 10],
+  getReport: [2, 15],
+  listFinancialEventGroups: [0.5, 30],
+  listFinancialEventsByGroupId: [0.5, 30],
+  listTransactions: [0.5, 10],
 });
+const UNLISTED_PLAN = Object.freeze([0.5, 2]); // an operation with no plan above goes slowly, one call at a time
 const MAX_ATTEMPTS = 8;
 const MAX_BACKOFF_MS = 240_000; // searchOrders refills one call per ~3 minutes
 const MAX_REPORT_BYTES = 200 * 1024 * 1024; // keeps a runaway document inside the 1 GB container
@@ -73,7 +75,7 @@ export function createSpApiClient({
 
   let token = null; // { value, expiresAt }
   let tokenRefresh = null; // one in-flight LWA refresh; concurrent callers share it
-  const lastCall = new Map();
+  const buckets = new Map(); // op -> { tokens, at }
 
   async function accessToken() {
     if (token && token.expiresAt - 60_000 > now()) return token.value;
@@ -106,20 +108,27 @@ export function createSpApiClient({
   }
 
   let lastAnyCall = -Infinity;
-  const learnedGap = new Map(); // from Amazon's x-amzn-RateLimit-Limit header: never go faster than it says
+  const learnedRate = new Map(); // from Amazon's x-amzn-RateLimit-Limit header: never plan above what it says
 
   async function throttle(op) {
-    const gap = Math.max(MIN_GAP_MS[op] || 0, learnedGap.get(op) || 0);
-    const wait = Math.max((lastCall.get(op) ?? -Infinity) + gap - now(), lastAnyCall + pauseMs - now());
+    const [documented, burst] = USAGE_PLANS[op] || UNLISTED_PLAN;
+    const rate = Math.min(documented, learnedRate.get(op) ?? Infinity) * USAGE_SHARE;
+    const capacity = Math.max(1, Math.floor(burst * USAGE_SHARE));
+    const bucket = buckets.get(op) || { tokens: capacity, at: now() };
+    buckets.set(op, bucket);
+    const available = () => Math.min(capacity, bucket.tokens + ((now() - bucket.at) / 1000) * rate);
+    const wait = Math.max(Math.ceil(((1 - available()) / rate) * 1000), lastAnyCall + pauseMs - now());
     if (wait > 0) await sleep(wait);
-    lastCall.set(op, now());
+    bucket.tokens = Math.max(0, available() - 1);
+    bucket.at = now();
   }
 
   /** Called after every response (success or not): starts the global pause and learns the operation's real rate. */
   function noteResponse(op, res) {
     lastAnyCall = now();
     const limit = Number(res?.headers?.get?.('x-amzn-ratelimit-limit'));
-    if (Number.isFinite(limit) && limit > 0) learnedGap.set(op, Math.ceil(1000 / limit));
+    if (Number.isFinite(limit) && limit > 0) learnedRate.set(op, limit);
+    if (res?.status === 429) buckets.set(op, { tokens: 0, at: now() }); // Amazon's bucket is empty, so is ours
   }
 
   /** One SP-API call with throttling and retry/backoff on 429, 5xx and network errors. */

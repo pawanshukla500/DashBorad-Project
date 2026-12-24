@@ -9,7 +9,7 @@ describe('Amazon rate-rule validation', () => {
       startDate: '01/08/2026', endDate: '31/08/2026', priority: '2', isActive: 'true',
     })).toEqual([
       'default', 'fba_pick_pack', 'FBA', 'ALL', 'Ethnic Juction', null,
-      '2026-08-01', '2026-08-31', 0, 999, 'per_unit', 12.5, 0.18, 2, true, null,
+      '2026-08-01', '2026-08-31', 0, 999, 'per_unit', 12.5, 0.18, 2, true, null, null,
     ]);
   });
 
