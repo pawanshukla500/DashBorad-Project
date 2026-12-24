@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef, useId } from 'react';
 import { Banknote, Factory, IndianRupee, Landmark, Package, Receipt, TriangleAlert, Undo2, Zap } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, Legend,
   ResponsiveContainer, CartesianGrid, Cell, PieChart, Pie,
@@ -913,20 +913,24 @@ function UnmergedListingsSection({ onMerged, canEdit }) {
   const [unmerged, setUnmerged] = useState([]);
   const [loading, setLoading]   = useState(true);
   const [search, setSearch]     = useState('');
-  const [mpFilter, setMpFilter] = useState('all');
+  const portal = useSearchParams()[0].get('portal');
+  const [mpFilter, setMpFilter] = useState(portal || 'all');
+  const latestLoad = useRef(0);
   const [mergeTarget, setMergeTarget] = useState(null);
 
   const loadUnmerged = useCallback(async () => {
+    const load = ++latestLoad.current;
     setLoading(true);
     try {
-      const res = await fetchUnmergedSkus();
-      setUnmerged(res?.unmerged || []);
+      // Filtered on the server too: the list is capped at 200 across all portals.
+      const res = await fetchUnmergedSkus(mpFilter === 'all' ? undefined : { marketplace: mpFilter });
+      if (load === latestLoad.current) setUnmerged(res?.unmerged || []);
     } catch (e) {
       console.warn('[loadUnmerged]', e);
     } finally {
-      setLoading(false);
+      if (load === latestLoad.current) setLoading(false);
     }
-  }, []);
+  }, [mpFilter]);
 
   useEffect(() => { loadUnmerged(); }, [loadUnmerged]);
 
@@ -1453,9 +1457,15 @@ export default function ProfitAnalysisPage() {
   const isAdmin = user?.role === 'admin';
   // /api/upload: POST/PUT need operator+, DELETE needs admin.
   const canEdit = hasRole(user?.role, OPS_ROLES);
-  const [tab,           setTab]           = useState('overview');
+  // ?queue=unmerged (from Rate Cards → Amazon) opens the unlinked listing SKUs.
+  const openQueue = useSearchParams()[0].get('queue') === 'unmerged';
+  const [tab,           setTab]           = useState(openQueue ? 'cogsconfig' : 'overview');
   const [skuViewMode,   setSkuViewMode]   = useState('vb_master'); // 'vb_master' | 'listing_sku'
-  const [cogsSubTab,    setCogsSubTab]    = useState('vb_catalog'); // 'vb_catalog' | 'listings' | 'unmerged'
+  const [cogsSubTab,    setCogsSubTab]    = useState(openQueue ? 'unmerged' : 'vb_catalog'); // 'vb_catalog' | 'listings' | 'unmerged'
+  // The link can also be followed, or revisited with Back/Forward, while this page is open.
+  useEffect(() => {
+    if (openQueue) { setTab('cogsconfig'); setCogsSubTab('unmerged'); }
+  }, [openQueue]);
   const [sellerAccount, setSellerAccount] = useState('all');
   const [editingVbSku,  setEditingVbSku]  = useState(null);
   const tabIdPrefix = useId();

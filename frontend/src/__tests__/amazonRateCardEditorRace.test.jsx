@@ -16,6 +16,7 @@ vi.mock('../api/client', () => ({
     feeCatalog: [{ code: 'commission', label: 'Commission', programs: ['ALL'], defaultBasis: 'per_unit' }],
   })),
   fetchRateCardCategoryList: vi.fn(() => Promise.resolve({ categories: [] })),
+  fetchAmazonPublishedRateCard: vi.fn(() => new Promise(() => {})), // the published-card panel is tested on its own
   createAmazonRateRule: vi.fn(() => new Promise(resolve => saves.push(resolve))),
   updateAmazonRateRule: vi.fn(() => new Promise(resolve => saves.push(resolve))),
   deleteAmazonRateRule: vi.fn(() => Promise.resolve({})),

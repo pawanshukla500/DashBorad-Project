@@ -76,6 +76,10 @@ import { normalizeSqlDate } from '../utils/dateNormalizer.js';
 import { normalizeDeliveryState } from '../utils/geoNormalization.js';
 import { forEachDbBatch } from '../utils/dbBatch.js';
 import { runInBackground } from '../utils/backgroundJobs.js';
+import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL } from '../services/categorySql.js';
+import {
+  AMAZON_CARD_SOURCE, AMAZON_FEE_CATEGORIES, PUBLISHED_SOURCE, STEP_LEVELS, buildPublishedRules, suggestFeeCategory,
+} from '../services/amazonPublishedRateCard.js';
 import {
   addSaleOrderShipment,
   applyShipmentTotalsToOrders,
@@ -1006,15 +1010,7 @@ export async function amazonOrderReportsHandler(req, res) {
     } catch (e) {
       console.warn('[amazon-order-reports backfill]', e.message);
     }
-    await pool.query(`
-      UPDATE orders o
-      SET vb_export_sku = sm.master_sku,
-          vb_export_category = sm.category
-      FROM sku_master sm
-      WHERE o.sku = sm.listing_sku
-        AND (o.vb_export_sku IS NULL OR o.vb_export_category IS NULL)
-          AND (o.vb_export_sku IS DISTINCT FROM sm.master_sku OR o.vb_export_category IS DISTINCT FROM sm.category);
-    `).catch(e => console.warn('[amazon-order-reports] vb_export_sku backfill:', e.message));
+    await pool.query(AMAZON_MASTER_SKU_LINK_SQL).catch(e => console.warn('[amazon-order-reports] vb_export_sku backfill:', e.message));
     await refreshOrderSettlementTotals(pool);
 
     const logId = await logUpload(pool, 'amazon_order_reports', req.file.originalname, marketplace,
@@ -1308,15 +1304,7 @@ router.post('/amazon-sale-orders', upload.single('file'), async (req, res) => {
     } catch (error) {
       console.warn('[amazon-sale-orders] settlement backfill:', error.message);
     }
-    await pool.query(`
-      UPDATE orders o
-      SET vb_export_sku = sm.master_sku,
-          vb_export_category = sm.category
-      FROM sku_master sm
-      WHERE o.sku = sm.listing_sku
-        AND (o.vb_export_sku IS NULL OR o.vb_export_category IS NULL)
-          AND (o.vb_export_sku IS DISTINCT FROM sm.master_sku OR o.vb_export_category IS DISTINCT FROM sm.category);
-    `).catch(e => console.warn('[amazon-sale-orders] vb_export_sku backfill:', e.message));
+    await pool.query(AMAZON_MASTER_SKU_LINK_SQL).catch(e => console.warn('[amazon-sale-orders] vb_export_sku backfill:', e.message));
     await refreshOrderSettlementTotals(pool);
 
     const logId = await logUpload(
@@ -2850,6 +2838,8 @@ export function parseAmazonRulePayload(body = {}) {
   const weightSlab = amazonRuleText(amazonRuleValue(body, 'weight_slab', 'weightSlab'), 'Weight slab', { fallback: null, max: 50 });
   const notes = amazonRuleText(amazonRuleValue(body, 'notes'), 'Notes', { fallback: null, max: 1000 });
   const priority = amazonRuleNumber(amazonRuleValue(body, 'priority'), 'Priority', { fallback: 0, min: -1000, max: 1000, whole: true });
+  const shippingZone = amazonRuleText(amazonRuleValue(body, 'shipping_zone', 'shippingZone'), 'Shipping zone', { fallback: null, max: 20 });
+  if (shippingZone && !['Local', 'Regional', 'National'].includes(shippingZone)) throw amazonRuleError('Shipping zone must be Local, Regional, or National');
 
   return [
     sellerAccount,
@@ -2868,6 +2858,7 @@ export function parseAmazonRulePayload(body = {}) {
     priority,
     amazonRuleBoolean(amazonRuleValue(body, 'is_active', 'isActive')),
     notes,
+    shippingZone,
   ];
 }
 
@@ -2875,7 +2866,7 @@ export async function getAmazonRateRules(pool, sellerAccount = 'default') {
   const result = await pool.query(`
     SELECT id, seller_account, fee_code, program, category, brand_name, weight_slab,
            start_date, end_date, price_min, price_max, calculation_basis, rate,
-           tax_rate, priority, is_active, notes, created_at, updated_at
+           tax_rate, priority, is_active, notes, shipping_zone, source, created_at, updated_at
     FROM amazon_rate_card_rules
     WHERE seller_account = $1 AND is_active = TRUE
     ORDER BY fee_code, program, category, price_min, weight_slab NULLS FIRST, start_date DESC NULLS LAST, id DESC
@@ -2956,10 +2947,11 @@ async function fetchAmazonReconciliationRowsUncached(pool, query = {}) {
       WHERE ${filters.join(' AND ')}
       GROUP BY r.order_id, r.sku
     )
-    SELECT ledger.*, o.order_date, o.qty AS order_quantity, o.category,
+    SELECT ledger.*, o.order_date, o.qty AS order_quantity, o.shipping_zone,
+           ${MASTER_CATEGORY_SQL} AS category,
            COALESCE(o.brand_name, '${AMAZON_BRAND}') AS brand_name,
            COALESCE(o.seller_account, 'default') AS seller_account,
-           o.weight_slab,
+           COALESCE(vsm.weight_slab::text, sm_all.weight_slab::text, sm_mp.weight_slab::text, NULLIF(o.weight_slab, '')) AS weight_slab,
            CASE
              WHEN ledger.has_fba_pick_pack AND ledger.has_technology_fee THEN 'MIXED'
              WHEN ledger.has_fba_pick_pack THEN 'FBA'
@@ -2972,6 +2964,7 @@ async function fetchAmazonReconciliationRowsUncached(pool, query = {}) {
       ON o.marketplace = 'amazon'
       AND o.order_id = ledger.order_id
       AND o.sku IS NOT DISTINCT FROM ledger.sku
+    ${MASTER_CATEGORY_JOINS}
     ${sellerAccount === 'all' ? '' : `WHERE COALESCE(o.seller_account, 'default') = $${params.length + 1}`}
     ORDER BY ledger.last_posted DESC NULLS LAST, ledger.order_id, ledger.sku
   `, sellerAccount === 'all' ? params : [...params, sellerAccount]);
@@ -2991,7 +2984,7 @@ router.get('/amazon-settlement/reconciliation', async (req, res) => {
       fetchAmazonReconciliationRows(pool, req.query),
       (async () => {
         if (sellerAccount !== 'all') return new Map([[sellerAccount, await getAmazonRateRules(pool, sellerAccount)]]);
-        const { rows: accountRows } = await pool.query('SELECT DISTINCT seller_account FROM amazon_rate_rules WHERE is_active = TRUE');
+        const { rows: accountRows } = await pool.query('SELECT DISTINCT seller_account FROM amazon_rate_card_rules WHERE is_active = TRUE');
         const perAccount = await Promise.all(accountRows.map(row => getAmazonRateRules(pool, row.seller_account)));
         return new Map(accountRows.map((row, index) => [row.seller_account, perAccount[index]]));
       })(),
@@ -3106,9 +3099,9 @@ router.post('/amazon-settlement/rate-rules', requireAdmin, async (req, res) => {
       INSERT INTO amazon_rate_card_rules (
         seller_account, fee_code, program, category, brand_name, weight_slab,
         start_date, end_date, price_min, price_max, calculation_basis, rate,
-        tax_rate, priority, is_active, notes
+        tax_rate, priority, is_active, notes, shipping_zone
       ) VALUES (
-        $1,$2,$3,$4,$5,$6,$7::date,$8::date,$9,$10,$11,$12,$13,$14,$15,$16
+        $1,$2,$3,$4,$5,$6,$7::date,$8::date,$9,$10,$11,$12,$13,$14,$15,$16,$17
       ) RETURNING *
     `, values);
     invalidateAmazonReconciliationCache();
@@ -3129,8 +3122,8 @@ router.put('/amazon-settlement/rate-rules/:id', requireAdmin, async (req, res) =
         seller_account=$1, fee_code=$2, program=$3, category=$4, brand_name=$5,
         weight_slab=$6, start_date=$7::date, end_date=$8::date, price_min=$9,
         price_max=$10, calculation_basis=$11, rate=$12, tax_rate=$13,
-        priority=$14, is_active=$15, notes=$16, updated_at=NOW()
-      WHERE id=$17
+        priority=$14, is_active=$15, notes=$16, shipping_zone=$17, source='manual', updated_at=NOW()
+      WHERE id=$18
       RETURNING *
     `, [...values, ruleId]);
     if (!result.rowCount) return res.status(404).json({ error: 'Rate rule not found' });
@@ -3152,6 +3145,114 @@ router.delete('/amazon-settlement/rate-rules/:id', requireAdmin, async (req, res
     res.json({ ok: true, id: result.rows[0].id });
   } catch (error) {
     res.status(error.status || 500).json({ error: error.message });
+  }
+});
+
+// ── Amazon.in published rate card ────────────────────────────────────────────
+// The sync and the report importers call this, so a new order line is linked to its master SKU.
+const AMAZON_MASTER_SKU_LINK_SQL = `
+  UPDATE orders o
+  SET vb_export_sku = sm.master_sku,
+      vb_export_category = sm.category
+  FROM (SELECT DISTINCT ON (listing_sku) listing_sku, master_sku, category FROM sku_master
+         WHERE marketplace IN ('amazon', 'all') ORDER BY listing_sku, (marketplace = 'amazon') DESC) sm
+  WHERE o.marketplace = 'amazon' AND o.sku = sm.listing_sku
+    AND (o.vb_export_sku IS NULL OR o.vb_export_category IS NULL)
+    AND (o.vb_export_sku IS DISTINCT FROM sm.master_sku OR o.vb_export_category IS DISTINCT FROM sm.category)`;
+
+export async function getPublishedRateCardStatus(pool, sellerAccount = 'default') {
+  const [categories, unlinked, rules] = await Promise.all([
+    pool.query(`
+      SELECT ${MASTER_CATEGORY_SQL} AS category, COUNT(*)::int AS orders
+      FROM orders o ${MASTER_CATEGORY_JOINS}
+      WHERE o.marketplace = 'amazon' AND COALESCE(o.seller_account, 'default') = $1
+      GROUP BY 1 ORDER BY 2 DESC LIMIT 100`, [sellerAccount]),
+    pool.query(`
+      SELECT COUNT(DISTINCT o.sku)::int AS skus, COUNT(*)::int AS orders
+      FROM orders o
+      WHERE o.marketplace = 'amazon' AND COALESCE(o.seller_account, 'default') = $1 AND COALESCE(o.sku, '') <> ''
+        AND o.vb_export_sku IS NULL`, [sellerAccount]),
+    getAmazonRateRules(pool, sellerAccount),
+  ]);
+  const loaded = rules.filter(rule => rule.source === PUBLISHED_SOURCE);
+  // The loader records its choices in the notes: '<fee category>' on referral rules, '<level> STEP level' on weight rules.
+  const choice = rule => String(rule?.notes || '').split(': ')[1]?.split(',')[0] || null;
+  const mappedTo = category => {
+    const found = choice(loaded.find(rule => rule.fee_code === 'commission' && rule.category === category));
+    return found && AMAZON_FEE_CATEGORIES[found] ? found : null;
+  };
+  return {
+    source: AMAZON_CARD_SOURCE,
+    feeCategories: Object.keys(AMAZON_FEE_CATEGORIES),
+    stepLevels: STEP_LEVELS,
+    stepLevel: choice(loaded.find(rule => rule.fee_code === 'fba_weight_handling'))?.split(' ')[0] || null,
+    loadedRules: loaded.length,
+    categories: categories.rows.map(row => ({
+      ...row, loaded: mappedTo(row.category), suggested: suggestFeeCategory(row.category),
+    })),
+    unlinked: unlinked.rows[0],
+  };
+}
+
+const PUBLISHED_COLUMNS = ['seller_account', 'fee_code', 'program', 'category', 'weight_slab', 'shipping_zone',
+  'start_date', 'end_date', 'price_min', 'price_max', 'calculation_basis', 'rate', 'tax_rate', 'notes', 'source'];
+
+/** Replace the loaded published rules of one seller account; rules entered or edited by hand are not touched. */
+export async function loadPublishedRateCard(pool, { sellerAccount, stepLevel, categoryMap }) {
+  const rules = buildPublishedRules({ stepLevel, categoryMap })
+    .map(rule => ({ ...rule, seller_account: sellerAccount, source: PUBLISHED_SOURCE })); // no brand: applies to every brand
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const removed = await client.query('DELETE FROM amazon_rate_card_rules WHERE seller_account = $1 AND source = $2', [sellerAccount, PUBLISHED_SOURCE]);
+    await forEachDbBatch(rules, PUBLISHED_COLUMNS.length, async batch => {
+      const values = [];
+      const groups = batch.map(rule => `(${PUBLISHED_COLUMNS.map(column => `$${values.push(rule[column] ?? null)}`).join(',')})`);
+      await client.query(`INSERT INTO amazon_rate_card_rules (${PUBLISHED_COLUMNS.join(',')}) VALUES ${groups.join(',')}`, values);
+    });
+    await client.query('COMMIT');
+    return { loaded: rules.length, removed: removed.rowCount };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+router.get('/amazon-settlement/published-rate-card', async (req, res) => {
+  if (!(await isDbConfigured())) return res.status(503).json({ error: 'Database not configured' });
+  try {
+    res.json(await getPublishedRateCardStatus(getPool(), String(req.query.seller_account || 'default').trim() || 'default'));
+  } catch (error) {
+    console.error('[amazon-settlement/published-rate-card]', error);
+    res.status(500).json({ error: 'Could not read the published rate card status' });
+  }
+});
+
+router.post('/amazon-settlement/published-rate-card', requireAdmin, async (req, res) => {
+  if (!(await isDbConfigured())) return res.status(503).json({ error: 'Database not configured' });
+  const { seller_account: account, step_level: stepLevel, category_map: categoryMap } = req.body || {};
+  let input;
+  try {
+    const sellerAccount = amazonRuleText(account, 'Seller account', { fallback: 'default', max: 128 });
+    if (/\p{Cc}/u.test(sellerAccount)) throw new Error('Seller account must not contain control characters');
+    if (!categoryMap || typeof categoryMap !== 'object' || Array.isArray(categoryMap)) throw new Error('category_map is required');
+    if (Object.keys(categoryMap).length > 100 || Object.keys(categoryMap).some(key => !key.trim() || key.length > 120)) {
+      throw new Error('category_map holds up to 100 category names of 1 to 120 characters');
+    }
+    buildPublishedRules({ stepLevel, categoryMap }); // rejects a bad level or fee category before any write
+    input = { sellerAccount, stepLevel, categoryMap };
+  } catch (error) {
+    return res.status(400).json({ error: error.message });
+  }
+  try {
+    const result = await loadPublishedRateCard(getPool(), input);
+    invalidateAmazonReconciliationCache();
+    res.json(result);
+  } catch (error) {
+    console.error('[amazon-settlement/published-rate-card]', error);
+    res.status(500).json({ error: 'The published rate card was not loaded; nothing changed' });
   }
 });
 

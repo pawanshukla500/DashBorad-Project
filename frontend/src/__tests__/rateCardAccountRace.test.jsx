@@ -10,6 +10,7 @@ vi.mock('../api/client', () => new Proxy({}, {
   get(_target, name) {
     if (name === '__esModule') return true;
     if (name === 'then') return undefined;
+    if (name === 'fetchAmazonPublishedRateCard') return () => new Promise(() => {}); // the published-card panel has its own test
     if (name === 'fetchMarketplaceAccounts') {
       return marketplace => new Promise(resolve => pending.push({ marketplace, resolve }));
     }

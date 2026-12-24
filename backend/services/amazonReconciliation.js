@@ -174,7 +174,18 @@ function normalizedRule(rule) {
     priceMin: number(rule.price_min ?? rule.priceMin, 0),
     priceMax: number(rule.price_max ?? rule.priceMax, 999999),
     priority: number(rule.priority),
+    zone: String(rule.shipping_zone || '').trim(),
+    manual: rule.source !== 'amazon_published',
   };
+}
+
+// '0.5-1' is a band in kg (above 0.5 up to 1); anything else must equal the order's slab as text.
+function weightMatches(slab, weight) {
+  if (!slab) return true;
+  const band = /^(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)$/.exec(slab);
+  if (!band) return sameText(slab, weight);
+  const kg = number(weight, 0);
+  return kg > Number(band[1]) && kg <= Number(band[2]);
 }
 
 function ruleSpecificity(rule, row) {
@@ -183,7 +194,9 @@ function ruleSpecificity(rule, row) {
     rule.program === String(row.program || '').toUpperCase() ? 4 : 0,
     !['', 'ALL'].includes(rule.category.toUpperCase()) ? 2 : 0,
     rule.brandName ? 2 : 0,
+    rule.manual ? 1 : 0, // the seller's own rule beats the published card, whatever weight or zone the card splits by
     rule.weightSlab ? 2 : 0,
+    rule.zone ? 2 : 0,
     rule.start_date ? 1 : 0,
     rule.priority,
     number(rule.id),
@@ -204,8 +217,13 @@ export function matchAmazonRateRule(rules, row, feeCode) {
   const category = String(row.category || '').trim();
   const brandName = String(row.brand_name || '').trim();
   const weightSlab = String(row.weight_slab || '').trim();
+  const zone = String(row.shipping_zone || '').trim();
   const sellerAccount = String(row.seller_account || 'default').trim() || 'default';
-  const saleAmount = number(row.sale_amount);
+  // Price bands are about one item. Closing fee bands also include what the buyer paid for shipping.
+  const shipping = feeCode === 'fixed_closing_fee'
+    ? number(row.shipping_amount) + number(row.shipping_tax_amount) + number(row.shipping_discount_amount) + number(row.shipping_tax_discount_amount)
+    : 0;
+  const unitPrice = Number(((number(row.sale_amount) + shipping) / Math.max(1, number(row.quantity, 1))).toFixed(2));
   const orderDate = row.order_date || row.first_posted;
 
   return (rules || [])
@@ -215,8 +233,9 @@ export function matchAmazonRateRule(rules, row, feeCode) {
     .filter(rule => rule.program === 'ALL' || rule.program === program)
     .filter(rule => ['ALL', ''].includes(rule.category.toUpperCase()) || sameText(rule.category, category))
     .filter(rule => !rule.brandName || sameText(rule.brandName, brandName))
-    .filter(rule => !rule.weightSlab || sameText(rule.weightSlab, weightSlab))
-    .filter(rule => saleAmount >= rule.priceMin && saleAmount <= rule.priceMax)
+    .filter(rule => weightMatches(rule.weightSlab, weightSlab))
+    .filter(rule => !rule.zone || sameText(rule.zone, zone))
+    .filter(rule => unitPrice >= rule.priceMin && unitPrice <= rule.priceMax)
     .filter(rule => dateInRange(orderDate, rule.start_date, rule.end_date))
     .sort((a, b) => compareSpecificity(a, b, row))[0] || null;
 }

@@ -263,7 +263,8 @@ settlement importers are the existing ones; credentials come from GitHub Secrets
 resets history. Seller Flex (QWHF) returns stay a manual upload. Everything is linked by the Amazon order id and shown
 per order (`GET /api/amazon-sync/order/:orderId`, "Amazon order trail" in the order drawer) and as progress on Uploads →
 Amazon (`GET /api/amazon-sync/status` → `firstFetch`). Full design: [`AMAZON_SPAPI_SYNC.md`](AMAZON_SPAPI_SYNC.md); data
-layout, keys and the multi-SKU rules: [`AMAZON_SPAPI_DATA_STRUCTURE.md`](AMAZON_SPAPI_DATA_STRUCTURE.md).
+layout, keys and the multi-SKU rules: [`AMAZON_SPAPI_DATA_STRUCTURE.md`](AMAZON_SPAPI_DATA_STRUCTURE.md). Expected
+Amazon fees (published Amazon.in card plus the seller's own rules): [`AMAZON_RATE_CARD.md`](AMAZON_RATE_CARD.md).
 
 ## Agent Tooling (graphify + ponytail)
 

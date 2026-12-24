@@ -84,6 +84,20 @@ export async function applyAmazonSpApiSchema(tx) {
   `);
 }
 
+/** `2026.12.amazon-rate-card-1`: weight handling differs by zone, and loaded published rules must be told apart from the seller's own. */
+export const AMAZON_RATE_CARD_SCHEMA_VERSION = '2026.12.amazon-rate-card-1';
+
+export async function applyAmazonRateCardSchema(tx) {
+  await tx.query(`
+    ALTER TABLE amazon_rate_card_rules ADD COLUMN IF NOT EXISTS shipping_zone TEXT;
+    ALTER TABLE amazon_rate_card_rules ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'manual';
+  `);
+}
+
+export function runAmazonRateCardMigration(pool, runVersionedMigration) {
+  return runVersionedMigration(pool, AMAZON_RATE_CARD_SCHEMA_VERSION, applyAmazonRateCardSchema, { lockTimeout: '5s' });
+}
+
 export function runAmazonSpApiMigration(pool, runVersionedMigration) {
   return runVersionedMigration(pool, AMAZON_SPAPI_SCHEMA_VERSION, applyAmazonSpApiSchema, { lockTimeout: '5s' });
 }

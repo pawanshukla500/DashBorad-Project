@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { fetchAmazonRateRules, createAmazonRateRule, updateAmazonRateRule, deleteAmazonRateRule, fetchRateCardCategoryList } from '../api/client';
 import { currency as amount } from '../utils/format';
 import { useAuth } from '../context/AuthContext';
+import AmazonPublishedRateCard from './AmazonPublishedRateCard';
 
 // Tabs come from the API's feeCatalog (AMAZON_FEE_CATALOG), so a fee the
 // engine reconciles always has a tab; these are only the icons.
@@ -16,7 +17,7 @@ const TAB_ICONS = {
 };
 
 const EMPTY_RULE = {
-  fee_code: 'commission', program: 'ALL', category: 'ALL', brand_name: '', weight_slab: '',
+  fee_code: 'commission', program: 'ALL', category: 'ALL', brand_name: '', weight_slab: '', shipping_zone: '',
   start_date: '', end_date: '', price_min: 0, price_max: 999999,
   calculation_basis: 'per_unit', rate: '', tax_rate: 0.18, priority: 0, notes: '',
 };
@@ -84,7 +85,15 @@ function RuleForm({ catalog, tab, tabLabel, initialRule, onSave, onCancel, savin
           <input value={form.brand_name || ''} onChange={e => patch('brand_name', e.target.value)} placeholder="Any brand" className="input uppercase bg-white" />
         </Field>
         <Field label="Weight slab" flex="1 1 100px">
-          <input value={form.weight_slab || ''} onChange={e => patch('weight_slab', e.target.value)} placeholder="e.g. 0.5kg" className="input bg-white" />
+          <input value={form.weight_slab || ''} onChange={e => patch('weight_slab', e.target.value)} placeholder="kg band, e.g. 0.5-1" className="input bg-white" />
+        </Field>
+        <Field label="Zone" flex="1 1 100px">
+          <select value={form.shipping_zone || ''} onChange={e => patch('shipping_zone', e.target.value)} className="input bg-white">
+            <option value="">Any zone</option>
+            <option value="Local">Local</option>
+            <option value="Regional">Regional</option>
+            <option value="National">National</option>
+          </select>
         </Field>
         <Field label="Basis" flex="1 1 120px">
           <select value={form.calculation_basis} onChange={e => patch('calculation_basis', e.target.value)} className="input bg-white">
@@ -94,10 +103,10 @@ function RuleForm({ catalog, tab, tabLabel, initialRule, onSave, onCancel, savin
           </select>
         </Field>
         <Field label="From ₹" flex="1 1 80px">
-          <input min="0" step="1" type="number" value={form.price_min} onChange={e => patch('price_min', e.target.value)} className="input bg-white" />
+          <input min="0" step="0.01" type="number" value={form.price_min} onChange={e => patch('price_min', e.target.value)} className="input bg-white" />
         </Field>
         <Field label="To ₹" flex="1 1 80px">
-          <input min="0" step="1" type="number" value={form.price_max} onChange={e => patch('price_max', e.target.value)} className="input bg-white" />
+          <input min="0" step="0.01" type="number" value={form.price_max} onChange={e => patch('price_max', e.target.value)} className="input bg-white" />
         </Field>
         <Field label={form.calculation_basis === 'percent_of_sale' ? 'Rate (0.15 = 15%)' : 'Fee rate (₹)'} flex="1 1 100px">
           <input required min="0" step="0.0001" type="number" value={form.rate} onChange={e => patch('rate', e.target.value)} className="input bg-white tabular-nums text-primary" />
@@ -151,19 +160,22 @@ function RuleTable({ rules, onEdit, onDelete, deleting, loading }) {
         <tbody className="divide-y divide-border">
           {rules.map(rule => (
             <tr key={rule.id} className={!rule.is_active ? 'opacity-50 bg-surface-container-lowest' : 'hover:bg-surface-container-low'}>
-              <td className="px-4 py-3 text-ink font-medium">{rule.program}</td>
+              <td className="px-4 py-3 text-ink font-medium">
+                {rule.program}
+                {rule.source === 'amazon_published' && <div className="text-2xs font-normal text-secondary">Published card</div>}
+              </td>
               <td className="px-4 py-3">
                 <div className="text-ink uppercase">{rule.category}</div>
                 {rule.brand_name && <div className="text-2xs text-secondary">{rule.brand_name}</div>}
               </td>
               <td className="px-4 py-3 text-secondary tabular-nums">
                 {rule.price_min > 0 || rule.price_max < 999999 ? `₹${rule.price_min} - ₹${rule.price_max}` : 'Any price'}
-                {rule.weight_slab && <div className="text-xs text-ink">{rule.weight_slab}kg slab</div>}
+                {rule.weight_slab && <div className="text-xs text-ink">{rule.weight_slab}{/^[\d.\s-]+$/.test(rule.weight_slab) ? ' kg' : ''}{rule.shipping_zone ? ` · ${rule.shipping_zone}` : ''}</div>}
               </td>
               <td className="px-4 py-3 text-secondary">{rule.calculation_basis}</td>
               <td className="px-4 py-3 text-right text-ink font-semibold tabular-nums">
                 {rule.calculation_basis === 'percent_of_sale' ? `${(Number(rule.rate) * 100).toFixed(2)}%` : amount(rule.rate)}
-                <div className="text-2xs text-secondary font-sans font-normal">+{(Number(rule.tax_rate) * 100).toFixed(0)}% GST</div>
+                <div className="text-2xs text-secondary font-sans font-normal">{Number(rule.rate) === 0 ? 'Waived' : `+${(Number(rule.tax_rate) * 100).toFixed(0)}% GST`}</div>
               </td>
               <td className="px-4 py-3 text-secondary tabular-nums">
                 {rule.start_date ? rule.start_date.slice(0,10) : 'Always'}
@@ -280,6 +292,7 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
 
   return (
     <div className="space-y-4">
+      <AmazonPublishedRateCard sellerAccount={sellerAccount} isAdmin={isAdmin} onLoaded={loadData} />
       {/* Fee type tabs */}
       <div className="bg-surface rounded-2xl border border-border/80 shadow-sm overflow-hidden">
         <div className="border-b border-border px-3 pt-3 flex gap-1 flex-wrap bg-surface-container-low/40">
