@@ -7,6 +7,8 @@
 // Unconfigured fees must remain "not configured", never be compared against
 // a public/default Amazon rate.
 
+import { bestWaiver } from './amazonFeeWaivers.js';
+
 export const AMAZON_FEE_CATALOG = Object.freeze([
   {
     code: 'commission',
@@ -47,6 +49,14 @@ export const AMAZON_FEE_CATALOG = Object.freeze([
     defaultBasis: 'per_unit',
     reconcilable: true,
     description: 'Flex charge used instead of FBA Pick & Pack.',
+  },
+  {
+    code: 'refund_fee',
+    label: 'Refund Fee',
+    programs: ['ALL', 'FBA', 'FLEX'],
+    defaultBasis: 'per_unit',
+    reconcilable: true,
+    description: 'Flat fee Amazon keeps when an order is refunded to the customer (per returned unit, by item price).',
   },
   {
     code: 'return_processing_fee',
@@ -113,12 +123,15 @@ export const AMAZON_FEE_CODE_CASE_SQL = `
       THEN 'technology_fee_tax'
     WHEN amount_description ILIKE 'Technology%Fee%' THEN 'technology_fee'
 
+    WHEN amount_description ILIKE 'Refund commission%'
+      AND (amount_description ILIKE '%CGST%' OR amount_description ILIKE '%SGST%' OR amount_description ILIKE '%IGST%' OR amount_description ILIKE '%GST%')
+      THEN 'refund_fee_tax'
+    WHEN amount_description ILIKE 'Refund commission%' THEN 'refund_fee'
+
     WHEN amount_description ILIKE '%commission%'
       AND (amount_description ILIKE '%CGST%' OR amount_description ILIKE '%SGST%' OR amount_description ILIKE '%IGST%' OR amount_description ILIKE '%GST%')
       THEN 'commission_tax'
-    WHEN amount_description ILIKE 'Commission%'
-      OR amount_description ILIKE 'Refund commission%'
-      THEN 'commission'
+    WHEN amount_description ILIKE 'Commission%' THEN 'commission'
 
     WHEN amount_description ILIKE 'Return Processing Fee%'
       AND (amount_description ILIKE '%CGST%' OR amount_description ILIKE '%SGST%' OR amount_description ILIKE '%IGST%' OR amount_description ILIKE '%GST%')
@@ -219,8 +232,8 @@ export function matchAmazonRateRule(rules, row, feeCode) {
   const weightSlab = String(row.weight_slab || '').trim();
   const zone = String(row.shipping_zone || '').trim();
   const sellerAccount = String(row.seller_account || 'default').trim() || 'default';
-  // Price bands are about one item. Closing fee bands also include what the buyer paid for shipping.
-  const shipping = feeCode === 'fixed_closing_fee'
+  // Price bands are about one item. Closing and refund fee bands also include what the buyer paid for shipping.
+  const shipping = feeCode === 'fixed_closing_fee' || feeCode === 'refund_fee'
     ? number(row.shipping_amount) + number(row.shipping_tax_amount) + number(row.shipping_discount_amount) + number(row.shipping_tax_discount_amount)
     : 0;
   const unitPrice = Number(((number(row.sale_amount) + shipping) / Math.max(1, number(row.quantity, 1))).toFixed(2));
@@ -233,7 +246,9 @@ export function matchAmazonRateRule(rules, row, feeCode) {
     .filter(rule => rule.program === 'ALL' || rule.program === program)
     .filter(rule => ['ALL', ''].includes(rule.category.toUpperCase()) || sameText(rule.category, category))
     .filter(rule => !rule.brandName || sameText(rule.brandName, brandName))
-    .filter(rule => weightMatches(rule.weightSlab, weightSlab))
+    // A per-line weight handling rule is about the weight of the whole line; a per-unit rule about one item.
+    .filter(rule => weightMatches(rule.weightSlab, feeCode === 'fba_weight_handling' && rule.basis === 'per_order_line' && Number(weightSlab) > 0
+      ? Number(weightSlab) * Math.max(1, number(row.quantity, 1)) : weightSlab))
     .filter(rule => !rule.zone || sameText(rule.zone, zone))
     .filter(rule => unitPrice >= rule.priceMin && unitPrice <= rule.priceMax)
     .filter(rule => dateInRange(orderDate, rule.start_date, rule.end_date))
@@ -261,22 +276,82 @@ export function calculateAmazonExpectedFee(rule, row) {
   };
 }
 
-export function buildAmazonFeeComparison(row, rules) {
+// The refund fee is per returned unit and depends on that unit's price, which the refund's own month
+// may not carry: fall back to the order line's invoice price.
+function refundedUnits(row) {
+  const quantity = Math.max(1, number(row.quantity, 1));
+  const unit = number(row.sale_amount) > 0 ? number(row.sale_amount) / quantity : number(row.order_unit_price);
+  if (!(unit > 0)) return null;
+  const units = Math.min(quantity, Math.max(1, Math.round(Math.abs(number(row.refund_amount)) / unit)));
+  // shortcut: shipping the buyer paid is known only when it is in the same settlement month (most of it is discounted to nil),
+  // so a later refund is banded on the item price alone.
+  const shipping = number(row.shipping_amount) + number(row.shipping_tax_amount) + number(row.shipping_discount_amount) + number(row.shipping_tax_discount_amount);
+  return {
+    ...row, sale_amount: unit * units, quantity: units,
+    shipping_amount: Math.max(0, shipping) * units / quantity, shipping_tax_amount: 0, shipping_discount_amount: 0, shipping_tax_discount_amount: 0,
+  };
+}
+
+// A waiver only ever lowers the expected fee. Weight handling waivers are a share of the standard rate.
+function applyWaiver(expected, feeCode, row, waivers) {
+  if (feeCode !== 'commission' && !(feeCode === 'fba_weight_handling' && expected)) return { expected };
+  const quantity = Math.max(1, number(row.quantity, 1));
+  const waiver = bestWaiver(waivers, {
+    feeCode,
+    feeCategory: row.fee_category,
+    unitPrice: Number((number(row.sale_amount) / quantity).toFixed(2)),
+    orderDate: row.order_date || row.first_posted,
+  });
+  if (!waiver) return { expected };
+  const rate = Number(waiver.rate);
+  const base = feeCode === 'commission' ? number(row.sale_amount) * rate : expected.expectedBase * rate;
+  const taxRate = feeCode === 'commission' ? 0.18 : (expected.expectedBase ? expected.expectedTax / expected.expectedBase : 0);
+  const tax = base * taxRate;
+  const total = Number((base + tax).toFixed(2));
+  if (expected && total >= expected.expectedTotal) return { expected };
+  return {
+    expected: { ruleId: expected?.ruleId ?? null, basis: 'waiver', expectedBase: Number(base.toFixed(2)), expectedTax: Number(tax.toFixed(2)), expectedTotal: total },
+    waiver: { rate, start_date: waiver.start_date, end_date: waiver.end_date },
+  };
+}
+
+export function buildAmazonFeeComparison(row, rules, waivers = []) {
   const fees = {};
   for (const fee of AMAZON_FEE_CATALOG) {
     const actualBase = Math.max(0, -number(row[`${fee.code}_base`]));
     const actualTax = Math.max(0, -number(row[`${fee.code}_tax`]));
     const credits = Math.max(0, number(row[`${fee.code}_credit`]));
     const actualTotal = Number((actualBase + actualTax - credits).toFixed(2));
+    const isRefundFee = fee.code === 'refund_fee';
     // A row containing a customer refund or fulfilment-fee refund may represent
     // only part of a multi-unit order. Do not compare its net fee to a full-sale
     // rate rule: it needs return quantity / credit verification instead.
-    const isReturnLifecycle = Boolean(row.has_refund || row.has_fee_refund);
-    const rule = row.sale_amount > 0 && !isReturnLifecycle && !['MIXED', 'UNKNOWN'].includes(String(row.program || '').toUpperCase())
-      ? matchAmazonRateRule(rules, row, fee.code)
-      : null;
-    const expected = calculateAmazonExpectedFee(rule, row);
+    const isReturnLifecycle = !isRefundFee && Boolean(row.has_refund || row.has_fee_refund);
+    // Amazon charges weight handling per shipment and splits it over the lines of a multi-item order.
+    const isShared = fee.code === 'fba_weight_handling' && number(row.order_lines) > 1;
+    // An exchange order has no sale value, is still shipped at the full rate and gets no waiver.
+    const isSale = row.sale_amount > 0 || (row.is_exchange && fee.code === 'fba_weight_handling');
+    const knownProgram = !['MIXED', 'UNKNOWN'].includes(String(row.program || '').toUpperCase());
+
+    let rule = null;
+    let priced = row;
+    if (isRefundFee) {
+      priced = row.has_refund && actualTotal > 0 ? refundedUnits(row) : null;
+      rule = priced ? matchAmazonRateRule(rules, priced, fee.code) : null;
+    } else if (isSale && !isReturnLifecycle && !isShared && knownProgram) {
+      rule = matchAmazonRateRule(rules, row, fee.code);
+    }
+    let expected = calculateAmazonExpectedFee(rule, priced || row);
+    let waiver;
+    if (!isRefundFee && !row.is_exchange && !isReturnLifecycle && !isShared && knownProgram && row.sale_amount > 0) {
+      ({ expected, waiver } = applyWaiver(expected, fee.code, row, waivers));
+    }
     const variance = expected ? Number((actualTotal - expected.expectedTotal).toFixed(2)) : null;
+    let status;
+    if (isReturnLifecycle) status = 'return_review';
+    else if (isShared && actualTotal > 0) status = 'shared_shipment';
+    else if (expected) status = Math.abs(variance) <= 0.01 ? 'matched' : variance > 0 ? 'overcharged' : 'undercharged';
+    else status = actualTotal > 0 ? 'not_configured' : 'not_applicable';
     fees[fee.code] = {
       code: fee.code,
       label: fee.label,
@@ -285,15 +360,12 @@ export function buildAmazonFeeComparison(row, rules) {
       credits,
       actualTotal,
       ruleId: expected?.ruleId ?? null,
+      waiver: waiver ?? null,
       expectedBase: expected?.expectedBase ?? null,
       expectedTax: expected?.expectedTax ?? null,
       expectedTotal: expected?.expectedTotal ?? null,
       variance,
-      status: isReturnLifecycle
-        ? 'return_review'
-        : expected
-          ? (Math.abs(variance) <= 0.01 ? 'matched' : variance > 0 ? 'overcharged' : 'undercharged')
-          : (actualTotal > 0 ? 'not_configured' : 'not_applicable'),
+      status,
     };
   }
   return fees;

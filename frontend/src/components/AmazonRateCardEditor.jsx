@@ -3,6 +3,7 @@ import { fetchAmazonRateRules, createAmazonRateRule, updateAmazonRateRule, delet
 import { currency as amount } from '../utils/format';
 import { useAuth } from '../context/AuthContext';
 import AmazonPublishedRateCard from './AmazonPublishedRateCard';
+import AmazonFeeWaivers from './AmazonFeeWaivers';
 
 // Tabs come from the API's feeCatalog (AMAZON_FEE_CATALOG), so a fee the
 // engine reconciles always has a tab; these are only the icons.
@@ -208,6 +209,7 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showMissing, setShowMissing] = useState(true);
+  const [view, setView] = useState('rates');
 
   // Scope guard: a late response for the previous account must not render
   // under the newly selected one (its rules would then save under the
@@ -292,6 +294,15 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
 
   return (
     <div className="space-y-4">
+      <div role="group" aria-label="Amazon rate card view" className="flex gap-2">
+        {[['rates', 'Rates'], ['waivers', 'Event waivers']].map(([id, label]) => (
+          <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}
+            className={`rounded-full border px-4 py-2 text-xs font-medium focus-visible:ring-2 focus-visible:ring-primary/40 ${view === id ? 'border-primary bg-primary text-on-primary' : 'border-border text-secondary hover:bg-surface-container-low'}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {view === 'waivers' ? <AmazonFeeWaivers sellerAccount={sellerAccount} isAdmin={isAdmin} /> : <>
       <AmazonPublishedRateCard sellerAccount={sellerAccount} isAdmin={isAdmin} onLoaded={loadData} />
       {/* Fee type tabs */}
       <div className="bg-surface rounded-2xl border border-border/80 shadow-sm overflow-hidden">
@@ -383,6 +394,7 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
           {!isAdmin && <p className="mt-4 text-xs text-secondary text-center">Only an admin can change the verified rate parameters.</p>}
         </div>
       </div>
+      </>}
     </div>
   );
 }

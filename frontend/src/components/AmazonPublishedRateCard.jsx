@@ -4,6 +4,7 @@ import { fetchAmazonPublishedRateCard, loadAmazonPublishedRateCard } from '../ap
 import ReportError from './ReportError';
 
 const LEVEL_LABELS = { basic: 'Basic', standard: 'Standard', premium: 'Premium or Advanced' };
+const NETWORK_LABELS = { ixd: 'IXD (one flat rate)', fc: 'Fulfilment centre (Regional or National rate)' };
 const count = value => Number(value || 0).toLocaleString('en-IN');
 
 // Loads Amazon.in's public fees as expected-fee rules. The seller confirms which
@@ -13,6 +14,7 @@ export default function AmazonPublishedRateCard({ sellerAccount, isAdmin, onLoad
   const [error, setError] = useState(null);
   const [stepLevel, setStepLevel] = useState('');
   const [mapping, setMapping] = useState({});
+  const [fbaNetwork, setFbaNetwork] = useState('ixd');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const headingRef = useRef(null);
@@ -27,7 +29,8 @@ export default function AmazonPublishedRateCard({ sellerAccount, isAdmin, onLoad
       .then(result => {
         if (account !== accountRef.current) return;
         setStatus(result);
-        setStepLevel(result.stepLevel || '');
+        setStepLevel(result.stepLevel || 'standard');
+        setFbaNetwork(result.fbaNetwork || 'ixd');
         setMapping(Object.fromEntries(result.categories.map(row => [row.category, row.loaded || row.suggested || ''])));
       })
       .catch(failure => { if (account === accountRef.current) setError(failure); });
@@ -48,7 +51,7 @@ export default function AmazonPublishedRateCard({ sellerAccount, isAdmin, onLoad
     setBusy(true);
     setMessage('');
     try {
-      const result = await loadAmazonPublishedRateCard({ seller_account: account, step_level: stepLevel, category_map: mapping });
+      const result = await loadAmazonPublishedRateCard({ seller_account: account, step_level: stepLevel, fba_network: fbaNetwork, category_map: mapping });
       if (account !== accountRef.current) return;
       setMessage(`Loaded ${result.loaded} rules.`);
       load();
@@ -73,6 +76,11 @@ export default function AmazonPublishedRateCard({ sellerAccount, isAdmin, onLoad
           </p>
           <p className="mt-2 text-xs text-ink">
             <span className="font-semibold">Waiver:</span> the referral fee is 0% on items up to ₹1,000. A referral fee charged on such an order shows as overcharged in Payment Check.
+            Dated event waivers are under Event waivers.
+          </p>
+          <p className="mt-1 text-xs text-ink">
+            <span className="font-semibold">Refunds:</span> Amazon returns the referral fee and keeps closing, weight handling, pick and pack and technology fees, plus a{' '}
+            <a className="font-medium text-primary underline" href={status.source.refundFeeUrl} target="_blank" rel="noreferrer">refund fee<span className="sr-only"> (opens Seller Central in a new tab)</span></a> set by STEP level and item price.
           </p>
 
           {status.unlinked.skus > 0 && (
@@ -89,11 +97,18 @@ export default function AmazonPublishedRateCard({ sellerAccount, isAdmin, onLoad
           {isAdmin && status.categories.length > 0 && (
             <form onSubmit={submit} className="mt-4 space-y-3">
               <label className="flex flex-col gap-1 text-xs font-medium text-ink sm:w-64">
-                Your Amazon STEP level (sets weight handling)
+                Your Amazon STEP level (sets weight handling and refund fee)
                 <select required value={stepLevel} onChange={e => setStepLevel(e.target.value)} className="input bg-surface">
                   <option value="">Choose a level</option>
                   {status.stepLevels.map(level => <option key={level} value={level}>{LEVEL_LABELS[level]}</option>)}
                 </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-medium text-ink sm:w-80">
+                FBA weight handling
+                <select value={fbaNetwork} onChange={e => setFbaNetwork(e.target.value)} className="input bg-surface">
+                  {Object.entries(NETWORK_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                </select>
+                <span className="font-normal text-secondary">Seller Flex orders always use the Seller Flex rate.</span>
               </label>
               <div role="region" aria-label="Product category mapping" tabIndex={0} className="max-h-72 overflow-auto rounded-xl border border-border">
                 <table className="w-full text-xs">

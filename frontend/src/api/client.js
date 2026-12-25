@@ -800,6 +800,12 @@ export const fetchAmazonPublishedRateCard = (sellerAccount = 'default') =>
   api.get('/upload/amazon-settlement/published-rate-card', { params: { seller_account: sellerAccount } }).then(r => r.data);
 export const loadAmazonPublishedRateCard = (body) =>
   api.post('/upload/amazon-settlement/published-rate-card', body).then(r => r.data);
+export const fetchAmazonFeeWaivers = (sellerAccount = 'default') =>
+  api.get('/upload/amazon-settlement/fee-waivers', { params: { seller_account: sellerAccount }, cache: false }).then(r => r.data);
+export const importAmazonFeeWaivers = (body) =>
+  api.post('/upload/amazon-settlement/fee-waivers', body).then(r => r.data);
+export const deleteAmazonFeeWaiver = (id) =>
+  api.delete(`/upload/amazon-settlement/fee-waivers/${id}`).then(r => r.data);
 export const fetchAmazonRateRules = (sellerAccount = 'default') =>
   api.get('/upload/amazon-settlement/rate-rules', { params: { seller_account: sellerAccount } }).then(r => r.data);
 export const createAmazonRateRule = (body) =>

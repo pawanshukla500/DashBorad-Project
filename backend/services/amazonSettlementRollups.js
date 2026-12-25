@@ -24,11 +24,17 @@ const NUMERIC_COLUMNS = new Set([
 ]);
 
 function feeSelects() {
-  return AMAZON_FEE_CATALOG.map(fee => `
-    COALESCE(SUM(amount) FILTER (WHERE transaction_type = 'Order' AND fee_code = '${fee.code}'), 0) AS ${fee.code}_base,
-    COALESCE(SUM(amount) FILTER (WHERE transaction_type = 'Order' AND fee_code = '${fee.code}_tax'), 0) AS ${fee.code}_tax,
-    COALESCE(SUM(amount) FILTER (WHERE transaction_type <> 'Order' AND fee_code IN ('${fee.code}', '${fee.code}_tax')), 0) AS ${fee.code}_credit
-  `).join(',');
+  return AMAZON_FEE_CATALOG.map(fee => {
+    // The refund fee is charged on the refund itself; every other fee is charged on the sale.
+    const charged = fee.code === 'refund_fee' ? "transaction_type <> 'Order'" : "transaction_type = 'Order'";
+    const credit = fee.code === 'refund_fee' ? '0'
+      : `COALESCE(SUM(amount) FILTER (WHERE transaction_type <> 'Order' AND fee_code IN ('${fee.code}', '${fee.code}_tax')), 0)`;
+    return `
+    COALESCE(SUM(amount) FILTER (WHERE ${charged} AND fee_code = '${fee.code}'), 0) AS ${fee.code}_base,
+    COALESCE(SUM(amount) FILTER (WHERE ${charged} AND fee_code = '${fee.code}_tax'), 0) AS ${fee.code}_tax,
+    ${credit} AS ${fee.code}_credit
+  `;
+  }).join(',');
 }
 
 function columnDefinition(column) {

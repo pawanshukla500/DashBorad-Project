@@ -12,10 +12,11 @@ vi.mock('../api/client', () => api);
 const { default: AmazonPublishedRateCard } = await import('../components/AmazonPublishedRateCard');
 
 const status = {
-  source: { url: 'https://sell.amazon.in/fees-and-pricing', capturedOn: '2026-12-24', effectiveFrom: '2026-03-16', closingRevisedOn: '2026-09-07' },
+  source: { url: 'https://sell.amazon.in/fees-and-pricing', capturedOn: '2026-12-25', refundFeeUrl: 'https://sellercentral.amazon.in/help/hub/reference/external/G21531', effectiveFrom: '2026-03-16', closingRevisedOn: '2026-09-07' },
   feeCategories: ['Apparel - Ethnic wear', 'Shoes'],
   stepLevels: ['basic', 'standard', 'premium'],
   stepLevel: null,
+  fbaNetwork: null,
   loadedRules: 0,
   categories: [{ category: 'Women Kurtas', orders: 12, loaded: null, suggested: 'Apparel - Ethnic wear' }],
   unlinked: { skus: 3, orders: 9 },
@@ -33,9 +34,17 @@ describe('AmazonPublishedRateCard', () => {
     fireEvent.change(screen.getByLabelText(/STEP level/), { target: { value: 'standard' } });
     fireEvent.click(screen.getByRole('button', { name: 'Load rate card' }));
     await waitFor(() => expect(api.loadAmazonPublishedRateCard).toHaveBeenCalledWith({
-      seller_account: 'default', step_level: 'standard', category_map: { 'Women Kurtas': 'Apparel - Ethnic wear' },
+      seller_account: 'default', step_level: 'standard', fba_network: 'ixd', category_map: { 'Women Kurtas': 'Apparel - Ethnic wear' },
     }));
     await screen.findByText('Loaded 77 rules.');
+  });
+
+  it('starts on the Standard level and IXD, the choices this account uses', async () => {
+    api.fetchAmazonPublishedRateCard.mockResolvedValue(status);
+    show();
+    await screen.findByText('Women Kurtas');
+    expect(screen.getByLabelText(/STEP level/).value).toBe('standard');
+    expect(screen.getByLabelText(/FBA weight handling/).value).toBe('ixd');
   });
 
   it('shows a failed status request as an error with retry, not as an empty card', async () => {

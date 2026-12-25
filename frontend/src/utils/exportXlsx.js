@@ -1,3 +1,4 @@
+import { waiverPays } from './format';
 function sanitizeCell(val) {
   if (typeof val === 'string' && /^[=+\-@\t\r]/.test(val)) {
     return `'${val}`;
@@ -277,14 +278,15 @@ export function buildAmazonPaymentExport(data, month = '') {
         num(fee.actualBase), num(fee.actualTax), num(fee.credits), num(fee.actualTotal),
         fee.expectedTotal == null ? '' : num(fee.expectedTotal),
         fee.variance == null ? '' : num(fee.variance), fee.status || '',
+        fee.waiver ? `${waiverPays(fee.code, fee.waiver.rate)} till ${String(fee.waiver.end_date).slice(0, 10)}` : '',
       ];
       paymentRows.push(row);
       if (fee.status === 'overcharged') caseRows.push(row);
     });
   });
 
-  const paymentHeaders = ['Order ID', 'SKU', 'Program', 'Qty', 'Sale value (Rs)', 'Net settled (Rs)', 'Fee parameter', 'Actual base (Rs)', 'GST (Rs)', 'Credits (Rs)', 'Actual fee (Rs)', 'Expected fee (Rs)', 'Variance (Rs)', 'Status'];
-  const paymentWidths = [23, 22, 12, 8, 16, 16, 31, 16, 12, 13, 16, 16, 16, 20];
+  const paymentHeaders = ['Order ID', 'SKU', 'Program', 'Qty', 'Sale value (Rs)', 'Net settled (Rs)', 'Fee parameter', 'Actual base (Rs)', 'GST (Rs)', 'Credits (Rs)', 'Actual fee (Rs)', 'Expected fee (Rs)', 'Variance (Rs)', 'Status', 'Waiver applied'];
+  const paymentWidths = [23, 22, 12, 8, 16, 16, 31, 16, 12, 13, 16, 16, 16, 20, 22];
   return {
     filename: `Amazon_Payment_Check_${scope}_${today()}`,
     sheets: [
