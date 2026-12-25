@@ -15,6 +15,7 @@ import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL, masterCategoryScalarSql } f
 import { brandDisplaySql, brandKey, brandKeySql, brandRawSql } from '../services/brandSql.js';
 import { meeshoAccountFrom, meeshoNonOrderLinesSql } from '../services/meeshoConsumerSql.js';
 import { APPLICABLE_FIXED_FEE_ORDER_SQL, ORDER_FULFILMENT_SQL, ORDER_RATE_CATEGORY_SQL, ORDER_RATE_MARKETPLACE_SQL, BASE_FULFILMENT_SQL, collectionFulfilmentOrderSql, collectionFulfilmentWhereSql, orderMarketplaceFilterSql } from '../services/orderRateChannel.js';
+import { payableStatusSql, RETURNED_STATUSES_SQL } from '../services/orderStatusSql.js';
 
 const router = express.Router();
 
@@ -156,7 +157,8 @@ function pct(part, total) {
 
 const STATUS_EXPR = `
   CASE
-    WHEN s.order_item_id IS NULL AND (o.orders_status IN ('Cancelled', 'RTO', 'Customer Return', 'Return', 'Refunded', 'Returned') OR o.return_type IS NOT NULL) THEN 'Returned / Cancelled'
+    WHEN s.order_item_id IS NULL AND (o.orders_status IN ${RETURNED_STATUSES_SQL} OR o.return_type IS NOT NULL) THEN 'Returned / Cancelled'
+    WHEN s.order_item_id IS NULL AND NOT (${payableStatusSql('o')}) THEN 'Not Payable'
     WHEN s.order_item_id IS NULL                                   THEN 'Unsettled'
     WHEN COALESCE(s.net_bank,0) < 0                                THEN 'Clawback'
     WHEN COALESCE(s.net_bank,0)=0 AND s.refund_count > 0           THEN 'Fully Returned'
@@ -202,8 +204,8 @@ router.get('/summary', async (req, res) => {
                      COALESCE(s.pick_pack_fee,0)+COALESCE(s.shipping_fee,0)+
                      COALESCE(s.reverse_shipping,0)+COALESCE(s.franchise_fee,0)+
                      COALESCE(s.tcs,0)+COALESCE(s.tds,0)+COALESCE(s.gst_on_mp_fees,0)+COALESCE(s.other_fee,0)), 0) AS "totalFees",
-        COUNT(*) FILTER (WHERE s.order_item_id IS NULL AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned') AND o.return_type IS NULL AND ret.order_item_id IS NULL) AS "unsettledCount",
-        COALESCE(SUM(o.final_invoice_amount) FILTER (WHERE s.order_item_id IS NULL AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned') AND o.return_type IS NULL AND ret.order_item_id IS NULL), 0) AS "unsettledAmount",
+        COUNT(*) FILTER (WHERE s.order_item_id IS NULL AND ${payableStatusSql('o')} AND o.return_type IS NULL AND ret.order_item_id IS NULL) AS "unsettledCount",
+        COALESCE(SUM(o.final_invoice_amount) FILTER (WHERE s.order_item_id IS NULL AND ${payableStatusSql('o')} AND o.return_type IS NULL AND ret.order_item_id IS NULL), 0) AS "unsettledAmount",
         COUNT(ret.order_item_id)                                                   AS "returnCount",
         SUM(CASE WHEN ret.return_type ILIKE '%customer%' OR ret.return_type = 'Return' THEN 1 ELSE 0 END) AS "customerReturns",
         SUM(CASE WHEN ret.return_type ILIKE '%courier%' OR ret.return_type ILIKE '%rto%' THEN 1 ELSE 0 END) AS "courierReturns",
@@ -1165,7 +1167,7 @@ router.get('/settlement/summary', async (req, res) => {
         SUM(CASE WHEN s.order_item_id IS NOT NULL AND COALESCE(s.net_bank,0)>0 AND s.refund_count>0 THEN 1 ELSE 0 END) AS "partialReturnCount",
         SUM(CASE WHEN s.order_item_id IS NOT NULL AND COALESCE(s.net_bank,0)=0 AND s.refund_count>0 THEN 1 ELSE 0 END) AS "fullyReturnedCount",
         SUM(CASE WHEN s.order_item_id IS NOT NULL AND COALESCE(s.net_bank,0)<0                       THEN 1 ELSE 0 END) AS "clawbackCount",
-        SUM(CASE WHEN s.order_item_id IS NULL AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned') AND o.return_type IS NULL AND ret.order_item_id IS NULL THEN 1 ELSE 0 END) AS "unsettledCount",
+        SUM(CASE WHEN s.order_item_id IS NULL AND ${payableStatusSql('o')} AND o.return_type IS NULL AND ret.order_item_id IS NULL THEN 1 ELSE 0 END) AS "unsettledCount",
         COALESCE(SUM(CASE WHEN COALESCE(s.net_bank,0)>0 THEN s.net_bank ELSE 0 END),0)       AS "totalBankReceived",
         COALESCE(SUM(CASE WHEN COALESCE(s.net_bank,0)<0 THEN ABS(s.net_bank) ELSE 0 END),0)  AS "totalDeducted",
         COALESCE(SUM(COALESCE(s.net_bank,0)),0)                                               AS "netBank",
@@ -1230,7 +1232,7 @@ router.get('/settlement/unsettled-summary', async (req, res) => {
         FROM orders o
         ${COGS_JOINS}
         WHERE NOT EXISTS (SELECT 1 FROM ${ORDER_SETTLEMENT_TOTALS_TABLE} fs WHERE fs.order_item_id=o.order_item_id)
-        AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned')
+        AND ${payableStatusSql('o')}
         AND o.return_type IS NULL
         AND NOT EXISTS (SELECT 1 FROM returns r WHERE r.order_item_id = o.order_item_id)
         AND 1=1 ${where}
@@ -1242,7 +1244,7 @@ router.get('/settlement/unsettled-summary', async (req, res) => {
         FROM orders o
         ${COGS_JOINS}
         WHERE NOT EXISTS (SELECT 1 FROM ${ORDER_SETTLEMENT_TOTALS_TABLE} fs WHERE fs.order_item_id=o.order_item_id)
-        AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned')
+        AND ${payableStatusSql('o')}
         AND o.return_type IS NULL
         AND NOT EXISTS (SELECT 1 FROM returns r WHERE r.order_item_id = o.order_item_id)
         AND 1=1 ${where}

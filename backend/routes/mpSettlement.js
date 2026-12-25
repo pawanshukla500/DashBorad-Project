@@ -34,6 +34,7 @@ import { parseSpreadsheet } from '../services/spreadsheetWorker.js';
 import { mirrorAjioInvoicesToSor, rebuildAjioSorLedger } from '../services/sorMirror.js';
 import { createHeaderIndex } from '../utils/headerIndex.js';
 import { adoptLegacyFingerprints, readLegacyTextRows } from '../utils/legacyTextParse.js';
+import { payableStatusSql } from '../services/orderStatusSql.js';
 
 const router = express.Router();
 const upload = multer({
@@ -1286,7 +1287,7 @@ const handleMonthlySummary = async (req, res) => {
         FROM orders o
         WHERE marketplace = $1
           ${accountWhere}
-          AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned')
+          AND ${payableStatusSql('o')}
           AND o.return_type IS NULL
           AND NOT EXISTS (
             SELECT 1 FROM returns r WHERE r.order_item_id = o.order_item_id

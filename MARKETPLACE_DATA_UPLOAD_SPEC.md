@@ -522,8 +522,8 @@ $$\text{Total Orders} - \text{Returns} - \text{Marketplace Fees} - \text{Payment
 | **Returns** | `order_settlement_totals.refund_amount` | `SUM(ost.refund_amount)` for refunds linked to orders. |
 | **Marketplace Fees** | `order_settlement_totals` | `SUM(commission + fixed_fee + collection_fee + pick_pack_fee + shipping_fee + reverse_shipping + franchise_fee + tcs + tds + gst_on_mp_fees)` |
 | **Payment Received** | `order_settlement_totals.net_bank` | `SUM(ost.net_bank)` deposited payouts from the marketplace. |
-| **Outstanding** | `orders` + `mp_invoices` | Sum of `final_invoice_amount` for unsettled orders (`WHERE ost.order_item_id IS NULL`) + unpaid invoices. |
-| **Overdue (>60d)** | `orders.order_date` | Unsettled orders where `CURRENT_DATE - o.order_date::date > 60`. |
+| **Outstanding** | `orders` + `mp_invoices` | Sum of `final_invoice_amount` for unsettled orders that can still be paid (`backend/services/orderStatusSql.js`; no settlement, no return) + unpaid invoices. |
+| **Overdue (>60d)** | `orders.order_date` | Those orders where the India-date age `today - order_date` is over 60 days. |
 
 ### 9.3 Behavior When a New Portal is Added
 1. **Before Files Are Uploaded**:

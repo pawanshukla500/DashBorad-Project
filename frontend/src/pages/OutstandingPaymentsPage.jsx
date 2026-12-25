@@ -8,6 +8,7 @@ import {
   updateOutstandingConfig,
 } from '../api/client';
 import OrderDetailDrawer, { OrderIdCell } from '../components/OrderDetailDrawer';
+import { useFilters } from '../context/FilterContext';
 import EmptyState from '../components/EmptyState';
 import ReportError from '../components/ReportError';
 import MarketplaceLogo from '../components/MarketplaceLogo';
@@ -37,11 +38,17 @@ export default function OutstandingPaymentsPage() {
   const [searchParams] = useSearchParams();
   const urlChannel = searchParams.get('channel') || null;
   const urlAccount = searchParams.get('account') || null;
+  const { filters, refreshKey } = useFilters();
+  const globalMarketplace = filters.marketplace && filters.marketplace !== 'all' ? filters.marketplace : '';
+  const globalAccount = globalMarketplace.startsWith('myntra_') ? globalMarketplace : null;
+  const startDate = filters.startDate || undefined;
+  const endDate = filters.endDate || undefined;
 
   // Summary Data State
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [summaryError, setSummaryError] = useState(null);
+  const summaryReq = useRef({ seq: 0, key: null });
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [expandedChannels, setExpandedChannels] = useState({
     myntra: true,
@@ -55,8 +62,13 @@ export default function OutstandingPaymentsPage() {
   const [savingConfigKey, setSavingConfigKey] = useState(null);
 
   // Drilldown selection state
-  const [selectedChannel, setSelectedChannel] = useState(urlChannel); // e.g. 'myntra', 'flipkart'
-  const [selectedAccount, setSelectedAccount] = useState(urlAccount); // e.g. 'myntra_ej', 'myntra_vb'
+  const [pickedChannel, setSelectedChannel] = useState(urlChannel); // e.g. 'myntra', 'flipkart'
+  const [pickedAccount, setSelectedAccount] = useState(urlAccount); // e.g. 'myntra_ej', 'myntra_vb'
+  // The marketplace filter wins over a row or URL selection that contradicts it.
+  const onlyChannel = globalAccount ? 'myntra' : globalMarketplace;
+  const inScope = !onlyChannel || !pickedChannel || pickedChannel === onlyChannel;
+  const selectedChannel = inScope ? pickedChannel : null;
+  const selectedAccount = inScope ? pickedAccount && (globalAccount || pickedAccount) : null;
   const [activeDrilldownTab, setActiveDrilldownTab] = useState('orders'); // 'orders' | 'returns' | 'invoices'
 
   // Orders Table State
@@ -85,26 +97,35 @@ export default function OutstandingPaymentsPage() {
 
   // 1. Fetch Outstanding Summary
   const loadSummary = useCallback(async (isManualRefresh = false) => {
+    const key = JSON.stringify([globalMarketplace, startDate, endDate]);
+    const seq = ++summaryReq.current.seq;
+    // Figures of another selection are never shown under this one.
+    if (summaryReq.current.key !== key) setData(null);
     if (isManualRefresh) setIsRefreshing(true);
     else setLoading(true);
     setSummaryError(null);
     try {
-      const res = await fetchOutstandingSummary();
+      const res = await fetchOutstandingSummary({ marketplace: globalMarketplace || undefined, startDate, endDate });
+      if (seq !== summaryReq.current.seq) return;
       if (res) {
         setData(res);
+        summaryReq.current.key = key;
       }
     } catch (err) {
+      if (seq !== summaryReq.current.seq) return;
       console.error('Failed to load outstanding summary', err);
       setSummaryError(err?.response?.data?.error || err?.message || 'Could not load outstanding payments.');
     } finally {
-      setLoading(false);
-      setIsRefreshing(false);
+      if (seq === summaryReq.current.seq) {
+        setLoading(false);
+        setIsRefreshing(false);
+      }
     }
-  }, []);
+  }, [globalMarketplace, startDate, endDate]);
 
   useEffect(() => {
     loadSummary();
-  }, [loadSummary]);
+  }, [loadSummary, refreshKey]);
 
   // Sync URL search params when they change and auto-scroll to drilldown
   useEffect(() => {
@@ -157,14 +178,16 @@ export default function OutstandingPaymentsPage() {
   // 3. Fetch Orders / Returns Drilldown
   const loadOrders = useCallback(async (page = 1) => {
     if (activeDrilldownTab === 'invoices') return;
-    const key = JSON.stringify([selectedChannel, selectedAccount, agingFilter, statusFilter, orderSearch, activeDrilldownTab]);
+    const key = JSON.stringify([selectedChannel, selectedAccount, agingFilter, statusFilter, orderSearch, activeDrilldownTab, globalMarketplace, startDate, endDate]);
     const seq = ++ordersReq.current.seq;
     setOrdersLoading(true);
     setOrdersError(null);
     try {
       const res = await fetchOutstandingOrders({
-        marketplace: selectedChannel || undefined,
-        seller_account: selectedAccount || undefined,
+        marketplace: selectedChannel || globalMarketplace || undefined,
+        seller_account: selectedAccount || globalAccount || undefined,
+        startDate,
+        endDate,
         aging_bucket: agingFilter || undefined,
         status: statusFilter || undefined,
         search: orderSearch ? orderSearch.trim() : undefined,
@@ -195,13 +218,13 @@ export default function OutstandingPaymentsPage() {
     } finally {
       if (seq === ordersReq.current.seq) setOrdersLoading(false);
     }
-  }, [selectedChannel, selectedAccount, agingFilter, statusFilter, orderSearch, activeDrilldownTab, ordersPagination.limit]);
+  }, [selectedChannel, selectedAccount, agingFilter, statusFilter, orderSearch, activeDrilldownTab, ordersPagination.limit, globalMarketplace, startDate, endDate]);
 
   useEffect(() => {
     if (activeDrilldownTab === 'orders' || activeDrilldownTab === 'returns') {
       loadOrders(1);
     }
-  }, [selectedChannel, selectedAccount, agingFilter, statusFilter, activeDrilldownTab]);
+  }, [selectedChannel, selectedAccount, agingFilter, statusFilter, activeDrilldownTab, globalMarketplace, startDate, endDate, refreshKey]);
 
   // Debounced search
   useEffect(() => {
@@ -213,13 +236,16 @@ export default function OutstandingPaymentsPage() {
 
   // 4. Fetch Invoices Drilldown
   const loadInvoices = useCallback(async (page = 1) => {
-    const key = JSON.stringify([selectedChannel, invoiceSearch]);
+    const key = JSON.stringify([selectedChannel, selectedAccount, invoiceSearch, globalMarketplace, startDate, endDate]);
     const seq = ++invoicesReq.current.seq;
     setInvoicesLoading(true);
     setInvoicesError(null);
     try {
       const res = await fetchOutstandingInvoices({
-        marketplace: selectedChannel || undefined,
+        marketplace: selectedChannel || globalMarketplace || undefined,
+        seller_account: selectedAccount || globalAccount || undefined,
+        startDate,
+        endDate,
         search: invoiceSearch ? invoiceSearch.trim() : undefined,
         page,
         pageSize: invoicesPagination.limit,
@@ -245,13 +271,13 @@ export default function OutstandingPaymentsPage() {
     } finally {
       if (seq === invoicesReq.current.seq) setInvoicesLoading(false);
     }
-  }, [selectedChannel, invoiceSearch, invoicesPagination.limit]);
+  }, [selectedChannel, selectedAccount, invoiceSearch, invoicesPagination.limit, globalMarketplace, startDate, endDate]);
 
   useEffect(() => {
     if (activeDrilldownTab === 'invoices') {
       loadInvoices(1);
     }
-  }, [activeDrilldownTab, selectedChannel, invoiceSearch]);
+  }, [activeDrilldownTab, selectedChannel, selectedAccount, invoiceSearch, globalMarketplace, startDate, endDate, refreshKey]);
 
   // Toggle account expansion for a channel
   const toggleExpand = (channelKey) => {
