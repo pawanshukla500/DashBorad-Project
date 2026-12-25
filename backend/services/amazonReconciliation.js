@@ -292,6 +292,8 @@ function refundedUnits(row) {
   };
 }
 
+const SHIPPING_FEE_CODES = new Set(['fba_weight_handling', 'fba_pick_pack', 'technology_fee']);
+
 // A waiver only ever lowers the expected fee. Weight handling waivers are a share of the standard rate.
 function applyWaiver(expected, feeCode, row, waivers) {
   if (feeCode !== 'commission' && !(feeCode === 'fba_weight_handling' && expected)) return { expected };
@@ -326,7 +328,9 @@ export function buildAmazonFeeComparison(row, rules, waivers = []) {
     // A row containing a customer refund or fulfilment-fee refund may represent
     // only part of a multi-unit order. Do not compare its net fee to a full-sale
     // rate rule: it needs return quantity / credit verification instead.
-    const isReturnLifecycle = !isRefundFee && Boolean(row.has_refund || row.has_fee_refund);
+    // Shipping fees are the exception: on a customer return with no fee credit Amazon keeps the whole charge.
+    const isKeptShipping = SHIPPING_FEE_CODES.has(fee.code) && Boolean(row.has_refund) && !row.has_fee_refund && actualTotal > 0;
+    const isReturnLifecycle = !isRefundFee && !isKeptShipping && Boolean(row.has_refund || row.has_fee_refund);
     // Amazon charges weight handling per shipment and splits it over the lines of a multi-item order.
     const isShared = fee.code === 'fba_weight_handling' && number(row.order_lines) > 1;
     // An exchange order has no sale value, is still shipped at the full rate and gets no waiver.

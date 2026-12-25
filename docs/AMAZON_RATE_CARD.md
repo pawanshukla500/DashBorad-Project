@@ -84,7 +84,10 @@ API: `GET` / `POST` / `DELETE /api/upload/amazon-settlement/fee-waivers` (writes
   even when the loaded one is split by weight or zone.
 - The standing referral waiver up to ₹1,000 is a rule with rate 0; a fee charged where the
   rate is 0 shows as overcharged. Dated waivers come from Event waivers.
-- Other fees on refunded lines are still held for return review.
+- A customer return keeps the shipping fees (weight handling, pick & pack, technology fee),
+  so on a refunded line with no fee credit they are checked like a sale, with the waiver for
+  the order date. Refunded lines with a fee credit, and referral and closing fees on any
+  refunded line, are still held for return review.
 - Migration `2026.12.amazon-fee-waivers-2` adds the waiver table, gives the refund fee its
   own columns in the settlement rollups (it was counted with the referral fee) and types
   centre `QWHF` as Seller Flex, on its stored Amazon orders too.

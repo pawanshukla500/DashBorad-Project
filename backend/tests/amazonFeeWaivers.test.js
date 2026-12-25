@@ -57,6 +57,15 @@ describe('Amazon fee comparison with waivers, IXD and refund fees', () => {
     expect(fees({ sale_amount: 2000, order_date: '2026-05-20' }).commission).toMatchObject({ expectedBase: 330, waiver: null });
   });
 
+  it('judges the shipping fee Amazon keeps on a returned order, waiver by order date', () => {
+    const returned = { has_refund: true, fba_weight_handling_base: -21.5, fba_weight_handling_tax: -3.87 };
+    expect(fees(returned).fba_weight_handling).toMatchObject({ expectedBase: 21.5, status: 'matched' });
+    expect(fees({ ...returned, order_date: '2026-06-02' }).fba_weight_handling).toMatchObject({ expectedBase: 43, waiver: null, status: 'undercharged' });
+    // a fee credit means Amazon gave some back: still needs a person
+    expect(fees({ ...returned, has_fee_refund: true }).fba_weight_handling.status).toBe('return_review');
+    expect(fees(returned).commission.status).toBe('return_review');
+  });
+
   it('gives an exchange order no waiver and still prices its shipment', () => {
     expect(fees({ is_exchange: true, sale_amount: 0 }).fba_weight_handling).toMatchObject({ expectedBase: 43, waiver: null });
   });
