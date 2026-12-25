@@ -20,7 +20,8 @@ const status = {
   streams: [{ marketplace: 'flipkart', seller_account: 'default', report_type: 'rate_card', last_success_at: '2026-12-18T08:00:00.000Z',
     last_attempt_at: '2026-12-20T08:00:00.000Z', last_status: 'failed', last_error: 'Seller Hub timed out',
     missing: [{ from: '2026-12-19', to: '2026-12-20', days: 2 }] }],
-  jobs: { pending: [{ id: 5, marketplace: 'shopsy', seller_account: 'default', status: 'queued', created_at: '2026-12-20T08:00:00.000Z' }], failed: [] },
+  jobs: { pending: [{ id: 5, marketplace: 'shopsy', seller_account: 'default', status: 'queued', created_at: '2026-12-20T08:00:00.000Z' },
+    { id: 6, marketplace: 'myntra', seller_account: 'myntra_vb', status: 'queued', created_at: '2026-12-20T08:00:00.000Z' }], failed: [] },
   runs: [], failedRuns: [], versions: [], documents: []
 };
 
@@ -47,12 +48,12 @@ describe('Desktop Agent page', () => {
   it('asks the agent to sync one account, and not one that already has a job waiting', async () => {
     renderPage();
     const buttons = await screen.findAllByRole('button', { name: /^Sync now \S/ });
-    // Flipkart, Myntra VB and Myntra EJ can be asked; Shopsy is already queued.
-    expect(buttons).toHaveLength(3);
-    expect(screen.getByRole('button', { name: /^Queued \S/ }).disabled).toBe(true);
+    // Flipkart and Myntra EJ can be asked. Shopsy is queued, and so is VB, by a job filed under 'myntra'.
+    expect(buttons).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /^Queued \S/ }).map(button => button.disabled)).toEqual([true, true]);
     fireEvent.click(buttons[1]);
     await waitFor(() => expect(api.createWorkerJob).toHaveBeenCalledOnce());
-    expect(api.createWorkerJob.mock.calls[0][0]).toMatchObject({ marketplace: 'myntra_vb', seller_account: 'myntra_vb', job_type: 'RATE_CARD_SCRAPE' });
+    expect(api.createWorkerJob.mock.calls[0][0]).toMatchObject({ marketplace: 'myntra_ej', seller_account: 'myntra_ej', job_type: 'RATE_CARD_SCRAPE' });
   });
 
   it('shows a failed load as an error, never as an empty agent', async () => {

@@ -962,7 +962,8 @@ async function executeBackgroundWorkerJob(session, job) {
     });
 
     if (!scrapeRes.success) {
-      if (isMyntraSignInError(scrapeRes)) agent.setSignedIn(job.marketplace, false, scrapeRes.error);
+      // A Myntra job may be filed under 'myntra', with the account alone naming it.
+      if (isMyntraSignInError(scrapeRes)) agent.setSignedIn(job.marketplace === 'myntra' ? job.seller_account : job.marketplace, false, scrapeRes.error);
       throw new Error(scrapeRes.error || 'Scrape failed');
     }
     if (scrapeRes.coverage?.complete === false &&

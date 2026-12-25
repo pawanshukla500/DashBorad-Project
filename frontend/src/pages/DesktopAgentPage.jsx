@@ -155,7 +155,9 @@ export default function DesktopAgentPage() {
 
 function Status({ data, busy, sync, cancel, isAdmin, download }) {
   const { agents = [], streams = [], jobs = { pending: [], failed: [] }, runs = [], failedRuns = [], versions = [], documents = [] } = data;
-  const same = (a, b) => a.marketplace === b.marketplace && a.seller_account === b.seller_account;
+  // A Myntra job may be filed under 'myntra', with the account alone naming it.
+  const targetOf = item => (item.marketplace === 'myntra' ? item.seller_account : item.marketplace);
+  const same = (a, b) => targetOf(a) === targetOf(b) && a.seller_account === b.seller_account;
   const targets = [...MARKETPLACE_TARGETS, ...streams.filter(stream => !MARKETPLACE_TARGETS.some(target => same(target, stream)))];
   const waiting = target => jobs.pending.some(job => same(job, target));
   const errors = [
