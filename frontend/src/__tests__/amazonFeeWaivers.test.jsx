@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { buildAmazonWeightDisputeExport } from '../utils/exportXlsx';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -35,5 +36,16 @@ describe('AmazonFeeWaivers', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('boom');
     expect(screen.queryByText(/No waivers added/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add waivers' })).toBeNull();
+  });
+});
+
+describe('weight dispute export', () => {
+  const line = extra => ({ order_id: 'O-1', order_date: '2026-09-10', sku: 'A', category: 'Saree', program: 'FBA', quantity: 1, weight_kg: '0.50', billed: 28.79, expected: 20.3, claim: 8.5, reason: 'Billed at a heavier weight slab', ...extra });
+
+  it('totals the claim per SKU and keeps every order as evidence', () => {
+    const { sheets } = buildAmazonWeightDisputeExport([line(), line({ order_id: 'O-2' }), line({ sku: 'B', claim: 2 })]);
+    expect(sheets[0].rows.map(row => [row[0], row[3], row[5], row[6]])).toEqual([['A', 2, 17, 'O-1'], ['B', 1, 2, 'O-1']]);
+    expect(sheets[1].rows).toHaveLength(3);
+    expect(() => buildAmazonWeightDisputeExport([])).toThrow('No weight handling disputes');
   });
 });

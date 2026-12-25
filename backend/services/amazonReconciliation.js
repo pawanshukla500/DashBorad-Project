@@ -317,6 +317,21 @@ function applyWaiver(expected, feeCode, row, waivers) {
   };
 }
 
+// A weight handling charge worth raising with Amazon: more than the card rate after the waiver for that
+// order date, so `claim` (GST included) is the variance. The reason says when the amount is a heavier slab's.
+function weightDispute(row, rules, waivers, { status, actualBase, variance }) {
+  if (status !== 'overcharged') return null;
+  const weight = number(row.weight_slab) * Math.max(1, number(row.quantity, 1));
+  // Amazon's charge may carry any waiver share, so all of them are tried when naming the slab it billed.
+  const shares = [1, ...waivers.filter(w => w.fee_code === 'fba_weight_handling').map(w => number(w.rate))];
+  // shortcut: heavier slabs up to 2 kg; add more when the catalogue gets heavier items.
+  const heavier = [1, 2].filter(kg => kg > weight).some(kg => {
+    const rule = matchAmazonRateRule(rules, { ...row, weight_slab: String(kg), quantity: 1 }, 'fba_weight_handling');
+    return rule && shares.some(share => Math.abs(number(rule.rate) * share - actualBase) < 0.015);
+  });
+  return { reason: heavier ? 'Billed at a heavier weight slab' : 'Charged above the card rate', claim: variance };
+}
+
 export function buildAmazonFeeComparison(row, rules, waivers = []) {
   const fees = {};
   for (const fee of AMAZON_FEE_CATALOG) {
@@ -371,6 +386,10 @@ export function buildAmazonFeeComparison(row, rules, waivers = []) {
       variance,
       status,
     };
+    if (fee.code === 'fba_weight_handling') {
+      const dispute = weightDispute(row, rules, waivers, { status, actualBase, variance });
+      if (dispute) fees[fee.code].dispute = dispute;
+    }
   }
   return fees;
 }

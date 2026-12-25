@@ -2954,7 +2954,9 @@ async function fetchAmazonReconciliationRowsUncached(pool, query = {}) {
            ${MASTER_CATEGORY_SQL} AS category,
            COALESCE(o.brand_name, '${AMAZON_BRAND}') AS brand_name,
            COALESCE(o.seller_account, 'default') AS seller_account,
-           COALESCE(vsm.weight_slab::text, sm_all.weight_slab::text, sm_mp.weight_slab::text, NULLIF(o.weight_slab, '')) AS weight_slab,
+           -- Every product of this seller is under 500 g packed (seller, 2026-12-25), so an unlinked listing is too.
+           -- shortcut: one default weight; link heavier listings to a master SKU with their own slab.
+           COALESCE(vsm.weight_slab::text, sm_all.weight_slab::text, sm_mp.weight_slab::text, NULLIF(o.weight_slab, ''), '0.5') AS weight_slab,
            CASE
              WHEN ledger.has_fba_pick_pack AND ledger.has_technology_fee THEN 'MIXED'
              WHEN ledger.has_fba_pick_pack THEN 'FBA'
@@ -3007,6 +3009,18 @@ router.get('/amazon-settlement/reconciliation', async (req, res) => {
       };
       return { ...row, fees: buildAmazonFeeComparison(row, rulesByAccount.get(account) || [], waivers.filter(w => w.seller_account === account)) };
     });
+    // Every disputable weight handling line of the selection, for the case sheet; the report itself is paged.
+    if (req.query.disputes === 'weight') {
+      return res.json({
+        disputes: comparedRows.filter(row => row.fees.fba_weight_handling.dispute).map(row => {
+          const fee = row.fees.fba_weight_handling;
+          return {
+            order_id: row.order_id, order_date: row.order_date, sku: row.sku, category: row.category, program: row.program,
+            quantity: row.quantity, weight_kg: row.weight_slab, billed: fee.actualTotal, expected: fee.expectedTotal, ...fee.dispute,
+          };
+        }),
+      });
+    }
     const { page, pageSize, offset } = pagination(req.query, { defaultPageSize: 100, maxPageSize: 500 });
     const summary = {
       orderLines: comparedRows.length,
