@@ -24,7 +24,8 @@ import { runRateCardShopsyLegacyMigration } from './rateCardShopsyLegacyMigratio
 import { runShopsyChannelMigration } from './shopsyChannelMigration.js';
 import { runRateCardMonitoringMigration } from './rateCardMonitoringMigration.js';
 import { runFeeSignalsMigration } from './feeSignalsMigration.js';
-import { runAmazonSpApiMigration, runAmazonReturnsDateMigration, runAmazonOrderItemIdentityMigration, runAmazonRateCardMigration, runAmazonFeeWaiverMigration } from './amazonSpApiMigration.js';
+import { runAmazonSpApiMigration, runAmazonReturnsDateMigration, runAmazonOrderItemIdentityMigration, runAmazonRateCardMigration, runAmazonFeeWaiverMigration, runAmazonRefundFeeBackfill } from './amazonSpApiMigration.js';
+import { invalidateAmazonReconciliationCache } from '../services/amazonReconciliationCache.js';
 import { MEESHO_SCHEMA_VERSION, MEESHO_UPLOAD_LOG_ID_VERSION, ensureMeeshoSchemaOn, widenUploadLogIds } from './meeshoSchema.js';
 import { ensureOrdersAccountIdentityOn } from '../services/meesho/rollup.js';
 
@@ -3833,6 +3834,11 @@ export async function ensureAmazonSpApiSchema(pool) {
   await runAmazonRateCardMigration(pool, runVersionedMigration);
   await runAmazonFeeWaiverMigration(pool, runVersionedMigration);
   return result !== false;
+}
+
+/** One-time rollup backfill, started once the API is ready. A failure is logged and retried on the next start. */
+export async function finishAmazonRefundFeeBackfill(pool) {
+  if (await runAmazonRefundFeeBackfill(pool, runVersionedMigration)) invalidateAmazonReconciliationCache();
 }
 
 export async function ensureRateCardWorkerSchema(pool) {

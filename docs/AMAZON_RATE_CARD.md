@@ -85,9 +85,12 @@ API: `GET` / `POST` / `DELETE /api/upload/amazon-settlement/fee-waivers` (writes
 - The standing referral waiver up to ₹1,000 is a rule with rate 0; a fee charged where the
   rate is 0 shows as overcharged. Dated waivers come from Event waivers.
 - Other fees on refunded lines are still held for return review.
-- Migration `2026.12.amazon-fee-waivers-1` adds the waiver table, gives the refund fee its
-  own column in the settlement rollups (it was counted with the referral fee) and types
+- Migration `2026.12.amazon-fee-waivers-2` adds the waiver table, gives the refund fee its
+  own columns in the settlement rollups (it was counted with the referral fee) and types
   centre `QWHF` as Seller Flex, on its stored Amazon orders too.
+- `2026.12.amazon-refund-fee-backfill-1` then recalculates the stored rollups of orders with
+  a refund fee, after the API is ready. It must not run at startup: reading the whole
+  settlement ledger takes longer than the deploy waits for a ready schema.
 
 ## Updating
 

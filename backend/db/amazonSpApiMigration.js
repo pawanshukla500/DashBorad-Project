@@ -1,4 +1,5 @@
 import { refreshAmazonSettlementRollups } from '../services/amazonSettlementRollups.js';
+import { AMAZON_SETTLEMENT_INGEST_LOCK_KEY } from '../services/amazonSettlementIngest.js';
 /**
  * Amazon SP-API sync schema (`2026.12.amazon-spapi-1`).
  *
@@ -100,10 +101,9 @@ export function runAmazonRateCardMigration(pool, runVersionedMigration) {
 }
 
 /**
- * `2026.12.amazon-fee-waivers-1`: waiver rows from Amazon's e-mails, the refund fee as its own fee in the
- * settlement rollups, and QWHF typed as the Seller Flex centre it is (its settlement lines carry the Flex technology fee).
+ * `2026.12.amazon-fee-waivers-2`: waiver rows from Amazon's e-mails, refund fee columns on the settlement rollups, and QWHF typed as the Seller Flex centre it is (its settlement lines carry the Flex technology fee).
  */
-export const AMAZON_FEE_WAIVERS_SCHEMA_VERSION = '2026.12.amazon-fee-waivers-1';
+export const AMAZON_FEE_WAIVERS_SCHEMA_VERSION = '2026.12.amazon-fee-waivers-2';
 
 export async function applyAmazonFeeWaiverSchema(tx) {
   await tx.query(`
@@ -132,7 +132,24 @@ export async function applyAmazonFeeWaiverSchema(tx) {
       ADD COLUMN IF NOT EXISTS refund_fee_tax NUMERIC(14,2) NOT NULL DEFAULT 0,
       ADD COLUMN IF NOT EXISTS refund_fee_credit NUMERIC(14,2) NOT NULL DEFAULT 0
   `);
-  await refreshAmazonSettlementRollups(tx);
+}
+
+/**
+ * Moves the refund fee out of commission in the stored rollups. It reads the whole settlement ledger, so it runs after the
+ * API is ready: inside startup it outlasted the deploy's health wait and the release was rolled back.
+ */
+export const AMAZON_REFUND_FEE_BACKFILL_VERSION = '2026.12.amazon-refund-fee-backfill-1';
+
+export async function applyAmazonRefundFeeBackfill(tx) {
+  const { rows } = await tx.query("SELECT to_regclass('amazon_order_settlement_rollups') AS rollups");
+  if (!rows[0]?.rollups) return;
+  // The settlement import lock, so a running import is never overwritten with the lines it is replacing.
+  await tx.query('SELECT pg_advisory_xact_lock($1)', [AMAZON_SETTLEMENT_INGEST_LOCK_KEY]);
+  await refreshAmazonSettlementRollups(tx, null, { refundFeeOrdersOnly: true });
+}
+
+export function runAmazonRefundFeeBackfill(pool, runVersionedMigration) {
+  return runVersionedMigration(pool, AMAZON_REFUND_FEE_BACKFILL_VERSION, applyAmazonRefundFeeBackfill, { lockTimeout: '60s' });
 }
 
 export function runAmazonFeeWaiverMigration(pool, runVersionedMigration) {
