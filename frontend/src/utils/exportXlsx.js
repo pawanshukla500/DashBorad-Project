@@ -1,3 +1,4 @@
+import { waiverPays } from './format';
 function sanitizeCell(val) {
   if (typeof val === 'string' && /^[=+\-@\t\r]/.test(val)) {
     return `'${val}`;
@@ -277,7 +278,7 @@ export function buildAmazonPaymentExport(data, month = '') {
         num(fee.actualBase), num(fee.actualTax), num(fee.credits), num(fee.actualTotal),
         fee.expectedTotal == null ? '' : num(fee.expectedTotal),
         fee.variance == null ? '' : num(fee.variance), fee.status || '',
-        fee.waiver ? `${num(fee.waiver.rate * 100)}% till ${String(fee.waiver.end_date).slice(0, 10)}` : '',
+        fee.waiver ? `${waiverPays(fee.code, fee.waiver.rate)} till ${String(fee.waiver.end_date).slice(0, 10)}` : '',
       ];
       paymentRows.push(row);
       if (fee.status === 'overcharged') caseRows.push(row);

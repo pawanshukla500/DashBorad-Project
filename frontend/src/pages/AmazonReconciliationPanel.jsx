@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import ExportButton from '../components/ExportButton';
 import OrderDetailDrawer from '../components/OrderDetailDrawer';
-import { waiverPays } from '../components/AmazonFeeWaivers';
+import { waiverPays } from '../utils/format';
 import { useAnimatedDisplayValue } from '../hooks/useAnimatedDisplayValue';
 import useFetch from '../hooks/useFetch';
 import { fetchAmazonReconciliation, fetchMarketplaceAccounts, invalidateApiReadCache } from '../api/client';

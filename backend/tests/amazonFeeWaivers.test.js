@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bestWaiver, parseWaiverEmails } from '../services/amazonFeeWaivers.js';
-import { buildPublishedRules, feeCategoryMap } from '../services/amazonPublishedRateCard.js';
+import { AMAZON_FEE_CATEGORIES, buildPublishedRules, feeCategoryMap } from '../services/amazonPublishedRateCard.js';
 import { buildAmazonFeeComparison } from '../services/amazonReconciliation.js';
 
 // Invented terms and brand: real waiver e-mails are business data and stay out of the repository.
@@ -70,6 +70,16 @@ describe('Amazon fee comparison with waivers, IXD and refund fees', () => {
     const refunded = fees({ has_refund: true, sale_amount: 0, quantity: 2, order_unit_price: 450, refund_amount: -450, refund_fee_base: -42, refund_fee_tax: -7.56 });
     expect(refunded.refund_fee).toMatchObject({ expectedBase: 42, expectedTotal: 49.56, status: 'matched' });
     expect(fees().refund_fee.status).toBe('not_applicable');
+  });
+
+  it('bands a partial refund on the shipping of the returned units only', () => {
+    const refunded = fees({ has_refund: true, quantity: 3, sale_amount: 840, shipping_amount: 90, refund_amount: -280, refund_fee_base: -27, refund_fee_tax: -4.86 });
+    expect(refunded.refund_fee).toMatchObject({ expectedBase: 42, status: 'undercharged' }); // 280 + 30 shipping is in the ₹301–500 band, not 280 + 90
+  });
+
+  it('reads back every fee category, including names with commas', () => {
+    const map = Object.fromEntries(Object.keys(AMAZON_FEE_CATEGORIES).map(name => [name, name]));
+    expect(feeCategoryMap(buildPublishedRules({ stepLevel: 'basic', categoryMap: map }).map(rule => ({ ...rule, source: 'amazon_published' })))).toEqual(map);
   });
 
   it('reads the fee category back from the loaded rules', () => {

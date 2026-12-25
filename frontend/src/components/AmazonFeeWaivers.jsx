@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { deleteAmazonFeeWaiver, fetchAmazonFeeWaivers, importAmazonFeeWaivers } from '../api/client';
 import ReportError from './ReportError';
+import { waiverPays } from '../utils/format';
 
 const FEES = { commission: 'Referral fee', fba_weight_handling: 'Weight handling' };
 const rupees = value => `₹${Number(value).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const day = value => new Date(`${String(value).slice(0, 10)}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 
-export const waiverPays = (feeCode, rate) => `${Number((Number(rate) * 100).toFixed(2))}%${feeCode === 'commission' ? ' referral' : ' of standard'}`;
-
 function priceRange({ price_min: min, price_max: max }) {
-  if (Number(max) >= 999999999) return `Above ${rupees(Math.floor(Number(min)))}`;
-  return Number(min) ? `Above ${rupees(Math.floor(Number(min)))} up to ${rupees(max)}` : `Up to ${rupees(max)}`;
+  const from = Number(min);
+  // A lower bound of 1000.01 means "above 1,000"; a whole number is itself included.
+  const lower = from % 1 ? `Above ${rupees(Math.floor(from))}` : `From ${rupees(from)}`;
+  if (Number(max) >= 999999999) return lower;
+  return from ? `${lower} up to ${rupees(max)}` : `Up to ${rupees(max)}`;
 }
 
 // Waivers come only from Amazon's "IMPORTANT: Event Waiver" e-mails, pasted here by an admin.
@@ -36,6 +38,7 @@ export default function AmazonFeeWaivers({ sellerAccount, isAdmin }) {
   useEffect(() => {
     setWaivers(null);
     setResult({ message: '', rejected: [] });
+    setText(''); // e-mail text typed for one account must not be saved under another
     load();
   }, [sellerAccount]);
 
@@ -51,7 +54,10 @@ export default function AmazonFeeWaivers({ sellerAccount, isAdmin }) {
         message: response.found ? `Read ${response.found} waiver rows, ${response.added} new.` : 'No waiver rows were found in that text.',
         rejected: response.rejected,
       });
-      if (response.found && !response.rejected.length) setText('');
+      if (response.found && !response.rejected.length) {
+        headingRef.current?.focus(); // clearing the text disables the focused button
+        setText('');
+      }
       load();
     } catch (failure) {
       if (account === accountRef.current) setResult({ message: failure?.response?.data?.error || 'The waivers were not saved.', rejected: [] });
@@ -64,6 +70,7 @@ export default function AmazonFeeWaivers({ sellerAccount, isAdmin }) {
     if (!window.confirm(`Remove the ${FEES[waiver.fee_code]} waiver from ${day(waiver.start_date)} to ${day(waiver.end_date)}?`)) return;
     try {
       await deleteAmazonFeeWaiver(waiver.id);
+      headingRef.current?.focus(); // the focused row is about to go
       load();
     } catch (failure) {
       setResult({ message: failure?.response?.data?.error || 'The waiver was not removed.', rejected: [] });
@@ -122,7 +129,7 @@ export default function AmazonFeeWaivers({ sellerAccount, isAdmin }) {
                   <td className="text-secondary">{waiver.fee_category}</td>
                   <td className="whitespace-nowrap text-secondary">{priceRange(waiver)}</td>
                   <td className="whitespace-nowrap text-right font-semibold text-ink">{waiverPays(waiver.fee_code, waiver.rate)}</td>
-                  {isAdmin && <td className="text-right"><button type="button" onClick={() => remove(waiver)} className="font-medium text-primary underline" aria-label={`Remove ${FEES[waiver.fee_code]} waiver for ${waiver.fee_category} from ${day(waiver.start_date)}`}>Remove</button></td>}
+                  {isAdmin && <td className="text-right"><button type="button" onClick={() => remove(waiver)} className="rounded-md px-2 py-1 font-medium text-primary underline hover:bg-surface-container-low focus-visible:ring-2 focus-visible:ring-primary/40" aria-label={`Remove ${FEES[waiver.fee_code]} waiver for ${waiver.fee_category} from ${day(waiver.start_date)}`}>Remove</button></td>}
                 </tr>
               ))}
             </tbody>

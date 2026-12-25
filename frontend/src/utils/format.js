@@ -23,6 +23,8 @@ export function currencyFull(v) {
 }
 
 export function pct(v) { return `${(parseFloat(v) || 0).toFixed(1)}%`; }
+// An Amazon waiver rate is what the seller pays: a referral rate, or a share of the standard weight handling fee.
+export function waiverPays(feeCode, rate) { return `${Number((Number(rate) * 100).toFixed(2))}%${feeCode === 'commission' ? ' referral' : ' of standard'}`; }
 
 export function num(v) { return (parseInt(v) || 0).toLocaleString('en-IN'); }
 

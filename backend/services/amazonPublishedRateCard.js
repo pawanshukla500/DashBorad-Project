@@ -104,12 +104,15 @@ const SUGGESTIONS = [
   [/shirt/i, 'Apparel - Shirts'],
 ];
 
+/** The choice the loader wrote into a rule's notes. Fee category names contain commas, so only the known suffixes are cut. */
+export const noteChoice = rule => String(rule?.notes || '').split(': ')[1]?.replace(/, (referral fee waived|IXD)$/, '') || null;
+
 /** { <master category>: <Amazon fee category> } as recorded on the loaded referral rules. */
 export function feeCategoryMap(rules) {
   const map = {};
   for (const rule of rules || []) {
     if (rule.source !== PUBLISHED_SOURCE || rule.fee_code !== 'commission') continue;
-    const found = String(rule.notes || '').split(': ')[1]?.split(',')[0];
+    const found = noteChoice(rule);
     if (AMAZON_FEE_CATEGORIES[found]) map[rule.category] = found;
   }
   return map;

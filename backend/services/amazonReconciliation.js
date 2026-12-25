@@ -283,7 +283,13 @@ function refundedUnits(row) {
   const unit = number(row.sale_amount) > 0 ? number(row.sale_amount) / quantity : number(row.order_unit_price);
   if (!(unit > 0)) return null;
   const units = Math.min(quantity, Math.max(1, Math.round(Math.abs(number(row.refund_amount)) / unit)));
-  return { ...row, sale_amount: unit * units, quantity: units };
+  // shortcut: shipping the buyer paid is known only when it is in the same settlement month (most of it is discounted to nil),
+  // so a later refund is banded on the item price alone.
+  const shipping = number(row.shipping_amount) + number(row.shipping_tax_amount) + number(row.shipping_discount_amount) + number(row.shipping_tax_discount_amount);
+  return {
+    ...row, sale_amount: unit * units, quantity: units,
+    shipping_amount: Math.max(0, shipping) * units / quantity, shipping_tax_amount: 0, shipping_discount_amount: 0, shipping_tax_discount_amount: 0,
+  };
 }
 
 // A waiver only ever lowers the expected fee. Weight handling waivers are a share of the standard rate.

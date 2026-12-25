@@ -78,7 +78,7 @@ import { forEachDbBatch } from '../utils/dbBatch.js';
 import { runInBackground } from '../utils/backgroundJobs.js';
 import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL } from '../services/categorySql.js';
 import {
-  AMAZON_CARD_SOURCE, AMAZON_FEE_CATEGORIES, FBA_NETWORKS, PUBLISHED_SOURCE, STEP_LEVELS, buildPublishedRules, feeCategoryMap, suggestFeeCategory,
+  AMAZON_CARD_SOURCE, AMAZON_FEE_CATEGORIES, FBA_NETWORKS, PUBLISHED_SOURCE, STEP_LEVELS, buildPublishedRules, feeCategoryMap, noteChoice, suggestFeeCategory,
 } from '../services/amazonPublishedRateCard.js';
 import { parseWaiverEmails } from '../services/amazonFeeWaivers.js';
 import {
@@ -3189,16 +3189,15 @@ export async function getPublishedRateCardStatus(pool, sellerAccount = 'default'
   ]);
   const loaded = rules.filter(rule => rule.source === PUBLISHED_SOURCE);
   // The loader records its choices in the notes: '<fee category>' on referral rules, '<level> STEP level' on weight rules.
-  const choice = rule => String(rule?.notes || '').split(': ')[1]?.split(',')[0] || null;
   const mappedTo = category => {
-    const found = choice(loaded.find(rule => rule.fee_code === 'commission' && rule.category === category));
+    const found = noteChoice(loaded.find(rule => rule.fee_code === 'commission' && rule.category === category));
     return found && AMAZON_FEE_CATEGORIES[found] ? found : null;
   };
   return {
     source: AMAZON_CARD_SOURCE,
     feeCategories: Object.keys(AMAZON_FEE_CATEGORIES),
     stepLevels: STEP_LEVELS,
-    stepLevel: choice(loaded.find(rule => rule.fee_code === 'fba_weight_handling'))?.split(' ')[0] || null,
+    stepLevel: noteChoice(loaded.find(rule => rule.fee_code === 'fba_weight_handling'))?.split(' ')[0] || null,
     fbaNetworks: FBA_NETWORKS,
     fbaNetwork: !loaded.length ? null
       : loaded.some(rule => rule.fee_code === 'fba_weight_handling' && String(rule.notes).endsWith(', IXD')) ? 'ixd' : 'fc',
