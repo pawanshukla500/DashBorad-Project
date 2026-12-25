@@ -116,7 +116,7 @@ jobs:
             exit 1
           fi
           # Checked before anything is uploaded, so a bad value leaves the running release as it is.
-          if ! node -e "const a=JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON); const b=process.env.FIREBASE_STORAGE||''; process.exit(a.private_key && a.client_email && a.project_id && b.startsWith(a.project_id+'.') && !b.includes('/') ? 0 : 1)" 2>/dev/null; then
+          if ! node -e "const a=JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON); const b=process.env.FIREBASE_STORAGE||''; process.exit(a.private_key && a.client_email && a.project_id && ['.firebasestorage.app','.appspot.com'].some(s => b === a.project_id+s) ? 0 : 1)" 2>/dev/null; then
             echo "Check the secrets FIREBASE_SERVICE_ACCOUNT_JSON (service account JSON) and FIREBASE_STORAGE (bare bucket name of that project)."
             exit 1
           fi

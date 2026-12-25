@@ -60,7 +60,7 @@ export function storageBucketName(env = process.env, projectId = serviceAccount?
   let problem = null;
   if (!name) problem = 'FIREBASE_STORAGE is not set';
   else if (name.includes('/')) problem = 'FIREBASE_STORAGE must be the bare bucket name, without gs:// or a path';
-  else if (!projectId || !name.startsWith(`${projectId}.`)) {
+  else if (![`${projectId}.firebasestorage.app`, `${projectId}.appspot.com`].includes(name)) {
     problem = 'FIREBASE_STORAGE does not belong to the service account project';
   }
   if (problem) throw Object.assign(new Error(problem), { code: 'STORAGE_NOT_CONFIGURED' });

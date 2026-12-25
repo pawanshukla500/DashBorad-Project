@@ -193,7 +193,7 @@ and, only for a Redis server with a self-signed certificate, the repository **va
 (its CA certificate in PEM form; a certificate is public).
 
 The deploy stops before uploading anything when `FIREBASE_SERVICE_ACCOUNT_JSON` is not service-account JSON
-or `FIREBASE_STORAGE` is not a bucket of its project. Without `REDIS_DATABASE_URL` it warns and deploys with
+or `FIREBASE_STORAGE` is not that project's default bucket (`<project>.firebasestorage.app` or `.appspot.com`). Without `REDIS_DATABASE_URL` it warns and deploys with
 the in-process cache only. After the health checks it runs `scripts/check-connections.js` in the container and
 logs OK / FAIL per service; a FAIL there is a warning and does not roll the release back.
 

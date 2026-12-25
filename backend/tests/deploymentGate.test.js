@@ -20,6 +20,8 @@ describe('production deployment gate', () => {
     expect(workflow).toContain('FIREBASE_STORAGE: ${{ secrets.FIREBASE_STORAGE }}');
     expect(workflow).toContain('REDIS_DATABASE_URL: ${{ secrets.REDIS_DATABASE_URL }}');
     expect(workflow).toContain("printf 'FIREBASE_STORAGE=%s\\n'");
-    expect(workflow.indexOf('Check the secrets FIREBASE_SERVICE_ACCOUNT_JSON')).toBeLessThan(workflow.indexOf('scp -P'));
+    const firebaseCheck = workflow.indexOf('Check the secrets FIREBASE_SERVICE_ACCOUNT_JSON');
+    expect(firebaseCheck).toBeGreaterThan(-1);
+    expect(firebaseCheck).toBeLessThan(workflow.indexOf('scp -P'));
   });
 });
