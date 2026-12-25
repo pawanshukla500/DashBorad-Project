@@ -185,6 +185,23 @@ Add these repository secrets:
 | `LWA_CLIENT_ID` | Amazon SP-API LWA client id |
 | `LWA_CLIENT_SECRET` | Amazon SP-API LWA client secret |
 | `SP_API_REFRESH_TOKEN` | Amazon SP-API refresh token |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | Service account JSON of the existing Firebase project |
+| `FIREBASE_STORAGE` | Bare bucket name of that project, `payment-reco-dashbord.firebasestorage.app` |
+| `REDIS_DATABASE_URL` | Optional. `redis://` or `rediss://` URL of the shared report cache |
+
+and, only for a Redis server with a self-signed certificate, the repository **variable** `REDIS_TLS_CA`
+(its CA certificate in PEM form; a certificate is public).
+
+The deploy stops before uploading anything when `FIREBASE_SERVICE_ACCOUNT_JSON` is not service-account JSON
+or `FIREBASE_STORAGE` is not a bucket of its project. Without `REDIS_DATABASE_URL` it warns and deploys with
+the in-process cache only. After the health checks it runs `scripts/check-connections.js` in the container and
+logs OK / FAIL per service; a FAIL there is a warning and does not roll the release back.
+
+To check the same three connections from a developer machine (read-only; prints no URL, host or key):
+
+```bash
+npm run connections:check --prefix backend
+```
 
 The deploy writes the three Amazon secrets into the VPS `.env` and refuses to continue if any is empty. After the
 container is healthy it checks that the process has all three and logs only that they are present. Repository

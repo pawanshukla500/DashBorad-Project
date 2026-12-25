@@ -15,4 +15,11 @@ describe('production deployment gate', () => {
     expect(workflow).toContain('LWA_CLIENT_ID, LWA_CLIENT_SECRET and SP_API_REFRESH_TOKEN must be set.');
     expect(workflow).toContain('LWA_CLIENT_ID=${LWA_CLIENT_ID}');
   });
+
+  it('writes Storage and Redis settings, and refuses a bad Firebase configuration before uploading', () => {
+    expect(workflow).toContain('FIREBASE_STORAGE: ${{ secrets.FIREBASE_STORAGE }}');
+    expect(workflow).toContain('REDIS_DATABASE_URL: ${{ secrets.REDIS_DATABASE_URL }}');
+    expect(workflow).toContain("printf 'FIREBASE_STORAGE=%s\\n'");
+    expect(workflow.indexOf('Check the secrets FIREBASE_SERVICE_ACCOUNT_JSON')).toBeLessThan(workflow.indexOf('scp -P'));
+  });
 });
