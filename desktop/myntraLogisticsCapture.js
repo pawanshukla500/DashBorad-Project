@@ -227,7 +227,7 @@ export async function stageMyntraLogisticsCapture({
   };
   fs.writeFileSync(reportPath, JSON.stringify(report, null, 2), { mode: 0o600 });
   const files = [...captures.map(c => path.join(stagingDir, `myntra-${account}-${c.id}.pdf`)), reportPath];
-  return { success: true, account, sellerId, storeId, reportPath, comparisons, files };
+  return { success: true, account, sellerId, storeId, reportPath, comparisons, captures: report.captures, files };
 }
 
 // Boot detection can fire while the login redirect is still setting the

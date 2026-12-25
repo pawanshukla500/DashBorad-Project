@@ -5,6 +5,7 @@ import FilterBar from './components/FilterBar';
 import WorkspaceNav from './components/WorkspaceNav';
 import ErrorBoundary from './components/ErrorBoundary';
 import ServiceStatusBanner from './components/ServiceStatusBanner';
+import AgentSignInBanner from './components/AgentSignInBanner';
 import { SkeletonChart, SkeletonKpiGrid, SkeletonTable } from './components/Skeleton';
 import RefreshingBanner from './components/RefreshingBanner';
 import { FilterProvider, useFilters } from './context/FilterContext';
@@ -39,6 +40,7 @@ const SorZeptoPage          = lazy(() => import('./pages/Sor/SorZeptoPage'));
 const SorRelianceAjioPage   = lazy(() => import('./pages/Sor/SorRelianceAjioPage'));
 const SorCocobluPage        = lazy(() => import('./pages/Sor/SorCocobluPage'));
 const SopDataUploadPage     = lazy(() => import('./pages/SopDataUploadPage'));
+const DesktopAgentPage = lazy(() => import('./pages/DesktopAgentPage'));
 
 function FullScreenLoader() {
   return (
@@ -230,6 +232,10 @@ function AppRoutes({ user }) {
         element={user.role === 'admin' ? <RateCardConfigPage /> : <Navigate to="/upload" replace />}
       />
       <Route path="/rate-card" element={<Navigate to="/rate-card-config" replace />} />
+      <Route
+        path="/desktop-agent"
+        element={hasRole(user.role, OPS_ROLES) ? <DesktopAgentPage /> : <Navigate to="/" replace />}
+      />
       <Route path="/sop" element={<Navigate to="/sop/data-upload" replace />} />
       <Route path="/sop/data-upload" element={<SopDataUploadPage />} />
       <Route path="/insights" element={<InsightsPage />} />
@@ -292,6 +298,7 @@ function AppContent() {
           onLogout={logout}
         />
         <ServiceStatusBanner />
+        {hasRole(user.role, EXPORT_ROLES) && <AgentSignInBanner canOpen={hasRole(user.role, OPS_ROLES)} />}
 
         <main id="main-content" className="flex-1 pt-5 px-4 md:px-6 lg:px-container-padding pb-container-padding bg-transparent overflow-y-auto" tabIndex={-1}>
           <ErrorBoundary resetKey={pathname}>

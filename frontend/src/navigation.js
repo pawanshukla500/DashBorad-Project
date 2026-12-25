@@ -28,6 +28,7 @@ export const ROUTE_FILTERS = {
   '/calculator':       { marketplace: false, dates: false, groupBy: false, advanced: false },
   '/upload':           { marketplace: false, dates: false, groupBy: false, advanced: false },
   '/rate-card-config': { marketplace: false, dates: false, groupBy: false, advanced: false },
+  '/desktop-agent':    { marketplace: false, dates: false, groupBy: false, advanced: false },
   '/sor':              { marketplace: false, dates: true, groupBy: false, advanced: false },
   '/admin-center':     { marketplace: false, dates: false, groupBy: false, advanced: false },
   '/charges':          { marketplace: false, dates: false, groupBy: false, advanced: false },
@@ -115,14 +116,15 @@ export const WORKSPACES = [
   {
     key: 'data',
     label: 'Data & Setup',
-    description: 'Uploads and rate cards',
+    description: 'Uploads, rate cards and the desktop agent',
     job: 'Keep marketplace data and charge rules correct',
     path: '/upload',
     roles: OPS_ROLES,
-    paths: ['/upload', '/rate-card-config'],
+    paths: ['/upload', '/rate-card-config', '/desktop-agent'],
     tabs: [
       { path: '/upload', label: 'Uploads' },
       { path: '/rate-card-config', label: 'Rate Cards', roles: ['admin'] },
+      { path: '/desktop-agent', label: 'Desktop Agent' },
     ],
   },
   {

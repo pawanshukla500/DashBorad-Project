@@ -14,8 +14,35 @@ const SELLER_HUB_BACKFILL_COUNTS = ['total', 'done', 'pending', 'running', 'wait
 const countOf = value => Math.max(0, Math.trunc(Number(value)) || 0);
 const textOf = (value, max) => String(value ?? '').slice(0, max);
 
-// Only session states, counts, cookie names and expiries are stored. Anything else a worker sends is dropped.
+// The unattended agent's state: account sign-in states, next run and queue counts. Nothing else is stored.
+function sanitizeAgentReport(report) {
+  if (!report || typeof report !== 'object' || JSON.stringify(report).length > SELLER_HUB_REPORT_MAX_CHARS) return {};
+  const optional = (value, max) => (value ? textOf(value, max) : null);
+  return {
+    agent: {
+      version: optional(report.version, 40),
+      nextRunAt: optional(report.nextRunAt, 40),
+      accounts: (Array.isArray(report.accounts) ? report.accounts : []).slice(0, 10).map(account => ({
+        account: textOf(account?.account, 40),
+        state: account?.state === 'needs_login' ? 'needs_login' : 'ok',
+        since: optional(account?.since, 40),
+        message: optional(account?.message, 300)
+      })),
+      outbox: {
+        pending: countOf(report.outbox?.pending),
+        oldestAt: optional(report.outbox?.oldestAt, 40),
+        lastError: optional(report.outbox?.lastError, 300)
+      }
+    }
+  };
+}
+
 export function sanitizeWorkerMetadata(metadata) {
+  return { ...sanitizeSellerHubReport(metadata), ...sanitizeAgentReport(metadata?.agent) };
+}
+
+// Only session states, counts, cookie names and expiries are stored. Anything else a worker sends is dropped.
+function sanitizeSellerHubReport(metadata) {
   const report = metadata?.sellerHub;
   if (!report || typeof report !== 'object' || JSON.stringify(report).length > SELLER_HUB_REPORT_MAX_CHARS) return {};
   const backfill = report.backfill && typeof report.backfill === 'object'
@@ -38,10 +65,11 @@ export function sanitizeWorkerMetadata(metadata) {
   };
 }
 
-/** Registration metadata gets the same allow-list as heartbeat: other fields (arch) stay, sellerHub is replaced by its sanitized form. */
+/** Registration metadata gets the same allow-list as heartbeat: other fields (arch) stay, sellerHub and agent are replaced by their sanitized forms. */
 export function safeWorkerMetadata(metadata) {
   const clean = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? { ...metadata } : {};
   delete clean.sellerHub;
+  delete clean.agent;
   return Object.assign(clean, sanitizeWorkerMetadata(metadata));
 }
 
@@ -163,9 +191,10 @@ workersRouter.get('/', async (req, res) => {
     // the panel that shows them is admin-gated in the UI, so the API must not hand
     // them to every signed-in role either.
     const isAdmin = req.user?.role === 'admin';
+    // The agent report (sign-in states) is served to analyst+ by /api/agent; here it stays with the admin too.
     const workers = isAdmin ? result.rows : result.rows.map(row => {
-      if (!row.metadata || typeof row.metadata !== 'object' || !('sellerHub' in row.metadata)) return row;
-      const { sellerHub: _sellerHub, ...metadata } = row.metadata;
+      if (!row.metadata || typeof row.metadata !== 'object' || !('sellerHub' in row.metadata || 'agent' in row.metadata)) return row;
+      const { sellerHub: _sellerHub, agent: _agent, ...metadata } = row.metadata;
       return { ...row, metadata };
     });
     res.json({ success: true, workers });
@@ -285,10 +314,18 @@ workerJobsRouter.post('/', requireRole('operator', 'admin'), async (req, res) =>
         idempotency_key, marketplace, seller_account, job_type,
         status, priority, parameters, created_by, created_at, updated_at
       ) VALUES ($1, $2, $3, $4, 'queued', $5, $6, $7, NOW(), NOW())
+      ON CONFLICT (idempotency_key) DO NOTHING
       RETURNING *
     `, [key, marketplace, seller_account, job_type, priority, JSON.stringify(parameters), req.user?.email || 'system']);
 
-    res.json({ success: true, job: result.rows[0] });
+    if (result.rows.length) return res.json({ success: true, job: result.rows[0] });
+    // The same key again is the desktop retrying a create whose answer it never got: hand back that job.
+    const { rows } = await pool.query('SELECT * FROM worker_jobs WHERE idempotency_key = $1', [key]);
+    const job = rows[0];
+    if (!job || job.marketplace !== marketplace || job.seller_account !== seller_account || job.job_type !== job_type) {
+      return res.status(409).json({ error: 'This idempotency key belongs to another job.', code: 'IDEMPOTENCY_KEY_REUSED' });
+    }
+    res.json({ success: true, job, existing: true });
   } catch (err) {
     console.error('[Worker API] Create job error:', err.message);
     res.status(500).json({ error: 'Failed to create worker job', details: err.message });
@@ -430,7 +467,8 @@ workerJobsRouter.post('/:id/fail', async (req, res) => {
       return res.status(409).json({ error: 'Job is not running or no longer assigned to this worker', code: 'JOB_NOT_ACTIVE' });
     }
 
-    if (RATE_CARD_JOB_TYPES.includes(currentJob.job_type)) {
+    // A Myntra capture job extracts no Flipkart-style rate card, so it has nothing for the fee monitor.
+    if (RATE_CARD_JOB_TYPES.includes(currentJob.job_type) && !String(currentJob.marketplace).startsWith('myntra')) {
       monitorExtraction({ marketplace: currentJob.marketplace, sellerAccount: currentJob.seller_account,
         runError: error_message || `Worker job failed (${error_code || 'unknown'})`, jobId: id }, currentJob);
     }
@@ -520,6 +558,13 @@ workerJobsRouter.post('/:id/results', async (req, res) => {
       // A rejected extraction is a failed run (not a fee change); a database outage is not the extraction's fault.
       if (err.code !== 'RATE_CARD_COVERAGE_UNAVAILABLE') {
         monitorExtraction({ marketplace: job.marketplace, sellerAccount: job.seller_account, runError: err.message, jobId: id }, job);
+        // No worker ever claims a RATE_CARD_SYNC job, so a rejected one must be closed here or it stays pending forever.
+        if (job.job_type === 'RATE_CARD_SYNC') {
+          await pool.query(`
+            UPDATE worker_jobs SET status = 'failed', error_code = 'RESULTS_REJECTED', error_message = $2, completed_at = NOW(), updated_at = NOW()
+             WHERE id = $1 AND status = 'queued'`, [id, String(err.message).slice(0, 1000)])
+            .catch(updateError => console.warn('[Worker API] Rejected job not closed:', updateError.message));
+        }
       }
       return res.status(err.code === 'RATE_CARD_COVERAGE_UNAVAILABLE' ? 503 : 400)
         .json({ error: err.message, code: err.code || 'INCOMPLETE_EXTRACTION' });

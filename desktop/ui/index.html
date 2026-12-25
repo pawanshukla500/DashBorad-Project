@@ -79,6 +79,11 @@
           <button id="btn-update-later" class="btn btn-sm" style="display: none; background: transparent; border: 1px solid var(--primary); color: inherit;">Later</button>
         </span>
       </div>
+      <!-- Sign-in needed: scheduled work for the listed accounts is paused until the operator signs in -->
+      <div id="signin-banner" role="alert" style="display: none; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: #92400e; color: #fff; border: 1px solid #fbbf24; padding: 12px 18px; border-radius: var(--radius); margin-bottom: 14px;">
+        <span id="signin-banner-text" style="font-size: 13px; font-weight: 600;"></span>
+        <span id="signin-banner-actions" style="display: flex; gap: 8px; flex-wrap: wrap;"></span>
+      </div>
       <!-- Top Header -->
       <header class="app-header">
         <div class="header-left">

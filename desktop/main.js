@@ -58,8 +58,12 @@ import {
   publishJobViaApi,
   reviewRatesViaApi, publishReviewedRatesViaApi,
   reportScheduledExtractionViaApi,
-  fetchSavedFlipkartLoginViaApi, revealMarketplacePasswordViaApi
+  fetchAgentGapsViaApi, reportAgentRunViaApi, uploadAgentDocumentViaApi,
+  fetchSavedFlipkartLoginViaApi, revealMarketplacePasswordViaApi,
+  isFullManualRunScope
 } from './workerClient.js';
+import { createAgentRunner } from './agentRunner.js';
+import { ACCOUNT_IDS, isMyntraSignInError, isSellerHubSignInError } from './agentState.js';
 import { createLoginHelper, nextLoginHelperStep } from './loginHelperWindow.js';
 import { isScheduleDue, isValidScheduleTime, localDateKey, migrateScheduleTime, nextScheduledTime, recordScheduleAttempt, SCHEDULE_RETRY_MS } from './scheduleDue.js';
 import {
@@ -116,7 +120,11 @@ process.env.RECON_COOKIES_PATH = COOKIES_PATH;
 // The heartbeat reports the session as the web app shows it: states, cookie names and expiries, backfill counts.
 function sellerHubHeartbeatMetadata() {
   const state = loadBackfillState(USER_DATA_DIR);
-  return { sellerHub: { ...(readSellerHubSessionReport(USER_DATA_DIR) || {}), backfill: state ? backfillSummary(state) : null } };
+  const nextRunAt = nextScheduledTime(loadConfig(), new Date());
+  return {
+    sellerHub: { ...(readSellerHubSessionReport(USER_DATA_DIR) || {}), backfill: state ? backfillSummary(state) : null },
+    agent: agent.summary({ nextRunAt: nextRunAt ? nextRunAt.toISOString() : null, version: app.getVersion() })
+  };
 }
 const STAGING_DIR = path.join(USER_DATA_DIR, 'staging');
 const DIAGNOSTICS_DIR = path.join(STAGING_DIR, 'diagnostics');
@@ -124,6 +132,53 @@ const desktopLogger = createStructuredLogger(DIAGNOSTICS_DIR);
 setWorkerTransportObserver(event => desktopLogger.warn(event.event, 'A worker API call was retried after a transient network failure.', event));
 desktopLogger.installConsoleBridge();
 desktopLogger.info('app.started', 'Desktop worker started.', { version: app.getVersion(), platform: process.platform });
+// An unattended worker logs a stray failure and keeps running instead of stopping on an error dialog.
+process.on('uncaughtException', error => desktopLogger.error('app.uncaught_exception', error, {}));
+process.on('unhandledRejection', reason => desktopLogger.error('app.unhandled_rejection', reason instanceof Error ? reason : new Error(String(reason)), {}));
+
+const agent = createAgentRunner({
+  dir: USER_DATA_DIR,
+  api: {
+    reportRuns: reportScheduledExtractionViaApi,
+    reportRun: reportAgentRunViaApi,
+    uploadDocument: uploadAgentDocumentViaApi,
+    fetchGaps: fetchAgentGapsViaApi
+  },
+  authorize: () => authorizeSession(),
+  workerId: () => WORKER_ID,
+  log: (level, event, context) => (desktopLogger[level] || desktopLogger.info)(event, event, context),
+  onSignInChange: handleSignInChange,
+  onDelivered: entry => {
+    // A scheduled day counts as done once the server has the run.
+    if (entry.kind !== 'rate_card_run' || entry.payload.source !== 'desktop_schedule' || entry.payload.error) return;
+    saveConfig({ ...loadConfig(), lastScheduledRunDate: entry.payload.localDate });
+  }
+});
+
+// Sign-out of one account pauses only that account. It is shown in the app, the tray, a system
+// notification and, through the heartbeat and run log, on the web dashboard.
+function handleSignInChange({ label, signedIn }) {
+  const waiting = agent.signInRequired();
+  tray?.setToolTip(waiting.length ? `Sign-in needed: ${waiting.map(item => item.label).join(', ')}` : 'ReconCentral RateCard Worker');
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('agent-status', { signInRequired: waiting });
+  if (signedIn) {
+    // The paused work (today's run, then the missed dates) starts now instead of at its next slot.
+    lastScheduleAttemptAt = 0;
+    setTimeout(runScheduleCheck, 5000);
+    return;
+  }
+  if (Notification.isSupported()) {
+    const notification = new Notification({
+      title: `${label}: sign-in needed`,
+      body: 'Scheduled work for this account is paused. Open ReconCentral and sign in; it resumes and recovers the missed dates.'
+    });
+    notification.on('click', showMainWindow);
+    notification.show();
+  }
+}
+
+const hasSavedSignIn = account => fs.existsSync(getMarketplaceCookiesPath(account))
+  || fs.existsSync(getMarketplaceBrowserProfilePath(account));
 
 function persistReview(cards, session, coverage = null) {
   const id = `review-${Date.now()}-${require('crypto').randomUUID()}`;
@@ -229,15 +284,14 @@ function clearAuthSession() {
     if (fs.existsSync(SESSION_FILE)) {
       fs.unlinkSync(SESSION_FILE);
     }
-    // Keep only Flipkart's encrypted snapshot on ReconCentral sign-out. The
-    // persistent Flipkart partition is intentionally kept; Reset Cookies is
-    // the explicit action that clears Seller Hub authentication.
+    // Marketplace sign-ins are independent of the ReconCentral account: keep the snapshots of the
+    // accounts the agent works on. Reset Cookies is the explicit action that clears one of them.
     const cookiesDir = path.join(USER_DATA_DIR, 'cookies');
-    const flipkartCookiesPath = getMarketplaceCookiesPath('flipkart_shopsy');
+    const keptSnapshots = ACCOUNT_IDS.map(getMarketplaceCookiesPath);
     if (fs.existsSync(cookiesDir)) {
       for (const name of fs.readdirSync(cookiesDir)) {
         const file = path.join(cookiesDir, name);
-        if (file !== flipkartCookiesPath) {
+        if (!keptSnapshots.includes(file)) {
           try { fs.unlinkSync(file); } catch {}
         }
       }
@@ -750,7 +804,12 @@ if (!hasInstanceLock) {
 }
 
 const runScheduleCheck = async () => {
+  await agent.flush().catch((err) => console.warn(`[Delivery] Skipped: ${err.message}`));
   await checkDailySchedule().catch((err) => console.warn(`[Scheduler] Run skipped: ${err.message}`));
+  await runMyntraTick().catch((err) => console.warn(`[Myntra] Run skipped: ${err.message}`));
+  const config = loadConfig();
+  await agent.recoverMissingDates({ sellerAccount: configuredSellerAccount(config), marketplaces: scheduledMarketplaces(config.marketplace) })
+    .catch((err) => console.warn(`[Recovery] Check skipped: ${err.message}`));
   await runBackfillTick().catch((err) => console.warn(`[Backfill] Step skipped: ${err.message}`));
 };
 
@@ -792,6 +851,10 @@ app.whenReady().then(async () => {
   // during a network outage) is logged, never surfaced as an unhandled rejection.
   setInterval(runScheduleCheck, 60 * 1000);
   applyStartAtLogin(loadConfig());
+  app.on('render-process-gone', (_event, webContents, details) => {
+    desktopLogger.warn('app.renderer_gone', `The window process ended (${details.reason}).`, { reason: details.reason });
+    if (details.reason !== 'clean-exit' && mainWindow && !mainWindow.isDestroyed() && webContents === mainWindow.webContents) mainWindow.reload();
+  });
   // After sleep or a locked screen, give the network a minute to return before a missed run starts.
   let wakeTimer = null;
   const checkAfterWake = () => {
@@ -899,6 +962,7 @@ async function executeBackgroundWorkerJob(session, job) {
     });
 
     if (!scrapeRes.success) {
+      if (isMyntraSignInError(scrapeRes)) agent.setSignedIn(job.marketplace, false, scrapeRes.error);
       throw new Error(scrapeRes.error || 'Scrape failed');
     }
     if (scrapeRes.coverage?.complete === false &&
@@ -913,16 +977,13 @@ async function executeBackgroundWorkerJob(session, job) {
         removeStagedCapture(scrapeRes.files);
         throw new Error('The account changed during extraction. Results were not submitted.');
       }
-      // Myntra logistics capture stages PDFs locally for review; it never
-      // submits card results (the backend would reject an empty submission
-      // and releasing the job would re-claim it in a loop). The terminal
-      // failure report records the local staging path instead; only mark
-      // the local job completed once that report has landed.
-      await reportJobFailure(session, job.id,
-        `Myntra ${scrapeRes.account} logistics staged locally at ${scrapeRes.reportPath} (seller ${scrapeRes.sellerId}); publish via the admin panel seed after review.`,
-        'MYNTRA_STAGED_LOCALLY', WORKER_ID);
+      // A Myntra capture sends its PDFs and a run record, which also completes the job. Both are
+      // queued on disk first, so an outage only delays them.
+      agent.setSignedIn(scrapeRes.account, true);
+      queueMyntraCapture(scrapeRes, job.id);
       markStagedJobStatus(db, `job-${job.id}`, 'completed');
-      if (mainWindow) mainWindow.webContents.send('scrape-progress', `✓ Myntra job #${job.id}: logistics staged locally; no card submission (see staging report).`);
+      await agent.flush();
+      sendProgress(`✓ Myntra job #${job.id}: logistics captured for ReconCentral.`);
       return;
     }
     const normalizedCards = normalizeScrapedCards(scrapeRes.data);
@@ -944,6 +1005,7 @@ async function executeBackgroundWorkerJob(session, job) {
 
   } catch (err) {
     console.error(`[Worker Engine] Job ${job.id} failed:`, err.message);
+    if (isSellerHubSignInError(err.message)) agent.setSignedIn('flipkart_shopsy', false, err.message);
     if (db) {
       try { markStagedJobStatus(db, `job-${job.id}`, 'failed'); } catch {}
     }
@@ -956,18 +1018,69 @@ async function executeBackgroundWorkerJob(session, job) {
 // ── Daily Scheduler ─────────────────────────────────────────────────────────
 let scheduledRunActive = false;
 let lastScheduleAttemptAt = 0; // in-memory guard if the attempt cannot be saved to disk
-const SELLER_HUB_SIGN_IN_ERROR = /Seller Hub (?:login|sign-in)|Manual Seller Hub (?:login|sign-in)/i;
 // Only Flipkart and Shopsy have an extractor. The schedule never inherits a manual channel choice it
 // cannot scrape (Myntra, Meesho): it then runs Flipkart + Shopsy, so cards always match their marketplace job.
 const SCHEDULABLE_CHANNELS = ['flipkart', 'shopsy', 'flipkart_shopsy', 'both'];
 const scheduledChannel = marketplace => (SCHEDULABLE_CHANNELS.includes(marketplace) ? marketplace : 'flipkart_shopsy');
 const scheduledMarketplaces = marketplace => (marketplace === 'flipkart' || marketplace === 'shopsy' ? [marketplace] : ['flipkart', 'shopsy']);
+const configuredSellerAccount = config => String(config.seller_account || config.sellerAccount || 'default').trim() || 'default';
+const sendProgress = msg => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('scrape-progress', msg); };
+
+function queueMyntraCapture(result, jobId = null) {
+  const changed = (result.comparisons || []).filter(item => item.status !== 'unchanged').length;
+  const documents = (result.captures || []).map(capture => ({
+    marketplace: result.account, seller_account: result.account, doc_type: 'logistics_rate_card', seller_id: result.sellerId,
+    external_id: String(capture.id), checksum: capture.checksum, file_name: `myntra-${result.account}-${capture.id}.pdf`,
+    content_base64: fs.readFileSync(path.join(STAGING_DIR, `myntra-${result.account}-${capture.id}.pdf`)).toString('base64')
+  }));
+  agent.queueAgentRun({
+    account: result.account, reportType: 'myntra_logistics', status: 'success', jobId, documents,
+    message: changed ? `${changed} rate card document(s) new or changed: review and seed them.` : 'Rate card documents unchanged.',
+    details: { sellerId: result.sellerId, comparisons: result.comparisons }
+  });
+}
+
+// One Myntra account per tick, each on its own daily attempts: VB never waits for EJ, or the other way round.
+let myntraRunActive = false;
+async function runMyntraTick() {
+  const config = loadConfig();
+  if (myntraRunActive || scheduledRunActive || backfillRunActive || config.scheduleEnabled === false
+      || withBrowserTask.busy || isWorkerExecutingJob || stagedExtraction.publicationInProgress) return;
+  const account = agent.dueMyntraAccount(config, hasSavedSignIn);
+  if (!account) return;
+  const session = await authorizeSession().catch(() => null);
+  if (!session || !['operator', 'admin'].includes(session.user?.role)) return;
+  myntraRunActive = true;
+  const startedAt = new Date();
+  try {
+    const result = await withBrowserTask(() => executeScrapeProcess({ marketplace: account }, sendProgress))
+      .catch(error => ({ success: false, error: error.message }));
+    if (result.success) {
+      agent.setSignedIn(account, true);
+      queueMyntraCapture(result);
+      agent.recordMyntraAttempt(config, account, startedAt, { success: true });
+    } else if (isMyntraSignInError(result)) {
+      // Paused until the operator signs in; no attempt is used up.
+      agent.setSignedIn(account, false, result.error);
+    } else {
+      agent.recordMyntraAttempt(config, account, startedAt, { success: false, error: result.error });
+      agent.queueAgentRun({ account, reportType: 'myntra_logistics', status: 'failed', errorCode: result.errorCode || 'CAPTURE_FAILED', message: result.error });
+    }
+    await agent.flush();
+  } finally {
+    myntraRunActive = false;
+  }
+}
 
 async function checkDailySchedule() {
   const config = loadConfig();
   const startedAt = new Date();
   // Decide locally first: no network call unless a run is actually due.
   if (scheduledRunActive || !isScheduleDue(config, startedAt) || startedAt.getTime() < lastScheduleAttemptAt + SCHEDULE_RETRY_MS) return;
+  // Signed out of Seller Hub: wait for the operator's sign-in instead of using up today's attempts.
+  if (agent.needsSignIn('flipkart_shopsy')) return;
+  // Today is already scraped and only waiting for the server: never scrape it twice.
+  if (agent.queuedCardDates().includes(localDateKey(startedAt))) return;
   // A busy browser, a starting remote job or a publication defers the run without using an attempt.
   if (withBrowserTask.busy || isWorkerExecutingJob || stagedExtraction.publicationInProgress) return;
   // Scheduled extraction follows the same login and review gates as manual
@@ -1014,50 +1127,44 @@ async function checkDailySchedule() {
       send('Scheduled extraction staged. Review the results before database sync.');
     } catch (err) {
       cards = [];
-      error = SELLER_HUB_SIGN_IN_ERROR.test(err?.message || '') ? 'Seller Hub sign-in required' : (err?.message || 'Scheduled extraction failed.');
+      error = isSellerHubSignInError(err?.message) ? 'Seller Hub sign-in required' : (err?.message || 'Scheduled extraction failed.');
       console.error('[Scheduler] Scheduled extraction failed:', error);
       send(`⏰ Scheduled extraction failed: ${error}`);
     }
 
-    // Report first: a day counts as done only once the server has the run (it compares, audits and alerts).
-    // The token may have expired during a long run, so verify it again.
-    let reportError = null;
+    if (!error) agent.setSignedIn('flipkart_shopsy', true);
+    else if (isSellerHubSignInError(error)) agent.setSignedIn('flipkart_shopsy', false, error);
+
+    // The run is written to disk before it is sent, so an outage, a deploy or a restart delays the report
+    // and never loses it. The day counts as done only once the server has the run (it compares, audits and alerts).
+    let queued = false;
     const reportSession = await authorizeSession().catch(() => null);
-    if (!reportSession) {
-      reportError = 'the sign-in could not be verified';
-    } else if (!['operator', 'admin'].includes(reportSession.user?.role)) {
+    if (reportSession && !['operator', 'admin'].includes(reportSession.user?.role)) {
       // Creating worker jobs needs operator or admin: an analyst's run stays local and must not retry all day.
       send(`⏰ Scheduled run was staged locally only: reporting to ReconCentral needs an operator or admin sign-in (signed in as ${reportSession.user?.role || 'unknown'}).`);
     } else {
-      const summary = await reportScheduledExtractionViaApi(reportSession, {
+      const delivery = agent.queueRateCardRun({
         marketplaceCards: cards, error, localDate, attempt, sellerAccount, marketplaces: scheduledMarketplaces(scheduleConfig.marketplace),
-        runStartedAt: startedAt.toISOString()
-      }, () => jobAuthGeneration === stagedExtraction.authGeneration);
-      for (const entry of summary) {
-        send(entry.status === 'submitted'
-          ? `⏰ Scheduled ${entry.marketplace} results reported to ReconCentral (job #${entry.jobId}).`
-          : entry.status === 'failure_reported'
-            ? `⏰ Scheduled ${entry.marketplace} failure reported to ReconCentral (job #${entry.jobId}).`
-            : entry.status === 'rejected_by_server'
-              ? `⏰ ReconCentral rejected the scheduled ${entry.marketplace} results: ${entry.error}`
-              : `⏰ Scheduled ${entry.marketplace} run could not be reported: ${entry.error}`);
-      }
-      const unreported = summary.filter(entry => !['submitted', 'failure_reported'].includes(entry.status));
-      if (!error && unreported.length) {
-        reportError = unreported.map(entry => `${entry.marketplace}: ${entry.error || entry.status}`).join('; ');
-      }
+        runStartedAt: startedAt.toISOString(), source: 'desktop_schedule'
+      });
+      await agent.flush();
+      queued = agent.isQueued(delivery.id);
+      send(queued
+        ? '⏰ ReconCentral could not take the scheduled run yet. It is saved on this PC and will be sent automatically.'
+        : '⏰ Scheduled run reported to ReconCentral.');
     }
-    if (reportError) send(`⏰ Scheduled run was not fully reported to ReconCentral (${reportError}); it will be retried.`);
 
-    // Re-read the config so settings saved during the run are kept. A failed extraction or report retries in 30 minutes.
-    const runError = error || (reportError ? `Not reported to ReconCentral: ${reportError}` : null);
-    const saved = saveConfig(recordScheduleAttempt(loadConfig(), startedAt, { success: !runError, error: runError }));
-    if (!saved.success) desktopLogger.warn('scheduler.state_save_failed', `Scheduled run state could not be saved: ${saved.error}`);
+    // Re-read the config so settings saved during the run are kept. A failed extraction retries in 30 minutes.
+    const runError = error;
+    if (runError || !queued) {
+      const saved = saveConfig(recordScheduleAttempt(loadConfig(), startedAt, { success: !runError, error: runError }));
+      if (!saved.success) desktopLogger.warn('scheduler.state_save_failed', `Scheduled run state could not be saved: ${saved.error}`);
+    }
 
     if (Notification.isSupported()) {
       new Notification({
         title: 'ReconCentral RateCard Scraper',
-        body: runError ? `Daily extraction failed: ${runError}` : `Daily extraction succeeded. ${cards.length} rate card${cards.length === 1 ? '' : 's'} staged for review.`
+        body: runError ? `Daily extraction failed: ${runError}` : `Daily extraction succeeded. ${cards.length} rate card${cards.length === 1 ? '' : 's'} staged for review${queued ? '; upload pending' : ''}.`
       }).show();
     }
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -1089,7 +1196,7 @@ async function runBackfillTick() {
     }
   }
   const item = state ? nextBackfillItem(state, now.getTime()) : null;
-  if (!item) return;
+  if (!item || agent.needsSignIn('flipkart_shopsy')) return;
   const session = await authorizeSession().catch(() => null);
   if (!session || !['operator', 'admin'].includes(session.user?.role)) return;
 
@@ -1097,7 +1204,7 @@ async function runBackfillTick() {
   const jobAuthGeneration = stagedExtraction.authGeneration;
   const send = msg => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('scrape-progress', msg); };
   const config = loadConfig();
-  const backfillSellerAccount = String(config.seller_account || config.sellerAccount || 'default').trim() || 'default';
+  const backfillSellerAccount = configuredSellerAccount(config);
   markBackfillRunning(state, item.date, now.getTime());
   saveBackfillState(USER_DATA_DIR, state);
   desktopLogger.info('backfill.started', `Historical rate card ${item.date}: scrape started.`, { date: item.date, origin: item.origin, attempts: item.attempts });
@@ -1105,24 +1212,22 @@ async function runBackfillTick() {
   try {
     const run = await withBrowserTask(() => executeScrapeProcess({ ...config, marketplace: scheduledChannel(config.marketplace), asOfDate: item.date }, send));
     if (!run?.success) {
-      const signIn = SELLER_HUB_SIGN_IN_ERROR.test(run?.error || '');
+      const signIn = isSellerHubSignInError(run?.error);
+      if (signIn) agent.setSignedIn('flipkart_shopsy', false, run.error);
       recordBackfillResult(state, item.date, { ok: false, signIn, error: signIn ? 'Seller Hub sign-in required' : (run?.error || 'Extraction failed.') }, Date.now());
     } else if (!run.data?.length) {
       recordBackfillResult(state, item.date, { ok: false, error: 'No rate cards were extracted.' }, Date.now());
     } else {
       const cards = normalizeScrapedCards(run.data);
-      // The scrape can outlive the sign-in it started with: verify (and renew) it before reporting.
-      const reportSession = await authorizeSession().catch(() => null);
-      if (!reportSession) throw new Error('the sign-in could not be verified');
-      const summary = await reportScheduledExtractionViaApi(reportSession, {
+      agent.setSignedIn('flipkart_shopsy', true);
+      // Queued to disk, then sent with a sign-in verified at send time (the scrape outlives its own token).
+      agent.queueRateCardRun({
         marketplaceCards: cards, error: null, localDate: item.date, attempt: item.attempts + 1, sellerAccount: backfillSellerAccount,
         marketplaces: scheduledMarketplaces(config.marketplace), runStartedAt: now.toISOString(),
         source: 'desktop_manual', scope: { brand: 'all', verticals: [] }
-      }, () => jobAuthGeneration === stagedExtraction.authGeneration);
-      const failed = summary.filter(entry => !['submitted', 'failure_reported'].includes(entry.status));
-      recordBackfillResult(state, item.date, failed.length
-        ? { ok: false, error: failed.map(entry => `${entry.marketplace}: ${entry.error || entry.status}`).join('; ') }
-        : { ok: true, fingerprint: snapshotFingerprint(cards) }, Date.now());
+      });
+      recordBackfillResult(state, item.date, { ok: true, fingerprint: snapshotFingerprint(cards) }, Date.now());
+      await agent.flush();
     }
   } catch (error) {
     recordBackfillResult(state, item.date, { ok: false, error: error.message }, Date.now());
@@ -1140,21 +1245,18 @@ async function reportManualExtraction({ cards = [], error = null, marketplace, s
     // Creating worker jobs needs operator or admin, as for the scheduler: an analyst's run stays local.
     return send(`Manual run was kept locally only: reporting to ReconCentral needs an operator or admin sign-in (signed in as ${session.user?.role || 'unknown'}).`);
   }
-  const summary = await reportScheduledExtractionViaApi(session, {
+  if (!isFullManualRunScope(scope)) {
+    return send('Manual run was kept locally only: it covered one brand, chosen verticals or an incomplete catalog, and ReconCentral validates full runs only.');
+  }
+  if (jobAuthGeneration !== stagedExtraction.authGeneration) return send('The signed-in account changed; nothing was reported.');
+  const delivery = agent.queueRateCardRun({
     marketplaceCards: cards, error, localDate: localDateKey(startedAt), sellerAccount,
     marketplaces: scheduledMarketplaces(marketplace), runStartedAt: startedAt.toISOString(), source: 'desktop_manual', scope
-  }, () => jobAuthGeneration === stagedExtraction.authGeneration);
-  for (const entry of summary) {
-    send(entry.status === 'kept_local'
-      ? `Manual ${entry.marketplace} run was kept locally only: it covered one brand, chosen verticals or an incomplete catalog, and ReconCentral validates full runs only.`
-      : entry.status === 'submitted'
-      ? `Manual ${entry.marketplace} results sent to ReconCentral for validation (job #${entry.jobId}).`
-      : entry.status === 'failure_reported'
-        ? `Manual ${entry.marketplace} failure reported to ReconCentral (job #${entry.jobId}).`
-        : entry.status === 'rejected_by_server'
-          ? `ReconCentral rejected the manual ${entry.marketplace} results: ${entry.error}`
-          : `Manual ${entry.marketplace} run could not be reported to ReconCentral: ${entry.error}`);
-  }
+  });
+  await agent.flush();
+  send(agent.isQueued(delivery.id)
+    ? 'Manual run is saved on this PC and will be sent to ReconCentral automatically.'
+    : 'Manual run sent to ReconCentral.');
 }
 
 
@@ -1307,6 +1409,7 @@ function getManualFlipkartLoginManager() {
         try { activeEmbeddedPage?.setVisible(false); } catch {}
       } else if (state.status === 'completed') {
         try { activeEmbeddedPage?.setVisible(true); } catch {}
+        agent.setSignedIn('flipkart_shopsy', true);
       }
       broadcastMonitorState(state);
       if (state.progressMessage && mainWindow && !mainWindow.isDestroyed()) {
@@ -1490,6 +1593,7 @@ async function executeInteractiveLogin(marketplace = 'flipkart_shopsy') {
   }
 
   // External Chrome runtime fallback
+  const onProgress = sendProgress;
   const puppeteer = getBrowserRuntime();
   const profileDir = getMarketplaceBrowserProfilePath(mpConfig.id);
   const profileSessionState = readSellerHubProfileState(profileDir);
@@ -1708,7 +1812,7 @@ async function executeScrapeProcess(config, onProgress) {
     return {
       success: true, myntraStaged: true, data: [], account: myntraAccount,
       sellerId: staged.sellerId, storeId: staged.storeId,
-      reportPath: staged.reportPath, comparisons: staged.comparisons, files: staged.files, coverage: null,
+      reportPath: staged.reportPath, comparisons: staged.comparisons, captures: staged.captures, files: staged.files, coverage: null,
     };
   }
   // Freeze one local-calendar rate-card date for category discovery, Seller Hub
@@ -2466,8 +2570,8 @@ registerHandler('auth-logout', async () => {
     if (electronSession) {
       for (const mp of SUPPORTED_MARKETPLACES) {
         // Seller Hub sign-in is independent from the ReconCentral account.
-        // Keep Flipkart and Shopsy authenticated across desktop sign-out.
-        if (portalPartition(mp.id) === portalPartition('flipkart_shopsy')) continue;
+        // Keep the scheduled Flipkart, Shopsy and Myntra accounts authenticated across desktop sign-out.
+        if (ACCOUNT_IDS.some(account => portalPartition(mp.id) === portalPartition(account))) continue;
         const part = electronSession.fromPartition(`persist:marketplace-${mp.id}`);
         if (part?.clearStorageData) {
           await part.clearStorageData({ storages: ['cookies'] }).catch(() => {});
@@ -2505,8 +2609,11 @@ registerHandler('test-db-connection', async (e, customUrl) => {
   }
 });
 registerHandler('interactive-login', async (e, marketplace) => {
-  return await withBrowserTask(() => executeInteractiveLogin(marketplace));
+  const result = await withBrowserTask(() => executeInteractiveLogin(marketplace));
+  if (result?.success) agent.setSignedIn(result.marketplace, true);
+  return result;
 });
+registerHandler('get-agent-status', () => ({ success: true, signInRequired: agent.signInRequired() }));
 registerHandler('login-helper-open', () => {
   if (smokeOutput) return { success: false, error: 'The saved-login pop-up is not available in smoke-test mode.' };
   loginHelper.open({ focus: true });
@@ -2554,6 +2661,7 @@ registerHandler('clear-marketplace-session', async (e, marketplace) => {
     } catch (err) {
       return { success: false, error: `Failed to clear marketplace cookies and browser profile: ${err.message}` };
     }
+    agent.setSignedIn(isFlipkart ? 'flipkart_shopsy' : targetId, false, 'The saved session was cleared on this PC.');
     return { success: true, marketplace: targetId };
   });
 });
@@ -2614,7 +2722,10 @@ registerHandler('start-scrape', async (e, options) => {
     });
     // Myntra staged captures never create Flipkart/Shopsy manual jobs.
     if (!String(mergedOptions.marketplace || '').startsWith('myntra')) {
-      reportManualRun({ error: SELLER_HUB_SIGN_IN_ERROR.test(result.error || '') ? 'Seller Hub sign-in required' : (result.error || 'Manual extraction failed.'), coverage: result.coverage });
+      if (isSellerHubSignInError(result.error)) agent.setSignedIn('flipkart_shopsy', false, result.error);
+      reportManualRun({ error: isSellerHubSignInError(result.error) ? 'Seller Hub sign-in required' : (result.error || 'Manual extraction failed.'), coverage: result.coverage });
+    } else if (isMyntraSignInError(result)) {
+      agent.setSignedIn(targetChannel, false, result.error);
     }
     return result;
   }
@@ -2634,12 +2745,16 @@ registerHandler('start-scrape', async (e, options) => {
   if (result.myntraStaged) {
     // Myntra logistics PDFs are staged on disk with their own report; there
     // are no review cards to persist or publish through the card flow.
+    agent.setSignedIn(result.account, true);
+    queueMyntraCapture(result);
+    void agent.flush();
     desktopLogger.info('scrape.myntra_staged', 'Myntra logistics capture staged locally.', {
       marketplace: mergedOptions.marketplace, account: result.account,
       sellerId: result.sellerId, reportPath: result.reportPath, durationMs: Date.now() - startedAt,
     });
     return { success: true, myntraStaged: true, account: result.account, sellerId: result.sellerId, reportPath: result.reportPath, comparisons: result.comparisons, files: result.files };
   }
+  agent.setSignedIn('flipkart_shopsy', true);
   try {
     persistReview(normalizeScrapedCards(result.data), sessionStillValid, result.coverage || null);
   } catch (stageErr) {

@@ -5,7 +5,6 @@ import { RATE_CARD_MARKETPLACES, rateCardSelectionFromParams, withRateCardSelect
 import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/PageHeader';
 import FeeMonitoringApprovalPanel from '../components/FeeMonitoringApprovalPanel';
-import SellerHubSessionPanel from '../components/SellerHubSessionPanel';
 import MyntraLogisticsSeedPanel from '../components/MyntraLogisticsSeedPanel';
 import Modal, { ConfirmDialog } from '../components/Modal';
 import AmazonRateCardEditor from '../components/AmazonRateCardEditor';
@@ -3626,7 +3625,12 @@ export default function RateCardConfigPage() {
         </div>
       )}
 
-      {isAdmin && <SellerHubSessionPanel />}
+      {isAdmin && (
+        <p className="text-xs text-secondary">
+          Seller Hub sessions, backfill and sync status are on{' '}
+          <Link to="/desktop-agent" className="font-medium text-primary hover:underline">Desktop Agent</Link>.
+        </p>
+      )}
 
       {isAdmin && (marketplace === 'myntra_vb' || marketplace === 'myntra_ej') && (
         <MyntraLogisticsSeedPanel key={marketplace} initialAccount={marketplace} />

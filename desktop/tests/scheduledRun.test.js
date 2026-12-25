@@ -175,7 +175,7 @@ test('main.js keeps the app running in the background and validates schedule set
   assert.match(main, /reconcentral-ratecard-worker\.desktop/);
   assert.match(main, /const invalid = configPatchError\(config\);\s*if \(invalid\) return \{ success: false, error: invalid \};/);
   assert.match(main, /registerHandler\('get-schedule-status'/);
-  assert.match(main, /reportScheduledExtractionViaApi\(/);
+  assert.match(main, /reportRuns: reportScheduledExtractionViaApi/);
   // The due check runs before any session/network call in the scheduler.
   const scheduler = main.slice(main.indexOf('async function checkDailySchedule()'));
   assert.ok(scheduler.indexOf('isScheduleDue(') < scheduler.indexOf('authorizeSession('), 'isScheduleDue is evaluated before authorizeSession');
@@ -187,8 +187,13 @@ test('the scheduler defers to a starting remote job and only records a day as do
   const main = readSource('main.js');
   const body = main.slice(main.indexOf('async function checkDailySchedule'), main.indexOf('// ── Live Browser Monitor'));
   assert.match(body, /withBrowserTask\.busy \|\| isWorkerExecutingJob \|\| stagedExtraction\.publicationInProgress\) return;/);
-  assert.ok(body.indexOf('reportScheduledExtractionViaApi(') < body.indexOf('recordScheduleAttempt('), 'the server report happens before the attempt is recorded');
+  assert.ok(body.indexOf('agent.queueRateCardRun(') < body.indexOf('await agent.flush()'), 'the run is on disk before it is sent');
+  assert.ok(body.indexOf('await agent.flush()') < body.indexOf('recordScheduleAttempt('), 'the server report happens before the attempt is recorded');
+  assert.match(body, /if \(runError \|\| !queued\) \{/);
   assert.match(body, /success: !runError/);
+  // Signed out of the portal, or already waiting to be sent: no new scrape.
+  assert.match(body, /agent\.needsSignIn\('flipkart_shopsy'\)\) return;/);
+  assert.match(body, /agent\.queuedCardDates\(\)\.includes\(localDateKey\(startedAt\)\)\) return;/);
   assert.match(body, /\['operator', 'admin'\]\.includes\(reportSession\.user\?\.role\)/);
   // A channel without an extractor (Myntra, Meesho) never leaks into the schedule's scrape or its reports.
   assert.match(main, /const SCHEDULABLE_CHANNELS = \['flipkart', 'shopsy', 'flipkart_shopsy', 'both'\];/);

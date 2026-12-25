@@ -887,6 +887,36 @@ function subscribeToEvents() {
     loadRateCardPreview();
     refreshScheduleStatus();
   });
+  window.ratecardAPI.onAgentStatus?.(showSignInBanner);
+  window.ratecardAPI.getAgentStatus?.().then(showSignInBanner).catch(() => {});
+}
+
+function showSignInBanner(status) {
+  const banner = document.getElementById('signin-banner');
+  if (!banner) return;
+  const waiting = status?.signInRequired || [];
+  banner.style.display = waiting.length ? 'flex' : 'none';
+  document.getElementById('signin-banner-text').textContent = waiting.length
+    ? `Sign-in needed: ${waiting.map(item => item.label).join(', ')}. Their scheduled work is paused and resumes after sign-in.` : '';
+  document.getElementById('signin-banner-actions').replaceChildren(...waiting.map(item => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-sm';
+    button.style.cssText = 'background: #fff; color: #7c2d12;';
+    button.textContent = `Sign in: ${item.label}`;
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      appendTerminalLine(`Opening the ${item.label} sign-in page. Complete sign-in manually and leave the browser open until it is confirmed.`);
+      try {
+        const result = await window.ratecardAPI.runInteractiveLogin(item.account);
+        if (!result?.success) appendTerminalLine(result?.error || 'Sign-in was not completed.');
+      } finally {
+        button.disabled = false;
+        await loadSessionStatusUI();
+      }
+    });
+    return button;
+  }));
 }
 
 // "Last run: <date> <result> · Next run: <local datetime>" from the main process schedule state.

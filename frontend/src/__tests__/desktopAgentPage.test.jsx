@@ -1,0 +1,77 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const api = vi.hoisted(() => ({
+  fetchAgentStatus: vi.fn(), fetchAgentAlerts: vi.fn(), createWorkerJob: vi.fn(), cancelWorkerJob: vi.fn(),
+  downloadAgentDocument: vi.fn(), fetchWorkers: vi.fn(), invalidateApiReadCache: vi.fn()
+}));
+vi.mock('../api/client', () => api);
+vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: 'operator' } }) }));
+
+const { default: DesktopAgentPage } = await import('../pages/DesktopAgentPage');
+const { default: AgentSignInBanner } = await import('../components/AgentSignInBanner');
+
+const status = {
+  agents: [{ id: 'pc-1', name: 'Office PC', online: false, version: '1.8.31', last_heartbeat: '2026-12-20T08:00:00.000Z', backfill: null,
+    report: { nextRunAt: null, outbox: { pending: 2, oldestAt: '2026-12-20T07:00:00.000Z', lastError: 'offline' },
+      accounts: [{ account: 'myntra_ej', state: 'needs_login', since: '2026-12-20T06:00:00.000Z' }] } }],
+  streams: [{ marketplace: 'flipkart', seller_account: 'default', report_type: 'rate_card', last_success_at: '2026-12-18T08:00:00.000Z',
+    last_attempt_at: '2026-12-20T08:00:00.000Z', last_status: 'failed', last_error: 'Seller Hub timed out',
+    missing: [{ from: '2026-12-19', to: '2026-12-20', days: 2 }] }],
+  jobs: { pending: [{ id: 5, marketplace: 'shopsy', seller_account: 'default', status: 'queued', created_at: '2026-12-20T08:00:00.000Z' }], failed: [] },
+  runs: [], failedRuns: [], versions: [], documents: []
+};
+
+beforeEach(() => {
+  api.fetchAgentStatus.mockResolvedValue(status);
+  api.createWorkerJob.mockResolvedValue({ success: true });
+  api.fetchWorkers.mockResolvedValue({ workers: [] });
+});
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+const renderPage = () => render(<MemoryRouter useTransitions={false}><DesktopAgentPage /></MemoryRouter>);
+
+describe('Desktop Agent page', () => {
+  it('shows offline state, the sign-in needed, unsent results, missed dates and the last error', async () => {
+    renderPage();
+    expect(await screen.findByText('Office PC')).toBeTruthy();
+    expect(screen.getByText('Offline')).toBeTruthy();
+    expect(screen.getByText(/sign-in needed since/)).toBeTruthy();
+    expect(screen.getByText(/2 results are waiting/)).toBeTruthy();
+    expect(screen.getByText('2026-12-19 to 2026-12-20 (2 days)')).toBeTruthy();
+    expect(screen.getByText('Seller Hub timed out')).toBeTruthy();
+  });
+
+  it('asks the agent to sync one account, and not one that already has a job waiting', async () => {
+    renderPage();
+    const buttons = await screen.findAllByRole('button', { name: 'Sync now' });
+    // Flipkart, Myntra VB and Myntra EJ can be asked; Shopsy is already queued.
+    expect(buttons).toHaveLength(3);
+    expect(screen.getByRole('button', { name: 'Queued' }).disabled).toBe(true);
+    fireEvent.click(buttons[1]);
+    await waitFor(() => expect(api.createWorkerJob).toHaveBeenCalledOnce());
+    expect(api.createWorkerJob.mock.calls[0][0]).toMatchObject({ marketplace: 'myntra_vb', seller_account: 'myntra_vb', job_type: 'RATE_CARD_SCRAPE' });
+  });
+
+  it('shows a failed load as an error, never as an empty agent', async () => {
+    api.fetchAgentStatus.mockRejectedValue(Object.assign(new Error('boom'), { response: { status: 500, data: { error: 'Agent status failed' } } }));
+    renderPage();
+    expect(await screen.findByText('Agent status failed')).toBeTruthy();
+    expect(screen.queryByText(/No desktop agent has reported/)).toBeNull();
+  });
+});
+
+describe('sign-in banner', () => {
+  it('names the account that needs a sign-in, and stays hidden otherwise', async () => {
+    api.fetchAgentAlerts.mockResolvedValue({ signInRequired: [{ account: 'myntra_vb', worker: 'Office PC' }] });
+    render(<MemoryRouter useTransitions={false}><AgentSignInBanner canOpen /></MemoryRouter>);
+    expect((await screen.findByRole('alert')).textContent).toContain('Myntra VB Export (on Office PC)');
+    cleanup();
+    api.fetchAgentAlerts.mockResolvedValue({ signInRequired: [] });
+    render(<MemoryRouter useTransitions={false}><AgentSignInBanner /></MemoryRouter>);
+    await waitFor(() => expect(api.fetchAgentAlerts).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
