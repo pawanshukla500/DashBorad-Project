@@ -13,6 +13,7 @@ import { MASTER_CATEGORY_SQL, MASTER_CATEGORY_JOINS, masterCategoryScalarSql } f
 import {
   meeshoAccountFrom, meeshoAccountJoinSql, meeshoLegacyUnsupersededSql, meeshoNonOrderLinesSql, unsettledOrderSql,
 } from '../services/meeshoConsumerSql.js';
+import { IST_TODAY_SQL, payableStatusSql, RETURNED_STATUSES_SQL } from '../services/orderStatusSql.js';
 
 const router = express.Router();
 
@@ -270,7 +271,7 @@ router.get('/summary', async (req, res) => {
           SUM(COALESCE(o.final_invoice_amount, 0))      AS unsettled_amount
         FROM orders o
         WHERE ${unsettledOrderSql('o')}
-        AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Return', 'Refunded', 'Returned')
+        AND ${payableStatusSql('o')}
         AND o.return_type IS NULL
         AND NOT EXISTS (
           SELECT 1 FROM order_returns ret WHERE ret.order_item_id = o.order_item_id ${meeshoAccountJoinSql('ret')}
@@ -378,7 +379,7 @@ router.get('/unsettled', async (req, res) => {
         FROM orders o
         LEFT JOIN order_returns rt ON rt.order_item_id = o.order_item_id ${meeshoAccountJoinSql('rt')}
         WHERE ${unsettledOrderSql('o')}
-        AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Return', 'Refunded', 'Returned')
+        AND ${payableStatusSql('o')}
         AND o.return_type IS NULL
         AND rt.order_item_id IS NULL
         ${filterSql}
@@ -390,7 +391,7 @@ router.get('/unsettled', async (req, res) => {
         FROM orders o
         LEFT JOIN order_returns rt ON rt.order_item_id = o.order_item_id ${meeshoAccountJoinSql('rt')}
         WHERE ${unsettledOrderSql('o')}
-        AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Return', 'Refunded', 'Returned')
+        AND ${payableStatusSql('o')}
         AND o.return_type IS NULL
         AND rt.order_item_id IS NULL
         ${filterSql}
@@ -407,9 +408,14 @@ router.get('/unsettled', async (req, res) => {
 // Consolidated and marketplace-wise overview of outstanding amounts & aging (B2C & D2C)
 router.get('/outstanding/summary', async (req, res) => {
   if (!(await isDbConfigured())) return res.json({ configured: false });
+  const { startDate = null, endDate = null } = req.query;
+  if ([startDate, endDate].some(d => d && !/^\d{4}-\d{2}-\d{2}$/.test(d))) {
+    return res.status(400).json({ error: 'startDate and endDate must be YYYY-MM-DD' });
+  }
   try {
     const pool = getPool();
-    const result = await computeOutstandingMatrix(pool, req.query);
+    const { mkt, sellerAcc } = marketplaceScope(req.query);
+    const result = await computeOutstandingMatrix(pool, { marketplace: mkt, sellerAccount: sellerAcc, startDate, endDate });
     res.json(result);
   } catch (e) {
     res.status(e.status || 500).json({ error: e.message });
@@ -482,23 +488,23 @@ router.get('/outstanding/orders', async (req, res) => {
     if (endDate) filterSql += ` AND o.order_date <= $${vals.push(endDate)}`;
 
     if (type === 'returns') {
-      filterSql += ` AND (o.orders_status IN ('Cancelled', 'RTO', 'Customer Return', 'Return', 'Refunded', 'Returned') OR o.return_type IS NOT NULL OR rt.order_item_id IS NOT NULL)`;
+      filterSql += ` AND (o.orders_status IN ${RETURNED_STATUSES_SQL} OR o.return_type IS NOT NULL OR rt.order_item_id IS NOT NULL)`;
       if (status && status !== 'all') filterSql += ` AND o.orders_status = $${vals.push(status)}`;
     } else {
-      filterSql += ` AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Return', 'Refunded', 'Returned') AND o.return_type IS NULL AND rt.order_item_id IS NULL`;
+      filterSql += ` AND ${payableStatusSql('o')} AND o.return_type IS NULL AND rt.order_item_id IS NULL`;
       if (status && status !== 'all') filterSql += ` AND o.orders_status = $${vals.push(status)}`;
     }
 
     if (agingBucket && agingBucket !== 'all') {
       const b = String(agingBucket).toLowerCase().replace(/\s+/g, '').replace(/days/g, '');
       if (b === '0-15' || b === '0_15') {
-        filterSql += ` AND (CURRENT_DATE - o.order_date::date) <= 15`;
+        filterSql += ` AND (${IST_TODAY_SQL} - o.order_date::date) <= 15`;
       } else if (b === '16-30' || b === '16_30') {
-        filterSql += ` AND (CURRENT_DATE - o.order_date::date) > 15 AND (CURRENT_DATE - o.order_date::date) <= 30`;
+        filterSql += ` AND (${IST_TODAY_SQL} - o.order_date::date) > 15 AND (${IST_TODAY_SQL} - o.order_date::date) <= 30`;
       } else if (b === '31-60' || b === '31_60') {
-        filterSql += ` AND (CURRENT_DATE - o.order_date::date) > 30 AND (CURRENT_DATE - o.order_date::date) <= 60`;
+        filterSql += ` AND (${IST_TODAY_SQL} - o.order_date::date) > 30 AND (${IST_TODAY_SQL} - o.order_date::date) <= 60`;
       } else if (b === '60+' || b === '60_plus' || b === '60plus') {
-        filterSql += ` AND ((CURRENT_DATE - o.order_date::date) > 60 OR o.order_date IS NULL)`;
+        filterSql += ` AND ((${IST_TODAY_SQL} - o.order_date::date) > 60 OR o.order_date IS NULL)`;
       }
     }
 
@@ -513,11 +519,11 @@ router.get('/outstanding/orders', async (req, res) => {
         SELECT
           o.order_item_id, o.order_id,
           TO_CHAR(o.order_date, 'YYYY-MM-DD') AS order_date,
-          COALESCE(CURRENT_DATE - o.order_date::date, 999) AS days_outstanding,
+          COALESCE(${IST_TODAY_SQL} - o.order_date::date, 999) AS days_outstanding,
           CASE
-            WHEN CURRENT_DATE - o.order_date::date <= 15 THEN '0-15 days'
-            WHEN CURRENT_DATE - o.order_date::date <= 30 THEN '16-30 days'
-            WHEN CURRENT_DATE - o.order_date::date <= 60 THEN '31-60 days'
+            WHEN ${IST_TODAY_SQL} - o.order_date::date <= 15 THEN '0-15 days'
+            WHEN ${IST_TODAY_SQL} - o.order_date::date <= 30 THEN '16-30 days'
+            WHEN ${IST_TODAY_SQL} - o.order_date::date <= 60 THEN '31-60 days'
             ELSE '60+ days'
           END AS aging_bucket,
           o.sku, o.category, o.fulfilment_type,
@@ -568,6 +574,8 @@ router.get('/outstanding/invoices', async (req, res) => {
     const vals = [];
     if (mkt) filterSql += ` AND marketplace = $${vals.push(mkt)}`;
     if (sellerAcc && sellerAcc !== 'all') filterSql += ` AND seller_account = $${vals.push(sellerAcc)}`;
+    if (req.query.startDate) filterSql += ` AND invoice_date >= $${vals.push(req.query.startDate)}`;
+    if (req.query.endDate) filterSql += ` AND invoice_date <= $${vals.push(req.query.endDate)}`;
     if (search) {
       filterSql += ` AND (invoice_number ILIKE $${vals.push(`%${search}%`)} OR sku ILIKE $${vals.push(`%${search}%`)} OR order_release_id ILIKE $${vals.push(`%${search}%`)})`;
     }
@@ -581,7 +589,7 @@ router.get('/outstanding/invoices', async (req, res) => {
           sku, product_title, quantity, invoice_amount, net_payable, amount_received,
           ROUND(net_payable - amount_received, 2) AS pending_balance,
           payment_date, payment_reference, status, notes,
-          COALESCE(CURRENT_DATE - invoice_date::date, 999) AS days_outstanding
+          COALESCE(${IST_TODAY_SQL} - invoice_date::date, 999) AS days_outstanding
         FROM mp_invoices
         WHERE net_payable > amount_received ${filterSql}
         ORDER BY invoice_date DESC NULLS LAST, id

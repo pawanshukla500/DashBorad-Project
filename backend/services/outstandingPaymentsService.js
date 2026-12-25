@@ -1,10 +1,14 @@
 import { ORDER_SETTLEMENT_TOTALS_TABLE } from './orderSettlementTotals.js';
 import { meeshoAccountJoinSql, meeshoNonOrderLinesSql, meeshoPaidSql } from './meeshoConsumerSql.js';
+import { IST_TODAY_SQL, payableStatusSql, RETURNED_STATUSES_SQL } from './orderStatusSql.js';
 
 // An order is unsettled while nothing has paid it. Every marketplace but Meesho reads that from order_settlement_totals (unchanged);
 // a Meesho order is paid when its own account holds a native posting (or, default account, a legacy settlement row), because
 // order_settlement_totals is keyed by the suborder number alone and cannot tell two accounts apart.
 const UNSETTLED_SQL = `CASE WHEN o.marketplace = 'meesho' THEN NOT ${meeshoPaidSql('o.seller_account', 'o.order_item_id')} ELSE ost.order_item_id IS NULL END`;
+const RECEIVABLE_SQL = `${UNSETTLED_SQL}
+  AND ${payableStatusSql('o')} AND o.return_type IS NULL AND rt.order_item_id IS NULL`;
+const AGE_DAYS_SQL = `(${IST_TODAY_SQL} - o.order_date::date)`;
 
 export const DEFAULT_B2C_CHANNELS = [
   { key: 'myntra', name: 'Myntra', icon: 'myntra', defaultGrace: 15, defaultCycle: 15, cashback: 0 },
@@ -119,8 +123,10 @@ export async function updateOutstandingConfig(pool, channelKey, { grace_period_d
 /**
  * Compute the consolidated & marketplace-wise outstanding payment matrix (Pure Live DB Mode)
  * Formula: Total Orders - Returns - Marketplace Fees - Payment Received = Outstanding
+ * `filters`: { marketplace, sellerAccount, startDate, endDate }; dates are order dates (invoice dates for invoices).
  */
 export async function computeOutstandingMatrix(pool, filters = {}) {
+  const { marketplace = null, sellerAccount = null, startDate = null, endDate = null } = filters;
   await ensureOutstandingConfigTable(pool);
 
   const configsRes = await pool.query('SELECT * FROM outstanding_payment_config');
@@ -147,6 +153,18 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
     discoveredSet.add(def.key);
   }
 
+  // The same selection on every source, so no figure on the page mixes filtered and unfiltered rows.
+  const selection = (columns) => {
+    const values = [];
+    const conds = [[columns.marketplace, '=', marketplace], [columns.account, '=', sellerAccount],
+      [columns.date, '>=', startDate], [columns.date, '<=', endDate]]
+      .filter(([column, , value]) => column && value)
+      .map(([column, op, value]) => `${column} ${op} $${values.push(value)}`);
+    return { conds, values };
+  };
+  const whereSql = conds => (conds.length ? `WHERE ${conds.join(' AND ')}` : '');
+  const orderSel = selection({ marketplace: 'o.marketplace', account: 'o.seller_account', date: 'o.order_date' });
+
   // 2. Query pure live database orders + settlements + fee aggregates
   const channelDataRes = await pool.query(`
     SELECT 
@@ -161,7 +179,7 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
           -- Meesho: only the refund its payment file states (column Q); a returned order that is not paid yet adds no assumed refund.
           WHEN o.marketplace = 'meesho' THEN COALESCE(ost.refund_amount, 0)
           WHEN COALESCE(ost.refund_amount, 0) > 0 THEN ost.refund_amount
-          WHEN o.orders_status IN ('Cancelled', 'RTO', 'Customer Return', 'Return', 'Refunded', 'Returned') 
+          WHEN o.orders_status IN ${RETURNED_STATUSES_SQL} 
                OR o.return_type IS NOT NULL 
                OR rt.order_item_id IS NOT NULL 
             THEN o.final_invoice_amount
@@ -186,19 +204,13 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
 
       -- Delivered Unsettled Orders: active orders pending settlement (excluding returns & cancellations)
       COUNT(CASE 
-        WHEN ${UNSETTLED_SQL}
-         AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned')
-         AND o.return_type IS NULL 
-         AND rt.order_item_id IS NULL 
+        WHEN ${RECEIVABLE_SQL}
         THEN 1 
       END) AS unsettled_orders_count,
 
       ROUND(COALESCE(SUM(
         CASE 
-          WHEN ${UNSETTLED_SQL}
-           AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned')
-           AND o.return_type IS NULL 
-           AND rt.order_item_id IS NULL 
+          WHEN ${RECEIVABLE_SQL}
           THEN o.final_invoice_amount 
           ELSE 0 
         END
@@ -206,11 +218,8 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
 
       ROUND(COALESCE(SUM(
         CASE 
-          WHEN ${UNSETTLED_SQL}
-           AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned')
-           AND o.return_type IS NULL 
-           AND rt.order_item_id IS NULL 
-           AND (CURRENT_DATE - o.order_date::date) > 60 
+          WHEN ${RECEIVABLE_SQL}
+           AND ${AGE_DAYS_SQL} > 60 
           THEN o.final_invoice_amount 
           ELSE 0 
         END
@@ -218,11 +227,8 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
 
       ROUND(COALESCE(SUM(
         CASE 
-          WHEN ${UNSETTLED_SQL}
-           AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned')
-           AND o.return_type IS NULL 
-           AND rt.order_item_id IS NULL 
-           AND (CURRENT_DATE - o.order_date::date) BETWEEN 31 AND 60 
+          WHEN ${RECEIVABLE_SQL}
+           AND ${AGE_DAYS_SQL} BETWEEN 31 AND 60 
           THEN o.final_invoice_amount 
           ELSE 0 
         END
@@ -230,11 +236,8 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
 
       ROUND(COALESCE(SUM(
         CASE 
-          WHEN ${UNSETTLED_SQL}
-           AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned')
-           AND o.return_type IS NULL 
-           AND rt.order_item_id IS NULL 
-           AND (CURRENT_DATE - o.order_date::date) BETWEEN 16 AND 30 
+          WHEN ${RECEIVABLE_SQL}
+           AND ${AGE_DAYS_SQL} BETWEEN 16 AND 30 
           THEN o.final_invoice_amount 
           ELSE 0 
         END
@@ -242,11 +245,8 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
 
       ROUND(COALESCE(SUM(
         CASE 
-          WHEN ${UNSETTLED_SQL}
-           AND COALESCE(o.orders_status, '') NOT IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned')
-           AND o.return_type IS NULL 
-           AND rt.order_item_id IS NULL 
-           AND (CURRENT_DATE - o.order_date::date) <= 15 
+          WHEN ${RECEIVABLE_SQL}
+           AND ${AGE_DAYS_SQL} <= 15 
           THEN o.final_invoice_amount 
           ELSE 0 
         END
@@ -254,7 +254,7 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
 
       COUNT(CASE 
         WHEN COALESCE(ost.refund_amount, 0) > 0 
-          OR o.orders_status IN ('Cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned') 
+          OR o.orders_status IN ${RETURNED_STATUSES_SQL} 
           OR o.return_type IS NOT NULL 
           OR rt.order_item_id IS NOT NULL 
         THEN 1 
@@ -267,11 +267,13 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
              order_item_id, marketplace, seller_account, return_type, return_reason
       FROM order_returns
     ) rt ON rt.order_item_id = o.order_item_id ${meeshoAccountJoinSql('rt')}
+    ${whereSql(orderSel.conds)}
     GROUP BY LOWER(o.marketplace), COALESCE(o.seller_account, 'default')
     ORDER BY LOWER(o.marketplace), seller_account
-  `);
+  `, orderSel.values);
 
   // 3. Query pending invoices from mp_invoices
+  const invoiceSel = selection({ marketplace: 'marketplace', account: 'seller_account', date: 'invoice_date' });
   const pendingInvoicesRes = await pool.query(`
     SELECT
       LOWER(marketplace) AS marketplace,
@@ -279,19 +281,18 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
       COUNT(*) AS invoice_count,
       ROUND(COALESCE(SUM(net_payable - amount_received), 0), 2) AS pending_amount
     FROM mp_invoices
-    WHERE net_payable > amount_received
+    ${whereSql(['net_payable > amount_received', ...invoiceSel.conds])}
     GROUP BY LOWER(marketplace), seller_account
-  `);
+  `, invoiceSel.values);
 
   // 4. Query Flipkart non-order adjustments if any
   let fkNetAdj = 0;
   try {
+    const fkSel = selection({ date: 'payment_date' });
+    const fkSum = table => `COALESCE((SELECT SUM(settlement_value) FROM ${table} ${whereSql(fkSel.conds)}), 0)`;
     const fkRes = await pool.query(`
-      SELECT
-        ROUND(COALESCE((SELECT SUM(settlement_value) FROM fk_spf_claims), 0) -
-              COALESCE((SELECT SUM(settlement_value) FROM fk_storage_recall), 0) -
-              COALESCE((SELECT SUM(settlement_value) FROM fk_ads), 0), 2) AS net_adj
-    `);
+      SELECT ROUND(${fkSum('fk_spf_claims')} - ${fkSum('fk_storage_recall')} - ${fkSum('fk_ads')}, 2) AS net_adj
+    `, fkSel.values);
     fkNetAdj = Number(fkRes.rows[0]?.net_adj || 0);
   } catch (e) {
     fkNetAdj = 0;
@@ -301,11 +302,13 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
   // "settled adjusted" per account, never added to the totals (the same rule as the Flipkart non-order lines).
   const meeshoAdjByAccount = new Map();
   try {
+    const adjSel = selection({ account: 'n.seller_account', date: 'n.line_date' });
     const adjRes = await pool.query(`
       SELECT n.seller_account, ROUND(COALESCE(SUM(n.amount), 0), 2) AS net_adj
       FROM (${meeshoNonOrderLinesSql()}) n
+      ${whereSql(adjSel.conds)}
       GROUP BY n.seller_account
-    `);
+    `, adjSel.values);
     for (const r of adjRes.rows) meeshoAdjByAccount.set(r.seller_account, Number(r.net_adj || 0));
   } catch (e) {
     meeshoAdjByAccount.clear();
@@ -331,7 +334,7 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
   }
 
   for (const chKey of orderedChannelKeys) {
-    if (processedKeys.has(chKey)) continue;
+    if (processedKeys.has(chKey) || (marketplace && chKey !== marketplace)) continue;
     processedKeys.add(chKey);
 
     const cfg = configMap.get(chKey) || {};

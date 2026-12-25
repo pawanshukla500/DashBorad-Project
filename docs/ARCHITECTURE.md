@@ -236,12 +236,14 @@ The **Outstanding Payments** workspace (`/outstanding-payments`) provides an aud
 1. **Reconciliation Invariant**:
    - `Total Orders (Gross Order Value) − Returns (Customer & RTO refunds) − Marketplace Fees (Commissions, shipping, closing, taxes) − Payment Received (Settled bank payouts) = Net Outstanding Receivable`.
    - Returns and cancellations deduct revenue at source (Net Due = ₹0), preventing artificial overstatement of expected cash flow.
+   - `backend/services/orderStatusSql.js` is the one rule for which statuses can still be paid, used by Outstanding, the Dashboard unsettled figures and the reconciliation lists: returned or cancelled statuses (including `Return Initiated` and `Return Orders`), Myntra `SH` / `PK` (not delivered) and Meesho `Lost` / `Disposed` (claims, not sales) are not owed. A NULL status stays counted: Flipkart and Amazon send none, so delivery cannot be proven from it.
+   - The summary and its drilldowns follow the page's marketplace, account and order-date filters (invoice date for invoices).
 
 2. **Marketplace Branding & Componentization**:
    - `frontend/src/components/MarketplaceLogo.jsx`: Centralized official Brandfetch CDN logos (`Flipkart`, `Amazon`, `Myntra`, `Meesho`, `Reliance Retail (AJIO)`, `Cocoblu`, `Shopify`) with resilient inline color badges and offline fallback lettermarks.
    - Distinct sub-account badging for Myntra EJ (45833) and Myntra VB (10708).
 
-3. **Aging Buckets & Risk Classification**:
+3. **Aging Buckets & Risk Classification** (age in days from the order date to today in India; this is not a contractual due date, and the configured grace and payment-cycle days do not yet move these buckets):
    - **Current (<30 Days)**: Within standard marketplace payment and grace cycles.
    - **Aging / Due (31–60 Days)**: Past normal cycle, actively monitored.
    - **Overdue (>60 Days)**: High collection priority; flagged with visual alert badges for portal case escalation.
