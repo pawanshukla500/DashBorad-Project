@@ -21,6 +21,7 @@ import {
 } from './db/index.js';
 import { syncFirebaseRoleClaims } from './services/firebaseRoleClaims.js';
 import { publicApiError } from './utils/apiError.js';
+import { closeRedis } from './services/redisClient.js';
 import { activeBackgroundJobs, waitForBackgroundJobs, runInBackground } from './utils/backgroundJobs.js';
 import { loadEnvFiles } from './utils/loadEnv.js';
 import { mountClient } from './utils/staticClient.js';
@@ -381,6 +382,7 @@ async function gracefulShutdown(signal) {
   } catch (error) {
     console.warn('[server] Database pool close failed:', error?.message || error);
   }
+  closeRedis();
 
   clearTimeout(forceExitTimer);
   process.exit(0);
