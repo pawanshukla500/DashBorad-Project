@@ -360,7 +360,8 @@ check_amazon_credentials() {
 # which keeps serving from PostgreSQL. Details are dropped from OK lines
 # because the Actions log is public.
 report_connections() {
-  timeout "$PROBE_TIMEOUT" docker exec "$APP_CONTAINER" node scripts/check-connections.js \
+  # Three checks run in turn, each with its own 20 s limit, so this budget covers all of them.
+  timeout "$((PROBE_TIMEOUT * 4))" docker exec "$APP_CONTAINER" node scripts/check-connections.js \
     | sed -E 's/^(OK +[^-]+) - .*/\1/' \
     || printf '::warning::%s\n' "A connection check failed; see the FAIL line above."
 }

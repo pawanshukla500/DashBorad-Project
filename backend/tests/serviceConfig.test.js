@@ -43,6 +43,7 @@ describe('storageBucketName', () => {
     ['missing', ''],
     ['a gs:// URI', `gs://${BUCKET}`],
     ['another project', 'payment-reco-dashboard.firebasestorage.app'],
+    ['a look-alike suffix', 'payment-reco-dashbord.example.invalid'],
   ])('refuses %s', (_label, value) => {
     expect(() => storageBucketName({ FIREBASE_STORAGE: value }, project)).toThrow(/FIREBASE_STORAGE/);
   });
