@@ -71,6 +71,11 @@ export function getRedis() {
   return client.isReady ? client : null;
 }
 
+/** True once this process has tried to use Redis. */
+export function redisStarted() {
+  return client !== null;
+}
+
 /** Run one Redis command; `fallback` when Redis is off, slow or failing. */
 export async function redisCall(command, fallback = null, timeoutMs = COMMAND_TIMEOUT_MS) {
   const ready = getRedis();

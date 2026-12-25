@@ -1,4 +1,6 @@
-// Shared, process-local cache for read-only report endpoints.
+// Cache for read-only report endpoints: a process-local copy, plus the same
+// entries in Redis (when REDIS_DATABASE_URL is set) for restarts and other
+// API processes.
 //
 // Report responses are pure functions of the query string (no per-user data),
 // and each one costs 0.5-6 s of aggregate SQL over the full order history. The
@@ -15,7 +17,15 @@
 //
 // A request carrying a new non-empty `_refresh` token (the UI Refresh button)
 // recomputes and replaces the entry once per token.
+//
+// The IST date is part of the version, because ageing and due figures change at
+// midnight without any write.
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { getPool } from '../db/index.js';
+import { getRedis, redisCall, redisConfig, redisStarted } from './redisClient.js';
 
 const DEFAULT_TTL_MS = 10 * 60_000;
 // At most this many uncached reports compute at once; the rest queue. The
@@ -58,6 +68,12 @@ const honouredRefreshTokens = new Map();
 let generation = 0;
 let versionMemo = null;
 let versionRequest = null;
+// The last local `generation` that was also pushed to Redis.
+let sharedSyncedGeneration = 0;
+let codeHash = null;
+// Larger bodies stay process-local.
+const MAX_SHARED_CHARS = 1_000_000;
+const IST_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
 
 function ttlMs() {
   const parsed = Number.parseInt(process.env.REPORT_CACHE_TTL_MS, 10);
@@ -115,6 +131,58 @@ export function invalidateReportCache() {
   inFlight.clear();
   keyGenerations.clear();
   versionMemo = null;
+  // Scripts that never served a report must not open a connection here.
+  if (redisStarted()) void syncSharedGeneration();
+}
+
+// ── Shared copy in Redis ─────────────────────────────────────────────────────
+// An entry is served only while its data version and the shared generation both
+// still match, so losing, delaying or flushing Redis only costs a recompute.
+// shortcut: no cross-process single-flight lock; add one if several API
+// instances ever stampede the same report.
+
+// A release that computes reports differently must not serve the old bodies.
+function codeFingerprint() {
+  if (!codeHash) {
+    const hash = createHash('sha256');
+    for (const folder of ['../routes', '../services', '../utils', '../db']) {
+      const root = fileURLToPath(new URL(folder, import.meta.url));
+      for (const name of fs.readdirSync(root, { recursive: true }).sort()) {
+        if (name.endsWith('.js')) hash.update(name).update(fs.readFileSync(path.join(root, name)));
+      }
+    }
+    codeHash = hash.digest('hex').slice(0, 12);
+  }
+  return codeHash;
+}
+
+const generationKey = () => `${redisConfig().namespace}:report:generation`;
+const entryKey = key => `${redisConfig().namespace}:report:${codeFingerprint()}:${createHash('sha256').update(key).digest('hex')}`;
+
+/** Publish local invalidations; false while Redis has not confirmed them. */
+async function syncSharedGeneration() {
+  const target = generation;
+  if (sharedSyncedGeneration === target) return true;
+  const done = await redisCall(redis => redis.incr(generationKey()), null);
+  if (done === null) return false;
+  sharedSyncedGeneration = Math.max(sharedSyncedGeneration, target);
+  return true;
+}
+
+/** `{ generation, entry }`, or null when Redis cannot vouch for anything. */
+async function readShared(key) {
+  if (!getRedis() || !(await syncSharedGeneration())) return null;
+  const values = await redisCall(redis => redis.mGet([generationKey(), entryKey(key)]), null);
+  if (!values) return null;
+  let entry = null;
+  try { entry = values[1] ? JSON.parse(values[1]) : null; } catch { /* unreadable entry: recompute */ }
+  return { generation: values[0] || '0', entry };
+}
+
+function writeShared(key, sharedGeneration, entry, ttl) {
+  const value = JSON.stringify({ ...entry, generation: sharedGeneration });
+  if (value.length > MAX_SHARED_CHARS) return;
+  void redisCall(redis => redis.pSetEx(entryKey(key), ttl, value), null);
 }
 
 /**
@@ -179,6 +247,7 @@ export function reportCacheMiddleware(shouldCache) {
     } catch {
       version = null;
     }
+    if (version !== null) version = `${version}@${IST_DAY.format(new Date())}`;
 
     const cached = !forceRefresh && entries.get(key);
     if (cached && cached.expiresAt > Date.now()
@@ -187,6 +256,17 @@ export function reportCacheMiddleware(shouldCache) {
       return res.json(cached.body);
     }
     if (cached) entries.delete(key);
+
+    // Read before computing: its generation is what a new shared entry is
+    // stamped with, so a write during the computation retires that entry.
+    const shared = version === null ? null : await readShared(key);
+    const hit = !forceRefresh && shared?.entry;
+    if (hit && hit.version === version && hit.generation === shared.generation
+      && hit.expiresAt > Date.now() && generation === startedGeneration) {
+      remember(key, { body: hit.body, version, expiresAt: hit.expiresAt });
+      res.set('X-Report-Cache', 'SHARED_HIT');
+      return res.json(hit.body);
+    }
 
     // Identical concurrent requests share one computation.
     const inFlightKey = `${key}${keyGeneration}`;
@@ -231,7 +311,9 @@ export function reportCacheMiddleware(shouldCache) {
         // whole TTL once the database is back. Entries stored earlier are
         // still served during such an outage.
         if (ttl > 0 && version !== null && !res.locals?.reportCacheSkip) {
-          remember(key, { body, version, expiresAt: Date.now() + ttl });
+          const entry = { body, version, expiresAt: Date.now() + ttl };
+          remember(key, entry);
+          if (shared) writeShared(key, shared.generation, entry, ttl);
         }
         res.set('X-Report-Cache', forceRefresh ? 'REFRESHED' : 'MISS');
       }
@@ -255,7 +337,7 @@ export function reportCacheMiddleware(shouldCache) {
       releaseComputeSlot();
     };
     // A client that gave up while queued must not cost a full aggregate.
-    if (clientGone || res.writableEnded) {
+    if (clientGone || res.writableEnded || res.destroyed) {
       release();
       return undefined;
     }
