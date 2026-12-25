@@ -11,7 +11,8 @@
     "tunnel": "node ../scripts/db-tunnel.js",
     "db:verify": "node scripts/verify-postgres-runtime.js",
     "db:activate-postgres": "node scripts/activate-postgres.js",
-    "db:analyze": "node scripts/analyze-postgres.js"
+    "db:analyze": "node scripts/analyze-postgres.js",
+    "connections:check": "node scripts/check-connections.js"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",
@@ -28,6 +29,7 @@
     "puppeteer": "^25.9.0",
     "puppeteer-extra": "^3.3.6",
     "puppeteer-extra-plugin-stealth": "^2.11.2",
+    "redis": "^6.4.0",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {

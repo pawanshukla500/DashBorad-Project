@@ -356,6 +356,16 @@ check_amazon_credentials() {
   timeout "$PROBE_TIMEOUT" docker exec "$APP_CONTAINER" node -e "const missing=['LWA_CLIENT_ID','LWA_CLIENT_SECRET','SP_API_REFRESH_TOKEN'].filter(n=>!String(process.env[n]||'').trim()); if(missing.length){console.error('Amazon SP-API credentials missing in the container: '+missing.join(', ')); process.exit(1);} const sync=/^(1|true|yes)$/i.test(String(process.env.AMAZON_SYNC_ENABLED||''))?'on':'off'; console.log('Amazon SP-API credentials are present in the container; automatic fetch is '+sync+'.');"
 }
 
+# Informational only: a Redis or Storage problem never rolls back a release,
+# which keeps serving from PostgreSQL. Details are dropped from OK lines
+# because the Actions log is public.
+report_connections() {
+  # Three checks run in turn, each with its own 20 s limit, so this budget covers all of them.
+  timeout "$((PROBE_TIMEOUT * 4))" docker exec "$APP_CONTAINER" node scripts/check-connections.js \
+    | sed -E 's/^(OK +[^-]+) - .*/\1/' \
+    || printf '::warning::%s\n' "A connection check failed; see the FAIL line above."
+}
+
 # Returns non-zero instead of exiting so the caller can roll back. errexit is
 # suspended inside functions called from `if`, so every step is checked here.
 verify_release() {
@@ -407,6 +417,8 @@ verify_release() {
       return 1
     fi
   fi
+
+  report_connections
 }
 
 # Application logs can contain customer data and DB error details, and the

@@ -90,6 +90,10 @@ jobs:
           DESKTOP_DATABASE_URL: ${{ secrets.DESKTOP_DATABASE_URL }}
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          FIREBASE_STORAGE: ${{ secrets.FIREBASE_STORAGE }}
+          REDIS_DATABASE_URL: ${{ secrets.REDIS_DATABASE_URL }}
+          # Public CA certificate of a self-signed Redis server (PEM), not a secret.
+          REDIS_TLS_CA: ${{ vars.REDIS_TLS_CA }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RESEND_FROM_EMAIL: ${{ secrets.RESEND_FROM_EMAIL }}
@@ -109,6 +113,11 @@ jobs:
           # Always written to the VPS .env. An empty secret would wipe the running credentials on the next deploy.
           if [ -z "$LWA_CLIENT_ID" ] || [ -z "$LWA_CLIENT_SECRET" ] || [ -z "$SP_API_REFRESH_TOKEN" ]; then
             echo "Amazon SP-API secrets LWA_CLIENT_ID, LWA_CLIENT_SECRET and SP_API_REFRESH_TOKEN must be set."
+            exit 1
+          fi
+          # Checked before anything is uploaded, so a bad value leaves the running release as it is.
+          if ! node -e "const a=JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON); const b=process.env.FIREBASE_STORAGE||''; process.exit(a.private_key && a.client_email && a.project_id && ['.firebasestorage.app','.appspot.com'].some(s => b === a.project_id+s) ? 0 : 1)" 2>/dev/null; then
+            echo "Check the secrets FIREBASE_SERVICE_ACCOUNT_JSON (service account JSON) and FIREBASE_STORAGE (bare bucket name of that project)."
             exit 1
           fi
           # Create production .env file
@@ -144,8 +153,17 @@ jobs:
           chmod 600 /tmp/hostinger.env
 
           # Append single-line JSON secret
-          if [ -n "$FIREBASE_SERVICE_ACCOUNT_JSON" ]; then
-            printf 'FIREBASE_SERVICE_ACCOUNT_JSON=%s\n' "$(printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" | tr -d '\r\n')" >> /tmp/hostinger.env
+          printf 'FIREBASE_SERVICE_ACCOUNT_JSON=%s\n' "$(printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" | tr -d '\r\n')" >> /tmp/hostinger.env
+          printf 'FIREBASE_STORAGE=%s\n' "$FIREBASE_STORAGE" >> /tmp/hostinger.env
+
+          # Redis is an optional cache. Single quotes keep Compose from expanding "$".
+          if [ -n "$REDIS_DATABASE_URL" ]; then
+            printf "REDIS_DATABASE_URL='%s'\n" "$(printf '%s' "$REDIS_DATABASE_URL" | tr -d '\r\n')" >> /tmp/hostinger.env
+          else
+            echo "::warning::REDIS_DATABASE_URL is not set; the report cache stays in process memory."
+          fi
+          if [ -n "$REDIS_TLS_CA" ]; then
+            printf "REDIS_TLS_CA='%s'\n" "$(printf '%s' "$REDIS_TLS_CA" | tr -d '\r' | awk 'BEGIN{ORS="\\n"}1')" >> /tmp/hostinger.env
           fi
 
           # Archive repo excluding node_modules and .git into /tmp

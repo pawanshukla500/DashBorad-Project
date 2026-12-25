@@ -1,5 +1,6 @@
 import { initializeApp, getApps, cert } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
+import { getStorage } from 'firebase-admin/storage';
 import path from 'path';
 import { loadEnvFiles } from './loadEnv.js';
 
@@ -48,3 +49,26 @@ export const auth = app
       },
     };
 
+
+/**
+ * The bare bucket name from FIREBASE_STORAGE. Throws unless it is set and
+ * belongs to the service account's own project, so storage never falls back to
+ * a default or look-alike bucket.
+ */
+export function storageBucketName(env = process.env, projectId = serviceAccount?.project_id) {
+  const name = String(env.FIREBASE_STORAGE || '').trim();
+  let problem = null;
+  if (!name) problem = 'FIREBASE_STORAGE is not set';
+  else if (name.includes('/')) problem = 'FIREBASE_STORAGE must be the bare bucket name, without gs:// or a path';
+  else if (![`${projectId}.firebasestorage.app`, `${projectId}.appspot.com`].includes(name)) {
+    problem = 'FIREBASE_STORAGE does not belong to the service account project';
+  }
+  if (problem) throw Object.assign(new Error(problem), { code: 'STORAGE_NOT_CONFIGURED' });
+  return name;
+}
+
+/** The private application bucket on the already-initialized Admin app. */
+export function getStorageBucket() {
+  if (!app) throw Object.assign(new Error('Firebase Admin is not configured'), { code: 'STORAGE_NOT_CONFIGURED' });
+  return getStorage(app).bucket(storageBucketName());
+}
