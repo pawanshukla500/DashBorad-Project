@@ -73,10 +73,11 @@ export async function ensureAmazonSettlementRollups(pool, ddl = pool) {
   }
 }
 
-/** Refresh one settlement, or all historic rows when settlementId is omitted. */
-export async function refreshAmazonSettlementRollups(queryable, settlementId = null) {
+/** Refresh one settlement, or all historic rows when settlementId is omitted; refundFeeOrdersOnly limits those to orders with a refund fee. */
+export async function refreshAmazonSettlementRollups(queryable, settlementId = null, { refundFeeOrdersOnly = false } = {}) {
   const params = settlementId ? [settlementId] : [];
-  const scope = settlementId ? 'AND l.settlement_id = $1' : '';
+  const scope = settlementId ? 'AND l.settlement_id = $1' : refundFeeOrdersOnly ? `AND (l.settlement_id, l.order_id) IN (
+    SELECT settlement_id, order_id FROM amazon_settlement_lines WHERE amount_description ILIKE 'Refund commission%' AND order_id IS NOT NULL)` : '';
   if (settlementId) {
     await queryable.query(`DELETE FROM amazon_order_settlement_rollups WHERE settlement_id = $1`, [settlementId]);
   }

@@ -1,9 +1,9 @@
-// Real-PostgreSQL check of `2026.12.amazon-fee-waivers-1` and the waiver import, in an isolated schema on the
+// Real-PostgreSQL check of the fee waiver migration, the refund fee backfill and the waiver import, in an isolated schema on the
 // loopback ratecard_fixture database (RATECARD_TEST_DATABASE_URL), like the other PostgreSQL tests.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Pool } from 'pg';
 import { randomUUID } from 'node:crypto';
-import { applyAmazonFeeWaiverSchema } from '../db/amazonSpApiMigration.js';
+import { applyAmazonFeeWaiverSchema, applyAmazonRefundFeeBackfill } from '../db/amazonSpApiMigration.js';
 import { importFeeWaivers } from '../routes/amazonUpload.js';
 import { ensureAmazonSettlementRollups } from '../services/amazonSettlementRollups.js';
 
@@ -46,9 +46,13 @@ describe.skipIf(!url)('Amazon fee waiver migration (PostgreSQL)', () => {
     if (admin) await admin.end().catch(() => {});
   });
 
-  it('adds the refund fee to stored rollups and types QWHF as Seller Flex, twice over', async () => {
+  it('adds the refund fee columns, types QWHF as Seller Flex, then backfills the stored rollups, twice over', async () => {
     await applyAmazonFeeWaiverSchema(pool);
     await applyAmazonFeeWaiverSchema(pool);
+    // Startup only adds the columns; the ledger is read afterwards.
+    expect((await pool.query('SELECT refund_fee_base FROM amazon_order_settlement_rollups')).rows).toEqual([{ refund_fee_base: '0.00' }]);
+    await applyAmazonRefundFeeBackfill(pool);
+    await applyAmazonRefundFeeBackfill(pool);
     const { rows: [rollup] } = await pool.query('SELECT commission_base, commission_credit, refund_fee_base, refund_fee_tax FROM amazon_order_settlement_rollups');
     expect(rollup).toEqual({ commission_base: '-10.00', commission_credit: '10.00', refund_fee_base: '-42.00', refund_fee_tax: '-7.56' });
     const { rows: orders } = await pool.query('SELECT fulfilment_type FROM orders ORDER BY id');
