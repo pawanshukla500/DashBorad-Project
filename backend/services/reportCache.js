@@ -145,10 +145,17 @@ export function invalidateReportCache() {
 function codeFingerprint() {
   if (!codeHash) {
     const hash = createHash('sha256');
+    // Dependencies and the server entry can change a report as much as the code under these folders.
+    for (const file of ['../package-lock.json', '../server.js']) {
+      hash.update(fs.readFileSync(new URL(file, import.meta.url)));
+    }
     for (const folder of ['../routes', '../services', '../utils', '../db']) {
       const root = fileURLToPath(new URL(folder, import.meta.url));
-      for (const name of fs.readdirSync(root, { recursive: true }).sort()) {
-        if (name.endsWith('.js')) hash.update(name).update(fs.readFileSync(path.join(root, name)));
+      for (const entry of fs.readdirSync(root, { recursive: true, withFileTypes: true })
+        .filter(e => e.isFile())
+        .map(e => path.join(e.parentPath, e.name))
+        .sort()) {
+        hash.update(path.relative(root, entry)).update(fs.readFileSync(entry));
       }
     }
     codeHash = hash.digest('hex').slice(0, 12);
