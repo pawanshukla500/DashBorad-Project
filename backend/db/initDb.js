@@ -24,7 +24,7 @@ import { runRateCardShopsyLegacyMigration } from './rateCardShopsyLegacyMigratio
 import { runShopsyChannelMigration } from './shopsyChannelMigration.js';
 import { runRateCardMonitoringMigration } from './rateCardMonitoringMigration.js';
 import { runFeeSignalsMigration } from './feeSignalsMigration.js';
-import { runAmazonSpApiMigration, runAmazonReturnsDateMigration, runAmazonOrderItemIdentityMigration, runAmazonRateCardMigration } from './amazonSpApiMigration.js';
+import { runAmazonSpApiMigration, runAmazonReturnsDateMigration, runAmazonOrderItemIdentityMigration, runAmazonRateCardMigration, runAmazonFeeWaiverMigration } from './amazonSpApiMigration.js';
 import { MEESHO_SCHEMA_VERSION, MEESHO_UPLOAD_LOG_ID_VERSION, ensureMeeshoSchemaOn, widenUploadLogIds } from './meeshoSchema.js';
 import { ensureOrdersAccountIdentityOn } from '../services/meesho/rollup.js';
 
@@ -3831,6 +3831,7 @@ export async function ensureAmazonSpApiSchema(pool) {
   await runAmazonReturnsDateMigration(pool, runVersionedMigration);
   await runAmazonOrderItemIdentityMigration(pool, runVersionedMigration);
   await runAmazonRateCardMigration(pool, runVersionedMigration);
+  await runAmazonFeeWaiverMigration(pool, runVersionedMigration);
   return result !== false;
 }
 

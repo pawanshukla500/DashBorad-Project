@@ -1,3 +1,4 @@
+import { refreshAmazonSettlementRollups } from '../services/amazonSettlementRollups.js';
 /**
  * Amazon SP-API sync schema (`2026.12.amazon-spapi-1`).
  *
@@ -96,6 +97,46 @@ export async function applyAmazonRateCardSchema(tx) {
 
 export function runAmazonRateCardMigration(pool, runVersionedMigration) {
   return runVersionedMigration(pool, AMAZON_RATE_CARD_SCHEMA_VERSION, applyAmazonRateCardSchema, { lockTimeout: '5s' });
+}
+
+/**
+ * `2026.12.amazon-fee-waivers-1`: waiver rows from Amazon's e-mails, the refund fee as its own fee in the
+ * settlement rollups, and QWHF typed as the Seller Flex centre it is (its settlement lines carry the Flex technology fee).
+ */
+export const AMAZON_FEE_WAIVERS_SCHEMA_VERSION = '2026.12.amazon-fee-waivers-1';
+
+export async function applyAmazonFeeWaiverSchema(tx) {
+  await tx.query(`
+    CREATE TABLE IF NOT EXISTS amazon_fee_waivers (
+      id             BIGSERIAL PRIMARY KEY,
+      seller_account TEXT NOT NULL DEFAULT 'default',
+      fee_code       TEXT NOT NULL CHECK (fee_code IN ('commission', 'fba_weight_handling')),
+      fee_category   TEXT NOT NULL,
+      brand_name     TEXT,
+      price_min      NUMERIC(12,2) NOT NULL,
+      price_max      NUMERIC(12,2) NOT NULL,
+      rate           NUMERIC(8,6) NOT NULL CHECK (rate >= 0 AND rate <= 1),
+      start_date     DATE NOT NULL,
+      end_date       DATE NOT NULL CHECK (end_date >= start_date),
+      created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT ux_amazon_fee_waivers UNIQUE (seller_account, fee_code, fee_category, price_min, price_max, rate, start_date, end_date)
+    );
+    UPDATE amazon_fc_master SET fc_type = 'Flex' WHERE fc_code = 'QWHF' AND fc_type IS DISTINCT FROM 'Flex';
+    UPDATE orders SET fulfilment_type = 'Flex' WHERE marketplace = 'amazon' AND UPPER(warehouse_id) = 'QWHF' AND fulfilment_type = 'FBA';
+  `);
+  const { rows } = await tx.query("SELECT to_regclass('amazon_order_settlement_rollups') AS rollups");
+  if (!rows[0]?.rollups) return;
+  await tx.query(`
+    ALTER TABLE amazon_order_settlement_rollups
+      ADD COLUMN IF NOT EXISTS refund_fee_base NUMERIC(14,2) NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS refund_fee_tax NUMERIC(14,2) NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS refund_fee_credit NUMERIC(14,2) NOT NULL DEFAULT 0
+  `);
+  await refreshAmazonSettlementRollups(tx);
+}
+
+export function runAmazonFeeWaiverMigration(pool, runVersionedMigration) {
+  return runVersionedMigration(pool, AMAZON_FEE_WAIVERS_SCHEMA_VERSION, applyAmazonFeeWaiverSchema, { lockTimeout: '5s' });
 }
 
 export function runAmazonSpApiMigration(pool, runVersionedMigration) {

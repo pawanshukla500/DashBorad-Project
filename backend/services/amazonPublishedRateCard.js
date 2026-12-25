@@ -10,7 +10,8 @@ export const PUBLISHED_SOURCE = 'amazon_published';
 
 export const AMAZON_CARD_SOURCE = Object.freeze({
   url: 'https://sell.amazon.in/fees-and-pricing',
-  capturedOn: '2026-12-24',
+  refundFeeUrl: 'https://sellercentral.amazon.in/help/hub/reference/external/G21531',
+  capturedOn: '2026-12-25',
   effectiveFrom: '2026-03-16', // zero-referral expansion and weight handling rates
   closingRevisedOn: '2026-09-07', // closing fees +₹1 up to ₹500, +₹3 above
 });
@@ -69,6 +70,12 @@ const WEIGHT_HANDLING = {
     standard: { Regional: [39, 54, 78], National: [65, 85, 122] },
     premium: { Regional: [37, 52, 76], National: [63, 83, 120] },
   },
+  IXD: { // Inbound Cross Dock: one flat rate, whatever the zone
+    perKg: { '': 28 },
+    basic: { '': [47, 65, 98] },
+    standard: { '': [43, 61, 94] },
+    premium: { '': [42, 60, 93] },
+  },
   FLEX: { // one flat rate, whatever the zone
     perKg: { '': 34 },
     basic: { '': [55, 75, 112] },
@@ -77,6 +84,15 @@ const WEIGHT_HANDLING = {
   },
 };
 const PICK_PACK_UP_TO_1KG = 17;
+
+export const FBA_NETWORKS = Object.freeze(['ixd', 'fc']); // flat IXD rates, or fulfilment centre Regional / National
+
+// Refund fee per returned unit, by item price band (Seller Central help G21531).
+const REFUND_FEES = {
+  apparelAndShoes: { basic: [30, 45, 60, 84], standard: [27, 42, 57, 78], premium: [24, 39, 51, 66] },
+  other: { basic: [50, 75, 100, 140], standard: [45, 70, 95, 130], premium: [40, 65, 85, 110] },
+};
+const isApparelOrShoes = feeCategory => /^(apparel|pants)\b|shoes|flip flops/i.test(feeCategory);
 
 // Default fee category for a master category. Order matters ("Sarees & Dress Materials" is not a dress).
 const SUGGESTIONS = [
@@ -87,6 +103,17 @@ const SUGGESTIONS = [
   [/t-?shirt/i, null], // men's and women's T-shirts differ: the admin picks
   [/shirt/i, 'Apparel - Shirts'],
 ];
+
+/** { <master category>: <Amazon fee category> } as recorded on the loaded referral rules. */
+export function feeCategoryMap(rules) {
+  const map = {};
+  for (const rule of rules || []) {
+    if (rule.source !== PUBLISHED_SOURCE || rule.fee_code !== 'commission') continue;
+    const found = String(rule.notes || '').split(': ')[1]?.split(',')[0];
+    if (AMAZON_FEE_CATEGORIES[found]) map[rule.category] = found;
+  }
+  return map;
+}
 
 export function suggestFeeCategory(masterCategory) {
   const hit = SUGGESTIONS.find(([pattern]) => pattern.test(String(masterCategory || '')));
@@ -99,8 +126,9 @@ const dayBefore = date => new Date(Date.parse(`${date}T00:00:00Z`) - 86_400_000)
  * The rule rows for one seller. `categoryMap` is { <master category>: <Amazon fee category> };
  * a master category left out gets no referral or FBA closing rule, so it reads "not configured".
  */
-export function buildPublishedRules({ stepLevel, categoryMap = {} }) {
+export function buildPublishedRules({ stepLevel, categoryMap = {}, fbaNetwork = 'fc' }) {
   if (!STEP_LEVELS.includes(stepLevel)) throw new Error(`STEP level must be one of ${STEP_LEVELS.join(', ')}`);
+  if (!FBA_NETWORKS.includes(fbaNetwork)) throw new Error(`FBA network must be one of ${FBA_NETWORKS.join(', ')}`);
   const mapped = Object.entries(categoryMap).filter(([, feeCategory]) => feeCategory);
   if (!mapped.length) throw new Error('Map at least one product category to an Amazon fee category');
 
@@ -127,19 +155,23 @@ export function buildPublishedRules({ stepLevel, categoryMap = {} }) {
     add({ ...referral, rate: 0, price_max: REFERRAL_WAIVER_UP_TO, notes: `${feeCategory}, referral fee waived` });
     add({ ...referral, rate: Number((percent / 100).toFixed(6)), price_min: REFERRAL_WAIVER_UP_TO + 0.01, notes: feeCategory });
     addClosing('FBA', category, [FC_CLOSING[low], FC_CLOSING[mid], ...FC_CLOSING_ABOVE_500]);
+    const refunds = REFUND_FEES[isApparelOrShoes(feeCategory) ? 'apparelAndShoes' : 'other'][stepLevel];
+    CLOSING_BANDS.forEach(([price_min, price_max], i) => add({ fee_code: 'refund_fee', category, price_min, price_max, rate: refunds[i], notes: `${stepLevel} STEP level` }));
   }
 
   addClosing('FLEX', 'ALL', FLEX_CLOSING);
   // shortcut: ₹17 covers items up to 1 kg; add weight bands when heavier items are sold through FBA.
   add({ fee_code: 'fba_pick_pack', program: 'FBA', weight_slab: '0-1', rate: PICK_PACK_UP_TO_1KG });
 
-  for (const [program, card] of Object.entries(WEIGHT_HANDLING)) {
+  const fbaCard = fbaNetwork === 'ixd' ? WEIGHT_HANDLING.IXD : WEIGHT_HANDLING.FBA;
+  const level = `${stepLevel} STEP level${fbaNetwork === 'ixd' ? ', IXD' : ''}`;
+  for (const [program, card] of [['FBA', fbaCard], ['FLEX', WEIGHT_HANDLING.FLEX]]) {
     for (const [zone, [half, one, two]] of Object.entries(card[stepLevel])) {
       // shortcut: slabs stop at 5 kg; heavier shipments read "not configured".
       const extra = card.perKg[zone];
       const slabs = [['0-0.5', half], ['0.5-1', one], ['1-2', two], ['2-3', two + extra], ['3-4', two + 2 * extra], ['4-5', two + 3 * extra]];
       for (const [weight_slab, rate] of slabs) {
-        add({ fee_code: 'fba_weight_handling', program, calculation_basis: 'per_order_line', weight_slab, shipping_zone: zone || null, rate, notes: `${stepLevel} STEP level` });
+        add({ fee_code: 'fba_weight_handling', program, calculation_basis: 'per_order_line', weight_slab, shipping_zone: zone || null, rate, notes: program === 'FBA' ? level : `${stepLevel} STEP level` });
       }
     }
   }

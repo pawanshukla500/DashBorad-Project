@@ -78,8 +78,9 @@ import { forEachDbBatch } from '../utils/dbBatch.js';
 import { runInBackground } from '../utils/backgroundJobs.js';
 import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL } from '../services/categorySql.js';
 import {
-  AMAZON_CARD_SOURCE, AMAZON_FEE_CATEGORIES, PUBLISHED_SOURCE, STEP_LEVELS, buildPublishedRules, suggestFeeCategory,
+  AMAZON_CARD_SOURCE, AMAZON_FEE_CATEGORIES, FBA_NETWORKS, PUBLISHED_SOURCE, STEP_LEVELS, buildPublishedRules, feeCategoryMap, suggestFeeCategory,
 } from '../services/amazonPublishedRateCard.js';
+import { parseWaiverEmails } from '../services/amazonFeeWaivers.js';
 import {
   addSaleOrderShipment,
   applyShipmentTotalsToOrders,
@@ -2947,7 +2948,9 @@ async function fetchAmazonReconciliationRowsUncached(pool, query = {}) {
       WHERE ${filters.join(' AND ')}
       GROUP BY r.order_id, r.sku
     )
-    SELECT ledger.*, o.order_date, o.qty AS order_quantity, o.shipping_zone,
+    SELECT ledger.*, o.order_date, o.qty AS order_quantity, o.shipping_zone, o.order_item_id,
+           (COALESCE(o.is_exchange_order, FALSE) OR COALESCE(o.order_type, '') = 'exchange') AS is_exchange,
+           o.final_invoice_amount / NULLIF(o.qty, 0) AS order_unit_price,
            ${MASTER_CATEGORY_SQL} AS category,
            COALESCE(o.brand_name, '${AMAZON_BRAND}') AS brand_name,
            COALESCE(o.seller_account, 'default') AS seller_account,
@@ -2990,10 +2993,20 @@ router.get('/amazon-settlement/reconciliation', async (req, res) => {
       })(),
     ]);
     const rules = sellerAccount === 'all' ? [...rulesByAccount.values()].flat() : rulesByAccount.get(sellerAccount) || [];
-    const comparedRows = rawRows.map(row => ({
-      ...row,
-      fees: buildAmazonFeeComparison(row, rulesByAccount.get(row.seller_account || 'default') || []),
-    }));
+    const { rows: waivers } = await pool.query('SELECT * FROM amazon_fee_waivers');
+    const feeCategories = new Map();
+    const orderSkus = new Map(); // one shipment's weight handling is split over the lines of a multi-item order
+    for (const row of rawRows) if (row.sku) orderSkus.set(row.order_id, (orderSkus.get(row.order_id) || new Set()).add(row.sku));
+    const comparedRows = rawRows.map(raw => {
+      const account = raw.seller_account || 'default';
+      if (!feeCategories.has(account)) feeCategories.set(account, feeCategoryMap(rulesByAccount.get(account)));
+      const row = {
+        ...raw,
+        fee_category: feeCategories.get(account)[raw.category] || suggestFeeCategory(raw.category),
+        order_lines: orderSkus.get(raw.order_id)?.size || 0,
+      };
+      return { ...row, fees: buildAmazonFeeComparison(row, rulesByAccount.get(account) || [], waivers.filter(w => w.seller_account === account)) };
+    });
     const { page, pageSize, offset } = pagination(req.query, { defaultPageSize: 100, maxPageSize: 500 });
     const summary = {
       orderLines: comparedRows.length,
@@ -3047,7 +3060,7 @@ router.get('/amazon-settlement/reconciliation', async (req, res) => {
           summary.expectedFees += fee.expectedTotal;
           summary.configuredComparisons += 1;
           if (fee.variance > 0) summary.potentialOvercharge += fee.variance;
-        } else if (fee.actualTotal > 0) {
+        } else if (fee.actualTotal > 0 && fee.status !== 'shared_shipment') {
           bucket.unconfiguredLines += 1;
           summary.unconfiguredCharges += 1;
         }
@@ -3186,6 +3199,9 @@ export async function getPublishedRateCardStatus(pool, sellerAccount = 'default'
     feeCategories: Object.keys(AMAZON_FEE_CATEGORIES),
     stepLevels: STEP_LEVELS,
     stepLevel: choice(loaded.find(rule => rule.fee_code === 'fba_weight_handling'))?.split(' ')[0] || null,
+    fbaNetworks: FBA_NETWORKS,
+    fbaNetwork: !loaded.length ? null
+      : loaded.some(rule => rule.fee_code === 'fba_weight_handling' && String(rule.notes).endsWith(', IXD')) ? 'ixd' : 'fc',
     loadedRules: loaded.length,
     categories: categories.rows.map(row => ({
       ...row, loaded: mappedTo(row.category), suggested: suggestFeeCategory(row.category),
@@ -3198,8 +3214,8 @@ const PUBLISHED_COLUMNS = ['seller_account', 'fee_code', 'program', 'category', 
   'start_date', 'end_date', 'price_min', 'price_max', 'calculation_basis', 'rate', 'tax_rate', 'notes', 'source'];
 
 /** Replace the loaded published rules of one seller account; rules entered or edited by hand are not touched. */
-export async function loadPublishedRateCard(pool, { sellerAccount, stepLevel, categoryMap }) {
-  const rules = buildPublishedRules({ stepLevel, categoryMap })
+export async function loadPublishedRateCard(pool, { sellerAccount, stepLevel, categoryMap, fbaNetwork }) {
+  const rules = buildPublishedRules({ stepLevel, categoryMap, fbaNetwork })
     .map(rule => ({ ...rule, seller_account: sellerAccount, source: PUBLISHED_SOURCE })); // no brand: applies to every brand
   const client = await pool.connect();
   try {
@@ -3232,7 +3248,7 @@ router.get('/amazon-settlement/published-rate-card', async (req, res) => {
 
 router.post('/amazon-settlement/published-rate-card', requireAdmin, async (req, res) => {
   if (!(await isDbConfigured())) return res.status(503).json({ error: 'Database not configured' });
-  const { seller_account: account, step_level: stepLevel, category_map: categoryMap } = req.body || {};
+  const { seller_account: account, step_level: stepLevel, category_map: categoryMap, fba_network: fbaNetwork } = req.body || {};
   let input;
   try {
     const sellerAccount = amazonRuleText(account, 'Seller account', { fallback: 'default', max: 128 });
@@ -3241,8 +3257,8 @@ router.post('/amazon-settlement/published-rate-card', requireAdmin, async (req, 
     if (Object.keys(categoryMap).length > 100 || Object.keys(categoryMap).some(key => !key.trim() || key.length > 120)) {
       throw new Error('category_map holds up to 100 category names of 1 to 120 characters');
     }
-    buildPublishedRules({ stepLevel, categoryMap }); // rejects a bad level or fee category before any write
-    input = { sellerAccount, stepLevel, categoryMap };
+    buildPublishedRules({ stepLevel, categoryMap, fbaNetwork }); // rejects a bad choice before any write
+    input = { sellerAccount, stepLevel, categoryMap, fbaNetwork };
   } catch (error) {
     return res.status(400).json({ error: error.message });
   }
@@ -3253,6 +3269,65 @@ router.post('/amazon-settlement/published-rate-card', requireAdmin, async (req, 
   } catch (error) {
     console.error('[amazon-settlement/published-rate-card]', error);
     res.status(500).json({ error: 'The published rate card was not loaded; nothing changed' });
+  }
+});
+
+// ── Fee waivers from Amazon's "Event Waiver" e-mails ─────────────────────────
+const WAIVER_COLUMNS = ['seller_account', 'fee_code', 'fee_category', 'brand_name', 'price_min', 'price_max', 'rate', 'start_date', 'end_date'];
+const MAX_WAIVER_TEXT = 500_000;
+
+export async function importFeeWaivers(pool, sellerAccount, text) {
+  const { waivers, rejected } = parseWaiverEmails(text);
+  let added = 0;
+  await forEachDbBatch(waivers, WAIVER_COLUMNS.length, async batch => {
+    const values = [];
+    const groups = batch.map(waiver => `(${WAIVER_COLUMNS.map(column => `$${values.push(column === 'seller_account' ? sellerAccount : waiver[column])}`).join(',')})`);
+    const result = await pool.query(`INSERT INTO amazon_fee_waivers (${WAIVER_COLUMNS.join(',')}) VALUES ${groups.join(',')} ON CONFLICT DO NOTHING`, values);
+    added += result.rowCount;
+  });
+  return { found: waivers.length, added, rejected };
+}
+
+router.get('/amazon-settlement/fee-waivers', async (req, res) => {
+  if (!(await isDbConfigured())) return res.status(503).json({ error: 'Database not configured' });
+  try {
+    const { rows } = await getPool().query(
+      'SELECT * FROM amazon_fee_waivers WHERE seller_account = $1 ORDER BY start_date DESC, fee_category, fee_code, price_min, rate LIMIT 2000',
+      [String(req.query.seller_account || 'default').trim() || 'default']);
+    res.json({ waivers: rows });
+  } catch (error) {
+    console.error('[amazon-settlement/fee-waivers]', error);
+    res.status(500).json({ error: 'Could not read the fee waivers' });
+  }
+});
+
+router.post('/amazon-settlement/fee-waivers', requireAdmin, async (req, res) => {
+  if (!(await isDbConfigured())) return res.status(503).json({ error: 'Database not configured' });
+  const sellerAccount = String(req.body?.seller_account || 'default').trim() || 'default';
+  const { text } = req.body || {};
+  if (sellerAccount.length > 128 || /\p{Cc}/u.test(sellerAccount)) return res.status(400).json({ error: 'Seller account is not valid' });
+  if (typeof text !== 'string' || !text.trim() || text.length > MAX_WAIVER_TEXT) {
+    return res.status(400).json({ error: 'Paste the waiver e-mail text (up to 500,000 characters)' });
+  }
+  try {
+    res.json(await importFeeWaivers(getPool(), sellerAccount, text));
+  } catch (error) {
+    console.error('[amazon-settlement/fee-waivers]', error);
+    res.status(500).json({ error: 'The waivers were not saved; try again' });
+  }
+});
+
+router.delete('/amazon-settlement/fee-waivers/:id', requireAdmin, async (req, res) => {
+  if (!(await isDbConfigured())) return res.status(503).json({ error: 'Database not configured' });
+  const id = positiveInteger(req.params.id);
+  if (id == null) return res.status(400).json({ error: 'Waiver id must be a positive whole number' });
+  try {
+    const result = await getPool().query('DELETE FROM amazon_fee_waivers WHERE id = $1', [id]);
+    if (!result.rowCount) return res.status(404).json({ error: 'Waiver not found' });
+    res.json({ ok: true, id });
+  } catch (error) {
+    console.error('[amazon-settlement/fee-waivers]', error);
+    res.status(500).json({ error: 'The waiver was not removed' });
   }
 });
 
