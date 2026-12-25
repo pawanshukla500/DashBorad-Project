@@ -209,6 +209,13 @@ frontend/src/
    - Direct Puppeteer automation for rate card extraction and order sync without requiring browser extensions or terminal commands.
    - Authenticates against Firebase Auth and PostgreSQL role claims with zero hardcoded administrative credentials in the binary.
 
+## Desktop Agent
+
+The desktop app writes every result to an on-disk queue and delivers it with idempotent calls
+(`/api/worker-jobs`, `/api/agent/*`); PostgreSQL's committed extractions are the checkpoint for
+missed-date recovery. `backend/services/desktopAgent.js` is the read model behind Data & Setup →
+Desktop Agent. Design: [DESKTOP_AGENT.md](DESKTOP_AGENT.md).
+
 ## Duplication Rules & Subsystem Boundaries
 
 - One URL has one route implementation. Amazon settlement ingestion is canonical in `backend/routes/amazonUpload.js`; its report definitions live in `backend/services/amazonSettlementReports.js`.
