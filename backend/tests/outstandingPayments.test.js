@@ -124,7 +124,11 @@ describe('Outstanding Payments endpoints with a (mocked) database', () => {
     expect(mocks.computeOutstandingMatrix).toHaveBeenCalledWith(mocks.pool, {
       marketplace: 'myntra', sellerAccount: 'myntra_ej', startDate: '2026-08-01', endDate: '2026-08-31',
     });
-    expect((await getJson('/outstanding/summary?startDate=last-week')).status).toBe(400);
+    for (const path of ['summary', 'orders', 'invoices']) {
+      for (const bad of ['last-week', '2026-02-30']) {
+        expect((await getJson(`/outstanding/${path}?startDate=${bad}`)).status).toBe(400);
+      }
+    }
   });
 
   it('GET /outstanding/orders scopes the query to the requested marketplace', async () => {

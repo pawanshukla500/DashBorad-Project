@@ -100,6 +100,12 @@ export function marketplaceScope(q = {}) {
   return { mkt: marketplace, sellerAcc: sellerAccount };
 }
 
+// An optional YYYY-MM-DD query value that names a real day; anything else would reach PostgreSQL and answer 500.
+function badDateRange({ startDate, endDate } = {}) {
+  return [startDate, endDate].some(d => d && !(/^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(`${d}T00:00:00Z`).toJSON()?.startsWith(d)));
+}
+const DATE_ERROR = 'startDate and endDate must be YYYY-MM-DD';
+
 // ── Filter builder ────────────────────────────────────────────────────────────
 export function buildFilters(q, {
   alias = 'fko',
@@ -409,9 +415,7 @@ router.get('/unsettled', async (req, res) => {
 router.get('/outstanding/summary', async (req, res) => {
   if (!(await isDbConfigured())) return res.json({ configured: false });
   const { startDate = null, endDate = null } = req.query;
-  if ([startDate, endDate].some(d => d && !/^\d{4}-\d{2}-\d{2}$/.test(d))) {
-    return res.status(400).json({ error: 'startDate and endDate must be YYYY-MM-DD' });
-  }
+  if (badDateRange(req.query)) return res.status(400).json({ error: DATE_ERROR });
   try {
     const pool = getPool();
     const { mkt, sellerAcc } = marketplaceScope(req.query);
@@ -467,6 +471,7 @@ router.put('/outstanding/config/:channelKey', async (req, res) => {
 
 // ── GET /api/reconcile/outstanding/orders ──────────────────────────────────────
 router.get('/outstanding/orders', async (req, res) => {
+  if (badDateRange(req.query)) return res.status(400).json({ error: DATE_ERROR });
   const { page, pageSize, offset } = pagination(req.query, { defaultPageSize: 50, maxPageSize: 200 });
   if (!(await isDbConfigured())) return res.json({ configured: false, data: [], total: 0, total_amount: 0, page, pageSize });
   try {
@@ -563,6 +568,7 @@ router.get('/outstanding/orders', async (req, res) => {
 
 // ── GET /api/reconcile/outstanding/invoices ────────────────────────────────────
 router.get('/outstanding/invoices', async (req, res) => {
+  if (badDateRange(req.query)) return res.status(400).json({ error: DATE_ERROR });
   const { page, pageSize, offset } = pagination(req.query, { defaultPageSize: 50, maxPageSize: 200 });
   if (!(await isDbConfigured())) return res.json({ configured: false, data: [], total: 0, total_pending: 0, total_net_payable: 0, total_received: 0, page, pageSize });
   try {

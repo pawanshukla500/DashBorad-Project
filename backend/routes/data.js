@@ -158,6 +158,7 @@ function pct(part, total) {
 const STATUS_EXPR = `
   CASE
     WHEN s.order_item_id IS NULL AND (o.orders_status IN ${RETURNED_STATUSES_SQL} OR o.return_type IS NOT NULL) THEN 'Returned / Cancelled'
+    WHEN s.order_item_id IS NULL AND NOT (${payableStatusSql('o')}) THEN 'Not Payable'
     WHEN s.order_item_id IS NULL                                   THEN 'Unsettled'
     WHEN COALESCE(s.net_bank,0) < 0                                THEN 'Clawback'
     WHEN COALESCE(s.net_bank,0)=0 AND s.refund_count > 0           THEN 'Fully Returned'

@@ -50,6 +50,20 @@ describe('Outstanding page filters', () => {
       marketplace: 'myntra_ej', seller_account: 'myntra_ej', startDate: '2026-08-01', endDate: '2026-08-31',
     });
   });
+
+  it('lets the marketplace filter win over a conflicting link', async () => {
+    session.filters = { marketplace: 'flipkart' };
+    render(
+      <MemoryRouter useTransitions={false} initialEntries={['/outstanding-payments?channel=myntra&account=myntra_ej']}>
+        <OutstandingPaymentsPage />
+      </MemoryRouter>,
+    );
+    await screen.findByText('60+ days', { selector: 'span' });
+    for (const [name, params] of calls.filter(([called]) => called === 'fetchOutstandingOrders')) {
+      expect(params.marketplace, name).toBe('flipkart');
+      expect(params.seller_account, name).toBeUndefined();
+    }
+  });
 });
 
 describe('Outstanding orders aging tier badge', () => {
