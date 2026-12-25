@@ -68,7 +68,7 @@ export default function OutstandingPaymentsPage() {
   const onlyChannel = globalAccount ? 'myntra' : globalMarketplace;
   const inScope = !onlyChannel || !pickedChannel || pickedChannel === onlyChannel;
   const selectedChannel = inScope ? pickedChannel : null;
-  const selectedAccount = inScope ? (pickedChannel && globalAccount) || pickedAccount : null;
+  const selectedAccount = inScope ? pickedAccount && (globalAccount || pickedAccount) : null;
   const [activeDrilldownTab, setActiveDrilldownTab] = useState('orders'); // 'orders' | 'returns' | 'invoices'
 
   // Orders Table State

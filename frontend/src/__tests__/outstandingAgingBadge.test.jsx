@@ -64,6 +64,18 @@ describe('Outstanding page filters', () => {
       expect(params.seller_account, name).toBeUndefined();
     }
   });
+
+  it('lets the Myntra account filter win over an account-only link', async () => {
+    session.filters = { marketplace: 'myntra_vb' };
+    render(
+      <MemoryRouter useTransitions={false} initialEntries={['/outstanding-payments?account=myntra_ej']}>
+        <OutstandingPaymentsPage />
+      </MemoryRouter>,
+    );
+    await screen.findByText('60+ days', { selector: 'span' });
+    const sent = calls.filter(([called]) => called === 'fetchOutstandingOrders').at(-1)[1];
+    expect(sent).toMatchObject({ marketplace: 'myntra_vb', seller_account: 'myntra_vb' });
+  });
 });
 
 describe('Outstanding orders aging tier badge', () => {
