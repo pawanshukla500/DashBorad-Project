@@ -35,7 +35,7 @@ function Table({ head, rows, empty }) {
     <div className="overflow-x-auto">
       <table className="w-full text-left text-xs tabular-nums">
         <thead className="text-secondary">
-          <tr>{head.map(label => <th key={label} scope="col" className="whitespace-nowrap px-5 py-2 font-medium">{label}</th>)}</tr>
+          <tr>{head.map(label => <th key={label} scope="col" className="whitespace-nowrap px-5 py-2 font-medium">{label || <span className="sr-only">Actions</span>}</th>)}</tr>
         </thead>
         <tbody>{rows}</tbody>
       </table>
@@ -44,9 +44,11 @@ function Table({ head, rows, empty }) {
 }
 
 const Cell = ({ children, className = '' }) => <td className={`px-5 py-2 align-top text-ink ${className}`}>{children}</td>;
-const Action = ({ children, ...props }) => (
+// `context` names the row for screen readers, where every row's button would otherwise read the same.
+const Action = ({ children, context, ...props }) => (
   <button type="button" className="whitespace-nowrap text-xs font-medium text-primary hover:underline disabled:cursor-default disabled:text-secondary disabled:no-underline" {...props}>
     {children}
+    <span className="sr-only"> {context}</span>
   </button>
 );
 
@@ -183,7 +185,7 @@ function Status({ data, busy, sync, cancel, isAdmin, download }) {
               </Cell>
               <Cell>{stream ? ranges(stream.missing) : '—'}</Cell>
               <Cell className="text-right">
-                <Action onClick={() => sync(target)} disabled={busy != null || waiting(target)}>{waiting(target) ? 'Queued' : 'Sync now'}</Action>
+                <Action context={targetLabel(target)} onClick={() => sync(target)} disabled={busy != null || waiting(target)}>{waiting(target) ? 'Queued' : 'Sync now'}</Action>
               </Cell>
             </tr>
           );
@@ -198,7 +200,7 @@ function Status({ data, busy, sync, cancel, isAdmin, download }) {
             <Cell>{job.status}</Cell>
             <Cell>{job.progress_message || '—'}</Cell>
             <Cell>{clock(job.created_at)}</Cell>
-            <Cell className="text-right"><Action onClick={() => cancel(job)} disabled={busy != null}>Cancel</Action></Cell>
+            <Cell className="text-right"><Action context={`job ${job.id}`} onClick={() => cancel(job)} disabled={busy != null}>Cancel</Action></Cell>
           </tr>
         ))} />
       </Panel>
@@ -210,7 +212,7 @@ function Status({ data, busy, sync, cancel, isAdmin, download }) {
             <Cell>{targetLabel(job)}</Cell>
             <Cell className="break-words">{job.error_message || job.error_code || '—'}</Cell>
             <Cell>{clock(job.completed_at || job.created_at)}</Cell>
-            <Cell className="text-right"><Action onClick={() => sync(job)} disabled={busy != null || waiting(job)}>{waiting(job) ? 'Queued' : 'Retry'}</Action></Cell>
+            <Cell className="text-right"><Action context={`${targetLabel(job)}, job ${job.id}`} onClick={() => sync(job)} disabled={busy != null || waiting(job)}>{waiting(job) ? 'Queued' : 'Retry'}</Action></Cell>
           </tr>
         ))} />
       </Panel>
@@ -244,7 +246,7 @@ function Status({ data, busy, sync, cancel, isAdmin, download }) {
             <Cell className="break-all font-mono">{document.file_name}</Cell>
             <Cell>{targetLabel(document)}</Cell>
             <Cell>{clock(document.captured_at)}</Cell>
-            <Cell className="text-right">{isAdmin && <Action onClick={() => download(document)} disabled={busy != null}>Download</Action>}</Cell>
+            <Cell className="text-right">{isAdmin && <Action context={document.file_name} onClick={() => download(document)} disabled={busy != null}>Download</Action>}</Cell>
           </tr>
         ))} />
       </Panel>

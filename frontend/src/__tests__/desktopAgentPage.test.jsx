@@ -46,10 +46,10 @@ describe('Desktop Agent page', () => {
 
   it('asks the agent to sync one account, and not one that already has a job waiting', async () => {
     renderPage();
-    const buttons = await screen.findAllByRole('button', { name: 'Sync now' });
+    const buttons = await screen.findAllByRole('button', { name: /^Sync now \S/ });
     // Flipkart, Myntra VB and Myntra EJ can be asked; Shopsy is already queued.
     expect(buttons).toHaveLength(3);
-    expect(screen.getByRole('button', { name: 'Queued' }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: /^Queued \S/ }).disabled).toBe(true);
     fireEvent.click(buttons[1]);
     await waitFor(() => expect(api.createWorkerJob).toHaveBeenCalledOnce());
     expect(api.createWorkerJob.mock.calls[0][0]).toMatchObject({ marketplace: 'myntra_vb', seller_account: 'myntra_vb', job_type: 'RATE_CARD_SCRAPE' });
