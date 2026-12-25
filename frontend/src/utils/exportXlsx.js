@@ -265,7 +265,7 @@ export function buildAmazonWeightDisputeExport(disputes, scope = 'all-data') {
   if (!disputes.length) throw new Error('No weight handling disputes in this selection.');
   const bySku = new Map();
   for (const line of disputes) {
-    const key = `${line.sku || ''}|${line.reason}`;
+    const key = `${line.sku || ''}|${line.reason}|${line.weight_kg}`;
     const sku = bySku.get(key) || { ...line, orders: 0, claim: 0 };
     sku.orders += 1;
     sku.claim += line.claim;
