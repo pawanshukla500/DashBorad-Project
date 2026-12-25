@@ -77,9 +77,13 @@ API: `GET` / `POST` / `DELETE /api/upload/amazon-settlement/fee-waivers` (writes
 - The refund fee is checked on refunded lines only, per returned unit
   (`refund amount ÷ unit price`), using the order's invoice price when the sale settled in
   another month.
+- **Weight disputes.** Amazon bills the higher of packed and volumetric weight
+  (L×B×H/5000). Payment Check → Amazon → **Download weight disputes** lists every line of the
+  selected month billed at a heavier slab than the item's weight (full or waived rate), or
+  above the card rate, by SKU and by order. Shipments with several items are left out.
+- An unlinked listing is priced as up to 500 g: every product of this seller is under 500 g.
 - A weight slab written `0.5-1` means above 0.5 kg up to 1 kg. The weight comes from the
-  master SKU, then the listing mapping, then the order. A line with no known weight gets no
-  expected pick & pack or weight handling fee.
+  master SKU, then the listing mapping, then the order.
 - A hand-entered rule beats a loaded one with the same seller account, programme, category and brand,
   even when the loaded one is split by weight or zone.
 - The standing referral waiver up to ₹1,000 is a rule with rate 0; a fee charged where the

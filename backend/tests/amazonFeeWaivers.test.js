@@ -66,6 +66,18 @@ describe('Amazon fee comparison with waivers, IXD and refund fees', () => {
     expect(fees(returned).commission.status).toBe('return_review');
   });
 
+  it('raises a weight handling dispute for a heavier slab, with or without a waiver', () => {
+    // weight 0.40 kg, IXD standard: ₹43 (₹61 for 0.5-1 kg); the May waiver pays half
+    const dispute = (base, extra) => fees({ fba_weight_handling_base: -base, fba_weight_handling_tax: -base * 0.18, ...extra }).fba_weight_handling.dispute;
+    const heavier = 'Billed at a heavier weight slab';
+    expect(dispute(30.5)).toEqual({ reason: heavier, claim: 10.62 });
+    expect(dispute(61, { order_date: '2026-06-02' })).toEqual({ reason: heavier, claim: 21.24 });
+    expect(dispute(30.5, { order_date: '2026-06-02' })).toEqual({ reason: heavier, claim: 10.62 });
+    expect(dispute(43)).toMatchObject({ reason: 'Charged above the card rate' });
+    expect(dispute(21.5)).toBeUndefined();
+    expect(dispute(30.5, { order_lines: 2 })).toBeUndefined();
+  });
+
   it('gives an exchange order no waiver and still prices its shipment', () => {
     expect(fees({ is_exchange: true, sale_amount: 0 }).fba_weight_handling).toMatchObject({ expectedBase: 43, waiver: null });
   });

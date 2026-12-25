@@ -317,6 +317,27 @@ function applyWaiver(expected, feeCode, row, waivers) {
   };
 }
 
+// A weight handling charge worth raising with Amazon: billed at a heavier slab than the item's own weight
+// (at full rate or at a waiver's share of it), or above the card rate. `claim` includes GST.
+function weightDispute(row, rules, waivers, { rule, expected, status, actualBase, variance }) {
+  if (!rule || !expected || !['matched', 'overcharged', 'undercharged'].includes(status)) return null;
+  const own = calculateAmazonExpectedFee(rule, row).expectedBase;
+  const weight = number(row.weight_slab) * Math.max(1, number(row.quantity, 1));
+  const shares = [1, ...waivers.filter(w => w.fee_code === 'fba_weight_handling').map(w => number(w.rate))];
+  const billedAt = base => shares.find(share => Math.abs(base * share - actualBase) < 0.015);
+  // shortcut: heavier slabs up to 2 kg; add more when the catalogue gets heavier items.
+  const share = billedAt(own) === undefined && [1, 2]
+    .filter(kg => kg > weight)
+    .map(kg => matchAmazonRateRule(rules, { ...row, weight_slab: String(kg), quantity: 1 }, 'fba_weight_handling'))
+    .map(heavier => heavier && billedAt(number(heavier.rate)))
+    .find(found => found !== undefined && found !== null);
+  if (share) {
+    const taxRate = expected.expectedBase ? expected.expectedTax / expected.expectedBase : 0.18;
+    return { reason: 'Billed at a heavier weight slab', claim: Number(((actualBase - own * share) * (1 + taxRate)).toFixed(2)) };
+  }
+  return status === 'overcharged' ? { reason: 'Charged above the card rate', claim: variance } : null;
+}
+
 export function buildAmazonFeeComparison(row, rules, waivers = []) {
   const fees = {};
   for (const fee of AMAZON_FEE_CATALOG) {
@@ -371,6 +392,10 @@ export function buildAmazonFeeComparison(row, rules, waivers = []) {
       variance,
       status,
     };
+    if (fee.code === 'fba_weight_handling') {
+      const dispute = weightDispute(row, rules, waivers, { rule, expected, status, actualBase, variance });
+      if (dispute) fees[fee.code].dispute = dispute;
+    }
   }
   return fees;
 }

@@ -260,6 +260,38 @@ export function buildDetailedReportExport(data, month, marketplace) {
   return { filename, sheets: [{ sheetName: 'Details', headers, rows, colWidths }] };
 }
 
+// Weight handling lines to raise with Amazon: per SKU for the re-measure request, per order as evidence.
+export function buildAmazonWeightDisputeExport(disputes, scope = 'all-data') {
+  if (!disputes.length) throw new Error('No weight handling disputes in this selection.');
+  const bySku = new Map();
+  for (const line of disputes) {
+    const key = `${line.sku || ''}|${line.reason}`;
+    const sku = bySku.get(key) || { ...line, orders: 0, claim: 0 };
+    sku.orders += 1;
+    sku.claim += line.claim;
+    bySku.set(key, sku);
+  }
+  return {
+    filename: `Amazon_Weight_Disputes_${scope}_${today()}`,
+    sheets: [
+      {
+        sheetName: 'By SKU',
+        headers: ['SKU', 'Category', 'Reason', 'Orders', 'Packed weight up to (kg)', 'Claim incl. GST (Rs)', 'Sample order ID'],
+        rows: [...bySku.values()].sort((a, b) => b.claim - a.claim)
+          .map(sku => [sku.sku || '', sku.category || '', sku.reason, sku.orders, num(sku.weight_kg), num(sku.claim), sku.order_id]),
+        colWidths: [28, 22, 32, 10, 24, 20, 23],
+      },
+      {
+        sheetName: 'Orders',
+        headers: ['Order ID', 'Order date', 'SKU', 'Program', 'Qty', 'Weight per piece (kg)', 'Charged incl. GST (Rs)', 'Card rate incl. GST (Rs)', 'Claim incl. GST (Rs)', 'Reason'],
+        rows: disputes.map(line => [line.order_id, String(line.order_date || '').slice(0, 10), line.sku || '', line.program, line.quantity,
+          num(line.weight_kg), num(line.billed), num(line.expected), num(line.claim), line.reason]),
+        colWidths: [23, 13, 28, 10, 7, 20, 22, 23, 20, 32],
+      },
+    ],
+  };
+}
+
 // Amazon sends a payment ledger rather than one flat fee row per order. Keeping
 // each fee line in the export gives the finance team evidence for a case.
 export function buildAmazonPaymentExport(data, month = '') {
