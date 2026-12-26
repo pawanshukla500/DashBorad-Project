@@ -70,6 +70,7 @@ import {
   AMAZON_PROGRAMS,
   AMAZON_RECONCILABLE_FEE_CODES,
   buildAmazonFeeComparison,
+  summarizeAmazonFees,
 } from '../services/amazonReconciliation.js';
 import { logUpload, saveSkippedRows } from '../services/uploadLog.js';
 import { normalizeSqlDate } from '../utils/dateNormalizer.js';
@@ -3022,80 +3023,13 @@ router.get('/amazon-settlement/reconciliation', async (req, res) => {
       });
     }
     const { page, pageSize, offset } = pagination(req.query, { defaultPageSize: 100, maxPageSize: 500 });
-    const summary = {
-      orderLines: comparedRows.length,
-      saleLines: 0,
-      refundLines: 0,
-      grossSales: 0,
-      refundValue: 0,
-      netSettlement: 0,
-      actualFees: 0,
-      expectedFees: 0,
-      potentialOvercharge: 0,
-      configuredComparisons: 0,
-      unconfiguredCharges: 0,
-      fbaLines: 0,
-      flexLines: 0,
-      mixedLines: 0,
-      unknownProgramLines: 0,
-    };
-    const feeBreakdown = Object.fromEntries(AMAZON_FEE_CATALOG.map(fee => [fee.code, {
-      code: fee.code, label: fee.label, actualBase: 0, actualTax: 0, credits: 0,
-      actualTotal: 0, expectedTotal: 0, variance: 0, chargeLines: 0,
-      configuredLines: 0, unconfiguredLines: 0,
-    }]));
-
-    for (const row of comparedRows) {
-      const saleAmount = Number(row.sale_amount || 0);
-      const refundAmount = Math.abs(Number(row.refund_amount || 0));
-      summary.grossSales += saleAmount;
-      summary.refundValue += refundAmount;
-      summary.netSettlement += Number(row.net_settlement || 0);
-      if (saleAmount > 0) summary.saleLines += 1;
-      if (row.has_refund) summary.refundLines += 1;
-      const programKey = String(row.program || 'UNKNOWN').toUpperCase();
-      if (programKey === 'FBA') summary.fbaLines += 1;
-      else if (programKey === 'FLEX') summary.flexLines += 1;
-      else if (programKey === 'MIXED') summary.mixedLines += 1;
-      else summary.unknownProgramLines += 1;
-
-      for (const fee of Object.values(row.fees)) {
-        const bucket = feeBreakdown[fee.code];
-        bucket.actualBase += fee.actualBase;
-        bucket.actualTax += fee.actualTax;
-        bucket.credits += fee.credits;
-        bucket.actualTotal += fee.actualTotal;
-        if (fee.actualTotal > 0) bucket.chargeLines += 1;
-        summary.actualFees += fee.actualTotal;
-        if (fee.expectedTotal != null) {
-          bucket.expectedTotal += fee.expectedTotal;
-          bucket.variance += fee.variance;
-          bucket.configuredLines += 1;
-          summary.expectedFees += fee.expectedTotal;
-          summary.configuredComparisons += 1;
-          if (fee.variance > 0) summary.potentialOvercharge += fee.variance;
-        } else if (fee.actualTotal > 0 && fee.status !== 'shared_shipment') {
-          bucket.unconfiguredLines += 1;
-          summary.unconfiguredCharges += 1;
-        }
-      }
-    }
-
-    for (const key of Object.keys(summary)) {
-      if (typeof summary[key] === 'number' && !key.endsWith('Lines') && !key.endsWith('Comparisons') && key !== 'orderLines') {
-        summary[key] = Number(summary[key].toFixed(2));
-      }
-    }
-    const normalizedBreakdown = Object.values(feeBreakdown).map(row => Object.fromEntries(
-      Object.entries(row).map(([key, value]) => [key, typeof value === 'number' ? Number(value.toFixed(2)) : value]),
-    ));
-
+    const { summary, feeBreakdown } = summarizeAmazonFees(comparedRows);
     res.json({
       filters: { month: req.query.month || null, settlement_id: req.query.settlement_id || null, seller_account: sellerAccount },
       feeCatalog: AMAZON_FEE_CATALOG,
       rules,
       summary,
-      feeBreakdown: normalizedBreakdown,
+      feeBreakdown,
       rows: comparedRows.slice(offset, offset + pageSize),
       pagination: { page, pageSize, total: comparedRows.length },
     });

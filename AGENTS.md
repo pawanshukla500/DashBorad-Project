@@ -707,7 +707,11 @@ bullet here.
   by default); Myntra (one account) and Meesho show it as the `sub=rate` "Rate
   card check" sub-tab; Amazon keeps `AmazonReconciliationPanel` on its own
   `amazon_rate_card_rules` engine, whose rules are edited on Rate Cards →
-  Amazon; invoice marketplaces keep the invoice-grain commission check, whose
+  Amazon;
+  no reader gets another selection's figures: Amazon and Myntra panels show their skeleton
+  or `ReportError` while the chosen account or month has no answer, and Amazon "Lines
+  checked" is always part of the lines that carry the fee (`summarizeAmazonFees()`);
+  invoice marketplaces keep the invoice-grain commission check, whose
   `rate_audit` (`GET /api/mp-settlement/invoices`) covers every matching
   invoice, with a server `rate_status` filter and an export that pages through
   all invoices. Flipkart, Myntra and Meesho order-grain expected fees come from one engine,
@@ -883,7 +887,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging deploys**: a push to `master` runs CI and, when that passes, deploys production on Hostinger through `.github/workflows/deploy-hostinger.yml`. A pull request never deploys. `workflow_dispatch` remains available for a rollback drill or a redeploy.
 - **paymentapp backups**: `scripts/deploy/hostinger-deploy.sh` dumps `paymentapp` before every deploy (`/opt/backups/reconcentral-predeploy/`, newest 5) and `reconcentral-paymentapp-backup.timer` runs `scripts/deploy/paymentapp-nightly-backup.sh` at 03:00 IST (`/opt/backups/reconcentral-nightly/`, newest 7). Both log in as `DATABASE_URL`'s user, with its password only in `psql`/`pg_dump`'s environment (`docker exec -e PGPASSWORD`), never on argv or in logs; the shared helpers must stay identical (`test-hostinger-deploy.sh` 17d). Do not dispatch with `skip_predeploy_backup` except to unblock an urgent fix. Details: [`docs/HOSTINGER_DEPLOY.md`](docs/HOSTINGER_DEPLOY.md).
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-25 with the desktop agent: 188 files, 1810 tests, of which 19 files / 203 tests are skipped locally without `RATECARD_TEST_DATABASE_URL` (169 files / 1607 tests pass); they run with the loopback fixture URL (`backend/vitest.config.js` runs the files one at a time when that variable is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 46 files, 453 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-25 with the desktop agent: 188 files, 1811 tests, of which 19 files / 203 tests are skipped locally without `RATECARD_TEST_DATABASE_URL` (169 files / 1608 tests pass); they run with the loopback fixture URL (`backend/vitest.config.js` runs the files one at a time when that variable is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 47 files, 457 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 

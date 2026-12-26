@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   backfillMyntraOrders,
   fetchReconciliationSummary,
@@ -8,9 +8,13 @@ import {
 } from '../api/client';
 import { exportXlsx } from '../utils/exportXlsx';
 import UploadLink, { useCanOpenUploads } from '../components/UploadLink';
+import ReportRegion from '../components/ReportRegion';
+import { SkeletonKpiGrid, SkeletonTable } from '../components/Skeleton';
+import useFetch from '../hooks/useFetch';
 import { FeeAuditPanel } from './FeeAuditPanel';
 
 const SUB_TABS = ['monthly', 'orders', 'nod', 'rate'];
+const NO_ROWS = [];
 
 const MONEY = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const money = value => MONEY.format(Number(value || 0));
@@ -53,15 +57,9 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
   const [nodCategoryFilter, setNodCategoryFilter] = useState('all');
   // The backfill is a POST under protectMutations('/api/mp-settlement'): operator/admin only.
   const canSync = useCanOpenUploads();
-  const [summary, setSummary] = useState(null);
-  const [monthlyData, setMonthlyData] = useState([]);
-  const [items, setItems] = useState([]);
-  const [nonOrderData, setNonOrderData] = useState({ myntraNod: [], myntraNodSummary: {} });
-  const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState('');
   const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
   const pageSize = 50;
   const selectAccount = id => {
     if (!isControlled) setOwnAccount(id);
@@ -69,31 +67,21 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
     onAccountChange?.(id);
   };
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const sellerAcc = account !== 'all' ? account : undefined;
-      const [sumRes, monthlyRes, itemRes, nonOrdRes] = await Promise.all([
-        fetchReconciliationSummary({ marketplace: 'myntra', sellerAccount: sellerAcc }),
-        fetchMyntraMonthlySummary({ marketplace: 'myntra', sellerAccount: sellerAcc }),
-        fetchReconciliationItems({ marketplace: 'myntra', sellerAccount: sellerAcc, page, pageSize }),
-        fetchNonOrderDeductions({ marketplace: 'myntra', sellerAccount: sellerAcc }),
-      ]);
-      setSummary(sumRes);
-      setMonthlyData(monthlyRes?.data || []);
-      setItems(itemRes?.data || []);
-      setTotal(itemRes?.total || 0);
-      setNonOrderData(nonOrdRes || { myntraNod: [], myntraNodSummary: {} });
-    } catch (e) {
-      console.error('Error loading Myntra reconciliation data:', e);
-    } finally {
-      setLoading(false);
-    }
-  }, [account, page]);
+  const scope = { marketplace: 'myntra', sellerAccount: account !== 'all' ? account : undefined };
+  const overview = useFetch(() => Promise.all([
+    fetchReconciliationSummary(scope), fetchMyntraMonthlySummary(scope), fetchNonOrderDeductions(scope),
+  ]).then(([totals, monthly, nonOrder]) => ({ totals, monthly: monthly?.data || NO_ROWS, nonOrder: nonOrder || {} })), [account]);
+  const orders = useFetch(() => fetchReconciliationItems({ ...scope, page, pageSize }).then(list => ({ ...list, account })), [account, page]);
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  // Only figures of the selected account are shown: those of the previous one are gone until the new ones arrive.
+  const report = overview.stale ? null : overview.data;
+  const summary = report?.totals;
+  const monthlyData = report?.monthly || NO_ROWS;
+  const nonOrderData = report?.nonOrder || {};
+  const nodRows = nonOrderData.myntraNod || NO_ROWS;
+  const items = (!orders.stale && orders.data?.data) || NO_ROWS;
+  const total = orders.data?.account === account ? orders.data.total || 0 : 0;
+  const tabCount = (known, value) => (known ? ` (${value.toLocaleString('en-IN')})` : '');
 
   const handleBackfill = async () => {
     setSyncing(true);
@@ -104,7 +92,8 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
       // ignores, so every Myntra account was backfilled.
       const data = await backfillMyntraOrders(account !== 'all' ? account : undefined);
       setSyncMsg(`Linked ${data.ordersUpdated || 0} orders successfully.`);
-      loadData();
+      overview.refetch();
+      orders.refetch();
     } catch (e) {
       setSyncMsg('Sync failed: ' + (e?.response?.data?.error || e.message));
     } finally {
@@ -216,7 +205,6 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
     }
 
     // Sheet 3: Non-Order Deductions & Credits
-    const nodRows = nonOrderData.myntraNod || [];
     if (nodRows.length) {
       sheets.push({
         sheetName: 'NOD Deductions & Credits',
@@ -236,19 +224,16 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
   };
 
   const nodSummary = nonOrderData.myntraNodSummary || {};
-  const nodTotal = useMemo(() => {
-    return (nonOrderData.myntraNod || []).reduce((acc, row) => acc + Number(row.settlement_value || 0), 0);
-  }, [nonOrderData]);
+  const nodTotal = nodRows.reduce((acc, row) => acc + Number(row.settlement_value || 0), 0);
 
   // Filter NOD rows by selected category
   const filteredNodRows = useMemo(() => {
-    const list = nonOrderData.myntraNod || [];
-    if (nodCategoryFilter === 'all') return list;
+    if (nodCategoryFilter === 'all') return nodRows;
     if (nodCategoryFilter === 'marketing_mfb') {
-      return list.filter(r => r.category === 'marketing' || r.category === 'mfb' || r.category === 'service_tax_invoice');
+      return nodRows.filter(r => r.category === 'marketing' || r.category === 'mfb' || r.category === 'service_tax_invoice');
     }
-    return list.filter(r => r.category === nodCategoryFilter);
-  }, [nonOrderData.myntraNod, nodCategoryFilter]);
+    return nodRows.filter(r => r.category === nodCategoryFilter);
+  }, [nodRows, nodCategoryFilter]);
 
   // Aggregate monthly metrics across all months
   const monthlyTotals = useMemo(() => {
@@ -352,6 +337,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
       )}
 
       {/* Primary KPI Header Cards */}
+      <ReportRegion label="Myntra settlement totals" report={overview}>{data => (!data ? <SkeletonKpiGrid count={6} /> : (
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <div className="rounded-xl border border-border bg-surface p-3.5 shadow-xs">
           <div className="text-2xs font-medium text-secondary">Gross sales</div>
@@ -380,7 +366,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
           <div className={`mt-1 text-lg font-semibold tabular-nums ${nodTotal < 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
             {money(nodTotal)}
           </div>
-          <div className="mt-0.5 text-2xs text-secondary tabular-nums">{nonOrderData.myntraNod?.length || 0} entries reconciled</div>
+          <div className="mt-0.5 text-2xs text-secondary tabular-nums">{nodRows.length} entries reconciled</div>
         </div>
         <div className="rounded-xl border border-border bg-surface p-3.5 shadow-xs">
           <div className="text-2xs font-medium text-secondary">Total realized bank</div>
@@ -390,6 +376,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
           <div className="mt-0.5 text-2xs text-blue-600 font-medium">Orders payout + net NOD</div>
         </div>
       </div>
+      ))}</ReportRegion>
 
       {/* Navigation Sub-Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-border pb-2 tabular-nums" role="group" aria-label="Myntra payment views">
@@ -403,7 +390,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
               : 'text-secondary hover:bg-surface-container-low'
           }`}
         >
-          Month-wise settlement summary ({monthlyData.length})
+          Month-wise settlement summary{tabCount(report, monthlyData.length)}
         </button>
         <button
           type="button"
@@ -415,7 +402,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
               : 'text-secondary hover:bg-surface-container-low'
           }`}
         >
-          Reconciled orders ({total})
+          Reconciled orders{tabCount(orders.data?.account === account, total)}
         </button>
         <button
           type="button"
@@ -427,7 +414,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
               : 'text-secondary hover:bg-surface-container-low'
           }`}
         >
-          Non-order deductions &amp; credits ({nonOrderData.myntraNod?.length || 0})
+          Non-order deductions &amp; credits{tabCount(report, nodRows.length)}
         </button>
         <button
           type="button"
@@ -453,7 +440,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
       ))}
 
       {/* Tab 1: Monthly Settlement Summary */}
-      {tab === 'monthly' && (
+      {tab === 'monthly' && (report || !overview.error) && (
         <div className="space-y-4">
           <div className="overflow-x-auto rounded-xl border border-border bg-surface shadow-xs">
             <table className="w-full min-w-[1200px] text-left text-xs tabular-nums">
@@ -477,7 +464,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {loading ? (
+                {!report ? (
                   <tr>
                     <td colSpan={15} className="px-4 py-8 text-center text-secondary">
                       Loading Myntra month-wise settlement summary…
@@ -605,6 +592,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
 
       {/* Tab 2: Reconciled Orders */}
       {tab === 'orders' && (
+        <ReportRegion label="Myntra orders" report={orders}>{() => (
         <div className="space-y-3">
           <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-3 text-xs text-blue-900 flex items-center justify-between">
             <div>
@@ -632,7 +620,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {loading ? (
+                {!orders.data || orders.stale ? (
                   <tr>
                     <td colSpan={10} className="px-4 py-8 text-center text-secondary">
                       Loading Myntra order settlements…
@@ -728,10 +716,12 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
             )}
           </div>
         </div>
+        )}</ReportRegion>
       )}
 
       {/* Tab 3: Non-Order Deductions & Credits (NOD) */}
-      {tab === 'nod' && (
+      {tab === 'nod' && !report && !overview.error && <SkeletonTable />}
+      {tab === 'nod' && report && (
         <div className="space-y-4">
           {/* NOD Structured Category KPIs */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
@@ -783,7 +773,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
                 {money(nodTotal)}
               </div>
               <div className="mt-0.5 text-2xs text-secondary tabular-nums">
-                {nonOrderData.myntraNod?.length || 0} total entries
+                {nodRows.length} total entries
               </div>
             </div>
           </div>
@@ -792,7 +782,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
           <div className="flex flex-wrap items-center gap-1.5 border-b border-border pb-2 text-xs tabular-nums">
             <span className="font-medium text-secondary mr-1">Filter category:</span>
             {[
-              { id: 'all', label: `All (${nonOrderData.myntraNod?.length || 0})` },
+              { id: 'all', label: `All (${nodRows.length})` },
               { id: 'marketing_mfb', label: `Marketing, MFB & invoices (${(nodSummary.marketingCount || 0) + (nodSummary.mfbCount || 0) + (nodSummary.serviceInvoicesCount || 0)})` },
               { id: 'split_nod', label: `Split remittances (${nodSummary.splitNodCount || 0})` },
               { id: 'spf', label: `SPF claims (${nodSummary.spfCount || 0})` },

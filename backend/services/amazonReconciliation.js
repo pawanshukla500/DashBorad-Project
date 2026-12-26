@@ -393,3 +393,58 @@ export function buildAmazonFeeComparison(row, rules, waivers = []) {
   }
   return fees;
 }
+
+const rounded = totals => Object.fromEntries(Object.entries(totals).map(([key, value]) =>
+  [key, typeof value === 'number' ? Number(value.toFixed(2)) : value]));
+
+/**
+ * Totals of the compared lines. Per fee, a line is eligible when Amazon charged the fee or a rate expects it, and checked when a rate
+ * priced it, so checked is always part of eligible. The rest is a charge on a return, a share of a multi-item shipment, or a charge
+ * that needs a rate. Expected, `comparedTotal` and variance are all of the checked lines; `actualTotal` is of every line.
+ */
+export function summarizeAmazonFees(comparedRows) {
+  const summary = {
+    orderLines: comparedRows.length, saleLines: 0, refundLines: 0, grossSales: 0, refundValue: 0, netSettlement: 0,
+    actualFees: 0, comparedFees: 0, expectedFees: 0, potentialOvercharge: 0, configuredComparisons: 0,
+    returnReviewCharges: 0, sharedShipmentCharges: 0, unconfiguredCharges: 0,
+    fbaLines: 0, flexLines: 0, mixedLines: 0, unknownProgramLines: 0,
+  };
+  const buckets = Object.fromEntries(AMAZON_FEE_CATALOG.map(fee => [fee.code, {
+    code: fee.code, label: fee.label, actualBase: 0, actualTax: 0, credits: 0, actualTotal: 0, comparedTotal: 0, expectedTotal: 0,
+    variance: 0, eligibleLines: 0, configuredLines: 0, returnReviewLines: 0, sharedShipmentLines: 0, unconfiguredLines: 0,
+  }]));
+  const programLines = { FBA: 'fbaLines', FLEX: 'flexLines', MIXED: 'mixedLines' };
+
+  for (const row of comparedRows) {
+    const saleAmount = Number(row.sale_amount || 0);
+    summary.grossSales += saleAmount;
+    summary.refundValue += Math.abs(Number(row.refund_amount || 0));
+    summary.netSettlement += Number(row.net_settlement || 0);
+    if (saleAmount > 0) summary.saleLines += 1;
+    if (row.has_refund) summary.refundLines += 1;
+    summary[programLines[String(row.program || '').toUpperCase()] || 'unknownProgramLines'] += 1;
+
+    for (const fee of Object.values(row.fees)) {
+      const bucket = buckets[fee.code];
+      for (const key of ['actualBase', 'actualTax', 'credits', 'actualTotal']) bucket[key] += fee[key];
+      summary.actualFees += fee.actualTotal;
+      if (fee.expectedTotal != null) {
+        bucket.eligibleLines += 1;
+        bucket.configuredLines += 1;
+        bucket.comparedTotal += fee.actualTotal;
+        bucket.expectedTotal += fee.expectedTotal;
+        bucket.variance += fee.variance;
+        summary.comparedFees += fee.actualTotal;
+        summary.expectedFees += fee.expectedTotal;
+        summary.configuredComparisons += 1;
+        if (fee.variance > 0) summary.potentialOvercharge += fee.variance;
+      } else if (fee.actualTotal > 0) {
+        bucket.eligibleLines += 1;
+        const reason = { return_review: 'returnReview', shared_shipment: 'sharedShipment' }[fee.status] || 'unconfigured';
+        bucket[`${reason}Lines`] += 1;
+        summary[`${reason}Charges`] += 1;
+      }
+    }
+  }
+  return { summary: rounded(summary), feeBreakdown: Object.values(buckets).map(rounded) };
+}

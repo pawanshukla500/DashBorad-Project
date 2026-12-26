@@ -51,4 +51,29 @@ describe('Payment Check › Amazon', () => {
     expect(await screen.findByText('9 sale lines')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  it('shows no figures of the previous month while the next one loads', async () => {
+    let answer;
+    api.fetchAmazonReconciliation
+      .mockResolvedValueOnce(ledger(7))
+      .mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+    render(<MemoryRouter useTransitions={false}><AmazonReconciliationPanel /></MemoryRouter>);
+    expect(await screen.findByText('7 sale lines')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'All data' }));
+    expect(await screen.findByText(/Loading Amazon settlement ledger/)).toBeTruthy();
+    expect(screen.queryByText('7 sale lines')).toBeNull();
+    answer(ledger(9));
+    expect(await screen.findByText('9 sale lines')).toBeTruthy();
+  });
+
+  it('says how many lines of a fee were checked, and why the others were not', async () => {
+    api.fetchAmazonReconciliation.mockResolvedValueOnce({
+      ...ledger(7),
+      feeBreakdown: [{ code: 'commission', label: 'Commission', actualTotal: 300, comparedTotal: 200, expectedTotal: 180, variance: 20, eligibleLines: 1991, configuredLines: 1900, returnReviewLines: 90, sharedShipmentLines: 0, unconfiguredLines: 1 }],
+    });
+    render(<MemoryRouter useTransitions={false}><AmazonReconciliationPanel /></MemoryRouter>);
+    const cells = within((await screen.findByText('Commission')).closest('tr')).getAllByRole('cell').map(cell => cell.textContent);
+    expect(cells.at(-1)).toBe('1,900 of 1,99190 on returns1 need a rate');
+  });
 });

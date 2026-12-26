@@ -64,6 +64,8 @@ describe('Payment Check is the only fee-audit home', () => {
 
   it('hides the global dates on the Amazon tab, which has its own month picker', () => {
     expect(filtersForPath('/payments', new URLSearchParams('mp=amazon')).dates).toBe(false);
+    expect(filtersForPath('/payments', new URLSearchParams('mp=myntra&account=myntra_ej')).dates).toBe(false);
+    expect(filtersForPath('/payments', new URLSearchParams('mp=myntra&sub=rate')).dates).toBe(true);
     expect(filtersForPath('/payments', new URLSearchParams('mp=flipkart')).dates).toBe(true);
     expect(filtersForPath('/payments').dates).toBe(true);
   });

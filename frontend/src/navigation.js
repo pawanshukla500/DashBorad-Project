@@ -43,7 +43,9 @@ export function filtersForPath(pathname, searchParams) {
     // Payment Check's Amazon tab has its own settlement-month picker and
     // ignores the global date range; showing the global dates there would
     // imply they filter a report they never reach.
-    if (pathname === '/payments' && searchParams?.get('mp') === 'amazon') return { ...exact, dates: false };
+    // Myntra's statement views cover the whole stored history; only its rate card check reads the dates.
+    const mp = pathname === '/payments' ? searchParams?.get('mp') : null;
+    if (mp === 'amazon' || (mp === 'myntra' && searchParams.get('sub') !== 'rate')) return { ...exact, dates: false };
     return exact;
   }
   const key = Object.keys(ROUTE_FILTERS).find(p => p !== '/' && pathname.startsWith(p));
