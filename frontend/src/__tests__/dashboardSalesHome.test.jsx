@@ -102,6 +102,7 @@ describe('Test 1: the Dashboard keeps a values-only sales snapshot and returns h
     const returns = screen.getByRole('region', { name: 'Returns health' });
     expect(within(returns).getByRole('group', { name: 'Return rate' })).toBeTruthy();
     expect(within(within(returns).getByRole('group', { name: 'Recovery rate' })).getByText('75.0%')).toBeTruthy();
+    expect(within(returns).getByText('3 good of 4 checked')).toBeTruthy();
 
     for (const gone of ['Sales Trend', 'Top Products', 'Category Breakdown', 'Return Reasons', 'Fees Paid']) {
       expect(screen.queryByText(new RegExp(gone, 'i')), gone).toBeNull();

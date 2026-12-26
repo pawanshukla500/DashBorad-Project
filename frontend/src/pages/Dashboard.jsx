@@ -373,9 +373,9 @@ export default function Dashboard() {
                   />
                   <KPICard
                     title="Recovery rate"
-                    value={`${recoveryRate.toFixed(1)}%`}
-                    sub={`${num(summary?.goodReturns || 0)} good · ${num(summary?.badReturns || 0)} bad`}
-                    color={recoveryRate > 70 ? 'emerald' : recoveryRate >= 50 ? 'amber' : 'rose'}
+                    value={resolvedReturns > 0 ? `${recoveryRate.toFixed(1)}%` : '—'}
+                    sub={`${num(summary?.goodReturns || 0)} good of ${num(resolvedReturns)} checked`}
+                    color={resolvedReturns === 0 ? 'indigo' : recoveryRate > 70 ? 'emerald' : recoveryRate >= 50 ? 'amber' : 'rose'}
                     icon={<TrendingUpIcon />}
                   />
                 </>

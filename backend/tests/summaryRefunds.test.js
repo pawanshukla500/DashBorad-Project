@@ -47,6 +47,6 @@ describe('GET /summary', () => {
     expect(body.totalRefunds).toBe(450.5);
     expect(body.bankReceived).toBe(3100);
     const summarySql = mocks.sql.find(sql => /AS "totalRefunds"/.test(sql));
-    expect(summarySql).toMatch(/SUM\(COALESCE\(s\.refund_amount,0\)\)/);
+    expect(summarySql).toMatch(/SUM\(s\.refund_amount\)\s+AS refunds/);
   });
 });

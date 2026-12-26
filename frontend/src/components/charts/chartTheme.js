@@ -49,8 +49,9 @@ export function normalizeTrendRows(data, { minOrderShare = 0.02, minAbsoluteOrde
       returnRate: +(d.returnRate ?? 0) || 0,
       customerReturns: +(d.customerReturns ?? 0) || 0,
       courierReturns: +(d.courierReturns ?? 0) || 0,
+      otherReturns: +(d.otherReturns ?? 0) || 0,
     }))
-    .filter(d => d.revenue || d.myShare || d.orders || d.returns || d.customerReturns || d.courierReturns);
+    .filter(d => d.revenue || d.myShare || d.orders || d.returns || d.customerReturns || d.courierReturns || d.otherReturns);
 
   // Drop near-empty stub periods that create cliff charts when one month dominates
   if (rows.length <= 1) return rows;
@@ -58,7 +59,7 @@ export function normalizeTrendRows(data, { minOrderShare = 0.02, minAbsoluteOrde
   if (maxOrders < 100) return rows;
   const threshold = Math.max(minAbsoluteOrders, Math.floor(maxOrders * minOrderShare));
   return rows.filter(d => {
-    const retVol = d.customerReturns + d.courierReturns;
+    const retVol = d.customerReturns + d.courierReturns + d.otherReturns;
     return d.orders >= threshold || retVol >= threshold || (d.revenue > 0 && d.orders >= minAbsoluteOrders);
   });
 }

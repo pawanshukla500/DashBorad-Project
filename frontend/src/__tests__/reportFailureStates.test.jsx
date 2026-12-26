@@ -97,6 +97,29 @@ describe('Returns › Analytics', () => {
     expect(screen.queryByText(/total returns/)).toBeNull();
   });
 
+  it('accounts for every return: types, quality check and the record list tie to the headline', async () => {
+    api.fetchSummary.mockResolvedValue({
+      ...SUMMARY, returnCount: 60, customerReturns: 30, courierReturns: 12, preDispatchCancellations: 15, cancelledReturnRequests: 3,
+      goodReturns: 5, badReturns: 2, pendingCondition: 30, unclassifiedCondition: 5, notApplicableCondition: 18,
+    });
+    api.fetchReturnTypes.mockResolvedValue([
+      { type: 'customer', label: 'Customer return', count: '30' }, { type: 'pre_dispatch', label: 'Cancelled before dispatch', count: '15' },
+      { type: 'courier', label: 'Courier return (RTO)', count: '12' }, { type: 'request_cancelled', label: 'Return request cancelled', count: '3' },
+    ]);
+    api.fetchReturns.mockResolvedValue({ total: 70, orders: 60, unmatched: 8, data: [{ orderItemId: 'OI-RET-1', returnType: 'RTO', myShare: 0 }] });
+    renderPage(<ReturnsPage />);
+
+    expect(within(await screen.findByRole('group', { name: 'Courier returns' })).getByText('15 more cancelled before dispatch')).toBeTruthy();
+    const types = screen.getByRole('region', { name: 'Return types' });
+    await within(types).findByText('Cancelled before dispatch');
+    const parts = region => [...region.querySelectorAll('.tabular-nums')].reduce((sum, node) => sum + parseInt(node.textContent, 10), 0);
+    expect(parts(types)).toBe(60);
+    const quality = screen.getByRole('region', { name: 'Quality check' });
+    expect(within(quality).getByText('Condition not recognised')).toBeTruthy();
+    expect(parts(quality)).toBe(60);
+    expect(screen.getByText('60 orders with a return + 8 not matched to an order + 2 further records of the same orders')).toBeTruthy();
+  });
+
   it('Retry on the returns table loads the rows and keeps focus in the region', async () => {
     api.fetchReturns
       .mockRejectedValueOnce(failure('returns unavailable'))

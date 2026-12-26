@@ -23,6 +23,7 @@ const SERIES = {
   orders: { key: 'orders', label: 'Orders', color: '#10B981', format: 'count', yAxis: 'right' },
   customerReturns: { key: 'customerReturns', label: 'Customer returns', color: '#F59E0B', format: 'count' },
   courierReturns: { key: 'courierReturns', label: 'Courier / RTO', color: '#64748B', format: 'count' },
+  otherReturns: { key: 'otherReturns', label: 'Cancelled / other', color: '#0EA5E9', format: 'count' },
   returnRate: { key: 'returnRate', label: 'Return rate %', color: '#EF4444', format: 'pct', yAxis: 'right' },
 };
 
@@ -83,7 +84,7 @@ export default function MultiSeriesTrendChart({
     const normalized = normalizeTrendRows(data);
     return normalized.map((d) => ({
       ...d,
-      returns: +(d.returns ?? 0) || ((d.customerReturns || 0) + (d.courierReturns || 0)),
+      returns: +(d.returns ?? 0) || ((d.customerReturns || 0) + (d.courierReturns || 0) + (d.otherReturns || 0)),
     }));
   }, [data]);
 

@@ -20,12 +20,45 @@ import OrderDetailDrawer, { OrderIdCell } from '../components/OrderDetailDrawer'
 import { currency, pct, num } from '../utils/format';
 
 const TYPE_COLORS = {
-  customer_return: '#f59e0b',
-  CUSTOMER_RETURN: '#f59e0b',
-  Return: '#f59e0b',
-  courier_return: '#8b5cf6',
-  RTO: '#8b5cf6',
+  customer: '#f59e0b',
+  courier: '#8b5cf6',
+  pre_dispatch: '#64748b',
+  request_cancelled: '#94a3b8',
+  exchange: '#0ea5e9',
 };
+
+// Every row is one part of the same total, so the shares add up to 100%.
+function ShareBars({ rows }) {
+  const total = rows.reduce((sum, row) => sum + row.count, 0);
+  return (
+    <div className="space-y-4">
+      {rows.map(({ key, label, count, color }) => {
+        const share = total > 0 ? (count / total) * 100 : 0;
+        return (
+          <div key={key}>
+            <div className="flex items-center justify-between gap-3 mb-1.5">
+              <span className="text-sm font-medium text-ink">{label}</span>
+              <span className="text-sm font-medium text-ink tabular-nums whitespace-nowrap">
+                {num(count)} <span className="font-medium text-secondary">({share.toFixed(1)}%)</span>
+              </span>
+            </div>
+            <div className="h-2.5 bg-surface-container rounded-full overflow-hidden">
+              <div className="h-full rounded-full transition-[width] duration-700 ease-out" style={{ width: `${Math.max(share, 2)}%`, background: color }} />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+const qcRows = summary => [
+  { key: 'good', label: 'Good', count: +summary.goodReturns || 0, color: '#10b981' },
+  { key: 'bad', label: 'Bad (damaged or rejected)', count: +summary.badReturns || 0, color: '#e11d48' },
+  { key: 'pending', label: 'Not checked yet', count: +summary.pendingCondition || 0, color: '#f59e0b' },
+  { key: 'unclassified', label: 'Condition not recognised', count: +summary.unclassifiedCondition || 0, color: '#64748b' },
+  { key: 'na', label: 'No check needed (nothing came back)', count: +summary.notApplicableCondition || 0, color: '#94a3b8' },
+].filter(row => row.count > 0);
 
 export default function ReturnsPage() {
   const { filters, refreshKey } = useFilters();
@@ -70,10 +103,10 @@ export default function ReturnsPage() {
               <>
                 <KPICard title="Total returns"    value={num(summary.returnCount)}      sub={`of ${num(summary.totalOrders)} orders`}  color="rose"   icon={<ReturnIcon />} />
                 <KPICard title="Return rate"      value={pct(summary.returnRate)}        sub="Orders with a return"                       color="amber"  icon={<RateIcon />} />
-                <KPICard title="Customer returns" value={num(summary.customerReturns)}   sub="customer_return type"                       color="orange" icon={<CustomerIcon />} />
-                <KPICard title="Courier returns"  value={num(summary.courierReturns)}    sub="courier_return / RTO"                       color="indigo" icon={<CourierIcon />} />
-                <KPICard title="Good returns"    value={num(summary.goodReturns)}      sub={`${num(summary.pendingCondition)} pending QC`}          color="emerald" icon={<GoodIcon />} />
-                <KPICard title="Bad returns"     value={num(summary.badReturns)}       sub="QC damaged / rejected"                              color="violet"  icon={<BadIcon />} />
+                <KPICard title="Customer returns" value={num(summary.customerReturns)}   sub={summary.cancelledReturnRequests > 0 ? `${num(summary.cancelledReturnRequests)} more requests were cancelled` : 'Delivered, then sent back'}                 color="orange" icon={<CustomerIcon />} />
+                <KPICard title="Courier returns"  value={num(summary.courierReturns)}    sub={summary.preDispatchCancellations > 0 ? `${num(summary.preDispatchCancellations)} more cancelled before dispatch` : 'Not delivered (RTO)'}                 color="indigo" icon={<CourierIcon />} />
+                <KPICard title="Good returns"    value={num(summary.goodReturns)}      sub={`${num(summary.pendingCondition)} not checked yet`}       color="emerald" icon={<GoodIcon />} />
+                <KPICard title="Bad returns"     value={num(summary.badReturns)}       sub="Damaged or rejected at check"                         color="violet"  icon={<BadIcon />} />
               </>
             )}
           </div>
@@ -87,6 +120,7 @@ export default function ReturnsPage() {
             <div className="xl:col-span-2">
               <ReportRegion label="Return trend" report={trendReport}>{data => data == null ? <SkeletonChart /> : <ReturnTrendChart data={data} />}</ReportRegion>
             </div>
+            <div className="space-y-4">
             <ReportRegion label="Return types" report={typesReport}>
               {types => (
                 <div className="bg-surface rounded-xl border border-border/80 p-5 shadow-sm">
@@ -97,35 +131,19 @@ export default function ReturnsPage() {
                   ) : types.length === 0 ? (
                     <div className="h-48 flex items-center justify-center text-secondary text-sm">No data</div>
                   ) : (
-                    <div className="space-y-4">
-                      {types.map((t) => {
-                        const total = types.reduce((s, x) => s + (+x.count || 0), 0);
-                        const count = +t.count || 0;
-                        const share = total > 0 ? (count / total) * 100 : 0;
-                        const color = TYPE_COLORS[t.type] || '#902A4A';
-                        const label = (t.type || 'Unknown').replace(/_/g, ' ');
-                        return (
-                          <div key={t.type}>
-                            <div className="flex items-center justify-between gap-3 mb-1.5">
-                              <span className="text-sm font-medium text-ink capitalize">{label}</span>
-                              <span className="text-sm font-medium text-ink tabular-nums">
-                                {num(count)} <span className="font-medium text-secondary">({share.toFixed(1)}%)</span>
-                              </span>
-                            </div>
-                            <div className="h-2.5 bg-surface-container rounded-full overflow-hidden">
-                              <div
-                                className="h-full rounded-full transition-[width] duration-700 ease-out"
-                                style={{ width: `${Math.max(share, 2)}%`, background: color }}
-                              />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                    <ShareBars rows={types.map(t => ({ key: t.type, label: t.label, count: +t.count || 0, color: TYPE_COLORS[t.type] || '#902A4A' }))} />
                   )}
                 </div>
               )}
             </ReportRegion>
+            {summaryReport.data && !summaryReport.stale && summaryReport.data.returnCount > 0 && (
+              <section aria-labelledby="returns-qc-title" className="bg-surface rounded-xl border border-border/80 p-5 shadow-sm">
+                <h3 id="returns-qc-title" className="font-display text-headline-sm text-ink mb-0.5">Quality check</h3>
+                <p className="text-xs text-secondary mb-5">Condition of the returned item, for every return above</p>
+                <ShareBars rows={qcRows(summaryReport.data)} />
+              </section>
+            )}
+            </div>
           </div>
 
           <ReportRegion label="Return reasons" report={reasonsReport}>{data => data == null ? <SkeletonChart /> : <ReturnReasonsChart data={data} />}</ReportRegion>
@@ -137,8 +155,15 @@ export default function ReturnsPage() {
                 <h3 className="text-base font-semibold text-ink">Returns detail</h3>
                 {!returnsUnavailable && (
                   <p className="text-xs text-secondary mt-0.5 tabular-nums">
-                    <span className="font-medium text-primary">{num(returns?.total)}</span> total returns
+                    <span className="font-medium text-primary">{num(returns?.total)}</span> return records
                     &nbsp;·&nbsp; Page {page} of {Math.ceil((returns?.total || 1) / 50)}
+                  </p>
+                )}
+                {!returnsUnavailable && returns?.orders != null && returns.total !== returns.orders && (
+                  <p className="text-xs text-secondary mt-0.5 tabular-nums">
+                    {num(returns.orders)} orders with a return
+                    {returns.unmatched > 0 && <> + {num(returns.unmatched)} not matched to an order</>}
+                    {returns.total - returns.orders - returns.unmatched > 0 && <> + {num(returns.total - returns.orders - returns.unmatched)} further records of the same orders</>}
                   </p>
                 )}
               </div>
@@ -507,7 +532,7 @@ function SkuSummaryView({ filters, dep }) {
       <div className="flex gap-4 text-xs text-secondary flex-wrap">
         <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-primary-container inline-block"/>Gross sale in units</span>
         <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-orange-400 inline-block"/>Customer return</span>
-        <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-purple-400 inline-block"/>RTO (courier return)</span>
+        <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-purple-400 inline-block"/>RTO (courier return or cancelled before dispatch)</span>
         <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block"/>Net sales</span>
         <span className="flex items-center gap-1 ml-2 text-rose-700">Return% &gt;25% = high risk</span>
         <span className="flex items-center gap-1 text-orange-700">Return% &gt;15–25% = watch</span>
@@ -578,7 +603,7 @@ function SkuDrawer({ sku, skuView, onClose }) {
               {[
                 { label: 'Total orders', value: drawerData.totalOrders.toLocaleString('en-IN'), color: 'text-white' },
                 { label: 'Returns',      value: drawerData.returnCount.toLocaleString('en-IN'),  color: 'text-orange-300' },
-                { label: 'RTO',          value: drawerData.courierReturns.toLocaleString('en-IN'), color: 'text-purple-200' },
+                { label: 'RTO / cancelled', value: drawerData.courierReturns.toLocaleString('en-IN'), color: 'text-purple-200' },
                 { label: 'Return rate',  value: `${returnRate}%`, color: rateColor.replace('text-', 'text-') },
               ].map(k => (
                 <div key={k.label} className="bg-white/10 rounded-lg px-3 py-2">
