@@ -1,0 +1,94 @@
+// GET /api/orders and /api/returns on real PostgreSQL: the page is picked before the joins, so paging, the
+// category filter and the one-row-per-order rule are checked against the SQL the routes really send.
+// Runs only against the loopback ratecard_fixture database (RATECARD_TEST_DATABASE_URL), in an isolated schema that is
+// dropped afterwards. All ids and amounts are synthetic.
+import express from 'express';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { insertRow, openMeeshoScratch } from './helpers/meeshoPgSeed.js';
+
+const mocks = vi.hoisted(() => ({ pool: null }));
+vi.mock('../db/index.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  isDbConfigured: async () => true,
+  getPool: () => mocks.pool,
+}));
+
+const { default: dataRouter } = await import('../routes/data.js');
+const url = process.env.RATECARD_TEST_DATABASE_URL;
+const FEES = ['net_bank', 'commission', 'fixed_fee', 'collection_fee', 'pick_pack_fee', 'shipping_fee', 'reverse_shipping', 'franchise_fee'];
+const SETUP = [
+  `ALTER TABLE orders ADD fsn TEXT, ADD brand TEXT, ADD brand_name TEXT, ADD shipping_zone TEXT, ADD order_type TEXT,
+     ADD total_share_amount NUMERIC, ADD my_share NUMERIC, ADD commission NUMERIC, ADD fixed_fee NUMERIC, ADD collection_fee NUMERIC,
+     ADD pick_pack_fee NUMERIC, ADD shipping_fee NUMERIC, ADD reverse_shipping NUMERIC, ADD franchise NUMERIC`,
+  `ALTER TABLE returns ADD return_approval_date DATE, ADD return_expectation TEXT, ADD return_completion_type TEXT, ADD final_condition TEXT`,
+  'ALTER TABLE sku_master ADD cogs NUMERIC, ADD weight_slab TEXT',
+  'CREATE TABLE vb_sku_master (vb_export_sku TEXT PRIMARY KEY, category TEXT, cogs NUMERIC, weight_slab TEXT)',
+  'CREATE TABLE catalog_cogs (catalog_id TEXT, marketplace TEXT, cogs NUMERIC)',
+  `CREATE TABLE order_settlement_totals (order_item_id TEXT PRIMARY KEY, payment_date DATE, settled_sale_amount NUMERIC,
+     settled_quantity INT, ${FEES.map(column => `${column} NUMERIC`).join(', ')})`,
+  'CREATE VIEW order_returns AS SELECT * FROM returns',
+];
+
+describe.skipIf(!url)('Order and return lists (PostgreSQL)', () => {
+  let db;
+  let server;
+  let base;
+  const get = async path => (await fetch(`${base}/api${path}`)).json();
+  const ids = body => body.data.map(row => row.orderItemId);
+
+  beforeAll(async () => {
+    db = await openMeeshoScratch(url, 'listpaging');
+    mocks.pool = db.scoped;
+    for (const statement of SETUP) await db.client.query(statement);
+    await insertRow(db.client, 'vb_sku_master', { vb_export_sku: 'VB-1', category: 'kurta' });
+    await insertRow(db.client, 'sku_master', { master_sku: 'VB-1', marketplace: 'flipkart', listing_sku: 'SKU-K' });
+    for (let i = 1; i <= 5; i += 1) {
+      await insertRow(db.client, 'orders', {
+        order_id: `O${i}`, order_item_id: `I${i}`, marketplace: 'flipkart', order_date: `2026-08-0${i}`,
+        sku: i % 2 ? 'SKU-K' : 'SKU-X', category: i % 2 ? 'Women Kurtas' : 'saree', final_invoice_amount: 100 * i, qty: 1,
+      });
+    }
+    // Two marketplaces can hold a return for the same item id; the order must still be listed once.
+    for (const [marketplace, status] of [['flipkart', 'Completed'], ['myntra', 'Open']]) {
+      await insertRow(db.client, 'returns', {
+        order_item_id: 'I5', marketplace, return_status: status, return_type: 'Customer Return',
+        return_requested_date: marketplace === 'flipkart' ? '2026-08-20' : '2026-08-10',
+      });
+    }
+    // A return with no order at all.
+    await insertRow(db.client, 'returns', { order_item_id: 'LPN-9', marketplace: 'amazon', return_requested_date: '2026-08-25' });
+
+    const app = express();
+    app.use('/api', dataRouter);
+    await new Promise(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
+    base = `http://127.0.0.1:${server.address().port}`;
+  });
+
+  afterAll(async () => {
+    server?.close();
+    if (db) await db.close();
+  });
+
+  it('pages newest first with one row per order and the full total', async () => {
+    const first = await get('/orders?pageSize=2&includeRc=false');
+    expect(first.total).toBe(5);
+    expect(ids(first)).toEqual(['I5', 'I4']);
+    expect(first.data[0].returnStatus).toBe('Completed');
+    expect(ids(await get('/orders?pageSize=2&page=3&includeRc=false'))).toEqual(['I1']);
+  });
+
+  it('filters by master category, not the marketplace one', async () => {
+    const page = await get('/orders?category=kurta&includeRc=false');
+    expect(page.total).toBe(3);
+    expect(ids(page)).toEqual(['I5', 'I3', 'I1']);
+    expect((await get('/orders?category=nothing&includeRc=false')).total).toBe(0);
+  });
+
+  it('lists every return, counts it, and keeps unmatched ones under Uncategorized', async () => {
+    expect((await get('/returns')).total).toBe(3);
+    const kurta = await get('/returns?category=kurta');
+    expect([kurta.total, kurta.data.length]).toEqual([2, 2]);
+    const unmatched = await get('/returns?category=Uncategorized');
+    expect([unmatched.total, ids(unmatched)]).toEqual([1, ['LPN-9']]);
+  });
+});

@@ -70,7 +70,7 @@ const MYNTRA_EJ_RATE_CARDS_SCHEMA_VERSION = '2026.09.myntra-ej-rate-cards-1';
 const MYNTRA_LOGISTICS_FEES_SCHEMA_VERSION = '2026.12.myntra-logistics-fees-1';
 const MYNTRA_LOGISTICS_ZONE_SCHEMA_VERSION = '2026.12.myntra-logistics-zone-1';
 const DB_CONNECTION_OPTIMIZATION_SCHEMA_VERSION = '2026.09.db-connection-optimization-1';
-const LOOKUP_INDEXES_SCHEMA_VERSION = '2026.09.lookup-indexes-1';
+const LOOKUP_INDEXES_SCHEMA_VERSION = '2026.12.lookup-indexes-2';
 const SEARCH_TRGM_SCHEMA_VERSION = '2026.11.search-trgm-1';
 const MYNTRA_SHIPPED_SYNTHETIC_RETURNS_SCHEMA_VERSION = '2026.11.myntra-shipped-synthetic-returns-2';
 const MARKETPLACE_CREDENTIALS_SCHEMA_VERSION = '2026.10.marketplace-credentials-1';
@@ -3483,6 +3483,12 @@ const LOOKUP_INDEXES = [
   ['ix_orders_order_item_id', 'orders (order_item_id)'],
   ['ix_mp_invoices_order_line_id', 'mp_invoices (order_line_id) WHERE order_line_id IS NOT NULL'],
   ['ix_sku_master_listing_sku', 'sku_master (listing_sku)'],
+  // The orders list's sort order: page ids come from the index instead of sorting every order.
+  ['ix_orders_list_sort', 'orders (order_date DESC NULLS LAST, order_item_id, id)'],
+  // Order search reads the Flipkart ledger by order id (it had no index: a full scan per search).
+  ['ix_fko_order_id', 'fk_settlement_orders (order_id)'],
+  // The returns list shows the newest first: with this it matches orders for the first page only, not for every return.
+  ['ix_returns_list_sort', 'returns (return_requested_date DESC NULLS LAST)'],
 ];
 
 /**

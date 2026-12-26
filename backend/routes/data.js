@@ -12,7 +12,7 @@ import { nonOrderCashLinesSql } from '../services/statementCash.js';
 import { forEachDbBatch } from '../utils/dbBatch.js';
 import { optionalQueryText, pagination } from '../utils/requestParams.js';
 import { invalidateReportCache, reportCacheMiddleware } from '../services/reportCache.js';
-import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL, masterCategoryScalarSql } from '../services/categorySql.js';
+import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL, masterCategoryFilterSql, masterCategoryScalarSql } from '../services/categorySql.js';
 import { brandDisplaySql, brandKey, brandKeySql, brandRawSql } from '../services/brandSql.js';
 import { meeshoAccountFrom, meeshoNonOrderLinesSql } from '../services/meeshoConsumerSql.js';
 import { APPLICABLE_FIXED_FEE_ORDER_SQL, ORDER_FULFILMENT_SQL, ORDER_RATE_CATEGORY_SQL, ORDER_RATE_MARKETPLACE_SQL, BASE_FULFILMENT_SQL, collectionFulfilmentOrderSql, collectionFulfilmentWhereSql, orderMarketplaceFilterSql } from '../services/orderRateChannel.js';
@@ -88,7 +88,7 @@ router.use(reportCacheMiddleware(req => REPORT_CACHE_PATHS.has(req.path)));
 function buildWhere(
   q,
   alias = 'o',
-  categoryExpr = masterCategoryScalarSql(alias),
+  categoryExpr = null,
   columns = {},
 ) {
   const conds = [];
@@ -100,7 +100,11 @@ function buildWhere(
 
   if (q.startDate)   { conds.push(`${dateCol} >= $${values.push(q.startDate)}`); }
   if (q.endDate)     { conds.push(`${dateCol} <= $${values.push(q.endDate)}`); }
-  if (q.category)    { conds.push(`${categoryExpr} = $${values.push(q.category)}`); }
+  if (q.category)    {
+    const param = `$${values.push(q.category)}`;
+    // Queries that already join the category tables pass their own expression; the rest get a set-based lookup.
+    conds.push(categoryExpr ? `${categoryExpr} = ${param}` : masterCategoryFilterSql(alias, param, { nullable: columns.categoryNullable }));
+  }
   if (q.region)      { conds.push(`${alias}.delivery_state = $${values.push(q.region)}`); }
   if (q.status)      { conds.push(`${alias}.orders_status = $${values.push(q.status)}`); }
   if (q.marketplace && q.marketplace !== 'all') {
@@ -994,8 +998,22 @@ router.get('/orders', async (req, res) => {
     const includeRc = req.query.includeRc !== 'false';  // default true
     const { where, values } = buildWhere(req.query);
 
-    const [data, cnt] = await Promise.all([
-      pool.query(`
+    // Pick the page's ids first: joining every matching order before LIMIT read the whole history for 50 rows.
+    const sort = 'ORDER BY o.order_date DESC NULLS LAST, o.order_item_id, o.id';
+    // A category is looked up in one pass first: walking the sort index and probing it per order took 5 s
+    // for a rare category, because the planner cannot estimate how many orders one matches.
+    const matching = `FROM orders o WHERE 1=1 ${where}`;
+    const source = req.query.category
+      ? `WITH m AS MATERIALIZED (SELECT o.id, o.order_item_id, o.order_date ${matching}) SELECT o.id, o.order_item_id FROM m o`
+      : `SELECT o.id, o.order_item_id ${matching}`;
+    const [pageRes, cnt] = await Promise.all([
+      pool.query(
+        `${source} ${sort} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+        [...values, pageSize, offset],
+      ),
+      pool.query(`SELECT COUNT(*) AS total FROM orders o WHERE 1=1 ${where}`, values),
+    ]);
+    const data = await pool.query(`
         SELECT
           o.order_item_id         AS "orderItemId",
           o.order_id              AS "orderId",
@@ -1041,14 +1059,15 @@ router.get('/orders', async (req, res) => {
           ${MASTER_SKU_SQL} AS "masterSku"
         FROM orders o
         LEFT JOIN order_settlement_totals ost ON ost.order_item_id = o.order_item_id
-        LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
+        -- One return row per order: the latest one of the same seller.
+        LEFT JOIN LATERAL (
+          SELECT * FROM order_returns r WHERE ${sameOrderSql('r')}
+          ORDER BY r.return_requested_date DESC NULLS LAST, r.id LIMIT 1
+        ) ret ON TRUE
         ${COGS_JOINS}
-        WHERE 1=1 ${where}
-        ORDER BY o.order_date DESC NULLS LAST, o.order_item_id
-        LIMIT $${values.push(pageSize)} OFFSET $${values.push(offset)}
-      `, values),
-      pool.query(`SELECT COUNT(*) AS total FROM orders o WHERE 1=1 ${where}`, values.slice(0, values.length - 2)),
-    ]);
+        WHERE o.id = ANY($1::bigint[])
+        ${sort}
+      `, [pageRes.rows.map(row => row.id)]);
 
     // Attach RC fees for pages small enough to compute quickly (skip for bulk exports)
     const rows = (includeRc && data.rows.length <= 100000)
@@ -1172,12 +1191,17 @@ export const RETURN_ORDER_JOIN = `
  * order_item_id is the LPN/RMA) and every unmatched return disappeared.
  */
 export function buildReturnsListQueries(query, { pageSize, offset }) {
-  const { where, values } = buildWhere(query, 'o', undefined, {
+  const columns = {
     date: 'COALESCE(o.order_date, ret.return_requested_date)',
     marketplace: 'COALESCE(o.marketplace, ret.marketplace)',
     sellerAccount: 'COALESCE(o.seller_account, ret.seller_account)',
-  });
-  const countValues = [...values];
+    categoryNullable: true,
+  };
+  // The page reads returns newest first and stops at LIMIT, so it tests the category row by row; the count
+  // reads every return, so it looks the category up in one pass. Both bind the same values.
+  const { where, values } = buildWhere(query, 'o', masterCategoryScalarSql('o'), columns);
+  const count = buildWhere(query, 'o', null, columns);
+  const countValues = count.values;
   const dataSql = `
         SELECT
           COALESCE(ret.order_item_id, o.order_item_id)        AS "orderItemId",
@@ -1206,7 +1230,7 @@ export function buildReturnsListQueries(query, { pageSize, offset }) {
         SELECT COUNT(*) AS total, COUNT(DISTINCT o.id) AS orders, COUNT(*) FILTER (WHERE o.id IS NULL) AS unmatched
         FROM returns ret
         ${RETURN_ORDER_JOIN}
-        WHERE 1=1 ${where}
+        WHERE 1=1 ${count.where}
       `;
   return { dataSql, dataValues: values, countSql, countValues };
 }
@@ -1332,6 +1356,26 @@ router.get('/settlement/unsettled-summary', async (req, res) => {
   }
 });
 
+// The Amazon branch of unified_settlements computes order_item_id, so a filter on it alone cannot reach that
+// branch's index and every lookup aggregated the whole Amazon ledger (~400 ms, ~1 GB of buffers). Its
+// order_id is a plain grouping column: restricting the branch to the looked-up orders uses the index.
+export const amazonLedgerScopeSql = (param, prefix = '') =>
+  `(${prefix}marketplace IS DISTINCT FROM 'amazon' OR ${prefix}order_id = ANY(${param}::text[]))`;
+
+/** Every Amazon order id whose ledger rows can carry `id` (an order id or order item id). */
+export async function amazonOrderIdsFor(db, id, orderRows) {
+  const ids = new Set([id, ...orderRows.map(row => row.orderId ?? row.order_id)]);
+  // Ledger rows without an orders row are keyed 'AMZ:<order>:<sku>' or by their settlement item code.
+  if (id.startsWith('AMZ:')) ids.add(id.split(':')[1]);
+  if (!orderRows.length) {
+    const { rows } = await db.query(
+      'SELECT DISTINCT order_id FROM amazon_settlement_reporting_rollups WHERE order_item_code = $1', [id],
+    );
+    rows.forEach(row => ids.add(row.order_id));
+  }
+  return [...ids].filter(Boolean);
+}
+
 // ── GET /api/order/:orderItemId ───────────────────────────────────────────────
 // Seller account of a Meesho statement: 'default' unless ?seller_account= names one, 'all' = every account (null). Only the Meesho
 // parts of a statement read it; every other marketplace ignores it.
@@ -1372,8 +1416,7 @@ router.get('/order/:orderItemId', async (req, res) => {
     let meesho = null;
     try {
       await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
-      [orderRes, retRes, settRes, auditRes] = await Promise.all([
-      client.query(`
+      orderRes = await client.query(`
         SELECT
           o.order_item_id                              AS "orderItemId",
           o.order_id                                   AS "orderId",
@@ -1405,8 +1448,8 @@ router.get('/order/:orderItemId', async (req, res) => {
         FROM orders o
         LEFT JOIN order_settlement_totals ost ON ost.order_item_id = o.order_item_id
         WHERE o.order_item_id = $1 AND (o.marketplace IS DISTINCT FROM 'meesho' OR o.seller_account = $2)
-      `, [id, meeshoAccount]),
-      client.query(`
+      `, [id, meeshoAccount]);
+      retRes = await client.query(`
         SELECT
           return_id                                         AS "returnId",
           order_item_id                                     AS "orderItemId",
@@ -1424,8 +1467,9 @@ router.get('/order/:orderItemId', async (req, res) => {
           detailed_pv_output AS "detailedPvOutput",
           fulfilment_type AS "fulfilmentType"
         FROM order_returns WHERE order_item_id = $1 AND (marketplace IS DISTINCT FROM 'meesho' OR seller_account = $2)
-      `, [id, meeshoAccount]),
-      client.query(`
+      `, [id, meeshoAccount]);
+      const amazonIds = await amazonOrderIdsFor(client, id, orderRes.rows);
+      settRes = await client.query(`
         SELECT
           neft_id                                           AS "neftId",
           neft_type                                         AS "neftType",
@@ -1463,10 +1507,10 @@ router.get('/order/:orderItemId', async (req, res) => {
           marketplace, seller_account                       AS "sellerAccount"
         FROM unified_settlements
         WHERE order_item_id = $1 AND (marketplace IS DISTINCT FROM 'meesho' OR seller_account = $2)
+          AND ${amazonLedgerScopeSql('$3')}
         ORDER BY payment_date, neft_id
-      `, [id, meeshoAccount]),
-      client.query(auditQuery.text, auditQuery.values),
-      ]);
+      `, [id, meeshoAccount, amazonIds]);
+      auditRes = await client.query(auditQuery.text, auditQuery.values);
       // Meesho: every payment posting, return event and order event of the suborder (additive; the keys above are unchanged).
       const isMeesho = (await client.query(
         'SELECT 1 FROM meesho_suborders WHERE seller_account = $2 AND suborder_no = $1', [id, meeshoAccount],
@@ -2119,7 +2163,7 @@ export function searchOrderQueries(condition) {
           s.fixed_fee, s.collection_fee, s.pick_pack_fee,
           s.shipping_fee
         FROM unified_settlements s
-        WHERE s.order_item_id ${condition} OR s.order_id ${condition}
+        WHERE (s.order_item_id ${condition} OR s.order_id ${condition}) AND ${amazonLedgerScopeSql('$2', 's.')}
         ORDER BY s.payment_date DESC
         LIMIT 30
       `,
@@ -2149,9 +2193,10 @@ router.get('/search-order', async (req, res) => {
 
     const run = async (condition, param) => {
       const sql = searchOrderQueries(condition);
-      const [orders, settlements, returns] = await Promise.all([
-        pool.query(sql.orders, [param]),
-        pool.query(sql.settlements, [param]),
+      const orders = await pool.query(sql.orders, [param]);
+      const amazonIds = await amazonOrderIdsFor(pool, q, orders.rows);
+      const [settlements, returns] = await Promise.all([
+        pool.query(sql.settlements, [param, amazonIds]),
         pool.query(sql.returns, [param]),
       ]);
       return { orders: orders.rows, settlements: settlements.rows, returns: returns.rows };
@@ -2165,7 +2210,7 @@ router.get('/search-order', async (req, res) => {
       if (ids.length) {
         const byIds = searchOrderQueries('= ANY($1::text[])');
         const [settlements, returns] = await Promise.all([
-          pool.query(byIds.settlements, [ids]),
+          pool.query(byIds.settlements, [ids, ids]),
           pool.query(byIds.returns, [ids]),
         ]);
         found = { orders, settlements: settlements.rows, returns: returns.rows };
