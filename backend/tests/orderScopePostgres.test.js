@@ -50,6 +50,7 @@ describe.skipIf(!url)('one item id, several sellers (PostgreSQL)', () => {
 
     const app = express();
     app.use((await import('../routes/data.js')).default);
+    app.use('/returns', (await import('../routes/returnTracking.js')).default);
     server = app.listen(0, '127.0.0.1');
     await new Promise(done => { server.once('listening', done); });
     base = `http://127.0.0.1:${server.address().port}`;
@@ -69,6 +70,16 @@ describe.skipIf(!url)('one item id, several sellers (PostgreSQL)', () => {
     const { RETURN_ORDER_JOIN } = await import('../routes/data.js');
     const { rows } = await db.client.query(`SELECT o.order_id FROM order_returns ret ${RETURN_ORDER_JOIN}`);
     expect(rows.map(row => row.order_id).sort()).toEqual(['meesho/shop_b/SAME', 'myntra/default/LEGACY', 'myntra/myntra_ej/SAME', 'shopsy/default/SHOPSY']);
+  });
+
+  it('the tracking list shows every return it counts, one without an order included', async () => {
+    await db.client.query(`
+      CREATE TABLE return_tracking (order_item_id TEXT, marketplace TEXT, physical_condition TEXT, spf_status TEXT);
+      CREATE TABLE fk_spf_claims (order_item_id TEXT, claim_id TEXT, status TEXT, settlement_value NUMERIC)`);
+    await giveBack('NO_ORDER', 'flipkart', 'default');
+    const { data, total } = await get('/returns/tracking?marketplace=flipkart');
+    expect(data.map(row => [row.order_item_id, row.order_id])).toEqual([['SHOPSY', 'shopsy/default/SHOPSY'], ['NO_ORDER', null]]);
+    expect(total).toBe(2);
   });
 
   it('a Myntra returns upload changes the orders of its own account only, older VB returns included', async () => {
