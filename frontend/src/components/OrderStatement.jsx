@@ -48,7 +48,7 @@ function Table({ caption, rows, pending }) {
               <td className="whitespace-nowrap px-3 py-2 text-right"><Money value={row.expected} amber={row.unverified} /></td>
               <td className="whitespace-nowrap px-3 py-2 text-right"><Money value={row.actual} pending={pending} /></td>
               <td className="whitespace-nowrap px-3 py-2 text-right">
-                {pending || row.unverified ? <span className="text-secondary">—</span> : <Money value={row.difference} />}
+                {pending || (row.unverified && !row.difference) ? <span className="text-secondary">—</span> : <Money value={row.difference} />}
               </td>
             </tr>
           ))}

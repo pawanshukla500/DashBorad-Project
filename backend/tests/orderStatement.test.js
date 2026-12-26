@@ -18,6 +18,17 @@ describe('order statement', () => {
     expect(statement.summary.variance).toBe(reco.difference);
   });
 
+  it('shows what the report columns do not explain, so the lines add up to the bank amount', () => {
+    const ledger = { sale_amount: 1000, commission: -100, fixed_fee: -20, collection_fee: -10, marketplace_fee: -130, bank: 800 };
+    const reco = reconcileFlipkartOrder({ ledger, invoiceAmount: 1000, quantity: 1, expectedFees: fees });
+    const statement = flipkartStatement(reco, ledger);
+    for (const column of ['expected', 'actual']) {
+      const moves = statement.lines.filter(item => !['gross_sales', 'sales_returns', 'net_settlement'].includes(item.key));
+      expect(moves.reduce((sum, item) => sum + item[column], 0)).toBeCloseTo(statement.summary.net[column], 2);
+    }
+    expect(at(statement, 'unexplained').actual).not.toBe(0);
+  });
+
   it('keeps the whole expected net outstanding while nothing is settled', () => {
     const reco = reconcileFlipkartOrder({ ledger: null, invoiceAmount: 1000, quantity: 1, expectedFees: () => null });
     const statement = flipkartStatement(reco, null);

@@ -69,6 +69,10 @@ export function flipkartStatement(reco, ledger) {
     const unverified = open.has(key) || (key === 'gst' && open.size > 0) || (key === 'other_fee' && actual !== 0);
     return [line(key, label, expected, actual, unverified)];
   });
+  // Bank Settlement Value is the report's own total: show what its columns do not explain.
+  const explained = lines.reduce((sum, item) => sum + (SALE_KEYS.has(item.key) && item.key !== 'net_sales' || item.key === 'net_settlement' ? 0 : item.actual), 0);
+  const rest = paise(reco.lines.net_settlement.actual - explained);
+  if (reco.status !== 'pending' && Math.abs(rest) > 0.01) lines.splice(-1, 0, line('unexplained', 'Not itemised in the report', 0, rest));
   return statement(lines, {
     status: reco.status,
     orderStatus: reco.orderStatus,
