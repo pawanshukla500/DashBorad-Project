@@ -383,7 +383,7 @@ export default function OutstandingPaymentsPage() {
   // Each line is part of one sum: total orders less the lines below it is the value of the orders awaiting payment.
   const bridge = [
     { label: 'Total orders', amount: kpis.total_orders },
-    { label: 'Returns', amount: -(kpis.returns || 0), note: `${num(b2cTotal.returns_orders_count)} orders returned, cancelled or refunded. Returns Analysis counts only orders with a return record` },
+    { label: 'Returns', amount: -(kpis.returns || 0), note: `${num(b2cTotal.returns_orders_count)} orders returned or on the way back, cancelled or refunded. Returns Analysis counts only orders with a return record` },
     { label: 'Marketplace fees', amount: -(kpis.marketplace_fees || 0) },
     { label: 'Payment received', amount: -(kpis.payment_received || 0) },
     { label: 'Not payable now', amount: -(kpis.not_payable || 0), note: `${num(b2cTotal.not_payable_count)} orders without a settlement that are packed, in transit or lost, and Meesho orders that were cancelled or returned` },
