@@ -140,7 +140,7 @@ describe('Outstanding Payments endpoints with a (mocked) database', () => {
     expect(status).toBe(200);
     expect(body).toMatchObject({ total: 0, page: 1, pageSize: 5 });
     const scoped = mocks.pool.query.mock.calls.filter(([sql, params]) =>
-      /o\.marketplace = \$1/.test(sql) && params?.[0] === 'flipkart');
+      /o\.marketplace = ANY\(\$1\)/.test(sql) && params?.[0]?.includes('flipkart'));
     expect(scoped.length).toBeGreaterThan(0);
   });
 

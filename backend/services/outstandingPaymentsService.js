@@ -8,7 +8,48 @@ import { IST_TODAY_SQL, payableStatusSql, RETURNED_STATUSES_SQL } from './orderS
 const UNSETTLED_SQL = `CASE WHEN o.marketplace = 'meesho' THEN NOT ${meeshoPaidSql('o.seller_account', 'o.order_item_id')} ELSE ost.order_item_id IS NULL END`;
 const RECEIVABLE_SQL = `${UNSETTLED_SQL}
   AND ${payableStatusSql('o')} AND o.return_type IS NULL AND rt.order_item_id IS NULL`;
-const AGE_DAYS_SQL = `(${IST_TODAY_SQL} - o.order_date::date)`;
+// Returned by its status, a returns record or a refund in the settlement. Never NULL: most Flipkart orders have no status.
+const RETURNED_SQL = `(COALESCE(ost.refund_amount, 0) > 0 OR COALESCE(o.orders_status, '') IN ${RETURNED_STATUSES_SQL} OR o.return_type IS NOT NULL OR rt.order_item_id IS NOT NULL)`;
+
+const NOT_PAYABLE_SQL = `(${UNSETTLED_SQL}) AND NOT (${RECEIVABLE_SQL}) AND (o.marketplace = 'meesho' OR NOT ${RETURNED_SQL})`;
+const NO_PAYMENT_SQL = `NOT (${UNSETTLED_SQL}) AND COALESCE(ost.net_bank, 0) <= 0 AND ${payableStatusSql('o')} AND NOT ${RETURNED_SQL}`;
+
+// Shopsy is a selling framework inside Flipkart, never a channel of its own; older rows may still carry its key.
+const channelSql = column => `CASE WHEN LOWER(${column}) = 'shopsy' THEN 'flipkart' ELSE LOWER(${column}) END`;
+/** The stored marketplace keys of one channel, for `= ANY($n)`. */
+export const channelMarketplaces = channel => (['flipkart', 'shopsy'].includes(channel) ? ['flipkart', 'shopsy'] : [channel]);
+
+// Days since the order (or invoice) date, in India. This is an age, not a due date: no verified payment terms are stored, so
+// nothing here says "overdue". A row without a date belongs to the oldest tier, as in the order list.
+const AGE_TIERS = { aging_0_15: '<= 15', aging_16_30: 'BETWEEN 16 AND 30', aging_31_60: 'BETWEEN 31 AND 60', aging_60_plus: '> 60' };
+const agingSql = (dateColumn, amount, included = 'TRUE') => Object.entries(AGE_TIERS).map(([key, range]) =>
+  `ROUND(COALESCE(SUM(${amount}) FILTER (WHERE ${included} AND COALESCE(${IST_TODAY_SQL} - ${dateColumn}::date, 999) ${range}), 0), 2) AS ${key}`).join(',\n      ');
+
+// Every figure a channel, an account and the page total carry; all of them add up.
+const METRICS = [
+  'total_orders_count', 'total_orders_amount', 'returns_orders_count', 'returns_amount', 'marketplace_fees', 'payment_received',
+  'orders_count', 'unsettled', 'not_payable_count', 'not_payable_amount', 'no_payment_count', 'no_payment_amount',
+  'settled_not_paid', 'settled_adjusted', ...Object.keys(AGE_TIERS),
+];
+const toCents = value => Math.round(Number(value || 0) * 100);
+
+/** Adds up rows of the metrics above and derives the two figures that complete the bridge. */
+function sumMetrics(rows) {
+  const cents = Object.fromEntries(METRICS.map(key => [key, rows.reduce((sum, row) => sum + toCents(row[key]), 0)]));
+  // Orders invoiced − returns − fees − payments − not payable − difference = orders awaiting payment. The difference is what a
+  // settlement added or withheld outside those columns: marketplace-funded offers, claims, part payments.
+  cents.settlement_difference = cents.total_orders_amount - cents.returns_amount - cents.marketplace_fees
+    - cents.payment_received - cents.not_payable_amount - cents.unsettled;
+  cents.total = cents.unsettled + cents.settled_not_paid;
+  return Object.fromEntries(Object.entries(cents).map(([key, value]) => [key, value / 100]));
+}
+
+// Myntra rows from before the account registry carry the seller id instead of the account.
+const MYNTRA_ACCOUNTS = { myntra_ej: { name: 'Myntra (EJ - 45833)', seller_id: '45833' }, myntra_vb: { name: 'Myntra (VB - 10708)', seller_id: '10708' } };
+const accountSql = (marketplace, account) => `CASE ${Object.entries(MYNTRA_ACCOUNTS).map(([key, { seller_id }]) =>
+  `WHEN ${marketplace} = 'myntra' AND ${account} = '${seller_id}' THEN '${key}'`).join(' ')} ELSE COALESCE(${account}, 'default') END`;
+/** The stored seller_account values of one account, for `= ANY($n)`. */
+export const storedAccounts = account => [account, MYNTRA_ACCOUNTS[account]?.seller_id].filter(Boolean);
 
 export const DEFAULT_B2C_CHANNELS = [
   { key: 'myntra', name: 'Myntra', icon: 'myntra', defaultGrace: 15, defaultCycle: 15, cashback: 0 },
@@ -121,8 +162,9 @@ export async function updateOutstandingConfig(pool, channelKey, { grace_period_d
 }
 
 /**
- * Compute the consolidated & marketplace-wise outstanding payment matrix (Pure Live DB Mode)
- * Formula: Total Orders - Returns - Marketplace Fees - Payment Received = Outstanding
+ * The outstanding matrix per channel and seller account, computed live. Outstanding is the invoice value of orders that can
+ * still be paid and have no settlement, plus pending invoices; it is not reduced by the fees those orders will be charged.
+ * The bridge to it is exact: orders − returns − fees − payments − not payable − settlement difference = awaiting payment.
  * `filters`: { marketplace, sellerAccount, startDate, endDate }; dates are order dates (invoice dates for invoices).
  */
 export async function computeOutstandingMatrix(pool, filters = {}) {
@@ -137,7 +179,7 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
 
   // 1. Discover all active marketplaces dynamically
   const discoveredRes = await pool.query(`
-    SELECT DISTINCT LOWER(marketplace) AS marketplace FROM (
+    SELECT DISTINCT ${channelSql('marketplace')} AS marketplace FROM (
       SELECT marketplace FROM orders WHERE marketplace IS NOT NULL
       UNION
       SELECT marketplace FROM mp_config WHERE is_active = true
@@ -156,10 +198,10 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
   // The same selection on every source, so no figure on the page mixes filtered and unfiltered rows.
   const selection = (columns) => {
     const values = [];
-    const conds = [[columns.marketplace, '=', marketplace], [columns.account, '=', sellerAccount],
-      [columns.date, '>=', startDate], [columns.date, '<=', endDate]]
+    const conds = [[columns.marketplace, '= ANY(?)', marketplace && channelMarketplaces(marketplace)], [columns.account, '= ANY(?)', sellerAccount && storedAccounts(sellerAccount)],
+      [columns.date, '>= ?', startDate], [columns.date, '<= ?', endDate]]
       .filter(([column, , value]) => column && value)
-      .map(([column, op, value]) => `${column} ${op} $${values.push(value)}`);
+      .map(([column, test, value]) => `${column} ${test.replace('?', `$${values.push(value)}`)}`);
     return { conds, values };
   };
   const whereSql = conds => (conds.length ? `WHERE ${conds.join(' AND ')}` : '');
@@ -167,98 +209,39 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
 
   // 2. Query pure live database orders + settlements + fee aggregates
   const channelDataRes = await pool.query(`
-    SELECT 
-      LOWER(o.marketplace) AS marketplace,
-      COALESCE(o.seller_account, 'default') AS seller_account,
-      COUNT(DISTINCT o.order_item_id) AS total_orders_count,
+    SELECT
+      ${channelSql('o.marketplace')} AS marketplace,
+      ${accountSql('o.marketplace', 'o.seller_account')} AS seller_account,
+      COUNT(*) AS total_orders_count,
       ROUND(COALESCE(SUM(o.final_invoice_amount), 0), 2) AS total_orders_amount,
 
-      -- Returns Amount: settled refund amount from settlement + un-settled return invoice amounts from orders/returns
-      ROUND(COALESCE(SUM(
-        CASE 
-          -- Meesho: only the refund its payment file states (column Q); a returned order that is not paid yet adds no assumed refund.
-          WHEN o.marketplace = 'meesho' THEN COALESCE(ost.refund_amount, 0)
-          WHEN COALESCE(ost.refund_amount, 0) > 0 THEN ost.refund_amount
-          WHEN o.orders_status IN ${RETURNED_STATUSES_SQL} 
-               OR o.return_type IS NOT NULL 
-               OR rt.order_item_id IS NOT NULL 
-            THEN o.final_invoice_amount
-          ELSE 0
-        END
-      ), 0), 2) AS returns_amount,
+      -- Returns: the refund the settlement states, else the invoice value of a returned order.
+      -- Meesho: only the refund its payment file states (column Q); a returned order that is not paid yet adds no assumed refund.
+      ROUND(COALESCE(SUM(CASE
+        WHEN o.marketplace = 'meesho' OR COALESCE(ost.refund_amount, 0) > 0 THEN COALESCE(ost.refund_amount, 0)
+        WHEN ${RETURNED_SQL} THEN o.final_invoice_amount
+      END), 0), 2) AS returns_amount,
+      COUNT(*) FILTER (WHERE ${RETURNED_SQL}) AS returns_orders_count,
 
       ROUND(COALESCE(SUM(ost.net_bank), 0), 2) AS payment_received,
       ROUND(COALESCE(SUM(
-        COALESCE(ost.commission, 0) + 
-        COALESCE(ost.fixed_fee, 0) + 
-        COALESCE(ost.collection_fee, 0) + 
-        COALESCE(ost.pick_pack_fee, 0) + 
-        COALESCE(ost.shipping_fee, 0) + 
-        COALESCE(ost.reverse_shipping, 0) + 
-        COALESCE(ost.franchise_fee, 0) + 
-        COALESCE(ost.tcs, 0) + 
-        COALESCE(ost.tds, 0) + 
-        COALESCE(ost.gst_on_mp_fees, 0) +
-        COALESCE(ost.other_fee, 0)
+        COALESCE(ost.commission, 0) + COALESCE(ost.fixed_fee, 0) + COALESCE(ost.collection_fee, 0) + COALESCE(ost.pick_pack_fee, 0) +
+        COALESCE(ost.shipping_fee, 0) + COALESCE(ost.reverse_shipping, 0) + COALESCE(ost.franchise_fee, 0) + COALESCE(ost.tcs, 0) +
+        COALESCE(ost.tds, 0) + COALESCE(ost.gst_on_mp_fees, 0) + COALESCE(ost.other_fee, 0)
       ), 0), 2) AS marketplace_fees,
 
-      -- Delivered Unsettled Orders: active orders pending settlement (excluding returns & cancellations)
-      COUNT(CASE 
-        WHEN ${RECEIVABLE_SQL}
-        THEN 1 
-      END) AS unsettled_orders_count,
+      -- Awaiting payment: can still be paid, not returned, no settlement.
+      COUNT(*) FILTER (WHERE ${RECEIVABLE_SQL}) AS orders_count,
+      ROUND(COALESCE(SUM(o.final_invoice_amount) FILTER (WHERE ${RECEIVABLE_SQL}), 0), 2) AS unsettled,
+      ${agingSql('o.order_date', 'o.final_invoice_amount', RECEIVABLE_SQL)},
 
-      ROUND(COALESCE(SUM(
-        CASE 
-          WHEN ${RECEIVABLE_SQL}
-          THEN o.final_invoice_amount 
-          ELSE 0 
-        END
-      ), 0), 2) AS unsettled_order_amount,
+      -- No settlement and not payable now (packed, in transit, lost); a returned order is already in returns_amount, except on Meesho.
+      COUNT(*) FILTER (WHERE ${NOT_PAYABLE_SQL}) AS not_payable_count,
+      ROUND(COALESCE(SUM(o.final_invoice_amount) FILTER (WHERE ${NOT_PAYABLE_SQL}), 0), 2) AS not_payable_amount,
 
-      ROUND(COALESCE(SUM(
-        CASE 
-          WHEN ${RECEIVABLE_SQL}
-           AND ${AGE_DAYS_SQL} > 60 
-          THEN o.final_invoice_amount 
-          ELSE 0 
-        END
-      ), 0), 2) AS aging_60_plus,
-
-      ROUND(COALESCE(SUM(
-        CASE 
-          WHEN ${RECEIVABLE_SQL}
-           AND ${AGE_DAYS_SQL} BETWEEN 31 AND 60 
-          THEN o.final_invoice_amount 
-          ELSE 0 
-        END
-      ), 0), 2) AS aging_31_60,
-
-      ROUND(COALESCE(SUM(
-        CASE 
-          WHEN ${RECEIVABLE_SQL}
-           AND ${AGE_DAYS_SQL} BETWEEN 16 AND 30 
-          THEN o.final_invoice_amount 
-          ELSE 0 
-        END
-      ), 0), 2) AS aging_16_30,
-
-      ROUND(COALESCE(SUM(
-        CASE 
-          WHEN ${RECEIVABLE_SQL}
-           AND ${AGE_DAYS_SQL} <= 15 
-          THEN o.final_invoice_amount 
-          ELSE 0 
-        END
-      ), 0), 2) AS aging_0_15,
-
-      COUNT(CASE 
-        WHEN COALESCE(ost.refund_amount, 0) > 0 
-          OR o.orders_status IN ${RETURNED_STATUSES_SQL} 
-          OR o.return_type IS NOT NULL 
-          OR rt.order_item_id IS NOT NULL 
-        THEN 1 
-      END) AS returns_orders_count
+      -- A settlement exists but it paid nothing, and no return explains why. Not part of the outstanding total.
+      COUNT(*) FILTER (WHERE ${NO_PAYMENT_SQL}) AS no_payment_count,
+      ROUND(COALESCE(SUM(o.final_invoice_amount) FILTER (WHERE ${NO_PAYMENT_SQL}), 0), 2) AS no_payment_amount
 
     FROM orders o
     LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} ost ON ost.order_item_id = o.order_item_id
@@ -268,21 +251,21 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
       FROM order_returns
     ) rt ON rt.order_item_id = o.order_item_id ${meeshoAccountJoinSql('rt')}
     ${whereSql(orderSel.conds)}
-    GROUP BY LOWER(o.marketplace), COALESCE(o.seller_account, 'default')
-    ORDER BY LOWER(o.marketplace), seller_account
+    GROUP BY 1, 2
+    ORDER BY 1, 2
   `, orderSel.values);
 
   // 3. Query pending invoices from mp_invoices
   const invoiceSel = selection({ marketplace: 'marketplace', account: 'seller_account', date: 'invoice_date' });
   const pendingInvoicesRes = await pool.query(`
     SELECT
-      LOWER(marketplace) AS marketplace,
-      COALESCE(seller_account, 'default') AS seller_account,
-      COUNT(*) AS invoice_count,
-      ROUND(COALESCE(SUM(net_payable - amount_received), 0), 2) AS pending_amount
+      ${channelSql('marketplace')} AS marketplace,
+      ${accountSql('marketplace', 'seller_account')} AS seller_account,
+      ROUND(COALESCE(SUM(net_payable - amount_received), 0), 2) AS settled_not_paid,
+      ${agingSql('invoice_date', 'net_payable - amount_received')}
     FROM mp_invoices
     ${whereSql(['net_payable > amount_received', ...invoiceSel.conds])}
-    GROUP BY LOWER(marketplace), seller_account
+    GROUP BY 1, 2
   `, invoiceSel.values);
 
   // 4. Query Flipkart non-order adjustments if any
@@ -314,300 +297,39 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
     meeshoAdjByAccount.clear();
   }
 
-  // Group database rows by marketplace
-  const dbRowsByMarketplace = new Map();
-  for (const row of channelDataRes.rows) {
-    const mp = row.marketplace;
-    if (!dbRowsByMarketplace.has(mp)) {
-      dbRowsByMarketplace.set(mp, []);
-    }
-    dbRowsByMarketplace.get(mp).push(row);
-  }
-
-  const b2cChannels = [];
-  const processedKeys = new Set();
-  const orderedChannelKeys = ['myntra', 'flipkart', 'amazon', 'meesho', 'ajio'];
-  for (const m of discoveredSet) {
-    if (!orderedChannelKeys.includes(m)) {
-      orderedChannelKeys.push(m);
-    }
-  }
-
-  for (const chKey of orderedChannelKeys) {
-    if (processedKeys.has(chKey) || (marketplace && chKey !== marketplace)) continue;
-    processedKeys.add(chKey);
-
-    const cfg = configMap.get(chKey) || {};
-    const channelName =
-      cfg.channel_name ||
-      (chKey === 'amazon' ? 'Amazon-India' :
-       chKey === 'myntra' ? 'Myntra' :
-       chKey === 'flipkart' ? 'Flipkart' :
-       chKey === 'meesho' ? 'Meesho' :
-       chKey === 'ajio' ? 'Ajio' :
-       chKey.charAt(0).toUpperCase() + chKey.slice(1));
-
-    const rows = dbRowsByMarketplace.get(chKey) || [];
-    const invRows = pendingInvoicesRes.rows.filter(r => r.marketplace === chKey);
-
-    if (chKey === 'myntra') {
-      // Myntra accounts segregation: myntra_ej (45833), myntra_vb (10708)
-      const ejRow = rows.find(r => r.seller_account === 'myntra_ej' || r.seller_account === '45833');
-      const vbRow = rows.find(r => r.seller_account === 'myntra_vb' || r.seller_account === '10708');
-
-      const ejOrdersCount = Number(ejRow?.total_orders_count || 0);
-      const ejOrdersAmt = Number(ejRow?.total_orders_amount || 0);
-      const ejReturnsCount = Number(ejRow?.returns_orders_count || 0);
-      const ejReturns = Number(ejRow?.returns_amount || 0);
-      const ejPaid = Number(ejRow?.payment_received || 0);
-      const ejFees = Number(ejRow?.marketplace_fees || 0);
-      const ejUnsettledCount = Number(ejRow?.unsettled_orders_count || 0);
-      const ejUnsettled = Number(ejRow?.unsettled_order_amount || 0);
-      const ejOverdue = Number(ejRow?.aging_60_plus || 0) + Number(ejRow?.aging_31_60 || 0);
-      const ejInGrace = Number(ejRow?.aging_16_30 || 0);
-      const ejUpcoming = Number(ejRow?.aging_0_15 || 0);
-
-      const vbOrdersCount = Number(vbRow?.total_orders_count || 0);
-      const vbOrdersAmt = Number(vbRow?.total_orders_amount || 0);
-      const vbReturnsCount = Number(vbRow?.returns_orders_count || 0);
-      const vbReturns = Number(vbRow?.returns_amount || 0);
-      const vbPaid = Number(vbRow?.payment_received || 0);
-      const vbFees = Number(vbRow?.marketplace_fees || 0);
-      const vbUnsettledCount = Number(vbRow?.unsettled_orders_count || 0);
-      const vbUnsettled = Number(vbRow?.unsettled_order_amount || 0);
-      const vbOverdue = Number(vbRow?.aging_60_plus || 0) + Number(vbRow?.aging_31_60 || 0);
-      const vbInGrace = Number(vbRow?.aging_16_30 || 0);
-      const vbUpcoming = Number(vbRow?.aging_0_15 || 0);
-
-      const totalOrdersCount = ejOrdersCount + vbOrdersCount;
-      const totalOrdersAmt = ejOrdersAmt + vbOrdersAmt;
-      const totalReturnsCount = ejReturnsCount + vbReturnsCount;
-      const totalReturns = ejReturns + vbReturns;
-      const totalPaid = ejPaid + vbPaid;
-      const totalFees = ejFees + vbFees;
-      const totalUnsettled = ejUnsettled + vbUnsettled;
-      const totalOverdue = ejOverdue + vbOverdue;
-      const totalInGrace = ejInGrace + vbInGrace;
-      const totalUpcoming = ejUpcoming + vbUpcoming;
-
-      const ejInvPending = invRows.filter(r => r.seller_account === 'myntra_ej' || r.seller_account === '45833').reduce((s, r) => s + Number(r.pending_amount || 0), 0);
-      const vbInvPending = invRows.filter(r => r.seller_account === 'myntra_vb' || r.seller_account === '10708').reduce((s, r) => s + Number(r.pending_amount || 0), 0);
-      const totalInvPending = ejInvPending + vbInvPending;
-      const totalOutstanding = totalUnsettled + totalInvPending;
-      const ejTotalOutstanding = ejUnsettled + ejInvPending;
-      const vbTotalOutstanding = vbUnsettled + vbInvPending;
-
-      b2cChannels.push({
-        channel_key: 'myntra',
-        channel_name: 'Myntra',
-        icon: 'myntra',
-        total_orders_count: totalOrdersCount,
-        total_orders_amount: totalOrdersAmt,
-        returns_orders_count: totalReturnsCount,
-        returns_amount: totalReturns,
-        marketplace_fees: totalFees,
-        payment_received: totalPaid,
-        unsettled: totalUnsettled,
-        settled_not_paid: totalInvPending,
-        settled_adjusted: 0,
-        total: totalOutstanding,
-        overdue: totalOverdue,
-        overdue_31_60: Number(ejRow?.aging_31_60 || 0) + Number(vbRow?.aging_31_60 || 0),
-        overdue_60_plus: Number(ejRow?.aging_60_plus || 0) + Number(vbRow?.aging_60_plus || 0),
-        due_in_grace: totalInGrace,
-        upcoming: totalUpcoming,
-        due_total: totalOutstanding,
-        cashback_outstanding: 0,
-        has_accounts: true,
-        accounts: [
-          {
-            account_key: 'myntra_ej',
-            account_name: 'Myntra (EJ - 45833)',
-            seller_id: '45833',
-            total_orders_count: ejOrdersCount,
-            total_orders_amount: ejOrdersAmt,
-            returns_orders_count: ejReturnsCount,
-            returns_amount: ejReturns,
-            marketplace_fees: ejFees,
-            payment_received: ejPaid,
-            unsettled: ejUnsettled,
-            settled_not_paid: ejInvPending,
-            settled_adjusted: 0,
-            total: ejTotalOutstanding,
-            overdue: ejOverdue,
-            due_in_grace: ejInGrace,
-            upcoming: ejUpcoming,
-            due_total: ejTotalOutstanding,
-            cashback_outstanding: 0,
-            orders_count: ejUnsettledCount,
-          },
-          {
-            account_key: 'myntra_vb',
-            account_name: 'Myntra (VB - 10708)',
-            seller_id: '10708',
-            total_orders_count: vbOrdersCount,
-            total_orders_amount: vbOrdersAmt,
-            returns_orders_count: vbReturnsCount,
-            returns_amount: vbReturns,
-            marketplace_fees: vbFees,
-            payment_received: vbPaid,
-            unsettled: vbUnsettled,
-            settled_not_paid: vbInvPending,
-            settled_adjusted: 0,
-            total: vbTotalOutstanding,
-            overdue: vbOverdue,
-            due_in_grace: vbInGrace,
-            upcoming: vbUpcoming,
-            due_total: vbTotalOutstanding,
-            cashback_outstanding: 0,
-            orders_count: vbUnsettledCount,
-          },
-        ],
-      });
-      continue;
-    }
-
-    // Generic channel aggregation from live DB
-    let chOrdersCount = 0;
-    let chOrdersAmt = 0;
-    let chReturnsCount = 0;
-    let chReturns = 0;
-    let chPaid = 0;
-    let chFees = 0;
-    let chUnsettledCount = 0;
-    let chUnsettled = 0;
-    let chOverdue = 0;
-    let chOverdue3160 = 0;
-    let chOverdue60Plus = 0;
-    let chInGrace = 0;
-    let chUpcoming = 0;
-
-    const channelAccounts = [];
-    for (const r of rows) {
-      const oc = Number(r.total_orders_count || 0);
-      const oa = Number(r.total_orders_amount || 0);
-      const rc = Number(r.returns_orders_count || 0);
-      const ret = Number(r.returns_amount || 0);
-      const pd = Number(r.payment_received || 0);
-      const fee = Number(r.marketplace_fees || 0);
-      const uc = Number(r.unsettled_orders_count || 0);
-      const un = Number(r.unsettled_order_amount || 0);
-      const od = Number(r.aging_60_plus || 0) + Number(r.aging_31_60 || 0);
-      const ig = Number(r.aging_16_30 || 0);
-      const up = Number(r.aging_0_15 || 0);
-
-      chOrdersCount += oc;
-      chOrdersAmt += oa;
-      chReturnsCount += rc;
-      chReturns += ret;
-      chPaid += pd;
-      chFees += fee;
-      chUnsettledCount += uc;
-      chUnsettled += un;
-      chOverdue += od;
-      chOverdue3160 += Number(r.aging_31_60 || 0);
-      chOverdue60Plus += Number(r.aging_60_plus || 0);
-      chInGrace += ig;
-      chUpcoming += up;
-
-      if (r.seller_account && r.seller_account !== 'default') {
-        const accInvPending = invRows.filter(ir => ir.seller_account === r.seller_account).reduce((s, ir) => s + Number(ir.pending_amount || 0), 0);
-        channelAccounts.push({
-          account_key: r.seller_account,
-          account_name: `${channelName} (${r.seller_account})`,
-          total_orders_count: oc,
-          total_orders_amount: oa,
-          returns_orders_count: rc,
-          returns_amount: ret,
-          marketplace_fees: fee,
-          payment_received: pd,
-          unsettled: un,
-          settled_not_paid: accInvPending,
-          settled_adjusted: chKey === 'meesho' ? (meeshoAdjByAccount.get(r.seller_account) || 0) : 0,
-          total: un + accInvPending,
-          overdue: od,
-          due_in_grace: ig,
-          upcoming: up,
-          due_total: un + accInvPending,
-          cashback_outstanding: 0,
-          orders_count: uc,
-        });
+  // Orders, invoices and account-level lines of each channel, by seller account.
+  const sources = [
+    ...channelDataRes.rows,
+    ...pendingInvoicesRes.rows,
+    ...[...meeshoAdjByAccount].map(([seller_account, settled_adjusted]) => ({ marketplace: 'meesho', seller_account, settled_adjusted })),
+  ];
+  const wanted = marketplace && channelMarketplaces(marketplace)[0];
+  const b2cChannels = [...new Set([...DEFAULT_B2C_CHANNELS.map(c => c.key), ...discoveredSet])]
+    .filter(channel => !wanted || channel === wanted)
+    .map((channel) => {
+      const channelName = configMap.get(channel)?.channel_name || DEFAULT_B2C_CHANNELS.find(c => c.key === channel)?.name
+        || channel.charAt(0).toUpperCase() + channel.slice(1);
+      const byAccount = new Map(channel === 'myntra' && !sellerAccount ? Object.keys(MYNTRA_ACCOUNTS).map(key => [key, []]) : []);
+      for (const row of sources.filter(source => source.marketplace === channel)) {
+        byAccount.set(row.seller_account, [...(byAccount.get(row.seller_account) || []), row]);
       }
-    }
-
-    let channelInvPending = 0;
-    for (const ir of invRows) {
-      channelInvPending += Number(ir.pending_amount || 0);
-    }
-
-    const chTotalOutstanding = chUnsettled + channelInvPending;
-    b2cChannels.push({
-      channel_key: chKey,
-      channel_name: channelName,
-      icon: chKey,
-      total_orders_count: chOrdersCount,
-      total_orders_amount: chOrdersAmt,
-      returns_orders_count: chReturnsCount,
-      returns_amount: chReturns,
-      marketplace_fees: chFees,
-      payment_received: chPaid,
-      unsettled: chUnsettled,
-      settled_not_paid: channelInvPending,
-      settled_adjusted: chKey === 'flipkart' ? fkNetAdj : chKey === 'meesho' ? Math.round([...meeshoAdjByAccount.values()].reduce((a, b) => a + b, 0) * 100) / 100 : 0,
-      total: chTotalOutstanding,
-      overdue: chOverdue,
-      overdue_31_60: chOverdue3160,
-      overdue_60_plus: chOverdue60Plus,
-      due_in_grace: chInGrace,
-      upcoming: chUpcoming,
-      due_total: chTotalOutstanding,
-      cashback_outstanding: 0,
-      has_accounts: channelAccounts.length > 1,
-      accounts: channelAccounts,
-      orders_count: chUnsettledCount,
+      const accounts = [...byAccount].map(([key, rows]) => ({
+        account_key: key,
+        account_name: (channel === 'myntra' && MYNTRA_ACCOUNTS[key]?.name) || `${channelName} (${key})`,
+        seller_id: (channel === 'myntra' && MYNTRA_ACCOUNTS[key]?.seller_id) || null,
+        ...sumMetrics(rows),
+      }));
+      const channelLines = channel === 'flipkart' ? [{ settled_adjusted: fkNetAdj }] : [];
+      return {
+        channel_key: channel,
+        channel_name: channelName,
+        icon: channel,
+        ...sumMetrics([...accounts, ...channelLines]),
+        has_accounts: accounts.length > 1 || channel === 'myntra',
+        accounts,
+      };
     });
-  }
-
-  // Calculate B2C Totals
-  const b2cTotal = {
-    total_orders_count: 0,
-    total_orders_amount: 0,
-    returns_orders_count: 0,
-    returns_amount: 0,
-    marketplace_fees: 0,
-    payment_received: 0,
-    unsettled: 0,
-    settled_not_paid: 0,
-    settled_adjusted: 0,
-    total: 0,
-    overdue: 0,
-    overdue_31_60: 0,
-    overdue_60_plus: 0,
-    due_in_grace: 0,
-    upcoming: 0,
-    due_total: 0,
-    cashback_outstanding: 0,
-  };
-
-  for (const c of b2cChannels) {
-    b2cTotal.total_orders_count += (c.total_orders_count || 0);
-    b2cTotal.total_orders_amount += (c.total_orders_amount || 0);
-    b2cTotal.returns_orders_count += (c.returns_orders_count || 0);
-    b2cTotal.returns_amount += (c.returns_amount || 0);
-    b2cTotal.marketplace_fees += (c.marketplace_fees || 0);
-    b2cTotal.payment_received += (c.payment_received || 0);
-    b2cTotal.unsettled += c.unsettled;
-    b2cTotal.settled_not_paid += c.settled_not_paid;
-    b2cTotal.settled_adjusted += c.settled_adjusted;
-    b2cTotal.total += c.total;
-    b2cTotal.overdue += c.overdue;
-    b2cTotal.overdue_31_60 += (c.overdue_31_60 || 0);
-    b2cTotal.overdue_60_plus += (c.overdue_60_plus || 0);
-    b2cTotal.due_in_grace += c.due_in_grace;
-    b2cTotal.upcoming += c.upcoming;
-    b2cTotal.due_total += c.due_total;
-    b2cTotal.cashback_outstanding += (c.cashback_outstanding || 0);
-  }
+  const b2cTotal = sumMetrics(b2cChannels);
 
   // D2C Vendors (Pure Live DB mode: empty / 0 unless data ingested)
   const d2cVendors = DEFAULT_D2C_VENDORS.map(v => ({
@@ -631,26 +353,19 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
     upcoming: 0,
   };
 
-  // Top KPIs
-  const totalOrdersAmt = b2cTotal.total_orders_amount;
-  const totalReturnsAmt = b2cTotal.returns_amount;
-  const totalFeesAmt = b2cTotal.marketplace_fees;
-  const totalPaidAmt = b2cTotal.payment_received;
-  const totalOutstanding = b2cTotal.unsettled + b2cTotal.settled_not_paid + d2cTotal.settled_not_paid;
-
   return {
     configured: true,
     kpis: {
-      total_orders: totalOrdersAmt,
-      returns: totalReturnsAmt,
-      marketplace_fees: totalFeesAmt,
-      payment_received: totalPaidAmt,
-      total_outstanding: totalOutstanding,
-      // Backward compatibility keys
+      total_orders: b2cTotal.total_orders_amount,
+      returns: b2cTotal.returns_amount,
+      marketplace_fees: b2cTotal.marketplace_fees,
+      payment_received: b2cTotal.payment_received,
+      not_payable: b2cTotal.not_payable_amount,
+      settlement_difference: b2cTotal.settlement_difference,
       unsettled: b2cTotal.unsettled,
-      settled_not_paid: b2cTotal.settled_not_paid + d2cTotal.settled_not_paid,
+      settled_not_paid: b2cTotal.settled_not_paid,
       settled_adjusted: b2cTotal.settled_adjusted,
-      cashback: b2cTotal.cashback_outstanding,
+      total_outstanding: b2cTotal.total,
     },
     b2c: {
       channels: b2cChannels,
@@ -661,49 +376,5 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
       vendors: d2cVendors,
       total: d2cTotal,
     },
-    // Backward-compatible fields
-    total_outstanding_amount: totalOutstanding,
-    total_unsettled_orders: b2cTotal.unsettled > 0 ? (b2cChannels.reduce((sum, c) => sum + (c.orders_count || 0), 0)) : 0,
-    total_unsettled_amount: b2cTotal.unsettled,
-    total_pending_invoices: 0,
-    total_pending_invoice_amount: 0,
-    overdue_amount_30d: b2cTotal.overdue,
-    overdue_orders_30d: b2cChannels.reduce((sum, c) => sum + (c.orders_count || 0), 0),
-    aging: {
-      '0-15 days': {
-        count: 0,
-        amount: b2cTotal.upcoming,
-      },
-      '16-30 days': {
-        count: 0,
-        amount: b2cTotal.due_in_grace,
-      },
-      // Exact buckets from SQL (these were previously a made-up 10%/90% split
-      // of the overdue total, and the 60+ count was every unsettled order).
-      // Per-bucket order counts are not computed.
-      '31-60 days': {
-        count: null,
-        amount: b2cTotal.overdue_31_60,
-      },
-      '60+ days': {
-        count: null,
-        amount: b2cTotal.overdue_60_plus,
-      },
-    },
-    by_marketplace: b2cChannels.map(c => ({
-      marketplace: c.channel_key,
-      seller_account: c.accounts?.[0]?.account_key || 'default',
-      display_name: c.channel_name,
-      unsettled_orders_count: c.orders_count || 0,
-      unsettled_amount: c.unsettled,
-      pending_invoices_count: 0,
-      pending_invoices_amount: c.settled_not_paid,
-      total_outstanding: c.total,
-      aging_0_15: c.upcoming,
-      aging_16_30: c.due_in_grace,
-      aging_31_60: c.overdue_31_60 || 0,
-      aging_60_plus: c.overdue_60_plus || 0,
-      percentage_of_total: totalOutstanding > 0 ? Math.round((c.total / totalOutstanding) * 1000) / 10 : 0,
-    })),
   };
 }

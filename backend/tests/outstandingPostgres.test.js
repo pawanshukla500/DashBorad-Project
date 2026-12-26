@@ -61,4 +61,51 @@ describe.skipIf(!url)('Outstanding matrix (PostgreSQL)', () => {
     expect(matrix.kpis.total_outstanding).toBe(400);
     expect(matrix.kpis.total_orders).toBe(415);
   });
+
+  it('accounts for every order: the bridge and the ages both add up to the outstanding total', async () => {
+    const daysAgo = n => new Date(Date.now() + 5.5 * 3_600_000 - n * 86_400_000).toISOString().slice(0, 10); // India date
+    const settle = (order_item_id, amounts) => insertRow(db.client, 'order_settlement_totals', { order_item_id, ...amounts });
+    const zepto = (order_item_id, amount, days, extra = {}) => order('zepto', amount, { order_item_id, order_date: days == null ? null : daysAgo(days), ...extra });
+    for (const [n, days] of [15, 16, 30, 31, 60, 61, null].entries()) await zepto(`AGE-${n}`, 10 ** n, days);
+    await zepto('PAID', 1000, 40);
+    await settle('PAID', { net_bank: 850, commission: 100, tds: 10 }); // 40 funded elsewhere
+    await zepto('REFUNDED', 500, 40);
+    await settle('REFUNDED', { net_bank: -60, refund_amount: 500, reverse_shipping: 60 });
+    await zepto('NOTHING', 700, 40);
+    await settle('NOTHING', { net_bank: 0, commission: 0 });
+    await zepto('SHIPPED', 300, 5, { orders_status: 'SH' });
+    await zepto('RETURNED', 200, 5, { orders_status: 'RTO' });
+    await insertRow(db.client, 'mp_invoices', { marketplace: 'zepto', seller_account: 'second', invoice_date: daysAgo(45), net_payable: 90, amount_received: 20 });
+
+    const matrix = await computeOutstandingMatrix(db.scoped);
+    const row = channel(matrix, 'zepto');
+    expect(row).toMatchObject({
+      aging_0_15: 1, aging_16_30: 110, aging_31_60: 11_000 + 70, aging_60_plus: 1_100_000,
+      unsettled: 1_111_111, settled_not_paid: 70, total: 1_111_181,
+      returns_amount: 700, marketplace_fees: 170, payment_received: 790, not_payable_amount: 300, not_payable_count: 1,
+      settlement_difference: 740, no_payment_count: 1, no_payment_amount: 700, has_accounts: true,
+    });
+    expect(row.accounts.map(a => [a.account_name, a.total])).toEqual([['Zepto (default)', 1_111_111], ['Zepto (second)', 70]]);
+    for (const part of [...matrix.b2c.channels, matrix.b2c.total]) {
+      expect(part.aging_0_15 + part.aging_16_30 + part.aging_31_60 + part.aging_60_plus).toBeCloseTo(part.total, 2);
+      expect(part.total_orders_amount - part.returns_amount - part.marketplace_fees - part.payment_received
+        - part.not_payable_amount - part.settlement_difference + part.settled_not_paid).toBeCloseTo(part.total, 2);
+    }
+  });
+
+  it('counts Shopsy inside Flipkart, and keeps Myntra orders of an unregistered account', async () => {
+    await order('shopsy', 33);
+    await order('myntra', 7, { seller_account: '10708' });
+    await order('myntra', 5, { seller_account: 'default' });
+    const matrix = await computeOutstandingMatrix(db.scoped);
+    expect(channel(matrix, 'shopsy')).toBeUndefined();
+    for (const marketplace of ['flipkart', 'shopsy']) {
+      const filtered = await computeOutstandingMatrix(db.scoped, { marketplace });
+      expect(filtered.b2c.channels.map(c => [c.channel_key, c.unsettled])).toEqual([['flipkart', 333]]);
+    }
+    expect(channel(matrix, 'myntra').accounts.map(a => [a.account_key, a.unsettled])).toEqual([['myntra_ej', 400], ['myntra_vb', 57], ['default', 5]]);
+    expect(channel(matrix, 'myntra').unsettled).toBe(462);
+    // Selecting VB also reads the rows stored under its seller id.
+    expect((await computeOutstandingMatrix(db.scoped, { marketplace: 'myntra', sellerAccount: 'myntra_vb' })).kpis.unsettled).toBe(57);
+  });
 });

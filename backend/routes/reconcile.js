@@ -4,7 +4,9 @@ import { ORDER_SETTLEMENT_TOTALS_TABLE } from '../services/orderSettlementTotals
 import { pagination } from '../utils/requestParams.js';
 import { classifyMyntraNod, summarizeMyntraNod } from '../services/myntraNodClassification.js';
 import {
+  channelMarketplaces,
   computeOutstandingMatrix,
+  storedAccounts,
   getOutstandingConfig,
   updateOutstandingConfig,
 } from '../services/outstandingPaymentsService.js';
@@ -514,8 +516,8 @@ router.get('/outstanding/orders', async (req, res) => {
     let filterSql = '';
     const vals = [];
 
-    if (mkt) filterSql += ` AND o.marketplace = $${vals.push(mkt)}`;
-    if (sellerAcc && sellerAcc !== 'all') filterSql += ` AND o.seller_account = $${vals.push(sellerAcc)}`;
+    if (mkt) filterSql += ` AND o.marketplace = ANY($${vals.push(channelMarketplaces(mkt))})`;
+    if (sellerAcc && sellerAcc !== 'all') filterSql += ` AND o.seller_account = ANY($${vals.push(storedAccounts(sellerAcc))})`;
     if (startDate) filterSql += ` AND o.order_date >= $${vals.push(startDate)}`;
     if (endDate) filterSql += ` AND o.order_date <= $${vals.push(endDate)}`;
 
@@ -605,8 +607,8 @@ router.get('/outstanding/invoices', async (req, res) => {
 
     let filterSql = '';
     const vals = [];
-    if (mkt) filterSql += ` AND marketplace = $${vals.push(mkt)}`;
-    if (sellerAcc && sellerAcc !== 'all') filterSql += ` AND seller_account = $${vals.push(sellerAcc)}`;
+    if (mkt) filterSql += ` AND marketplace = ANY($${vals.push(channelMarketplaces(mkt))})`;
+    if (sellerAcc && sellerAcc !== 'all') filterSql += ` AND seller_account = ANY($${vals.push(storedAccounts(sellerAcc))})`;
     if (req.query.startDate) filterSql += ` AND invoice_date >= $${vals.push(req.query.startDate)}`;
     if (req.query.endDate) filterSql += ` AND invoice_date <= $${vals.push(req.query.endDate)}`;
     if (search) {
