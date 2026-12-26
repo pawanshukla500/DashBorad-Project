@@ -24,9 +24,12 @@ export const returnClassSql = (r = 'ret') => `CASE
   WHEN ${type(r)} ~ '(courier|rto)' THEN 'courier'
   ELSE 'unclassified' END`;
 
-// The condition checked at receipt, else the pickup verification.
-const condition = r => `LOWER(COALESCE(NULLIF(TRIM(${r}.final_condition), ''), NULLIF(TRIM(${r}.primary_pv_output), ''), ''))`;
-const NEGATED_DAMAGE = String.raw`\m(un|non|not|no|without)[ _-]*(damag|defect)[a-z]*`;
+// The condition checked at receipt, else the pickup verification. "did_not_pass" reads as "did not pass": to PostgreSQL an
+// underscore is a letter, so a word after one has no word start.
+const condition = r => `TRANSLATE(LOWER(COALESCE(NULLIF(TRIM(${r}.final_condition), ''), NULLIF(TRIM(${r}.primary_pv_output), ''), '')), '_-', '  ')`;
+const NEGATED_DAMAGE = String.raw`\m(un|non|not|no|without) *(damag|defect)[a-z]*`;
+// "Not good", "non-sellable", "not in good condition"; but not "not damaged, good".
+const NEGATED_GOOD = String.raw`\m(not|non|no) *((in|of|a|an|very|any) +)*(good|sellable|pass)`;
 
 /**
  * QC state of return `r`: not_applicable (nothing comes back), pending, bad,
@@ -35,7 +38,7 @@ const NEGATED_DAMAGE = String.raw`\m(un|non|not|no|without)[ _-]*(damag|defect)[
 export const returnQcSql = (r = 'ret') => `CASE
   WHEN ${preDispatch(r)} OR ${requestCancelled(r)} THEN 'not_applicable'
   WHEN ${condition(r)} = '' THEN 'pending'
-  WHEN ${condition(r)} ~ '(reject|fail|bad|scrap|unsell|expired|not[ _-]*(good|sellable|pass))' THEN 'bad'
+  WHEN ${condition(r)} ~ '(reject|fail|bad|scrap|unsell|expired)' OR ${condition(r)} ~ '${NEGATED_GOOD}' THEN 'bad'
   WHEN ${condition(r)} ~ '(damag|defect)' THEN
     CASE WHEN REGEXP_REPLACE(${condition(r)}, '${NEGATED_DAMAGE}', '', 'g') ~ '(damag|defect)' THEN 'bad' ELSE 'good' END
   WHEN ${condition(r)} ~ '(good|sellable|pass|new|unopened)' THEN 'good'
