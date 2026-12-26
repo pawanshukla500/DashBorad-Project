@@ -15,7 +15,7 @@ export const ROUTE_FILTERS = {
   '/returns':          { marketplace: true, dates: true, groupBy: true, advanced: true },
   '/return-tracking':  { marketplace: true, dates: false, groupBy: false, advanced: false },
   '/insights':         { marketplace: true, dates: true, groupBy: false, advanced: false },
-  '/exceptions':       { marketplace: true, dates: true, groupBy: false, advanced: false },
+  '/exceptions':       { marketplace: true, dates: false, groupBy: false, advanced: false },
   '/statement':        { marketplace: true, dates: false, groupBy: false, advanced: false },
   // Payment Check picks its marketplace from its own tabs (?mp=).
   '/payments':         { marketplace: false, dates: true, groupBy: false, advanced: false },
@@ -57,12 +57,9 @@ export const WORKSPACES = [
     description: 'Daily actions, alerts, and business health',
     job: 'Start with uploads, gaps, and payout health',
     path: '/',
-    paths: ['/', '/insights', '/exceptions'],
-    tabs: [
-      { path: '/', label: 'Dashboard', end: true },
-      { path: '/exceptions', label: 'Exception Inbox' },
-      { path: '/insights', label: 'Seller Intelligence' },
-    ],
+    // The Exception Inbox has no tab of its own: the Dashboard's Needs attention card opens it.
+    paths: ['/', '/exceptions'],
+    tabs: [{ path: '/', label: 'Dashboard', end: true }],
   },
   {
     key: 'sales',
@@ -79,9 +76,10 @@ export const WORKSPACES = [
     description: 'What came back?',
     job: 'Return analytics and warehouse tracking',
     path: '/returns',
-    paths: ['/returns', '/return-tracking'],
+    paths: ['/returns', '/insights', '/return-tracking'],
     tabs: [
       { path: '/returns', label: 'Returns Analysis' },
+      { path: '/insights', label: 'Return Insights' },
       { path: '/return-tracking', label: 'Return Tracking', roles: OPS_ROLES },
     ],
   },

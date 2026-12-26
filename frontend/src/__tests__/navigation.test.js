@@ -68,3 +68,16 @@ describe('Payment Check is the only fee-audit home', () => {
     expect(filtersForPath('/payments').dates).toBe(true);
   });
 });
+
+describe('Exceptions and insights are not sections of their own', () => {
+  it('keeps both pages reachable: the inbox from the Dashboard, the insights inside Returns', () => {
+    const tabs = ALL_WORKSPACES.flatMap(workspace => workspace.tabs.map(tab => `${workspace.key}:${tab.path}`));
+    expect(tabs.filter(tab => /exceptions|insights/.test(tab))).toEqual(['returns:/insights']);
+    expect(workspaceForPath('/exceptions').key).toBe('overview');
+    expect(workspaceForPath('/insights').key).toBe('returns');
+  });
+
+  it('shows no date filter on the inbox, which lists what is open today', () => {
+    expect(ROUTE_FILTERS['/exceptions']).toEqual({ marketplace: true, dates: false, groupBy: false, advanced: false });
+  });
+});

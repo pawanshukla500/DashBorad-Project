@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { marketplaceLabel, marketplaceName } from '../utils/marketplaceLabels';
 
-// Seller Intelligence shows marketplace names, never the stored Myntra account ids.
+// Return Insights shows marketplace names, never the stored Myntra account ids.
 const spies = vi.hoisted(() => ({ fetchInsightsMarketplaceSummary: vi.fn(), fetchFulfilmentPl: vi.fn(), fetchRtoRisk: vi.fn() }));
 vi.mock('../api/client', () => new Proxy({}, {
   get(_target, name) {

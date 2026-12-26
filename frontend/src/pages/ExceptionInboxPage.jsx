@@ -3,6 +3,9 @@ import { Link } from 'react-router-dom';
 import PageHeader from '../components/PageHeader';
 import { fetchExceptions, updateExceptionStatus } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useFilters } from '../context/FilterContext';
+import { formatDateShort } from '../utils/format';
+import { marketplaceName } from '../utils/marketplaceLabels';
 import { OPS_ROLES } from '../navigation';
 import { hasRole } from '../utils/roles';
 import useFetch from '../hooks/useFetch';
@@ -11,21 +14,22 @@ import ReportRegion from '../components/ReportRegion';
 const TYPE_LABELS = {
   failed_upload: 'Failed uploads',
   unmapped_sku: 'Unmapped SKUs',
-  unsettled_orders: 'Unsettled orders',
+  unsettled_orders: 'Unpaid orders',
   unresolved_returns: 'Returns',
   missing_rate_card: 'Rate-card gaps',
 };
 
 export default function ExceptionInboxPage() {
   const { user } = useAuth();
+  const { filters: { marketplace }, refreshKey } = useFilters();
   const [type, setType] = useState('all');
   const [includeResolved, setIncludeResolved] = useState(false);
   const [busyKey, setBusyKey] = useState('');
   const [actionError, setActionError] = useState('');
   const canResolve = hasRole(user?.role, OPS_ROLES);
   const report = useFetch(
-    () => fetchExceptions(includeResolved),
-    [includeResolved],
+    () => fetchExceptions({ includeResolved, marketplace }),
+    [includeResolved, marketplace, refreshKey],
   );
   const { refetch } = report;
   // Only the answer for this view: a failed or pending request is never "Inbox is clear"
@@ -37,6 +41,7 @@ export default function ExceptionInboxPage() {
     () => !current ? [] : type === 'all' ? current.items : current.items.filter(item => item.type === type),
     [current, type]
   );
+  const notShown = Object.entries(current?.hidden || {}).reduce((sum, [key, count]) => sum + (type === 'all' || key === type ? count : 0), 0);
 
   const resolve = async (item, status) => {
     setBusyKey(item.key);
@@ -126,10 +131,13 @@ export default function ExceptionInboxPage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <p className="font-medium text-ink">{item.title}</p>
-                          {item.marketplace && <span className="rounded-full bg-surface-container px-2 py-0.5 text-2xs font-medium uppercase text-secondary">{item.marketplace}</span>}
+                          {item.marketplace && <span className="rounded-full bg-surface-container px-2 py-0.5 text-2xs font-medium text-secondary">{marketplaceName(/^myntra_/.test(item.sellerAccount) ? item.sellerAccount : item.marketplace)}</span>}
                           <span className="rounded-full bg-primary-container px-2 py-0.5 text-2xs font-medium text-primary">{TYPE_LABELS[item.type]}</span>
                         </div>
                         <p className="mt-1 text-sm text-secondary">{item.detail}</p>
+                        {item.resolution?.reopened && (
+                          <p className="mt-1 text-xs font-medium text-amber-800">Open again: new cases since it was resolved on {formatDateShort(item.resolution.resolved_at)}.</p>
+                        )}
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
                         <Link to={item.route} className="rounded-lg border border-border px-3 py-2 text-xs font-medium text-secondary hover:bg-surface-container-low">
@@ -151,6 +159,11 @@ export default function ExceptionInboxPage() {
                   );
                 })}
               </div>
+            )}
+            {notShown > 0 && (
+              <p className="border-t border-border p-3 text-center text-xs text-secondary">
+                {notShown.toLocaleString('en-IN')} more not shown: the list holds the first 25 of each kind. Resolve these to see the next ones.
+              </p>
             )}
             {view != null && report.refreshing && <div className="border-t border-border p-3 text-center text-xs font-medium text-secondary">Refreshing exceptions…</div>}
           </div>

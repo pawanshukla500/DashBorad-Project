@@ -688,8 +688,8 @@ export const updateUserRole   = (id, role)        => api.put(`/auth/users/${id}/
 export const deleteUser       = (id)              => api.delete(`/auth/users/${id}`).then(r => r.data);
 
 // Exception inbox and audit history
-export const fetchExceptions = (includeResolved = false) =>
-  api.get('/exceptions', { params: includeResolved ? { includeResolved: 'true' } : {} }).then(r => r.data);
+export const fetchExceptions = ({ includeResolved = false, marketplace } = {}) =>
+  api.get('/exceptions', { params: { ...(includeResolved ? { includeResolved: 'true' } : {}), ...(marketplace ? { marketplace } : {}) } }).then(r => r.data);
 export const updateExceptionStatus = (key, status, note = '') =>
   api.post(`/exceptions/${encodeURIComponent(key)}/status`, { status, note }).then(r => r.data);
 export const fetchAuditEvents = ({ page = 1, pageSize = 50, action = '', actor = '' } = {}) =>
