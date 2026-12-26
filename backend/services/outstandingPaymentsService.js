@@ -14,6 +14,14 @@ const RETURNED_SQL = `(COALESCE(ost.refund_amount, 0) > 0 OR COALESCE(o.orders_s
 const NOT_PAYABLE_SQL = `(${UNSETTLED_SQL}) AND NOT (${RECEIVABLE_SQL}) AND (o.marketplace = 'meesho' OR NOT ${RETURNED_SQL})`;
 const NO_PAYMENT_SQL = `NOT (${UNSETTLED_SQL}) AND COALESCE(ost.net_bank, 0) <= 0 AND ${payableStatusSql('o')} AND NOT ${RETURNED_SQL}`;
 
+const ORDER_SOURCES_SQL = `orders o
+    LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} ost ON ost.order_item_id = o.order_item_id
+    LEFT JOIN (
+      SELECT DISTINCT ON (order_item_id, CASE WHEN marketplace = 'meesho' THEN seller_account END)
+             order_item_id, marketplace, seller_account, return_type, return_reason
+      FROM order_returns
+    ) rt ON rt.order_item_id = o.order_item_id ${meeshoAccountJoinSql('rt')}`;
+
 // Shopsy is a selling framework inside Flipkart, never a channel of its own; older rows may still carry its key.
 const channelSql = column => `CASE WHEN LOWER(${column}) = 'shopsy' THEN 'flipkart' ELSE LOWER(${column}) END`;
 /** The stored marketplace keys of one channel, for `= ANY($n)`. */
@@ -162,6 +170,25 @@ export async function updateOutstandingConfig(pool, channelKey, { grace_period_d
 }
 
 /**
+ * Orders awaiting payment for more than 30 days, per channel and seller account: the orders in the two oldest tiers above.
+ * `since` is the day the newest of them passed 30 days.
+ */
+export async function agedUnpaidOrders(pool) {
+  const age = `COALESCE(${IST_TODAY_SQL} - o.order_date::date, 999)`;
+  const { rows } = await pool.query(`
+    SELECT ${channelSql('o.marketplace')} AS marketplace, ${accountSql('o.marketplace', 'o.seller_account')} AS seller_account,
+      COUNT(*)::int AS count, COUNT(*) FILTER (WHERE ${age} > 60)::int AS over_60_count,
+      SUM(o.final_invoice_amount) AS amount, SUM(o.final_invoice_amount) FILTER (WHERE ${age} > 60) AS over_60_amount,
+      TO_CHAR(MIN(o.order_date), 'YYYY-MM-DD') AS oldest, TO_CHAR(MAX(o.order_date)::date + 31, 'YYYY-MM-DD') AS since
+    FROM ${ORDER_SOURCES_SQL}
+    WHERE ${age} > 30 AND ${RECEIVABLE_SQL}
+    GROUP BY 1, 2
+    ORDER BY count DESC
+  `);
+  return rows;
+}
+
+/**
  * The outstanding matrix per channel and seller account, computed live. Outstanding is the invoice value of orders that can
  * still be paid and have no settlement, plus pending invoices; it is not reduced by the fees those orders will be charged.
  * The bridge to it is exact: orders − returns − fees − payments − not payable − settlement difference = awaiting payment.
@@ -243,13 +270,7 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
       COUNT(*) FILTER (WHERE ${NO_PAYMENT_SQL}) AS no_payment_count,
       ROUND(COALESCE(SUM(o.final_invoice_amount) FILTER (WHERE ${NO_PAYMENT_SQL}), 0), 2) AS no_payment_amount
 
-    FROM orders o
-    LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} ost ON ost.order_item_id = o.order_item_id
-    LEFT JOIN (
-      SELECT DISTINCT ON (order_item_id, CASE WHEN marketplace = 'meesho' THEN seller_account END)
-             order_item_id, marketplace, seller_account, return_type, return_reason
-      FROM order_returns
-    ) rt ON rt.order_item_id = o.order_item_id ${meeshoAccountJoinSql('rt')}
+    FROM ${ORDER_SOURCES_SQL}
     ${whereSql(orderSel.conds)}
     GROUP BY 1, 2
     ORDER BY 1, 2

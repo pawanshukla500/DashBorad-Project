@@ -3,8 +3,14 @@ import { getPool, isDbConfigured } from '../db/index.js';
 import { requireRole } from '../utils/authMiddleware.js';
 import { COVERAGE_SOURCES } from './upload.js';
 import { ACCOUNT_SQL, hasCommissionRuleInRange, loadRateCards } from '../services/feeAudit.js';
+import { agedUnpaidOrders } from '../services/outstandingPaymentsService.js';
+import { returnClassSql } from '../services/returnClassSql.js';
+import { IST_TODAY_SQL } from '../services/orderStatusSql.js';
 
 const router = express.Router();
+
+// The list shows this many issues of a type; the summary counts all of them.
+const SHOWN_PER_TYPE = 25;
 
 function exception({
   key,
@@ -14,10 +20,27 @@ function exception({
   detail,
   count = 1,
   marketplace = null,
+  sellerAccount = null,
   route = '/',
   createdAt = null,
+  since = null, // the India day the newest case joined this issue
 }) {
-  return { key, type, severity, title, detail, count: +count || 0, marketplace, route, createdAt };
+  return { key, type, severity, title, detail, count: +count || 0, marketplace, sellerAccount, route, createdAt, since };
+}
+
+const inr = value => `₹${Math.round(Number(value) || 0).toLocaleString('en-IN')}`;
+const orders = count => `${Number(count).toLocaleString('en-IN')} order${+count === 1 ? '' : 's'}`;
+// The page names Myntra accounts itself, from sellerAccount.
+const accountLabel = account => (account && !/^(default|myntra_(vb|ej))$/.test(account) ? ` (${account})` : '');
+const indiaDay = value => new Date(new Date(value).getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+
+/** The saved state of an issue. A resolved issue that has gained a case since then is open again.
+ * shortcut: cases count by their business date, so one dated before the resolution but uploaded after it does not reopen the issue;
+ * the next newer case does. Store the case count with the resolution if that gap ever matters. */
+export function resolutionOf(item, saved) {
+  if (!saved) return { status: 'open', note: null, resolved_at: null };
+  const reopened = saved.status === 'resolved' && saved.resolved_at && item.since && item.since > indiaDay(saved.resolved_at);
+  return reopened ? { ...saved, status: 'open', reopened: true } : saved;
 }
 
 // Log types whose importer lives on another page, not on Uploads.
@@ -47,21 +70,10 @@ export function failedUploadRoute({ marketplace, data_type: dataType }) {
   return `/upload?${params}`;
 }
 
-// Payment Check's order issues, No rule filter, list the orders a missing rule
-// leaves unchecked. Amazon fees are audited by its own amazon_rate_card_rules
-// engine, so an rc_* gap there only affects the Calculator, which Rate Cards
-// (admin only) edits; other roles open Amazon's Payment Check.
-export function missingRateCardRoute(marketplace, account, role) {
-  const mp = String(marketplace || '').toLowerCase();
-  const withAccount = account && account !== 'default';
-  if (mp === 'amazon') {
-    if (role !== 'admin') return '/payments?mp=amazon';
-    const params = new URLSearchParams({ marketplace: 'amazon' });
-    if (withAccount) params.set('account', account);
-    return `/rate-card-config?${params}`;
-  }
-  const params = new URLSearchParams({ mp });
-  if (withAccount) params.set('account', account);
+// Payment Check's order issues, No rule filter, list the orders a missing rule leaves unchecked.
+export function missingRateCardRoute(marketplace, account) {
+  const params = new URLSearchParams({ mp: String(marketplace || '').toLowerCase() });
+  if (account && account !== 'default') params.set('account', account);
   params.set('view', 'issues');
   params.set('status', 'no_rule');
   return `/payments?${params}`;
@@ -88,8 +100,7 @@ export async function missingRateCards({ rows }) {
       .filter(row => !hasCommissionRuleInRange(
         cards.get(`${row.marketplace}\u0001${row.seller_account}`), row.category,
         isoDay(row.first_order) || row.today, isoDay(row.last_order) || row.today,
-      ))
-      .slice(0, 25),
+      )),
   };
 }
 
@@ -113,48 +124,39 @@ router.get('/', async (req, res) => {
   try {
     if (!(await isDbConfigured())) return res.json({ summary: {}, items: [] });
     const pool = getPool();
-    const [uploads, unmapped, unsettled, returns, rateGaps, resolutions] = await Promise.all([
+    const [uploads, unmapped, unpaid, returns, rateGaps, resolutions] = await Promise.all([
       pool.query(`
-        SELECT id, data_type, filename, marketplace, error_msg, uploaded_at
-        FROM upload_log
-        WHERE status = 'error'
-        ORDER BY uploaded_at DESC LIMIT 20
+        SELECT e.id, e.data_type, e.filename, e.marketplace, e.error_msg, e.uploaded_at,
+          (SELECT MAX(ok.uploaded_at) FROM upload_log ok WHERE ok.status = 'ok' AND ok.data_type = e.data_type
+             AND ok.marketplace IS NOT DISTINCT FROM e.marketplace AND ok.uploaded_at > e.uploaded_at) AS later_success
+        FROM upload_log e
+        WHERE e.status = 'error'
+        ORDER BY e.uploaded_at DESC
       `),
       pool.query(`
-        SELECT o.marketplace, o.sku, COUNT(*) AS count, MAX(o.order_date) AS last_seen
+        SELECT o.marketplace, o.sku, COUNT(*) AS count, TO_CHAR(MAX(o.order_date), 'YYYY-MM-DD') AS last_seen
         FROM orders o
         LEFT JOIN sku_master sm
           ON LOWER(sm.listing_sku) = LOWER(o.sku)
          AND sm.marketplace IN (o.marketplace, 'all')
         WHERE o.sku IS NOT NULL AND o.sku <> '' AND sm.id IS NULL
         GROUP BY o.marketplace, o.sku
-        ORDER BY count DESC LIMIT 25
-      `),
-      // Meesho does not write orders.settlement_amount: its delivered-but-unpaid orders come from the suborder rollup (no native
-      // posting yet, and no legacy settlement row on the default account), across every seller account.
-      pool.query(`
-        SELECT marketplace, COUNT(*) AS count, MIN(order_date) AS oldest
-        FROM orders
-        WHERE COALESCE(settlement_amount, 0) = 0
-          AND marketplace IS DISTINCT FROM 'meesho'
-          AND order_date < CURRENT_DATE - INTERVAL '14 days'
-          AND COALESCE(orders_status, '') ILIKE '%deliver%'
-        GROUP BY marketplace
-        UNION ALL
-        SELECT 'meesho', COUNT(*), MIN(r.first_order_date)
-        FROM meesho_suborder_rollup r
-        WHERE r.has_order AND r.lifecycle_status = 'Delivered' AND r.posting_count = 0
-          AND r.first_order_date < CURRENT_DATE - INTERVAL '14 days'
-          AND NOT (r.seller_account = 'default' AND EXISTS (SELECT 1 FROM meesho_settlement_items l WHERE l.order_item_id = r.suborder_no))
-        HAVING COUNT(*) > 0
         ORDER BY count DESC
       `),
+      agedUnpaidOrders(pool),
+      // A return stays open until its file or the warehouse says otherwise. A Meesho return is finished when it is delivered back.
       pool.query(`
-        SELECT marketplace, COUNT(*) AS count, MIN(return_requested_date) AS oldest
-        FROM returns
-        WHERE return_requested_date < CURRENT_DATE - INTERVAL '14 days'
-          AND COALESCE(return_status, '') NOT ILIKE ALL (ARRAY['%complete%','%cancel%','%closed%'])
-        GROUP BY marketplace
+        SELECT r.marketplace, COALESCE(r.seller_account, 'default') AS seller_account, COUNT(*) AS count,
+          COUNT(*) FILTER (WHERE COALESCE(TRIM(r.return_status), '') = '') AS no_status,
+          TO_CHAR(MIN(r.return_requested_date), 'YYYY-MM-DD') AS oldest,
+          TO_CHAR(MAX(r.return_requested_date)::date + 15, 'YYYY-MM-DD') AS since
+        FROM returns r
+        WHERE r.return_requested_date::date < ${IST_TODAY_SQL} - 14
+          AND r.is_received IS NOT TRUE AND r.return_completion_date IS NULL
+          AND COALESCE(r.return_status, '') NOT ILIKE ALL (ARRAY['%complete%','%cancel%','%closed%'])
+          AND NOT (r.marketplace = 'meesho' AND LOWER(r.return_status) = 'delivered')
+          AND ${returnClassSql('r')} <> 'pre_dispatch'
+        GROUP BY 1, 2
         ORDER BY count DESC
       `),
       // Grouped by the stored account (raw_account) so the exception key, and so
@@ -164,6 +166,9 @@ router.get('/', async (req, res) => {
           o.category, COUNT(*) AS count, MIN(o.order_date) AS first_order, MAX(o.order_date) AS last_order
         FROM orders o
         WHERE o.category IS NOT NULL AND o.category <> ''
+          -- Marketplaces whose order fees are checked against these rate cards. Amazon has its own rules and its own coverage
+          -- count in Payment Check; invoice marketplaces have no order fees.
+          AND COALESCE(o.marketplace, 'flipkart') IN ('flipkart', 'shopsy', 'myntra', 'meesho')
           AND o.order_date >= CURRENT_DATE - INTERVAL '90 days'
         GROUP BY o.marketplace, o.seller_account, o.category
         ORDER BY count DESC
@@ -171,14 +176,18 @@ router.get('/', async (req, res) => {
       pool.query(`SELECT exception_key, status, note, resolved_at FROM exception_resolutions`),
     ]);
 
-    const items = [
+    const all = [
       ...uploads.rows.map(row => exception({
         key: `upload:${row.id}`,
         type: 'failed_upload',
-        severity: 'critical',
+        severity: row.later_success ? 'warning' : 'critical',
         title: `Upload failed: ${row.filename || row.data_type}`,
-        detail: row.error_msg || 'The file could not be processed.',
+        detail: [
+          row.error_msg || 'The file could not be processed.',
+          row.later_success && `A later file of this type was imported on ${indiaDay(row.later_success)}; check that it covers the same dates.`,
+        ].filter(Boolean).join(' '),
         marketplace: row.marketplace,
+        sellerAccount: /^(myntra_(?:ej|vb))_/.exec(row.data_type || '')?.[1] || null,
         route: failedUploadRoute(row),
         createdAt: row.uploaded_at,
       })),
@@ -186,63 +195,90 @@ router.get('/', async (req, res) => {
         key: `sku:${row.marketplace}:${row.sku}`,
         type: 'unmapped_sku',
         title: `Unmapped SKU: ${row.sku}`,
-        detail: `${row.count} order${+row.count === 1 ? '' : 's'} cannot use master COGS data.`,
+        detail: `${orders(row.count)} cannot use master COGS data.`,
         count: row.count,
         marketplace: row.marketplace,
         route: '/profit-analysis',
         createdAt: row.last_seen,
+        since: row.last_seen,
       })),
-      ...unsettled.rows.map(row => exception({
-        key: `unsettled:${row.marketplace}`,
+      ...unpaid.map(row => exception({
+        key: `unsettled:${row.marketplace}:${row.seller_account}`,
         type: 'unsettled_orders',
-        severity: 'critical',
-        title: `${row.count} delivered orders remain unsettled`,
-        detail: `The oldest unsettled order is from ${row.oldest || 'an unknown date'}.`,
+        severity: row.over_60_count ? 'critical' : 'warning',
+        title: row.over_60_count
+          ? `${orders(row.over_60_count)} over 60 days old without a payment${accountLabel(row.seller_account)}`
+          : `${orders(row.count)} 31 to 60 days old without a payment${accountLabel(row.seller_account)}`,
+        detail: [
+          row.over_60_count ? `Invoice value ${inr(row.over_60_amount)}.` : `Invoice value ${inr(row.amount)}.`,
+          row.over_60_count && row.count > row.over_60_count
+            && `${orders(row.count - row.over_60_count)} more (${inr(row.amount - row.over_60_amount)}) 31 to 60 days old.`,
+          row.oldest && `The oldest is from ${row.oldest}.`,
+        ].filter(Boolean).join(' '),
         count: row.count,
         marketplace: row.marketplace,
-        route: '/settlement',
+        sellerAccount: row.seller_account,
+        route: `/outstanding-payments?${new URLSearchParams({ channel: row.marketplace, account: row.seller_account })}`,
         createdAt: row.oldest,
+        since: row.since,
       })),
       ...returns.rows.map(row => exception({
-        key: `returns:${row.marketplace}`,
+        key: `returns:${row.marketplace}:${row.seller_account}`,
         type: 'unresolved_returns',
-        title: `${row.count} returns need follow-up`,
-        detail: `These returns have been open for more than 14 days.`,
+        title: `${Number(row.count).toLocaleString('en-IN')} returns need follow-up${accountLabel(row.seller_account)}`,
+        detail: [
+          'Requested more than 14 days ago, not completed and not booked in at the warehouse.',
+          +row.no_status && `${Number(row.no_status).toLocaleString('en-IN')} of them have no status in the marketplace file.`,
+        ].filter(Boolean).join(' '),
         count: row.count,
         marketplace: row.marketplace,
+        sellerAccount: row.seller_account,
         route: '/return-tracking',
         createdAt: row.oldest,
+        since: row.since,
       })),
       ...rateGaps.rows.map(row => exception({
         // A NULL account renders as 'null', as it always has.
         key: `rate:${row.marketplace}:${row.raw_account}:${row.category}`,
         type: 'missing_rate_card',
         severity: 'critical',
-        title: `Missing rate card: ${row.category}`,
-        detail: `${row.count} recent orders have no active commission rate.`,
+        title: `Missing rate card: ${row.category}${accountLabel(row.seller_account)}`,
+        detail: `${orders(row.count)} of the last 90 days have no commission rate, so their fees cannot be checked.`,
         count: row.count,
         marketplace: row.marketplace,
-        route: missingRateCardRoute(row.marketplace, row.seller_account, req.user?.role),
+        sellerAccount: row.seller_account,
+        route: missingRateCardRoute(row.marketplace, row.seller_account),
+        since: isoDay(row.last_order),
       })),
     ];
 
+    // The header filter: Myntra accounts are marketplaces of their own there, and Shopsy is part of Flipkart.
+    const wanted = String(req.query.marketplace || 'all').toLowerCase();
+    const [marketplace, account] = /^myntra_/.test(wanted) ? ['myntra', wanted] : [wanted, null];
+    const inScope = item => marketplace === 'all'
+      || ((item.marketplace === 'shopsy' ? 'flipkart' : item.marketplace || 'flipkart') === marketplace
+        && (!account || !item.sellerAccount || item.sellerAccount === account));
+
     const resolutionMap = new Map(resolutions.rows.map(row => [row.exception_key, row]));
-    const enriched = items.map(item => ({
-      ...item,
-      resolution: resolutionMap.get(item.key) || { status: 'open', note: null, resolved_at: null },
-    }));
-    const visible = req.query.includeResolved === 'true'
-      ? enriched
-      : enriched.filter(item => item.resolution.status !== 'resolved');
+    const visible = all.filter(inScope)
+      .map(item => ({ ...item, resolution: resolutionOf(item, resolutionMap.get(item.key)) }))
+      .filter(item => req.query.includeResolved === 'true' || item.resolution.status !== 'resolved')
+      .sort((a, b) => (b.severity === 'critical') - (a.severity === 'critical'));
 
-    const summary = visible.reduce((acc, item) => {
-      acc.total = (acc.total || 0) + 1;
-      acc[item.severity] = (acc[item.severity] || 0) + 1;
-      acc[item.type] = (acc[item.type] || 0) + 1;
-      return acc;
-    }, {});
+    // The summary counts every open issue; the list is cut per type only after resolved issues are gone, so resolving the
+    // ones shown brings up the next ones.
+    const summary = { total: 0 };
+    const shown = {};
+    const items = [];
+    for (const item of visible) {
+      if (item.resolution.status !== 'resolved') {
+        for (const key of ['total', item.severity, item.type]) summary[key] = (summary[key] || 0) + 1;
+      }
+      shown[item.type] = (shown[item.type] || 0) + 1;
+      if (shown[item.type] <= SHOWN_PER_TYPE) items.push(item);
+    }
 
-    res.json({ summary, items: visible });
+    res.json({ summary, items, hidden: visible.length - items.length });
   } catch (error) {
     console.error('[exceptions]', error);
     res.status(500).json({ error: error.message });

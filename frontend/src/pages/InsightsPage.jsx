@@ -635,8 +635,8 @@ export default function InsightsPage() {
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
       <PageHeader
-        title="Seller Intelligence"
-        subtitle="Deep analytics · returns · RTO risk · fulfilment P&L — uses FilterBar marketplace & dates"
+        title="Return Insights"
+        subtitle="Returns by state and category, RTO risk by SKU, and profit by fulfilment type"
       >
         <Link
           to="/calculator"

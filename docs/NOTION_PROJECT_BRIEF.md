@@ -44,7 +44,7 @@ Zepto, Reliance Retail / AJIO, and Cocoblu Retails.
 
 | Workspace | Purpose | Tabs |
 |---|---|---|
-| Control Center (`/`) | Daily actions, alerts, business health | Dashboard, Exception Inbox, Seller Intelligence |
+| Control Center (`/`) | Daily actions, alerts, business health | Dashboard (opens the Exception Inbox) |
 | Sales (`/sales`) | What did I sell? | Sales Analysis |
 | Returns (`/returns`) | What came back? | Returns Analysis, Return Tracking |
 | Reconciliation (`/payments`) | Sale → bank → fee | Payment Check, Outstanding Payments, Statements, Order Linkup |

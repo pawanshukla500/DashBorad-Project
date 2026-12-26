@@ -316,7 +316,7 @@ describe('Outstanding Payments drilldown', () => {
   });
 });
 
-describe('Seller Intelligence', () => {
+describe('Return Insights', () => {
   it.each([
     ['Return intelligence', 'fetchReturnHeatmap', null, 'Total returns'],
     ['RTO risk', 'fetchRtoRisk', 'RTO risk', 'Critical SKUs'],
@@ -411,11 +411,24 @@ describe('Exception Inbox', () => {
     expect(await screen.findByText(ITEM.title)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Show resolved' }));
-    await waitFor(() => expect(api.fetchExceptions).toHaveBeenLastCalledWith(true));
+    await waitFor(() => expect(api.fetchExceptions).toHaveBeenLastCalledWith(expect.objectContaining({ includeResolved: true })));
     expect(screen.queryByText(ITEM.title)).toBeNull();
     expect(screen.getByText('Loading exceptions…')).toBeTruthy();
 
     await act(async () => { answer({ summary: { total: 2, critical: 2 }, items: [ITEM, RESOLVED] }); });
     expect(await screen.findByText(RESOLVED.title)).toBeTruthy();
+  });
+
+  it('asks for the marketplace chosen in the header, and says what is open again or not listed', async () => {
+    session.filters = { marketplace: 'myntra_vb', startDate: '2026-01-01' };
+    api.fetchExceptions.mockResolvedValueOnce({
+      summary: { total: 31, warning: 31 }, hidden: 6,
+      items: [{ ...ITEM, resolution: { status: 'open', reopened: true, resolved_at: '2026-12-01T06:00:00Z' } }],
+    });
+    renderPage(<ExceptionInboxPage />);
+    expect(await screen.findByText(/Open again: new cases since it was resolved on/)).toBeTruthy();
+    expect(screen.getByText(/^6 more not shown/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Resolve' })).toBeTruthy();
+    expect(api.fetchExceptions).toHaveBeenCalledWith({ includeResolved: false, marketplace: 'myntra_vb' });
   });
 });

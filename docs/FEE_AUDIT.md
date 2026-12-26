@@ -337,10 +337,10 @@ Other callers of the engine:
   with the same DB-only card (looked up under the normalised account). Its key
   stays `rate:<mp>:<stored account>:<category>` (a NULL account reads `null`),
   so saved resolutions still match. It links to
-  `/payments?mp=<mp>[&account=]&view=issues&status=no_rule`. Amazon links admins
-  to `/rate-card-config?marketplace=amazon[&account=]` and every other role to
-  `/payments?mp=amazon`, because Amazon's Payment Check reads
-  `amazon_rate_card_rules`, not `rc_*`, and Rate Cards is admin only.
+  `/payments?mp=<mp>[&account=]&view=issues&status=no_rule`. Only Flipkart
+  (with Shopsy), Myntra and Meesho are checked: Amazon's fees are audited with
+  `amazon_rate_card_rules`, not `rc_*`, and Amazon Payment Check shows its own
+  coverage, so an `rc_*` gap there was a false alarm.
 
 `backend/tests/feeAuditSingleEngine.test.js` fails if `routes/data.js` joins
 an `rc_*` table, if a removed route returns, if any route other than

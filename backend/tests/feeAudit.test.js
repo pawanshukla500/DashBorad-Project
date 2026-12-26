@@ -358,16 +358,8 @@ describe('missing rate card exceptions', () => {
   });
 
   it('opens the Payment Check No rule list for the marketplace and account', () => {
-    expect(missingRateCardRoute('flipkart', 'default', 'viewer')).toBe('/payments?mp=flipkart&view=issues&status=no_rule');
-    expect(missingRateCardRoute('myntra', 'myntra_ej', 'operator')).toBe('/payments?mp=myntra&account=myntra_ej&view=issues&status=no_rule');
-  });
-
-  it('sends Amazon gaps to the Amazon rate card for admins and to Amazon Payment Check for everyone else', () => {
-    expect(missingRateCardRoute('amazon', 'default', 'admin')).toBe('/rate-card-config?marketplace=amazon');
-    expect(missingRateCardRoute('amazon', 'second_store', 'admin')).toBe('/rate-card-config?marketplace=amazon&account=second_store');
-    for (const role of ['operator', 'analyst', 'viewer', undefined]) {
-      expect(missingRateCardRoute('amazon', 'second_store', role)).toBe('/payments?mp=amazon');
-    }
+    expect(missingRateCardRoute('flipkart', 'default')).toBe('/payments?mp=flipkart&view=issues&status=no_rule');
+    expect(missingRateCardRoute('myntra', 'myntra_ej')).toBe('/payments?mp=myntra&account=myntra_ej&view=issues&status=no_rule');
   });
 
   it('keeps the stored-account exception key, so a saved resolution still hides the item', async () => {

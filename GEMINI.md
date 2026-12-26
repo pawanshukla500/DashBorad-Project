@@ -382,7 +382,7 @@ failed until a user opened the page). Each rule closes a whole class of bug.
    report under the error. Lists loaded by hand (Outstanding Payments orders
    and invoices) keep the same rule and drop an answer to a superseded request.
    `frontend/src/__tests__/reportFailureStates.test.jsx` covers Returns,
-   Cash Flow, Statements, Outstanding Payments, Seller Intelligence and the
+   Cash Flow, Statements, Outstanding Payments, Return Insights and the
    Exception Inbox.
 
 ## One home per report (2026-12 duplicate merges)
@@ -524,7 +524,8 @@ bullet here.
   `/summary`, each scaled by gross revenue; no time series, which stays on
   Sales Analysis) and a "Needs attention" card (unsettled orders and amount,
   returns pending QC check, good and bad returns) holding the single
-  `outstandingHref()` link to Outstanding Payments as a primary button. The
+  `outstandingHref()` link to Outstanding Payments as a primary button and the
+  link to the Exception Inbox. The
   snapshot KPIs carry icon chips and sub-lines from the same payload (returns,
   avg order value, marketplace fees). A failed `/summary` shows `ReportError` inside the
   snapshot card while the header search and links stay usable; with no answer
@@ -562,6 +563,16 @@ bullet here.
   return record, cancelled ones included. `GET /api/returns` also answers
   `orders` and `unmatched`, which tie its record count to the headline.
   `returnClassPostgres.test.js` pins the spellings.
+- **Exception Inbox** (`/exceptions`, `backend/routes/exceptions.js`) is opened
+  from the Dashboard's Needs attention card and has no tab of its own; Return
+  Insights (`/insights`) is a tab of Returns. Both URLs are unchanged. An issue
+  belongs to one marketplace and seller account and uses the rule of the page it
+  opens, never its own: unpaid orders come from `agedUnpaidOrders()`
+  (`outstandingPaymentsService.js`, over 30 and over 60 days), and rate gaps are
+  raised only for Flipkart, Myntra and Meesho, whose orders the `rc_*` cards
+  check. An issue with a `since` day (the newest case) that is later than its
+  resolution is open again. The summary counts every open issue; the list is cut
+  to 25 per type only after resolved issues are removed.
 - **Order Linkup is one row per order.** `GET /api/reconcile/unified-linkup`
   picks the page from `orders` alone and adds up returns and settlements per
   order afterwards (`sameOrderSql()`: marketplace, plus the seller account for
@@ -720,7 +731,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging deploys**: a push to `master` runs CI and, when that passes, deploys production on Hostinger through `.github/workflows/deploy-hostinger.yml`. A pull request never deploys. `workflow_dispatch` remains available for a rollback drill or a redeploy.
 - **paymentapp backups**: `scripts/deploy/hostinger-deploy.sh` dumps `paymentapp` before every deploy (`/opt/backups/reconcentral-predeploy/`, newest 5) and `reconcentral-paymentapp-backup.timer` runs `scripts/deploy/paymentapp-nightly-backup.sh` at 03:00 IST (`/opt/backups/reconcentral-nightly/`, newest 7). Both log in as `DATABASE_URL`'s user, with its password only in `psql`/`pg_dump`'s environment (`docker exec -e PGPASSWORD`), never on argv or in logs; the shared helpers must stay identical (`test-hostinger-deploy.sh` 17d). Do not dispatch with `skip_predeploy_backup` except to unblock an urgent fix. Details: [`docs/HOSTINGER_DEPLOY.md`](docs/HOSTINGER_DEPLOY.md).
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-25 with the desktop agent: 187 files, 1805 tests, of which 18 files / 197 tests are skipped locally without `RATECARD_TEST_DATABASE_URL` (169 files / 1608 tests pass); they run with the loopback fixture URL (`backend/vitest.config.js` runs the files one at a time when that variable is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 46 files, 450 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-25 with the desktop agent: 188 files, 1810 tests, of which 19 files / 203 tests are skipped locally without `RATECARD_TEST_DATABASE_URL` (169 files / 1607 tests pass); they run with the loopback fixture URL (`backend/vitest.config.js` runs the files one at a time when that variable is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 46 files, 453 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 
