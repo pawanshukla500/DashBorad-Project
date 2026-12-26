@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -65,6 +65,25 @@ describe('Payment Check › Amazon', () => {
     expect(screen.queryByText('7 sale lines')).toBeNull();
     answer(ledger(9));
     expect(await screen.findByText('9 sale lines')).toBeTruthy();
+  });
+
+  it('a page that fails to load keeps the page already shown, and can be asked for again', async () => {
+    const page = (number, saleLines) => ({ ...ledger(saleLines), pagination: { page: number, pageSize: 100, total: 300 } });
+    api.fetchAmazonReconciliation
+      .mockResolvedValueOnce(page(1, 7))
+      .mockRejectedValueOnce(new Error('ledger unavailable'))
+      .mockRejectedValueOnce(new Error('still unavailable'))
+      .mockResolvedValueOnce(page(2, 7));
+    render(<MemoryRouter useTransitions={false}><AmazonReconciliationPanel /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Showing the last verified payment report. Refresh failed: ledger unavailable')).toBeTruthy();
+    expect(screen.getByText('7 sale lines')).toBeTruthy();
+    expect(screen.queryByText('Loading the page…')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(within(await screen.findByText(/still unavailable/).then(text => text.closest('[role="alert"]'))).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(api.fetchAmazonReconciliation.mock.calls.map(([query]) => query.page)).toEqual([1, 2, 2, 2]);
   });
 
   it('says how many lines of a fee were checked, and why the others were not', async () => {

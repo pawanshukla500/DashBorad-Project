@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -68,6 +68,21 @@ describe('Myntra account switch', () => {
     expect(screen.queryByText(/total settlements/)).toBeNull();
     await act(async () => { release(); });
     expect(await screen.findByText('0 total settlements')).toBeTruthy();
+  });
+
+  it('exports only when both the monthly report and the orders have answered', async () => {
+    let release;
+    const exportButton = () => screen.getByRole('button', { name: 'Export report' });
+    api.fetchMyntraMonthlySummary.mockResolvedValue({ data: [{ month: '2026-06', seller_account: 'myntra_vb' }] });
+    open();
+    await waitFor(() => expect(exportButton().disabled).toBe(false));
+
+    api.fetchReconciliationItems.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve({ data: [], total: 0 }); }));
+    pick('Myntra (VB)');
+    expect(await screen.findByText('₹1,000.00')).toBeTruthy();
+    expect(exportButton().disabled).toBe(true);
+    await act(async () => { release(); });
+    expect(exportButton().disabled).toBe(false);
   });
 
   it('a failed account shows the error with Retry, never the other account or "no records"', async () => {

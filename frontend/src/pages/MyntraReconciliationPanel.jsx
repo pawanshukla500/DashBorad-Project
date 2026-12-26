@@ -82,6 +82,8 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
   const items = (!orders.stale && orders.data?.data) || NO_ROWS;
   // Null until this account's list has answered: an unknown count is not 0.
   const total = orders.data?.account === account ? orders.data.total || 0 : null;
+  // The two requests answer on their own: a workbook made in between would lack a sheet.
+  const canExport = Boolean(report && orders.data && !orders.stale) && (monthlyData.length > 0 || items.length > 0);
   const tabCount = (known, value) => (known ? ` (${value.toLocaleString('en-IN')})` : '');
 
   const handleBackfill = async () => {
@@ -323,7 +325,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
           <button
             type="button"
             onClick={handleExport}
-            disabled={!monthlyData.length && !items.length}
+            disabled={!canExport}
             className="rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-rose-800 transition disabled:opacity-50"
           >
             Export report
