@@ -419,7 +419,18 @@ function compactIssue(audit, month) {
  * Sale Statement universe). Expected values and variance cover comparable
  * settled orders only (status ok / overcharged / undercharged).
  */
-export function aggregateFeeAudit(rows, cards = new Map()) {
+// Full-history loops pause every YIELD_EVERY orders so health checks and other requests are answered meanwhile.
+const YIELD_EVERY = 500;
+const runNow = steps => { let step; do step = steps.next(); while (!step.done); return step.value; };
+async function runPaced(steps) {
+  let step;
+  while (!(step = steps.next()).done) await new Promise(setImmediate);
+  return step.value;
+}
+
+export const aggregateFeeAudit = (rows, cards = new Map()) => runNow(feeAuditSteps(rows, cards));
+
+function* feeAuditSteps(rows, cards) {
   const lines = new Map([...FEE_LINES, ...TAX_LINES].map(line => [line.key, {
     key: line.key, label: line.label, group: FEE_LINES.includes(line) ? 'mp' : 'tax', actual: line.actual,
     compared: line.compared !== false, charged: 0, chargedCompared: 0, expected: 0, comparedOrders: 0,
@@ -431,7 +442,9 @@ export function aggregateFeeAudit(rows, cards = new Map()) {
   const noRuleRows = [];
   let statutoryExpected = 0;
 
+  let seen = 0;
   for (const row of rows) {
+    if (++seen % YIELD_EVERY === 0) yield;
     const o = toAuditOrder(row);
     const month = row.month || String(o.orderDate || '').slice(0, 7) || 'unknown';
     if (!months.has(month)) months.set(month, emptyMonth(month));
@@ -612,7 +625,7 @@ export function parseFeeAuditQuery(query = {}) {
 }
 
 /** ONE parameterised query: orders + paid-row settlement totals + dispute state. */
-export function buildFeeAuditQuery({ marketplace, sellerAccount, startDate, endDate, category, orderItemId, orderSearch } = {}) {
+export function buildFeeAuditQuery({ marketplace, sellerAccount, startDate, endDate, category, orderItemId, orderSearch, orderItemIds } = {}) {
   const values = [];
   const where = [];
   // Which settlement rows the Flipkart ledger has to add up.
@@ -641,6 +654,12 @@ export function buildFeeAuditQuery({ marketplace, sellerAccount, startDate, endD
     if (endDate) where.push(`${effectiveDate} <= $${values.push(endDate)}::date`);
     // The filter is the master category; the rate lookup still uses o.category.
     if (category) where.push(`${MASTER_CATEGORY_SQL} = $${values.push(category)}`);
+  }
+  // One page of a reconciliation: the same scope, only those orders.
+  if (orderItemIds) {
+    const param = `$${values.push(orderItemIds)}`;
+    where.push(`o.order_item_id = ANY(${param}::text[])`);
+    ledgerWhere = `order_item_id = ANY(${param}::text[])`;
   }
   const withLedger = Boolean(orderItemId) || isFlipkart(marketplace);
   // Zero sums are stripped below: most fee columns are empty on any one order, and a
@@ -717,40 +736,55 @@ export async function loadRateCard(marketplace, account) {
 }
 
 /**
+ * Run `work` once per scope and data version and keep the result (the newest `max`). Without a readable data
+ * version nothing is kept, so a result can never outlive the data it came from.
+ */
+async function memoized(store, max, scope, work) {
+  const version = await currentDataVersion();
+  const prefix = version == null ? null : `${reportCacheGeneration()}|${version}|`;
+  const key = prefix && `${prefix}${JSON.stringify(scope)}`;
+  // A result of an older data version can never be served again: free it now.
+  if (prefix) for (const old of store.keys()) if (!old.startsWith(prefix)) store.delete(old);
+  if (key && store.has(key)) {
+    const hit = store.get(key);
+    store.delete(key);
+    store.set(key, hit);
+    return hit;
+  }
+  const result = work();
+  if (key) {
+    store.set(key, result);
+    while (store.size > max) store.delete(store.keys().next().value);
+    result.catch(() => store.delete(key));
+  }
+  return result;
+}
+
+async function loadAuditRows(pool, scope) {
+  const { text, values } = buildFeeAuditQuery(scope);
+  const { rows } = await pool.query(text, values);
+  const cards = await cardsForRows(rows, scope);
+  return { rows, cards, rulesConfigured: [...cards.values()].some(Boolean) };
+}
+
+/**
  * Full audit for a scope, memoized per data version so issue pages, status
  * filters and the export reuse one computation.
  */
 export async function computeFeeAudit(pool, scope) {
-  const version = await currentDataVersion();
-  const prefix = version == null ? null : `${reportCacheGeneration()}|${version}|`;
-  const key = prefix && `${prefix}${JSON.stringify(scope)}`;
-  // An audit of an older data version can never be served again: free it now.
-  if (prefix) for (const old of memo.keys()) if (!old.startsWith(prefix)) memo.delete(old);
-  if (key && memo.has(key)) {
-    const hit = memo.get(key);
-    memo.delete(key);
-    memo.set(key, hit);
-    return hit;
-  }
-  const work = (async () => {
-    const { text, values } = buildFeeAuditQuery(scope);
-    const { rows } = await pool.query(text, values);
-    const cards = await cardsForRows(rows, scope);
-    return { ...aggregateFeeAudit(rows, cards), rulesConfigured: [...cards.values()].some(Boolean) };
-  })();
-  if (key) {
-    memo.set(key, work);
-    while (memo.size > MEMO_MAX) memo.delete(memo.keys().next().value);
-    work.catch(() => memo.delete(key));
-  }
-  return work;
+  return memoized(memo, MEMO_MAX, scope, async () => {
+    const { rows, cards, rulesConfigured } = await loadAuditRows(pool, scope);
+    return { ...await runPaced(feeAuditSteps(rows, cards)), rulesConfigured };
+  });
 }
 
 async function cardsForRows(rows, scope) {
   const defaultAccount = scope.marketplace === 'myntra' ? 'myntra_vb' : 'default';
   const account = scope.sellerAccount || defaultAccount;
   const pairs = new Map([[cardKey(scope.marketplace, account), [scope.marketplace, account]]]);
+  let seen = 0;
   for (const row of rows) {
+    if (++seen % YIELD_EVERY === 0) await new Promise(setImmediate);
     const o = toAuditOrder(row);
     pairs.set(cardKey(o.marketplace, o.sellerAccount), [o.marketplace, o.sellerAccount]);
   }
@@ -760,51 +794,96 @@ async function cardsForRows(rows, scope) {
 // Every order of an export goes out as JSON; beyond this the date range has to be narrowed.
 const EXPORT_MAX_ORDERS = 50_000;
 
-/**
- * Settlement reconciliation of a scope. The particulars are the sum of exactly
- * the orders the status filter lists, so summary and order view cannot differ.
- * Only a sort key is kept per order; the returned page is priced again.
- * shortcut: recomputed per page (the report cache holds each URL); memoize if
- * paging a full history gets slow.
- */
-export function aggregateReconciliation(rows, cards, { status = 'settled', page = 1, pageSize = 50, all = false } = {}) {
-  const reconcile = row => {
-    const o = toAuditOrder(row);
-    return reconcileRow(cards.get(cardKey(o.marketplace, o.sellerAccount)) || null, row);
-  };
+const reconcileAuditRow = (cards, row) => {
+  const o = toAuditOrder(row);
+  return reconcileRow(cards.get(cardKey(o.marketplace, o.sellerAccount)) || null, row);
+};
+
+// What any status filter or page needs without keeping the priced orders: the particulars summed per status
+// (they add up) and one sort entry per order, largest difference first.
+function* summarizeReconciliation(rows, cards) {
+  const statuses = new Map();
+  const entries = [];
+  for (const [index, row] of rows.entries()) {
+    if (index % YIELD_EVERY === YIELD_EVERY - 1) yield;
+    const result = reconcileAuditRow(cards, row);
+    if (!statuses.has(result.status)) statuses.set(result.status, particularsTotals());
+    statuses.get(result.status).add(result);
+    entries.push({
+      status: result.status,
+      difference: Math.abs(result.difference),
+      id: String(result.orderItemId),
+      account: row.seller_account,
+      index,
+    });
+  }
+  entries.sort((a, b) => b.difference - a.difference || a.id.localeCompare(b.id));
+  return { statuses, entries };
+}
+
+function pickReconciliation({ statuses, entries }, { status = 'settled', page = 1, pageSize = 50, all = false } = {}) {
   const counts = {};
+  for (const entry of entries) counts[entry.status] = (counts[entry.status] || 0) + 1;
   const totals = particularsTotals();
-  const matched = [];
-  rows.forEach((row, index) => {
-    const result = reconcile(row);
-    counts[result.status] = (counts[result.status] || 0) + 1;
-    if (!matchesRecoFilter(result.status, status)) return;
-    totals.add(result);
-    matched.push([Math.abs(result.difference), String(result.orderItemId), index]);
-  });
+  for (const [name, statusTotals] of statuses) {
+    if (matchesRecoFilter(name, status)) totals.merge(statusTotals);
+  }
+  const matched = entries.filter(entry => matchesRecoFilter(entry.status, status));
   if (all && matched.length > EXPORT_MAX_ORDERS) {
     throw inputError(`Export is limited to ${EXPORT_MAX_ORDERS} orders; narrow the date range`);
   }
-  matched.sort((a, b) => b[0] - a[0] || a[1].localeCompare(b[1]));
-  const slice = all ? matched : matched.slice((page - 1) * pageSize, page * pageSize);
   return {
     particulars: totals.rows(),
     counts,
-    orders: {
-      rows: slice.map(([, , index]) => reconcile(rows[index])),
-      total: matched.length,
-      page: all ? 1 : page,
-      pageSize: all ? matched.length : pageSize,
-      status,
-    },
+    slice: all ? matched : matched.slice((page - 1) * pageSize, page * pageSize),
+    page: { total: matched.length, page: all ? 1 : page, pageSize: all ? matched.length : pageSize, status },
   };
 }
 
+const reconciliationOf = ({ particulars, counts, page }, rows, cards) => ({
+  particulars,
+  counts,
+  orders: { rows: rows.map(row => reconcileAuditRow(cards, row)), ...page },
+});
+
+/**
+ * Settlement reconciliation of a scope. The particulars are the sum of exactly
+ * the orders the status filter lists, so summary and order view cannot differ.
+ */
+export function aggregateReconciliation(rows, cards, options) {
+  const picked = pickReconciliation(runNow(summarizeReconciliation(rows, cards)), options);
+  return reconciliationOf(picked, picked.slice.map(entry => rows[entry.index]), cards);
+}
+
+// Three full-history summaries: each holds one small entry per order.
+const RECO_MEMO_MAX = 3;
+const recoMemo = new Map();
+
+/**
+ * A scope's summary is computed once per data version; a page, a status filter or the export then reads only
+ * its own orders again instead of pricing the whole history each time.
+ */
 export async function computeReconciliation(pool, scope, options) {
-  const { text, values } = buildFeeAuditQuery(scope);
-  const { rows } = await pool.query(text, values);
-  const cards = await cardsForRows(rows, scope);
-  return { ...aggregateReconciliation(rows, cards, options), rulesConfigured: [...cards.values()].some(Boolean) };
+  let loaded = null;
+  const summary = await memoized(recoMemo, RECO_MEMO_MAX, scope, async () => {
+    loaded = await loadAuditRows(pool, scope);
+    return { ...await runPaced(summarizeReconciliation(loaded.rows, loaded.cards)), rulesConfigured: loaded.rulesConfigured };
+  });
+  const picked = pickReconciliation(summary, options);
+  let rows;
+  let cards;
+  if (loaded) {
+    rows = picked.slice.map(entry => loaded.rows[entry.index]);
+    cards = loaded.cards;
+  } else {
+    const page = picked.slice.length
+      ? await loadAuditRows(pool, { ...scope, orderItemIds: picked.slice.map(entry => entry.id) })
+      : { rows: [], cards: new Map() };
+    const byKey = new Map(page.rows.map(row => [`${row.seller_account}|${row.order_item_id}`, row]));
+    rows = picked.slice.map(entry => byKey.get(`${entry.account}|${entry.id}`)).filter(Boolean);
+    cards = page.cards;
+  }
+  return { ...reconciliationOf(picked, rows, cards), rulesConfigured: summary.rulesConfigured };
 }
 
 /** Issue rows for one status filter (default: overcharged + undercharged). */
@@ -817,4 +896,5 @@ export function filterIssueRows(audit, status = 'issues') {
 /** Test hook: forget memoized audits. */
 export function clearFeeAuditMemo() {
   memo.clear();
+  recoMemo.clear();
 }

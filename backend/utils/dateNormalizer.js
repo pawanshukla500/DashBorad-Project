@@ -160,7 +160,12 @@ Use DMY for Indian-style day/month/year dates.`;
   };
 }
 
+// An ISO day that needs no calendar check (day <= 28): the form every stored date already has.
+// The fee audit reads rule and order dates millions of times; parsing them again was most of its CPU.
+const SAFE_ISO_DAY = /^(19|20)\d\d-(0[1-9]|1[0-2])-(0[1-9]|1\d|2[0-8])$/;
+
 export function normalizeSqlDate(value, hint = null) {
+  if ((!hint?.format || hint.format === 'ISO') && typeof value === 'string' && SAFE_ISO_DAY.test(value)) return value;
   if (isBlank(value)) return null;
   if (value instanceof Date) {
     return isNaN(value) ? null : dateFromParts(value.getUTCFullYear(), value.getUTCMonth() + 1, value.getUTCDate());

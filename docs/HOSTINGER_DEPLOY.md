@@ -455,6 +455,14 @@ services:
 ```
 
 After the restart, `SHOW shared_buffers;` should report the new value.
+
+The API sets its own `work_mem` per session: `PG_WORK_MEM`, default `64MB` in
+`docker-compose.production.yml`. At 16 MB the full-history dashboard reports
+spill to disk and Profit & Loss hits the 45 s statement timeout on 800k orders
+(measured in [`PERFORMANCE_BENCHMARK_RESULTS.md`](PERFORMANCE_BENCHMARK_RESULTS.md)).
+It is a ceiling per sort or hash node, not a reservation; the pool size and
+`REPORT_MAX_CONCURRENCY` (3) bound how many run at once. Set `PG_WORK_MEM=16MB`
+in `.env` to return to the server value.
 `pg_stat_statements` (`shared_preload_libraries=pg_stat_statements`, then
 `CREATE EXTENSION pg_stat_statements;` in `paymentapp`) is recommended so slow
 queries can be identified from real traffic.

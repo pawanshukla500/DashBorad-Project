@@ -693,8 +693,16 @@ router.get('/by-order', async (req, res) => {
         rt.return_reason,
         CASE WHEN fko.order_item_id IS NOT NULL THEN true ELSE false END AS is_settled
       FROM orders o
-      LEFT JOIN unified_settlements fko ON ${sameOrderSql('fko')}
-      LEFT JOIN order_returns rt ON ${sameOrderSql('rt')}
+      -- LATERAL + OFFSET 0 pushes this item's id into every branch of both views; a plain join read the whole ledger.
+      -- The order_id test lets the Amazon branch use its index instead of aggregating every Amazon line.
+      LEFT JOIN LATERAL (
+        SELECT * FROM unified_settlements u
+        WHERE ${sameOrderSql('u')} AND (u.marketplace IS DISTINCT FROM 'amazon' OR u.order_id = $1)
+        OFFSET 0
+      ) fko ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT * FROM order_returns r WHERE ${sameOrderSql('r')} OFFSET 0
+      ) rt ON TRUE
       WHERE o.order_id = $1
         AND (o.marketplace IS DISTINCT FROM 'meesho' OR $2::text = 'all' OR o.seller_account = $2::text)
       ORDER BY o.order_item_id, fko.payment_date

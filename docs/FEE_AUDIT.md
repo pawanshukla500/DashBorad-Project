@@ -437,6 +437,9 @@ a time, and "Download exception file" pages through every invoice
 - **Order drawer**: "Charged vs rate card" renders `rcAudit` (±₹2, fee base,
   invoice amount, quantity, rate-card key, status banner). Taxes and shipping
   are not compared there.
+- **Order drawer statement**: `statement` on the same response lays those engines'
+  lines out as expected vs actual settlement, signed as money moves
+  ([ORDER_WISE_RECONCILIATION.md](ORDER_WISE_RECONCILIATION.md)).
 - **Uploads**: "Review Amazon payment parameters" goes to `/payments?mp=amazon`.
 
 ## 6. Removed

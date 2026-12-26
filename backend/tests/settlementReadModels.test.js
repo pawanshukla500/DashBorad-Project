@@ -107,8 +107,9 @@ describe('settlement reporting read models', () => {
 
   it('re-applies signed Amazon fee netting at the historic order/day grain', () => {
     const sql = amazonReportingRollupUnifiedSelect();
-    expect(sql).toContain('ABS(SUM(r.tcs)) AS tcs');
-    expect(sql).toContain('ABS(SUM(r.mp_other_fee)) AS mp_other_fee');
+    // Signed: a row that only reverses a fee is a credit.
+    expect(sql).toContain('-SUM(r.tcs) AS tcs');
+    expect(sql).toContain('-SUM(r.mp_other_fee) AS mp_other_fee');
     expect(sql).toContain('GROUP BY COALESCE(ord.order_item_id');
   });
 });

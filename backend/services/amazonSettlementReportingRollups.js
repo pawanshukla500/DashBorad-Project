@@ -173,6 +173,7 @@ export async function refreshAmazonSettlementReportingRollups(queryable, settlem
  * only the expensive raw-ledger pivot is precomputed.
  */
 export function amazonReportingRollupUnifiedSelect() {
+  // Fees are charges-positive; a row that only reverses a fee is negative (a credit), never a second charge.
   return `
 SELECT
     MAX(r.settlement_id), NULL, r.posted_date,
@@ -185,17 +186,17 @@ SELECT
     0, 0, 0, 0,
     SUM(r.refund_amount) AS refund,
     NULL, 0,
-    ABS(SUM(r.commission)) AS commission,
-    ABS(SUM(r.fixed_fee)) AS fixed_fee,
+    -SUM(r.commission) AS commission,
+    -SUM(r.fixed_fee) AS fixed_fee,
     0,
-    ABS(SUM(r.pick_pack_fee)) AS pick_pack_fee,
-    ABS(SUM(r.shipping_fee)) AS shipping_fee,
-    ABS(SUM(r.reverse_shipping)) AS reverse_shipping,
+    -SUM(r.pick_pack_fee) AS pick_pack_fee,
+    -SUM(r.shipping_fee) AS shipping_fee,
+    -SUM(r.reverse_shipping) AS reverse_shipping,
     0, 0, 0, 0, 0, 0, 0, 0,
-    ABS(SUM(r.tcs)) AS tcs,
-    ABS(SUM(r.tds)) AS tds,
-    ABS(SUM(r.gst_on_mp_fees)) AS gst_on_mp_fees,
-    ABS(SUM(r.mp_other_fee)) AS mp_other_fee,
+    -SUM(r.tcs) AS tcs,
+    -SUM(r.tds) AS tds,
+    -SUM(r.gst_on_mp_fees) AS gst_on_mp_fees,
+    -SUM(r.mp_other_fee) AS mp_other_fee,
     0, 0, 0, 0, 0, NULL, 0, NULL, 0, NULL, NULL, NULL, NULL, NULL, NULL,
     MAX(r.fulfilment_id), MAX(NULLIF(r.sku, '')), SUM(r.quantity), NULL, NULL,
     MAX(r.return_type),
