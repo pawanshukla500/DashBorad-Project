@@ -18,7 +18,7 @@ import { refreshOrderSettlementTotals } from '../services/orderSettlementTotals.
 import { parseSpreadsheet } from '../services/spreadsheetWorker.js';
 import { spreadsheetFileFilter } from '../utils/uploadSecurity.js';
 import { createHeaderIndex } from '../utils/headerIndex.js';
-import { sameOrderSql } from '../services/orderScopeSql.js';
+import { orderScopeSql, sameOrderSql } from '../services/orderScopeSql.js';
 
 const router = express.Router();
 const upload = multer({
@@ -461,7 +461,7 @@ async function applyReturnStatuses(client, sellerAccount) {
       FROM returns r
       JOIN orders o2 ON ${sameOrderSql('o2', 'r')}
       WHERE r.marketplace = 'myntra'
-        AND r.seller_account = $1
+        AND ${orderScopeSql('r')} = $1
     ) s
     WHERE o.id = s.id
       AND (o.return_type IS DISTINCT FROM s.return_type OR o.orders_status IS DISTINCT FROM s.orders_status)

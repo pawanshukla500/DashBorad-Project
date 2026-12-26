@@ -12,12 +12,11 @@ vi.mock('../db/index.js', async importOriginal => ({ ...(await importOriginal())
 const FEES = ['commission', 'fixed_fee', 'collection_fee', 'pick_pack_fee', 'shipping_fee', 'reverse_shipping', 'franchise_fee', 'tcs', 'tds', 'gst_on_mp_fees', 'other_fee'];
 
 it('no report joins returns to orders on the item id alone', () => {
+  const onItemIdAlone = /JOIN\s+(order_returns|returns)\s+\w+\s+ON\s+\w+\.order_item_id\s*=\s*\w+\.order_item_id(?!\s+AND\s+\w+\.marketplace\b)/g;
   const offenders = ['routes', 'services'].flatMap(dir => {
     const base = new URL(`../${dir}/`, import.meta.url);
-    return readdirSync(base).filter(name => name.endsWith('.js')).flatMap(name =>
-      readFileSync(new URL(name, base), 'utf8').split('\n')
-        .filter(line => /JOIN (order_returns|returns) \w+\s+ON \w+\.order_item_id = \w+\.order_item_id/.test(line) && !/marketplace/.test(line))
-        .map(line => `${name}: ${line.trim()}`));
+    return readdirSync(base, { recursive: true }).filter(name => name.endsWith('.js')).flatMap(name =>
+      (readFileSync(new URL(name.replaceAll('\\', '/'), base), 'utf8').match(onItemIdAlone) || []).map(join => `${name}: ${join}`));
   });
   expect(offenders).toEqual([]);
 });
@@ -47,7 +46,7 @@ describe.skipIf(!url)('one item id, several sellers (PostgreSQL)', () => {
     await giveBack('SAME', 'myntra', 'myntra_ej');
     await giveBack('SAME', 'meesho', 'shop_b');
     await giveBack('SHOPSY', 'flipkart', 'default');
-    await giveBack('LEGACY', 'myntra', 'myntra_vb');
+    await giveBack('LEGACY', 'myntra', 'default'); // so does a return stored before the account column
 
     const app = express();
     app.use((await import('../routes/data.js')).default);
@@ -72,10 +71,12 @@ describe.skipIf(!url)('one item id, several sellers (PostgreSQL)', () => {
     expect(rows.map(row => row.order_id).sort()).toEqual(['meesho/shop_b/SAME', 'myntra/default/LEGACY', 'myntra/myntra_ej/SAME', 'shopsy/default/SHOPSY']);
   });
 
-  it('a Myntra returns upload changes the orders of its own account only', async () => {
+  it('a Myntra returns upload changes the orders of its own account only, older VB returns included', async () => {
     const { applyReturnStatuses } = await import('../routes/myntraUpload.js');
+    const returned = async () => (await db.client.query(`SELECT order_id FROM orders WHERE orders_status = 'Return Orders' ORDER BY order_id`)).rows.map(row => row.order_id);
     await applyReturnStatuses(db.client, 'myntra_ej');
-    const { rows } = await db.client.query(`SELECT order_id FROM orders WHERE orders_status = 'Return Orders' ORDER BY order_id`);
-    expect(rows.map(row => row.order_id)).toEqual(['myntra/myntra_ej/SAME']);
+    expect(await returned()).toEqual(['myntra/myntra_ej/SAME']);
+    await applyReturnStatuses(db.client, 'myntra_vb');
+    expect(await returned()).toEqual(['myntra/default/LEGACY', 'myntra/myntra_ej/SAME']);
   });
 });
