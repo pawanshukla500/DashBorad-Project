@@ -633,7 +633,9 @@ export async function reportScheduledExtractionViaApi(session, { marketplaceCard
       entry.jobId = body.job.id;
       // The same delivery sent before: a job the server already closed is not sent again.
       if (body.existing && ['completed', 'failed', 'cancelled'].includes(body.job.status)) {
-        entry.status = body.job.status === 'completed' ? 'submitted' : 'failure_reported';
+        entry.status = { completed: 'submitted', failed: 'failure_reported', cancelled: 'rejected_by_server' }[body.job.status];
+        // Someone cancelled it on ReconCentral: that stands, but the results never went in.
+        if (body.job.status === 'cancelled') entry.error = 'The job was cancelled on ReconCentral, so its results were not sent.';
         continue;
       }
       let failure = error || (mpCards.length ? null : `No rate cards were extracted for ${marketplace}.`);

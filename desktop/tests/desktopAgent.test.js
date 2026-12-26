@@ -202,6 +202,26 @@ test('a card the server refuses leaves the queue and is reported to whoever queu
   });
 });
 
+test('a job cancelled on ReconCentral is not sent again and never passes for delivered results', async () => {
+  await withReconCentral(async ({ server, start }) => {
+    server.jobs.set('schedule:flipkart:default:2026-12-25:1:R1', { id: 1, status: 'cancelled' });
+    const agent = start();
+    const delivery = agent.queueRateCardRun(rateRun);
+    await agent.flush();
+    assert.equal(server.results.length, 0);
+    assert.match(agent.rejectionOf(delivery.id), /^flipkart: The job was cancelled/);
+  });
+});
+
+test('two runs of one account in the same minute are two records', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-'));
+  const agent = createAgentRunner({ dir, api: {}, authorize: async () => null });
+  const run = { account: 'myntra_vb', reportType: 'myntra_logistics', status: 'failed', at: new Date(2026, 11, 25, 13, 0, 0) };
+  const keys = [agent.queueAgentRun(run), agent.queueAgentRun(run)].map(entry => entry.payload.run.run_key);
+  assert.notEqual(keys[0], keys[1]);
+  assert.match(keys[0], /^[0-9a-f]{64}$/);
+});
+
 test('dates past the backfill limit keep all their recovery tries', () => {
   const plan = planRecovery({ recoveries: {} }, { missing: ['2026-12-02', '2026-12-01'], limit: 1 });
   assert.deepEqual(plan.dates, ['2026-12-01']);

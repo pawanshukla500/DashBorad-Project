@@ -66,7 +66,7 @@ router.post('/runs', handle('Record run', async (req, res) => {
     [run.run_key, textOrNull(run.worker_id, 120), run.marketplace, run.seller_account, run.report_type, run.run_date,
       run.status, textOrNull(run.error_code, 60), textOrNull(run.message, 1000), JSON.stringify(details)]);
   // A web-requested capture has no rate-card results to submit: its successful run record completes the job.
-  if (jobId !== null && run.status === 'success' && run.report_type === 'myntra_logistics') {
+  if (jobId !== null && run.status === 'success' && run.report_type === 'myntra_logistics' && run.marketplace.startsWith('myntra_')) {
     await pool.query(`
       UPDATE worker_jobs
          SET status = 'completed', progress_pct = 100, progress_message = 'Documents received from the desktop agent.',

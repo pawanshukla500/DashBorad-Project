@@ -1,7 +1,7 @@
 // The unattended agent: queued delivery to ReconCentral, recovery of missed dates, per-account sign-in
 // pauses and the Myntra daily schedule. Everything it must remember is on disk; main.js supplies the browser
 // work and the notifications.
-import { createHash } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { dueDeliveries, enqueueDelivery, listDeliveries, outboxSummary, recordDeliveryFailure, removeDelivery } from './outbox.js';
 import {
   ACCOUNT_IDS, ACCOUNT_LABELS, loadAgentState, needsSignIn, planRecovery, saveAgentState, setAccountFields, setAccountSignIn
@@ -27,7 +27,11 @@ export function createAgentRunner({
       const open = summary.filter(item => !DELIVERED.includes(item.status));
       if (open.length) throw new Error(open.map(item => `${item.marketplace}: ${item.error || item.status}`).join('; '));
       const refused = summary.filter(item => item.status === 'rejected_by_server');
-      if (refused.length) rejections.set(entry.id, refused.map(item => `${item.marketplace}: ${item.error || item.status}`).join('; '));
+      if (refused.length) {
+        const reason = refused.map(item => `${item.marketplace}: ${item.error || item.status}`).join('; ');
+        rejections.set(entry.id, reason);
+        log('warn', 'agent.delivery.refused', { kind: entry.kind, reason });
+      }
       return;
     }
     // Documents first: a run is recorded as successful only once what it captured is stored.
@@ -69,8 +73,8 @@ export function createAgentRunner({
 
   function queueAgentRun({ account, reportType, status, message = null, errorCode = null, details = {}, documents = [], jobId = null, at = now() }) {
     const runDate = localDateKey(at);
-    // One key per account, report and outcome per minute: a repeated delivery changes nothing on the server.
-    const runKey = createHash('sha256').update([account, reportType, status, at.toISOString().slice(0, 16), jobId ?? ''].join('|')).digest('hex');
+    // Made once and stored with the entry: every retry sends the same key, and two runs never share one.
+    const runKey = randomBytes(32).toString('hex');
     return enqueueDelivery(dir, { kind: 'agent_run', payload: { documents, run: {
       run_key: runKey, marketplace: account === 'flipkart_shopsy' ? 'flipkart' : account,
       seller_account: MYNTRA_ACCOUNTS.includes(account) ? account : 'default',

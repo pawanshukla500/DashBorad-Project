@@ -99,6 +99,7 @@ describe('agent run log', () => {
     expect(calls('UPDATE worker_jobs')[0][1]).toEqual([7, 'myntra_vb', 'pc-1']);
     state.query.mockClear();
     await post('/agent/runs', run({ job_id: 7, status: 'failed' }));
+    await post('/agent/runs', run({ job_id: 7, marketplace: 'flipkart' }));
     expect(calls('UPDATE worker_jobs')).toHaveLength(0);
   });
 });
