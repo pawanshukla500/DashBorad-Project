@@ -39,8 +39,8 @@ describe.skipIf(!url)('return classes (PostgreSQL)', () => {
 
   it('reads the negation before the damage word', async () => {
     const qc = async condition => (await classify({ type: 'customer_return', condition })).qc;
-    for (const value of ['Undamaged', 'NOT DAMAGED', 'no damage', 'non-defective', 'SELLABLE', 'Good', 'Unopened']) expect([value, await qc(value)]).toEqual([value, 'good']);
-    for (const value of ['Damaged', 'CUSTOMER_DAMAGED', 'DEFECTIVE', 'Unsellable', 'not_sellable', 'EXPIRED', 'QC Fail', 'undamaged but defective']) expect([value, await qc(value)]).toEqual([value, 'bad']);
+    for (const value of ['Undamaged', 'NOT DAMAGED', 'no damage', 'non-defective', 'not damaged, good', 'SELLABLE', 'Good', 'Unopened']) expect([value, await qc(value)]).toEqual([value, 'good']);
+    for (const value of ['Damaged', 'CUSTOMER_DAMAGED', 'DEFECTIVE', 'Unsellable', 'not_sellable', 'EXPIRED', 'QC Fail', 'undamaged but defective', 'Not in good condition', 'not in a sellable condition', 'non-sellable', 'no good', 'did not pass']) expect([value, await qc(value)]).toEqual([value, 'bad']);
     for (const value of [null, '', '  ']) expect(await qc(value)).toBe('pending');
     expect(await qc('awaiting vendor')).toBe('unclassified');
   });
