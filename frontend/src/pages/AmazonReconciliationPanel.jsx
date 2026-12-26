@@ -117,7 +117,7 @@ export function AmazonReconciliationPanel({ account = 'all', onAccountChange }) 
     pageSize: 100,
   }), [month, page, account]);
   const selection = `${account}|${month}`;
-  const { data, stale, error, refetch } = useFetch(
+  const { data, loading, stale, error, refetch } = useFetch(
     () => fetchAmazonReconciliation(request).then(report => ({ ...report, selection })),
     [month, page, account],
   );
@@ -125,7 +125,7 @@ export function AmazonReconciliationPanel({ account = 'all', onAccountChange }) 
   // Figures of another month or account never stand under this selection: they give way to the loading note or the error.
   // A page that is loading or failed, or a failed refresh, of the same selection keeps its report.
   const reportShown = data?.selection === selection;
-  const busy = stale && !error;
+  const busy = loading || (stale && !error);
   // After a failed page the same page number asks again.
   const goToPage = next => (next === page ? refetch() : setPage(next));
   const refreshReport = () => {

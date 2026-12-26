@@ -83,6 +83,15 @@ describe('Myntra account switch', () => {
     expect(exportButton().disabled).toBe(true);
     await act(async () => { release(); });
     expect(exportButton().disabled).toBe(false);
+
+    // The other way round: orders are there, the monthly report is not.
+    gates.myntra_ej = new Promise(resolve => { release = resolve; });
+    api.fetchReconciliationItems.mockResolvedValueOnce({ data: [{ order_id: 'O1', order_item_id: 'I1' }], total: 1 });
+    pick('Myntra (EJ)');
+    expect(await screen.findByText('Reconciled orders (1)')).toBeTruthy();
+    expect(exportButton().disabled).toBe(true);
+    await act(async () => { release(); });
+    expect(exportButton().disabled).toBe(false);
   });
 
   it('a failed account shows the error with Retry, never the other account or "no records"', async () => {

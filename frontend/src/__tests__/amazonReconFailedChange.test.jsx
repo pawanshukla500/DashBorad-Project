@@ -58,7 +58,9 @@ describe('Payment Check › Amazon', () => {
       .mockResolvedValueOnce(ledger(7))
       .mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
     render(<MemoryRouter useTransitions={false}><AmazonReconciliationPanel /></MemoryRouter>);
+    expect(screen.getByRole('button', { name: 'Refreshing…' }).disabled).toBe(true);
     expect(await screen.findByText('7 sale lines')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Refresh' }).disabled).toBe(false);
 
     fireEvent.click(screen.getByRole('button', { name: 'All data' }));
     expect(await screen.findByText(/Loading Amazon settlement ledger/)).toBeTruthy();
