@@ -11,7 +11,7 @@ import PageHeader from '../components/PageHeader';
 import { buildSalesExport } from '../utils/exportXlsx';
 import KPICard from '../components/KPICard';
 import ReportRegion from '../components/ReportRegion';
-import { SkeletonKpiCard, SkeletonChart } from '../components/Skeleton';
+import { SkeletonKpiCard, SkeletonChart, SkeletonTable } from '../components/Skeleton';
 import SalesTrendChart from '../components/charts/SalesTrendChart';
 import TopProductsChart from '../components/charts/TopProductsChart';
 import OrderDetailDrawer, { OrderIdCell } from '../components/OrderDetailDrawer';
@@ -27,6 +27,7 @@ export default function SalesPage() {
   const [showRc, setShowRc] = useState(false);
 
   const summaryReport = useFetch(() => fetchSummary(reportFilters), dep);
+  const summary = summaryReport.stale ? null : summaryReport.data;
   const trendReport      = useFetch(() => fetchSalesTrend(reportFilters), dep);
   const productsReport   = useFetch(() => fetchTopProducts(reportFilters, 10), dep);
   const brandSalesReport = useFetch(() => fetchBrandSales(reportFilters), dep);
@@ -57,7 +58,8 @@ export default function SalesPage() {
           </div>
         )}
       </ReportRegion>
-      {summaryReport.data?.outcomes && !summaryReport.stale && <OrderOutcomes summary={summaryReport.data} filters={filters} />}
+      {/* A failed /summary is reported once, above. */}
+      {summary ? summary.outcomes && <OrderOutcomes summary={summary} filters={filters} /> : !summaryReport.error && <SkeletonTable rows={7} />}
 
       {/* Charts */}
       <ReportRegion label="Sales trend" report={trendReport}>{data => data == null ? <SkeletonChart /> : <SalesTrendChart data={data} />}</ReportRegion>

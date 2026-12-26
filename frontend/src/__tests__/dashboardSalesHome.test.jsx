@@ -335,8 +335,11 @@ describe('Test 2e: what became of the orders, brand share and the trend comparis
 
   it('shows one row per outcome, and splits the kept orders into settled and awaiting payment', async () => {
     api.fetchSummary.mockResolvedValue({ ...SUMMARY, totalOrders: 100, totalRevenue: 10000, unsettledCount: 5, unsettledAmount: 500, outcomes: OUTCOMES });
-    renderAt('/sales', <SalesPage />);
+    const { container } = renderAt('/sales', <SalesPage />);
+    const blocks = () => container.querySelector('[aria-label="Sales KPIs"]').parentElement.childElementCount;
+    const whileLoading = blocks();
     const card = await screen.findByRole('region', { name: 'What became of these orders' });
+    expect(blocks()).toBe(whileLoading); // the skeleton held its place
     const cells = label => within(within(card).getByRole('rowheader', { name: label }).closest('tr')).getAllByRole('cell').map(cell => cell.textContent);
     expect(cells('Ordered')).toEqual(['100', '₹10,000', '100.0%']);
     expect(cells('Courier return (RTO)')).toEqual(['12', '₹1,200', '12.0%']);

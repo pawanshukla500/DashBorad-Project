@@ -145,7 +145,7 @@ export function AmazonReconciliationPanel({ account = 'all', onAccountChange }) 
   const nonZeroFeeCodes = useMemo(() => new Set((data?.feeBreakdown || []).filter(row => row.actualTotal > 0 || row.credits > 0 || row.expectedTotal > 0 || row.variance !== 0).map(row => row.code)), [data]);
 
   return (
-    <div ref={ledgerRef} tabIndex={-1} role="region" aria-label="Amazon payment check" className="space-y-5 focus:outline-none">
+    <div ref={ledgerRef} tabIndex={-1} role="region" aria-label="Amazon payment check" className="space-y-5">
       <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs leading-relaxed text-blue-900">
         <b className="font-medium">How it works:</b> Principal + Product Tax is the sale value. Shipping and shipping tax are shown against their discount lines. FBA uses Pick & Pack; Flex uses Technology Fee. Weight handling, closing fee, GST, TCS/TDS, returns, and fulfilment-fee credits stay separate. Return rows are marked for review instead of being falsely compared to a full-sale rate; only the refund fee is checked on them, per returned unit. Event waivers apply by order date and never to exchange orders. Amazon splits weight handling across the items of one order, so those lines are not judged. Expected charges come from the Payment Check rules on Rate Cards → Amazon.
       </div>
