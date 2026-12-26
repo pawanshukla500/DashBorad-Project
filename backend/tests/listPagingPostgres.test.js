@@ -109,9 +109,10 @@ describe.skipIf(!url)('Order and return lists (PostgreSQL)', () => {
   it('lists every return, counts it, and keeps unmatched ones under Uncategorized', async () => {
     expect((await get('/returns')).total).toBe(3);
     const kurta = await get('/returns?category=kurta');
-    expect([kurta.total, kurta.data.length]).toEqual([2, 2]);
+    // The Myntra return for I5 is another seller's: it does not take the Flipkart order's category.
+    expect([kurta.total, kurta.data.length]).toEqual([1, 1]);
     const unmatched = await get('/returns?category=Uncategorized');
-    expect([unmatched.total, ids(unmatched)]).toEqual([1, ['LPN-9']]);
+    expect([unmatched.total, ids(unmatched)]).toEqual([2, ['LPN-9', 'I5']]);
   });
 
   it('counts matched orders and unmatched returns the same with and without a filter', async () => {
@@ -125,7 +126,7 @@ describe.skipIf(!url)('Order and return lists (PostgreSQL)', () => {
     await insertRow(db.client, 'returns', { order_item_id: 'RET_I1', marketplace: 'flipkart', return_requested_date: '2026-08-12' });
     const counts = ({ total, orders, unmatched }) => ({ total, orders, unmatched });
     const all = counts(await get('/returns'));
-    expect(all).toEqual({ total: 6, orders: 2, unmatched: 2 });
+    expect(all).toEqual({ total: 6, orders: 2, unmatched: 3 });
     expect(counts(await get('/returns?startDate=2000-01-01&endDate=2100-01-01'))).toEqual(all);
   });
 

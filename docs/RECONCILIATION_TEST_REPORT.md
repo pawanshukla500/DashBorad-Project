@@ -4,8 +4,8 @@
 
 | Run | Result |
 |---|---|
-| Backend, `npm test`, with a loopback `RATECARD_TEST_DATABASE_URL` (PostgreSQL 17) | 194 files, 1830 tests passed |
-| Frontend, `npm test` | 46 files, 455 tests passed |
+| Backend, `npm test`, with a loopback `RATECARD_TEST_DATABASE_URL` (PostgreSQL 17) | 196 files, 1842 tests passed |
+| Frontend, `npm test` | 47 files, 466 tests passed |
 | Frontend, `npm run build` (ESLint gate and Vite) | passed |
 
 ## Scenarios

@@ -1192,7 +1192,7 @@ export const RETURN_COUNTS_SQL = `
          COUNT(*) FILTER (WHERE o1.id IS NULL AND o2.id IS NULL) AS unmatched
   FROM returns ret
   LEFT JOIN orders o1
-    ON ret.marketplace IS DISTINCT FROM 'amazon' AND ret.order_item_id NOT LIKE 'RET\\_%' AND o1.order_item_id = ret.order_item_id
+    ON ret.marketplace IS DISTINCT FROM 'amazon' AND ret.order_item_id NOT LIKE 'RET\\_%' AND ${sameOrderSql('o1', 'ret')}
   LEFT JOIN (
     SELECT DISTINCT ON (order_id, sku) id, order_id, sku FROM orders WHERE marketplace = 'amazon'
     ORDER BY order_id, sku, order_date DESC NULLS LAST, id
