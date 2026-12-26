@@ -3496,13 +3496,14 @@ export default function RateCardConfigPage() {
             </span>
           )}
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5">
           {MARKETPLACES.filter(mp => mp.id !== 'shopsy').map(mp => {
             const isSelected = marketplace === mp.id || (mp.id === 'flipkart' && isFlipkartFamily);
             return (
               <button
                 key={mp.id}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => handleMarketplaceChange(mp.id)}
                 className={`flex flex-col items-start gap-1 p-3 rounded-xl border text-left transition-colors ${
                   isSelected
@@ -3522,7 +3523,7 @@ export default function RateCardConfigPage() {
                   {mp.label}
                 </span>
                 <span className={`text-2xs ${isSelected ? 'text-on-primary/80' : 'text-secondary'}`}>
-                  {mp.id.includes('myntra') ? 'Myntra MJIPL' : mp.id === 'flipkart' ? 'Flipkart & Shopsy' : 'Active channel'}
+                  {mp.id === 'flipkart' ? 'Flipkart & Shopsy' : 'Active channel'}
                 </span>
               </button>
             );

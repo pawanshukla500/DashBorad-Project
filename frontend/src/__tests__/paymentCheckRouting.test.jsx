@@ -183,7 +183,8 @@ describe('Payment Check routing', () => {
     expect(await screen.findByRole('button', { name: 'Flipkart', pressed: true })).toBeTruthy();
     const framework = screen.getByLabelText('Selling framework');
     expect(framework.value).toBe('shopsy');
-    expect(api.fetchMarketplaceAccounts).toHaveBeenCalledWith('flipkart');
+    // The Shopsy account list is the Flipkart accounts plus any saved earlier under shopsy.
+    expect(api.fetchMarketplaceAccounts).toHaveBeenLastCalledWith('shopsy');
     expect(api.fetchRateCardReconcile).toHaveBeenLastCalledWith(expect.objectContaining({ marketplace: 'shopsy' }));
 
     fireEvent.change(framework, { target: { value: 'all' } });

@@ -494,9 +494,9 @@ function SettlementBenchmarkPanel() {
 
 // Flipkart's fee audit covers every seller account and both selling frameworks unless one is picked.
 function FeeAuditTab({ account, onAccountChange, framework, onFrameworkChange, feeAudit }) {
-  const { data } = useFetch(() => fetchMarketplaceAccounts('flipkart'), []);
-  const accounts = data?.accounts || [];
   const marketplace = framework === 'shopsy' ? 'shopsy' : 'flipkart';
+  const { data } = useFetch(() => fetchMarketplaceAccounts(marketplace), [marketplace]);
+  const accounts = data?.accounts || [];
   return <section className="space-y-4">
     <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
       <label className="flex w-fit items-center gap-2 text-xs font-medium text-secondary">
