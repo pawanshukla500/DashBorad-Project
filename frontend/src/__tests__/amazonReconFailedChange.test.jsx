@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -50,5 +50,51 @@ describe('Payment Check › Amazon', () => {
     fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('9 sale lines')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows no figures of the previous month while the next one loads', async () => {
+    let answer;
+    api.fetchAmazonReconciliation
+      .mockResolvedValueOnce(ledger(7))
+      .mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+    render(<MemoryRouter useTransitions={false}><AmazonReconciliationPanel /></MemoryRouter>);
+    expect(screen.getByRole('button', { name: 'Refreshing…' }).disabled).toBe(true);
+    expect(await screen.findByText('7 sale lines')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Refresh' }).disabled).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'All data' }));
+    expect(await screen.findByText(/Loading Amazon settlement ledger/)).toBeTruthy();
+    expect(screen.queryByText('7 sale lines')).toBeNull();
+    answer(ledger(9));
+    expect(await screen.findByText('9 sale lines')).toBeTruthy();
+  });
+
+  it('a page that fails to load keeps the page already shown, and can be asked for again', async () => {
+    const page = (number, saleLines) => ({ ...ledger(saleLines), pagination: { page: number, pageSize: 100, total: 300 } });
+    api.fetchAmazonReconciliation
+      .mockResolvedValueOnce(page(1, 7))
+      .mockRejectedValueOnce(new Error('ledger unavailable'))
+      .mockRejectedValueOnce(new Error('still unavailable'))
+      .mockResolvedValueOnce(page(2, 7));
+    render(<MemoryRouter useTransitions={false}><AmazonReconciliationPanel /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Showing the last verified payment report. Refresh failed: ledger unavailable')).toBeTruthy();
+    expect(screen.getByText('7 sale lines')).toBeTruthy();
+    expect(screen.queryByText('Loading the page…')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(within(await screen.findByText(/still unavailable/).then(text => text.closest('[role="alert"]'))).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(api.fetchAmazonReconciliation.mock.calls.map(([query]) => query.page)).toEqual([1, 2, 2, 2]);
+  });
+
+  it('says how many lines of a fee were checked, and why the others were not', async () => {
+    api.fetchAmazonReconciliation.mockResolvedValueOnce({
+      ...ledger(7),
+      feeBreakdown: [{ code: 'commission', label: 'Commission', actualTotal: 300, comparedTotal: 200, expectedTotal: 180, variance: 20, eligibleLines: 1991, configuredLines: 1900, returnReviewLines: 90, sharedShipmentLines: 0, unconfiguredLines: 1 }],
+    });
+    render(<MemoryRouter useTransitions={false}><AmazonReconciliationPanel /></MemoryRouter>);
+    const cells = within((await screen.findByText('Commission')).closest('tr')).getAllByRole('cell').map(cell => cell.textContent);
+    expect(cells.at(-1)).toBe('1,900 of 1,99190 on returns1 need a rate');
   });
 });

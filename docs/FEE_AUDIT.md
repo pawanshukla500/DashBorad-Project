@@ -387,6 +387,22 @@ adds a "Valid to" date and a priority, and builds its tabs from the API's
 `feeCatalog`. Payment Check → Amazon reads the `default`-account rules. The two
 Amazon rate stores are not merged.
 
+Coverage comes from `summarizeAmazonFees()` (`backend/services/amazonReconciliation.js`).
+Per fee, `eligibleLines` are the lines Amazon charged it on or a rate expects it on;
+`configuredLines` (Lines checked) are those a rate priced, so checked is never more than
+eligible. The rest is split into `returnReviewLines` (charges on returns),
+`sharedShipmentLines` and `unconfiguredLines` (Needs a rate). Expected, `comparedTotal`
+(Charged, checked lines) and variance cover the checked lines only; Net charged covers
+every line. Figures of another account or month are never shown under the current one.
+
+### Myntra statement views
+
+`MyntraReconciliationPanel` (month-wise summary, reconciled orders, non-order deductions)
+loads the totals and the order page with `useFetch`. While an account loads the cards and
+tables show their skeleton, a late answer for another account is dropped, and a failure
+shows `ReportError` with Retry, never the previous account or "no records". These views
+cover the whole stored history, so the header date filter is offered on `sub=rate` only.
+
 ### Invoice marketplaces
 
 `GET /api/mp-settlement/invoices` returns `rate_audit` (`matched`,
