@@ -34,13 +34,13 @@ describe('unified link-up filters', () => {
       alias: 'o',
       dateColumn: 'order_date',
       categoryColumn: 'category',
-      neftAlias: 's',
+      ordersOnly: true,
     });
 
     expect(result.where).toContain('o.marketplace');
     expect(result.where).toContain('o.order_date');
     expect(result.where).toContain('o.category');
-    expect(result.where).toContain('s.neft_id');
+    expect(result.where).toMatch(/EXISTS \(SELECT 1 FROM unified_settlements s WHERE [^)]*s\.order_item_id = o\.order_item_id[\s\S]*s\.neft_id = \$5\)/);
     expect(result.where).not.toContain('fko.');
     expect(result.values).toEqual(['flipkart', '2026-08-01', '2026-08-31', 'Apparel', 'NEFT-1', 'ORDER-1', 'ORDER-1']);
   });
