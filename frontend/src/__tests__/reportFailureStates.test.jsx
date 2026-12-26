@@ -13,7 +13,7 @@ const api = vi.hoisted(() => ({
   fetchSaleStatement: vi.fn(), fetchMonthlyStatement: vi.fn(),
   fetchOutstandingSummary: vi.fn(), fetchOutstandingOrders: vi.fn(), fetchOutstandingInvoices: vi.fn(),
   fetchReturnHeatmap: vi.fn(), fetchRtoRisk: vi.fn(), fetchFulfilmentPl: vi.fn(), fetchInsightsMarketplaceSummary: vi.fn(),
-  fetchExceptions: vi.fn(),
+  fetchExceptions: vi.fn(), fetchUnifiedLinkup: vi.fn(),
 }));
 const session = vi.hoisted(() => ({ filters: {} }));
 
@@ -44,6 +44,7 @@ const { default: CashFlowPage } = await import('../pages/CashFlowPage');
 const { default: StatementPage } = await import('../pages/StatementPage');
 const { default: OutstandingPaymentsPage } = await import('../pages/OutstandingPaymentsPage');
 const { default: InsightsPage } = await import('../pages/InsightsPage');
+const { default: OrderLifecyclePage } = await import('../pages/OrderLifecyclePage');
 const { default: ExceptionInboxPage } = await import('../pages/ExceptionInboxPage');
 const { currencyCompact } = await import('../utils/format');
 
@@ -323,6 +324,41 @@ describe('Seller Intelligence', () => {
     const alert = await refetchOnFocus(() => alertIn('RTO risk'));
     expect(within(alert).getByText('RTO risk unavailable')).toBeTruthy();
     expect(screen.getByText('SKU-RTO-1')).toBeTruthy();
+  });
+});
+
+describe('Order Linkup', () => {
+  const linkup = (id, over = {}) => ({
+    total: 120, data: [{ id, order_id: `ORDER-${id}`, order_item_id: `ITEM-${id}`, marketplace: 'flipkart', final_invoice_amount: '500.00', settlement_count: '2', total_bank_settlement: '410.00', ...over }],
+  });
+
+  it('asks for the marketplace chosen in the header, and starts again at page 1', async () => {
+    api.fetchUnifiedLinkup.mockImplementation(async ({ marketplace, page }) => linkup(`${marketplace}-${page}`));
+    session.filters = { marketplace: 'flipkart', startDate: '2026-01-01' };
+    const view = renderPage(<OrderLifecyclePage />);
+    await screen.findByText('ORDER-flipkart-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('ORDER-flipkart-2');
+
+    session.filters = { marketplace: 'meesho' };
+    view.rerender(page(<OrderLifecyclePage />));
+    expect(screen.queryByText('ORDER-flipkart-2')).toBeNull();
+    await screen.findByText('ORDER-meesho-1');
+    expect(api.fetchUnifiedLinkup.mock.calls.map(([f]) => [f.marketplace, f.page, f.startDate])).toEqual([
+      ['flipkart', 1, undefined], ['flipkart', 2, undefined], ['meesho', 1, undefined],
+    ]);
+  });
+
+  it('says "Not settled" for an order without a settlement, and shows a failure as a failure', async () => {
+    api.fetchUnifiedLinkup.mockResolvedValueOnce(linkup('1', { settlement_count: 0, total_bank_settlement: 0 }));
+    const view = renderPage(<OrderLifecyclePage />);
+    expect(await screen.findByText('Not settled')).toBeTruthy();
+    view.unmount();
+
+    api.fetchUnifiedLinkup.mockRejectedValueOnce(failure('database is starting'));
+    renderPage(<OrderLifecyclePage />);
+    expect((await alertIn('Orders')).textContent).toContain('database is starting');
+    expect(screen.queryByText('No orders found.')).toBeNull();
   });
 });
 

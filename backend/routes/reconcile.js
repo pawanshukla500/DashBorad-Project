@@ -41,41 +41,55 @@ router.get('/unified-linkup', async (req, res) => {
       alias: 'o',
       dateColumn: 'order_date',
       categoryColumn: masterCategoryScalarSql('o'),
-      neftAlias: 's',
+      ordersOnly: true,
     });
-    const dataValues = [...values, pageSize, offset];
-    const pageSizeParam = `$${values.length + 1}`;
-    const offsetParam   = `$${values.length + 2}`;
 
+    // One row per order: the page is chosen from orders alone, with the filters the count uses,
+    // and returns and settlements are added up per order afterwards, so neither can multiply the other.
     const [data, cnt] = await Promise.all([
       pool.query(`
         SELECT
-          o.order_id, o.order_item_id, o.order_date, o.marketplace, o.seller_account,
-          o.sku, ${MASTER_CATEGORY_SQL} AS category, o.fulfilment_type, o.orders_status, o.final_invoice_amount,
-          rt.return_status, rt.return_type, rt.return_reason,
-          COALESCE(SUM(s.sale_amount), 0) AS total_sale_amount,
-          COALESCE(SUM(s.bank_settlement), 0) AS total_bank_settlement,
-          COALESCE(SUM(s.refund), 0) AS total_refund,
-          COUNT(s.neft_id) AS settlement_count
+          o.id, o.order_id, o.order_item_id, o.order_date, o.marketplace, o.seller_account,
+          o.sku, ${MASTER_CATEGORY_SQL} AS category, o.fulfilment_type, o.orders_status, o.final_invoice_amount
         FROM orders o
         ${MASTER_CATEGORY_JOINS}
-        LEFT JOIN order_returns rt ON rt.order_item_id = o.order_item_id ${meeshoAccountJoinSql('rt')}
-        LEFT JOIN unified_settlements s ON s.order_item_id = o.order_item_id ${meeshoAccountJoinSql('s')}
         WHERE 1=1 ${where}
-        GROUP BY o.order_id, o.order_item_id, o.order_date, o.marketplace, o.seller_account,
-                 o.sku, ${MASTER_CATEGORY_SQL}, o.fulfilment_type, o.orders_status, o.final_invoice_amount,
-                 rt.return_status, rt.return_type, rt.return_reason
-        ORDER BY o.order_date DESC
-        LIMIT ${pageSizeParam} OFFSET ${offsetParam}
-      `, dataValues),
-      pool.query(`
-        SELECT COUNT(*) AS total
-        FROM orders o
-        WHERE 1=1 ${where}
-      `, values),
+        ORDER BY o.order_date DESC NULLS LAST, o.id DESC
+        LIMIT $${values.length + 1} OFFSET $${values.length + 2}
+      `, [...values, pageSize, offset]),
+      pool.query(`SELECT COUNT(*) AS total FROM orders o WHERE 1=1 ${where}`, values),
     ]);
+    const orderIds = data.rows.map(row => row.id);
+    const itemIds = data.rows.map(row => row.order_item_id);
+    const marketplaces = [...new Set(data.rows.map(row => (row.marketplace === 'shopsy' ? 'flipkart' : row.marketplace)))];
+    const [returned, settled] = orderIds.length ? await Promise.all([
+      pool.query(`
+        SELECT DISTINCT ON (o.id) o.id, rt.return_status, rt.return_type, rt.return_reason
+        FROM orders o
+        JOIN order_returns rt ON ${sameOrderSql('rt')}
+        WHERE o.id = ANY($1) AND rt.order_item_id = ANY($2)
+        ORDER BY o.id, rt.return_requested_date DESC NULLS LAST
+      `, [orderIds, itemIds]),
+      // The ids and marketplaces are repeated on the view so PostgreSQL reads only the branches and rows this page needs.
+      pool.query(`
+        SELECT o.id,
+          SUM(s.sale_amount)     AS total_sale_amount,
+          SUM(s.bank_settlement) AS total_bank_settlement,
+          SUM(s.refund)          AS total_refund,
+          COUNT(*)               AS settlement_count
+        FROM orders o
+        JOIN unified_settlements s ON ${sameOrderSql('s')}
+        WHERE o.id = ANY($1) AND s.order_item_id = ANY($2) AND s.marketplace = ANY($3)
+        GROUP BY o.id
+      `, [orderIds, itemIds, marketplaces]),
+    ]) : [{ rows: [] }, { rows: [] }];
+    const returnOf = new Map(returned.rows.map(row => [row.id, row]));
+    const settlementOf = new Map(settled.rows.map(row => [row.id, row]));
+    const NO_RETURN = { return_status: null, return_type: null, return_reason: null };
+    const NO_SETTLEMENT = { total_sale_amount: 0, total_bank_settlement: 0, total_refund: 0, settlement_count: 0 };
+    const rows = data.rows.map(row => ({ ...row, ...(returnOf.get(row.id) || NO_RETURN), ...(settlementOf.get(row.id) || NO_SETTLEMENT) }));
 
-    res.json({ data: data.rows, total: +cnt.rows[0].total, page, pageSize });
+    res.json({ data: rows, total: +cnt.rows[0].total, page, pageSize });
   } catch (e) {
     res.status(e.status || 500).json({ error: e.message });
   }
@@ -106,13 +120,23 @@ function badDateRange({ startDate, endDate } = {}) {
 }
 const DATE_ERROR = 'startDate and endDate must be YYYY-MM-DD';
 
+// Row `x` (a return or settlement) belongs to order row `o`: same marketplace (Shopsy orders are returned and settled as
+// Flipkart) and, where an item id is only unique inside a seller account, the same account. Flipkart and Amazon settlement
+// rows carry no account of their own, so theirs is not compared.
+const sameOrderSql = (x, o = 'o') => `${x}.order_item_id = ${o}.order_item_id
+          AND (${x}.marketplace = ${o}.marketplace OR (${o}.marketplace = 'shopsy' AND ${x}.marketplace = 'flipkart'))
+          AND (${o}.marketplace NOT IN ('meesho', 'myntra') OR ${x}.seller_account = ${o}.seller_account)`;
+
 // ── Filter builder ────────────────────────────────────────────────────────────
 export function buildFilters(q, {
   alias = 'fko',
   dateColumn = 'payment_date',
   categoryColumn = 'product_sub_category',
-  neftAlias = alias,
+  ordersOnly = false, // `alias` is orders: the settlement filters ask whether any settlement of the order matches
 } = {}) {
+  const onSettlement = condition => (ordersOnly
+    ? `EXISTS (SELECT 1 FROM unified_settlements s WHERE ${sameOrderSql('s', alias)} AND ${condition('s')})`
+    : condition(alias));
   const conds  = [];
   const values = [];
   // Both aliases in use (orders, unified_settlements) carry seller_account.
@@ -125,19 +149,22 @@ export function buildFilters(q, {
     const colExpr = categoryColumn.includes('(') || categoryColumn.includes('.') ? categoryColumn : `${alias}.${categoryColumn}`;
     conds.push(`${colExpr} = $${values.push(q.category)}`);
   }
-  if (q.neftId)         { conds.push(`${neftAlias}.neft_id = $${values.push(q.neftId)}`); }
+  if (q.neftId)         { const neft = `$${values.push(q.neftId)}`; conds.push(onSettlement(s => `${s}.neft_id = ${neft}`)); }
   if (q.orderId)        { conds.push(`(${alias}.order_id = $${values.push(q.orderId)} OR ${alias}.order_item_id = $${values.push(q.orderId)})`); }
   if (q.suspiciousOnly === '1') {
-    conds.push(`(${alias}.marketplace IS DISTINCT FROM 'meesho' AND ${neftAlias}.bank_settlement < 0 AND NOT EXISTS (SELECT 1 FROM returns rx WHERE rx.order_item_id = ${alias}.order_item_id))`);
+    conds.push(`(${alias}.marketplace IS DISTINCT FROM 'meesho' AND ${onSettlement(s => `${s}.bank_settlement < 0`)} AND NOT EXISTS (SELECT 1 FROM order_returns rx WHERE rx.order_item_id = ${alias}.order_item_id))`);
   }
   return { where: conds.length ? ' AND ' + conds.join(' AND ') : '', values };
 }
 
-// Total deduction expression (ABS since fees are stored as negative). A Meesho posting row carries signed net fees (a charge is
-// positive, a credit negative) that are summed as they are: an ABS would turn a credit into a charge.
+// Total deduction expression. A Meesho posting row carries signed net fees (a charge is positive, a credit negative) and a
+// Flipkart row the export's signs (a charge is negative, a reversal positive, Marketplace Fee holding every fee before tax):
+// both are summed signed, because an ABS would turn a credit into a second charge. The other branches of the view are unsigned.
 const DEDUCTIONS_SQL = `CASE WHEN fko.marketplace = 'meesho' THEN
     COALESCE(fko.commission,0) + COALESCE(fko.fixed_fee,0) + COALESCE(fko.pick_pack_fee,0) + COALESCE(fko.shipping_fee,0) +
     COALESCE(fko.reverse_shipping,0) + COALESCE(fko.tcs,0) + COALESCE(fko.tds,0) + COALESCE(fko.gst_on_mp_fees,0) + COALESCE(fko.mp_other_fee,0)
+  WHEN fko.marketplace = 'flipkart' THEN
+    -(COALESCE(fko.marketplace_fee,0) + COALESCE(fko.tcs,0) + COALESCE(fko.tds,0) + COALESCE(fko.gst_on_mp_fees,0))
   ELSE
   ABS(COALESCE(fko.commission,0))              + ABS(COALESCE(fko.fixed_fee,0))          +
   ABS(COALESCE(fko.collection_fee,0))          + ABS(COALESCE(fko.pick_pack_fee,0))      +
