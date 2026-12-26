@@ -65,13 +65,14 @@ async function withReconCentral(run) {
   const changes = [], delivered = [];
   let session = operator;
   // A new runner on the same folder is what a restart of the app (or of Windows) looks like.
-  const start = () => createAgentRunner({
+  const start = (overrides = {}) => createAgentRunner({
     dir, now: () => clock.at, authorize: async () => session, workerId: () => 'worker-test',
     onSignInChange: change => changes.push(change), onDelivered: entry => delivered.push(entry),
     api: {
       reportRuns: client.reportScheduledExtractionViaApi, reportRun: client.reportAgentRunViaApi,
       uploadDocument: client.uploadAgentDocumentViaApi, fetchGaps: client.fetchAgentGapsViaApi
-    }
+    },
+    ...overrides
   });
   const advance = ms => { clock.at = new Date(clock.at.getTime() + ms); };
   try {
@@ -149,6 +150,18 @@ test('a duplicate of an already completed run sends no results again', async () 
     agent.queueRateCardRun(rateRun);
     await agent.flush();
     assert.equal(server.results.length, 1);
+    assert.equal(agent.summary().outbox.pending, 0);
+  });
+});
+
+test('a result queued during a pass goes out with the caller\'s own flush, and a failing callback never requeues it', async () => {
+  await withReconCentral(async ({ server, start }) => {
+    const agent = start({ onDelivered: () => { throw new Error('config not writable'); } });
+    agent.queueRateCardRun(rateRun);
+    const first = agent.flush();
+    agent.queueRateCardRun({ ...rateRun, localDate: '2026-12-24', runStartedAt: 'R2' });
+    await Promise.all([first, agent.flush()]);
+    assert.equal(server.results.length, 2);
     assert.equal(agent.summary().outbox.pending, 0);
   });
 });

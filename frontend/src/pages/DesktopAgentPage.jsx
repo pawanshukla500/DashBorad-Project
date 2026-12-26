@@ -119,10 +119,13 @@ export default function DesktopAgentPage() {
   }
 
   // The same target clicked again within a minute is the same job (idempotency key), not a second one.
-  const sync = ({ marketplace, seller_account: account }) => act(`${marketplace}:${account}`, () => createWorkerJob({
-    marketplace, seller_account: account, job_type: 'RATE_CARD_SCRAPE',
-    idempotency_key: `web:${marketplace}:${account}:${new Date().toISOString().slice(0, 16)}`
-  }));
+  const sync = ({ marketplace, seller_account: account }) => act(`${marketplace}:${account}`, async () => {
+    const minute = `web:${marketplace}:${account}:${new Date().toISOString().slice(0, 16)}`;
+    const create = key => createWorkerJob({ marketplace, seller_account: account, job_type: 'RATE_CARD_SCRAPE', idempotency_key: key });
+    let result = await create(minute);
+    // The server hands back this minute's job even once it has ended: a later click must queue a new one.
+    while (result?.existing && ['completed', 'failed', 'cancelled'].includes(result.job?.status)) result = await create(`${minute}:after-${result.job.id}`);
+  });
 
   const download = document => act(`document:${document.id}`, async () => {
     const url = URL.createObjectURL(await downloadAgentDocument(document.id));

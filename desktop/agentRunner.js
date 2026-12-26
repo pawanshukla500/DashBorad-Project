@@ -18,7 +18,7 @@ export function createAgentRunner({
   dir, api, authorize, workerId = () => null, now = () => new Date(),
   log = () => {}, onSignInChange = () => {}, onDelivered = () => {}
 }) {
-  let flushing = null;
+  let flushed = Promise.resolve();
 
   async function deliver(entry, session) {
     if (entry.kind === 'rate_card_run') {
@@ -40,18 +40,20 @@ export function createAgentRunner({
     for (const entry of due) {
       try {
         await deliver(entry, session);
-        removeDelivery(dir, entry.id);
-        onDelivered(entry);
-        log('info', 'agent.delivery.done', { kind: entry.kind, attempts: entry.attempts + 1 });
       } catch (error) {
         recordDeliveryFailure(dir, entry, error.message, now().getTime());
         log('warn', 'agent.delivery.retry', { kind: entry.kind, attempts: entry.attempts + 1, reason: error.message });
+        continue;
       }
+      // The server has it: nothing that fails from here on may queue it again.
+      removeDelivery(dir, entry.id);
+      log('info', 'agent.delivery.done', { kind: entry.kind, attempts: entry.attempts + 1 });
+      try { onDelivered(entry); } catch (error) { log('warn', 'agent.delivery.callback_failed', { kind: entry.kind, reason: error.message }); }
     }
   }
 
-  /** Sends everything that is due, oldest first. Concurrent callers share one pass. */
-  const flush = () => (flushing ||= drain().finally(() => { flushing = null; }));
+  /** Sends everything that is due, oldest first. Passes run one after another, so a caller's pass includes what it just queued. */
+  const flush = () => (flushed = flushed.then(drain, drain));
 
   const queueRateCardRun = payload => enqueueDelivery(dir, { kind: 'rate_card_run', payload }, now());
   const isQueued = id => listDeliveries(dir).some(entry => entry.id === id);

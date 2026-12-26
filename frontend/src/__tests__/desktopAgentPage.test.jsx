@@ -56,6 +56,14 @@ describe('Desktop Agent page', () => {
     expect(api.createWorkerJob.mock.calls[0][0]).toMatchObject({ marketplace: 'myntra_ej', seller_account: 'myntra_ej', job_type: 'RATE_CARD_SCRAPE' });
   });
 
+  it('queues a new job when this minute\'s job has already failed', async () => {
+    api.createWorkerJob.mockResolvedValueOnce({ success: true, existing: true, job: { id: 9, status: 'failed' } });
+    renderPage();
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Sync now \S/ }))[0]);
+    await waitFor(() => expect(api.createWorkerJob).toHaveBeenCalledTimes(2));
+    expect(api.createWorkerJob.mock.calls[1][0].idempotency_key).toBe(`${api.createWorkerJob.mock.calls[0][0].idempotency_key}:after-9`);
+  });
+
   it('shows a failed load as an error, never as an empty agent', async () => {
     api.fetchAgentStatus.mockRejectedValue(Object.assign(new Error('boom'), { response: { status: 500, data: { error: 'Agent status failed' } } }));
     renderPage();
