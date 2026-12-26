@@ -45,7 +45,10 @@ function readDeliveries(dir) {
   let names = [];
   try { names = fs.readdirSync(folder(dir)).filter(name => name.endsWith('.json')).sort(); } catch { /* nothing queued yet */ }
   const entries = names.flatMap(name => {
-    try { return [JSON.parse(fs.readFileSync(path.join(folder(dir), name), 'utf8'))]; } catch { return []; }
+    try {
+      const entry = JSON.parse(fs.readFileSync(path.join(folder(dir), name), 'utf8'));
+      return entry?.id && entry.kind && entry.payload ? [entry] : [];
+    } catch { return []; }
   });
   return { entries, unreadable: names.length - entries.length };
 }

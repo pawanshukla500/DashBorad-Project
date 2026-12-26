@@ -51,11 +51,12 @@ export function setAccountFields(state, account, fields) {
  * again: not already waiting to be delivered or scraped, and not queued too often (a date the portal cannot
  * serve completely must not loop for ever).
  */
-export function planRecovery(state, { missing = [], pendingDates = [], backfill = null } = {}) {
+export function planRecovery(state, { missing = [], pendingDates = [], backfill = null, limit = Infinity } = {}) {
   const waiting = new Set([...pendingDates,
     ...(backfill?.items || []).filter(item => ['pending', 'running', 'waiting_sign_in'].includes(item.status)).map(item => item.date)]);
   const dates = [...new Set(missing)].sort()
-    .filter(date => !waiting.has(date) && (state.recoveries[date] || 0) < MAX_RECOVERIES_PER_DATE);
+    .filter(date => !waiting.has(date) && (state.recoveries[date] || 0) < MAX_RECOVERIES_PER_DATE)
+    .slice(0, limit); // a date left for later keeps all its tries
   const recoveries = { ...state.recoveries };
   for (const date of dates) recoveries[date] = (recoveries[date] || 0) + 1;
   return { dates, state: { ...state, recoveries } };

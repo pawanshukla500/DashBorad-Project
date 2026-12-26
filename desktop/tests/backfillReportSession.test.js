@@ -13,7 +13,8 @@ const main = fs.readFileSync(path.join(here, '..', 'main.js'), 'utf8').replace(/
 test('a historical scrape is queued before it is reported', () => {
   const body = main.slice(main.indexOf('async function runBackfillTick'), main.indexOf('async function reportManualExtraction'));
   const queued = body.indexOf('agent.queueRateCardRun(');
-  assert.ok(queued > 0 && queued < body.indexOf('recordBackfillResult(state, item.date, { ok: true'), 'the run is on disk before the date is marked done');
+  assert.ok(queued > 0 && queued < body.indexOf('ok: true, fingerprint'), 'the run is on disk before the date is marked done');
+  assert.match(body, /agent\.rejectionOf\(delivery\.id\)/, 'a card the server refused is not marked done');
   assert.match(body, /localDate: item\.date/);
   assert.match(main, /authorize: \(\) => authorizeSession\(\),/);
 });

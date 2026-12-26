@@ -1223,13 +1223,15 @@ async function runBackfillTick() {
       const cards = normalizeScrapedCards(run.data);
       agent.setSignedIn('flipkart_shopsy', true);
       // Queued to disk, then sent with a sign-in verified at send time (the scrape outlives its own token).
-      agent.queueRateCardRun({
+      const delivery = agent.queueRateCardRun({
         marketplaceCards: cards, error: null, localDate: item.date, attempt: item.attempts + 1, sellerAccount: backfillSellerAccount,
         marketplaces: scheduledMarketplaces(config.marketplace), runStartedAt: now.toISOString(),
         source: 'desktop_manual', scope: { brand: 'all', verticals: [] }
       });
-      recordBackfillResult(state, item.date, { ok: true, fingerprint: snapshotFingerprint(cards) }, Date.now());
       await agent.flush();
+      // A card the server refused is a failed date. One still waiting to be sent is safe on disk and counts as done.
+      const rejected = agent.rejectionOf(delivery.id);
+      recordBackfillResult(state, item.date, rejected ? { ok: false, error: rejected } : { ok: true, fingerprint: snapshotFingerprint(cards) }, Date.now());
     }
   } catch (error) {
     recordBackfillResult(state, item.date, { ok: false, error: error.message }, Date.now());
@@ -1256,9 +1258,10 @@ async function reportManualExtraction({ cards = [], error = null, marketplace, s
     marketplaces: scheduledMarketplaces(marketplace), runStartedAt: startedAt.toISOString(), source: 'desktop_manual', scope
   });
   await agent.flush();
-  send(agent.isQueued(delivery.id)
-    ? 'Manual run is saved on this PC and will be sent to ReconCentral automatically.'
-    : 'Manual run sent to ReconCentral.');
+  const rejected = agent.rejectionOf(delivery.id);
+  send(rejected ? `ReconCentral rejected the manual run: ${rejected}`
+    : agent.isQueued(delivery.id) ? 'Manual run is saved on this PC and will be sent to ReconCentral automatically.'
+      : 'Manual run sent to ReconCentral.');
 }
 
 

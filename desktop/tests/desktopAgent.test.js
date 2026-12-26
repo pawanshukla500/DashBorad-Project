@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { createAgentRunner, GAP_CHECK_MS } from '../agentRunner.js';
-import { enqueueDelivery, listDeliveries, outboxSummary } from '../outbox.js';
+import { dueDeliveries, enqueueDelivery, listDeliveries, outboxSummary } from '../outbox.js';
+import { planRecovery } from '../agentState.js';
 import { loadBackfillState, nextBackfillItem, markBackfillRunning, recoverInterruptedBackfill, saveBackfillState } from '../historicalBackfill.js';
 import * as client from '../workerClient.js';
 
@@ -16,7 +17,7 @@ const cards = [{ marketplace: 'flipkart', category: 'kurta' }];
 const rateRun = { marketplaceCards: cards, localDate: '2026-12-25', attempt: 1, marketplaces: ['flipkart'], runStartedAt: 'R1', source: 'desktop_schedule' };
 
 async function withReconCentral(run) {
-  const server = { down: false, proxy404: 0, resultsFailures: 0, documentFailures: 0, gaps: {}, jobs: new Map(), results: [], runs: [], documents: [], requests: [] };
+  const server = { down: false, proxy404: 0, resultsRejected: false, resultsFailures: 0, documentFailures: 0, gaps: {}, jobs: new Map(), results: [], runs: [], documents: [], requests: [] };
   const listener = http.createServer((req, res) => {
     let body = '';
     req.on('data', chunk => { body += chunk; });
@@ -36,6 +37,7 @@ async function withReconCentral(run) {
         return json(201, { success: true, job });
       }
       if (req.url.endsWith('/results')) {
+        if (server.resultsRejected) return json(400, { error: 'card refused' });
         if (server.resultsFailures > 0) { server.resultsFailures -= 1; return json(500, { error: 'database busy' }); }
         const id = Number(req.url.split('/')[3]);
         [...server.jobs.values()].find(job => job.id === id).status = 'completed';
@@ -181,11 +183,29 @@ test('a queued file that cannot be read is kept and reported, never silently dro
   enqueueDelivery(dir, { kind: 'agent_run', payload: {} });
   const broken = path.join(dir, 'outbox', '0-broken.json');
   fs.writeFileSync(broken, '{"kind":');
-  assert.equal(listDeliveries(dir).length, 1);
+  fs.writeFileSync(path.join(dir, 'outbox', '1-null.json'), 'null');
+  assert.equal(dueDeliveries(dir).length, 1);
   const summary = outboxSummary(dir);
-  assert.equal(summary.pending, 2);
-  assert.match(summary.lastError, /^1 queued result file\(s\) cannot be read/);
+  assert.equal(summary.pending, 3);
+  assert.match(summary.lastError, /^2 queued result file\(s\) cannot be read/);
   assert.ok(fs.existsSync(broken));
+});
+
+test('a card the server refuses leaves the queue and is reported to whoever queued it', async () => {
+  await withReconCentral(async ({ server, start }) => {
+    server.resultsRejected = true;
+    const agent = start();
+    const delivery = agent.queueRateCardRun(rateRun);
+    await agent.flush();
+    assert.equal(agent.isQueued(delivery.id), false);
+    assert.match(agent.rejectionOf(delivery.id), /^flipkart: card refused/);
+  });
+});
+
+test('dates past the backfill limit keep all their recovery tries', () => {
+  const plan = planRecovery({ recoveries: {} }, { missing: ['2026-12-02', '2026-12-01'], limit: 1 });
+  assert.deepEqual(plan.dates, ['2026-12-01']);
+  assert.deepEqual(plan.state.recoveries, { '2026-12-01': 1 });
 });
 
 test('nothing is sent without an operator or admin sign-in, and nothing is dropped', async () => {

@@ -19,12 +19,15 @@ export function createAgentRunner({
   log = () => {}, onSignInChange = () => {}, onDelivered = () => {}
 }) {
   let flushed = Promise.resolve();
+  const rejections = new Map(); // delivery id -> why the server refused it, for whoever queued it
 
   async function deliver(entry, session) {
     if (entry.kind === 'rate_card_run') {
       const summary = await api.reportRuns(session, { ...entry.payload, retryLater: true });
       const open = summary.filter(item => !DELIVERED.includes(item.status));
       if (open.length) throw new Error(open.map(item => `${item.marketplace}: ${item.error || item.status}`).join('; '));
+      const refused = summary.filter(item => item.status === 'rejected_by_server');
+      if (refused.length) rejections.set(entry.id, refused.map(item => `${item.marketplace}: ${item.error || item.status}`).join('; '));
       return;
     }
     // Documents first: a run is recorded as successful only once what it captured is stored.
@@ -59,6 +62,7 @@ export function createAgentRunner({
 
   const queueRateCardRun = payload => enqueueDelivery(dir, { kind: 'rate_card_run', payload }, now());
   const isQueued = id => listDeliveries(dir).some(entry => entry.id === id);
+  const rejectionOf = id => rejections.get(id) || null;
   const queuedCardDates = () => listDeliveries(dir)
     .filter(entry => entry.kind === 'rate_card_run' && !entry.payload.error)
     .map(entry => entry.payload.localDate);
@@ -113,8 +117,8 @@ export function createAgentRunner({
     const missing = Object.values(gaps?.missing || {}).flat().filter(date => date >= BACKFILL_FIRST_DATE && date < today);
     const backfill = loadBackfillState(dir);
     state = loadAgentState(dir);
-    const plan = planRecovery(state, { missing, pendingDates: queuedCardDates(), backfill });
-    const dates = plan.dates.slice(0, BACKFILL_MAX_DAYS);
+    const plan = planRecovery(state, { missing, pendingDates: queuedCardDates(), backfill, limit: BACKFILL_MAX_DAYS });
+    const { dates } = plan;
     if (dates.length) {
       saveBackfillState(dir, startBackfill(backfill, { dates, recovery: true }, { today, now: current.getTime() }));
       log('info', 'agent.recovery.queued', { from: dates[0], to: dates[dates.length - 1], dates: dates.length });
@@ -155,7 +159,7 @@ export function createAgentRunner({
   }
 
   return {
-    flush, queueRateCardRun, queueAgentRun, isQueued, queuedCardDates, setSignedIn, signInRequired,
+    flush, queueRateCardRun, queueAgentRun, isQueued, rejectionOf, queuedCardDates, setSignedIn, signInRequired,
     needsSignIn: account => needsSignIn(loadAgentState(dir), account),
     recoverMissingDates, dueMyntraAccount, recordMyntraAttempt, summary
   };
