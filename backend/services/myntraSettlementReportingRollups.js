@@ -11,7 +11,7 @@
 // A Myntra order settles more than once: a Forward payout, a Reverse refund
 // row for the same order line, and sometimes a second payout under a new NEFT.
 // Rows of one order line that share a payment date collapse into a single
-// view row; `order_settlement_totals` then nets all of an order's rows.
+// view row; `order_settlement_totals_by_seller` then nets all of an order's rows.
 //
 // Example (order 100013851148): Forward +1161.37 and Reverse -1411.53 on the
 // same day net to -250.16 in the bank, with the -1435.24 refunded principal

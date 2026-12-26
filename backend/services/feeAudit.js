@@ -3,7 +3,7 @@
  *
  * Expected fees come from the DB rate card through calculateFees(); actual
  * fees are the signed Flipkart ledger (flipkartReco.js), or for other
- * marketplaces the fee columns of order_settlement_totals. Payment Check
+ * marketplaces the fee columns of order_settlement_totals_by_seller. Payment Check
  * (GET /api/rate-card/reconcile), the order drawer (GET /api/order/:id) and
  * the Sales estimate (orderFeeService) all use these exports, so a fee never
  * has two expected values. Amazon keeps its own amazon_rate_card_rules engine.
@@ -14,6 +14,8 @@ import { matchesRecoFilter, paise, particularsTotals, reconcileFlipkartOrder, RE
 import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL } from './categorySql.js';
 import { ORDER_RATE_MARKETPLACE_SQL, orderMarketplaceFilterSql } from './orderRateChannel.js';
 import { currentDataVersion, reportCacheGeneration } from './reportCache.js';
+import { ORDER_SETTLEMENT_TOTALS_TABLE } from './orderSettlementTotals.js';
+import { orderTotalsSql } from './orderScopeSql.js';
 
 /** A charged fee within ±₹2 of the rate card is not an issue. */
 export const FEE_AUDIT_TOLERANCE = 2;
@@ -415,7 +417,7 @@ function compactIssue(audit, month) {
 }
 
 /**
- * Actual totals cover every order with an order_settlement_totals row (the
+ * Actual totals cover every order with an order_settlement_totals_by_seller row (the
  * Sale Statement universe). Expected values and variance cover comparable
  * settled orders only (status ok / overcharged / undercharged).
  */
@@ -701,7 +703,7 @@ export function buildFeeAuditQuery({ marketplace, sellerAccount, startDate, endD
         d.dispute_statuses
       FROM orders o
       ${MASTER_CATEGORY_JOINS}
-      LEFT JOIN order_settlement_totals s ON s.order_item_id = o.order_item_id
+      LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} s ON ${orderTotalsSql('s')}
       LEFT JOIN disputes d ON d.order_item_id = o.order_item_id
       ${withLedger ? `LEFT JOIN fk_ledger f ON f.order_item_id = o.order_item_id
       LEFT JOIN latest_return r ON r.order_item_id = o.order_item_id` : ''}

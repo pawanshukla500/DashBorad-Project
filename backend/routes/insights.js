@@ -1,7 +1,7 @@
 import express from 'express';
 import { getPool, isDbConfigured } from '../db/index.js';
 import { SETT_CTE } from '../services/settlementSql.js';
-import { sameOrderSql } from '../services/orderScopeSql.js';
+import { orderTotalsSql, sameOrderSql } from '../services/orderScopeSql.js';
 import { ORDER_SETTLEMENT_TOTALS_TABLE } from '../services/orderSettlementTotals.js';
 import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL } from '../services/categorySql.js';
 import { reportCacheMiddleware } from '../services/reportCache.js';
@@ -72,7 +72,7 @@ router.get('/marketplace-summary', async (req, res) => {
         ), 0)                                                                     AS total_fees
       FROM orders o
       LEFT JOIN order_returns r ON ${sameOrderSql('r')}
-      LEFT JOIN sett s ON s.order_item_id = o.order_item_id
+      LEFT JOIN sett s ON ${orderTotalsSql('s')}
       WHERE 1=1 ${where}
       GROUP BY CASE
         WHEN o.marketplace = 'myntra' THEN COALESCE(o.seller_account, 'myntra_vb')
@@ -246,7 +246,7 @@ router.get('/fulfilment-pl', async (req, res) => {
           ROUND(COUNT(r.order_item_id)::numeric / NULLIF(COUNT(o.order_item_id),0)*100,1) AS return_rate
         FROM orders o
         LEFT JOIN order_returns r ON ${sameOrderSql('r')}
-        LEFT JOIN sett s ON s.order_item_id = o.order_item_id
+        LEFT JOIN sett s ON ${orderTotalsSql('s')}
         WHERE 1=1 ${where}
         GROUP BY ft, o.marketplace
         ORDER BY revenue DESC
@@ -575,9 +575,9 @@ router.get('/cash-flow', async (req, res) => {
           MIN(TO_CHAR(o.order_date, 'YYYY-MM-DD')) AS oldest,
           MAX(TO_CHAR(o.order_date, 'YYYY-MM-DD')) AS newest
         FROM orders o
-        LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} fk ON fk.order_item_id = o.order_item_id
+        LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} fk ON ${orderTotalsSql('fk')}
         LEFT JOIN returns ret ON ${sameOrderSql('ret')}
-        -- Meesho is unsettled until its own seller account holds a posting (order_settlement_totals cannot tell accounts apart).
+        -- Meesho is unsettled until its own seller account holds a posting.
         WHERE (CASE WHEN o.marketplace = 'meesho' THEN NOT ${meeshoPaidSql('o.seller_account', 'o.order_item_id')} ELSE fk.order_item_id IS NULL END)
           AND COALESCE(o.orders_status, '') NOT IN ('Cancelled','CANCELLED','cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned')
           AND o.return_type IS NULL

@@ -11,7 +11,8 @@ import { AMAZON_BRAND, ensureAmazonSettlementRollups } from '../services/amazonS
 import { amazonReportingRollupUnifiedSelect, ensureAmazonSettlementReportingRollups } from '../services/amazonSettlementReportingRollups.js';
 import { myntraInvoicesUnifiedSelect } from '../services/myntraSettlementReportingRollups.js';
 import { meeshoSettlementUnifiedSelect } from '../services/meeshoSettlementReportingRollups.js';
-import { ensureOrderSettlementTotals } from '../services/orderSettlementTotals.js';
+import { ensureOrderSettlementTotals, ORDER_SETTLEMENT_TOTALS_TABLE } from '../services/orderSettlementTotals.js';
+import { orderTotalsSql, sameOrderSql } from '../services/orderScopeSql.js';
 import { COGS_JOINS, COGS_TOTAL_SQL, COGS_UNIT_SQL, NET_CASH_SQL } from '../services/settlementSql.js';
 import { AMAZON_SALE_ORDER_SHIPMENTS_DDL } from '../services/amazonSaleOrderShipments.js';
 import { MYNTRA_SYNTHESIZED_RETURN_REASONS } from '../services/myntraSettlementReportingRollups.js';
@@ -842,9 +843,9 @@ const INDEXES = [
   // catalog id (fsn), so a partial index on non-empty values keeps it tight.
   `CREATE INDEX IF NOT EXISTS IX_orders_fsn ON orders(fsn) WHERE fsn IS NOT NULL AND fsn <> ''`,
   // /api/profit-analysis and /api/cash-flow repeatedly join
-  // order_settlement_totals on order_item_id (the primary key) but also group /
+  // the settlement totals on their primary key but also group /
   // filter by payment_date. Add it so aggregates can range-scan without sorting.
-  `CREATE INDEX IF NOT EXISTS IX_order_settlement_totals_payment_date ON order_settlement_totals(payment_date DESC) WHERE payment_date IS NOT NULL`,
+  `CREATE INDEX IF NOT EXISTS IX_order_totals_by_seller_payment_date ON ${ORDER_SETTLEMENT_TOTALS_TABLE}(payment_date DESC) WHERE payment_date IS NOT NULL`,
   // Myntra-specific seller_account queries can dominate when running with both
   // vb and ej accounts; the existing ix_orders_myntra_account_date is partial
   // on marketplace='myntra' but the brand-level filter still needs a fallback.
@@ -4273,8 +4274,8 @@ SELECT
   ${NET_CASH_SQL} - ${COGS_TOTAL_SQL} AS net_profit,
   o.uploaded_at
 FROM orders o
-LEFT JOIN order_returns ret ON ret.order_item_id = o.order_item_id
-LEFT JOIN order_settlement_totals s ON s.order_item_id = o.order_item_id
+LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
+LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} s ON ${orderTotalsSql('s')}
 ${COGS_JOINS}`;
   // DROP first: CREATE OR REPLACE cannot change a column's type (weight_slab
   // once did). Both statements go in one query, i.e. one transaction, so the

@@ -31,7 +31,7 @@ describe.skipIf(!url)('Order Linkup (PostgreSQL)', () => {
     await db.client.query('CREATE VIEW order_returns AS SELECT * FROM returns');
     await db.client.query('CREATE TABLE vb_sku_master (vb_export_sku TEXT, category TEXT)');
     for (const table of ['fk_spf_claims', 'fk_storage_recall', 'fk_ads', 'fk_google_ads']) await db.client.query(`CREATE TABLE ${table} (settlement_value NUMERIC(14,2))`);
-    await db.client.query('CREATE TABLE order_settlement_totals (order_item_id TEXT)');
+    await db.client.query('CREATE TABLE order_settlement_totals_by_seller (order_item_id TEXT, order_scope TEXT)');
     mocks.pool = db.scoped;
 
     // The same item id in both Myntra accounts and in Flipkart: three orders, two returns, three settlements each on VB.

@@ -23,8 +23,8 @@ describe('settlement reporting read models', () => {
   it('serializes rebuilds, builds the model once and writes only changed rows', async () => {
     const { query, statements } = recordingQueryable({
       'CREATE TEMP TABLE': { rowCount: 42 },
-      'DELETE FROM order_settlement_totals': { rowCount: 2 },
-      'INSERT INTO order_settlement_totals': { rowCount: 5 },
+      'DELETE FROM order_settlement_totals_by_seller': { rowCount: 2 },
+      'INSERT INTO order_settlement_totals_by_seller': { rowCount: 5 },
     });
 
     await expect(refreshOrderSettlementTotals({ query })).resolves.toEqual({ rowsRefreshed: 42, rowsChanged: 7 });
@@ -36,10 +36,10 @@ describe('settlement reporting read models', () => {
     expect(create).toContain('FROM unified_settlements');
     expect(create).toContain('GROUP BY order_item_id');
     expect(texts).toContain('ANALYZE order_settlement_totals_next');
-    const remove = texts.find(text => text.startsWith('DELETE FROM order_settlement_totals'));
+    const remove = texts.find(text => text.startsWith('DELETE FROM order_settlement_totals_by_seller'));
     expect(remove).toContain('WHERE NOT EXISTS');
-    const upsert = texts.find(text => text.startsWith('INSERT INTO order_settlement_totals'));
-    expect(upsert).toContain('ON CONFLICT (order_item_id) DO UPDATE SET');
+    const upsert = texts.find(text => text.startsWith('INSERT INTO order_settlement_totals_by_seller'));
+    expect(upsert).toContain('ON CONFLICT (order_item_id, order_scope) DO UPDATE SET');
     expect(upsert).toContain('IS DISTINCT FROM');
     // Every stored metric is compared and updated, so the end state equals a full rebuild.
     for (const column of ['net_bank', 'refund_amount', 'payment_date', 'settled_row_count', 'gst_on_mp_fees', 'settled_sale_amount', 'settled_quantity']) {
@@ -95,12 +95,12 @@ describe('settlement reporting read models', () => {
 
     await expect(refreshOrderSettlementTotals(pool)).rejects.toThrow('statement timeout');
     expect(statements.at(-1).text).toBe('ROLLBACK');
-    expect(statements.some(statement => statement.text.startsWith('DELETE FROM order_settlement_totals'))).toBe(false);
+    expect(statements.some(statement => statement.text.startsWith('DELETE FROM order_settlement_totals_by_seller'))).toBe(false);
     expect(client.release).toHaveBeenCalledOnce();
   });
 
   it('keeps CTE consumers on the compact per-order source', () => {
-    expect(SETT_CTE).toContain('SELECT * FROM order_settlement_totals');
+    expect(SETT_CTE).toContain('SELECT * FROM order_settlement_totals_by_seller');
     expect(ORDER_SETTLEMENT_TOTALS_SELECT).toContain('GROUP BY order_item_id');
     expect(ORDER_SETTLEMENT_TOTALS_SELECT).toContain('AS negative_bank_amount');
   });

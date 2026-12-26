@@ -267,7 +267,7 @@ describe('ensureOrderSettlementTotals schema guard', () => {
     await ensureOrderSettlementTotals(pool, ddl);
 
     expect([...ddl.texts(), ...pool.texts()].some(text => text.startsWith('ALTER TABLE'))).toBe(false);
-    expect(ddl.texts()[0]).toMatch(/^CREATE TABLE IF NOT EXISTS order_settlement_totals/);
+    expect(ddl.texts()[0]).toMatch(/^CREATE TABLE IF NOT EXISTS order_settlement_totals_by_seller/);
     expect(pool.connect).not.toHaveBeenCalled();
   });
 
@@ -277,7 +277,7 @@ describe('ensureOrderSettlementTotals schema guard', () => {
     await ensureOrderSettlementTotals(pool, ddl);
 
     expect(ddl.texts().filter(text => text.startsWith('ALTER TABLE'))).toEqual([
-      'ALTER TABLE order_settlement_totals ADD COLUMN IF NOT EXISTS negative_bank_amount NUMERIC(14,2) NOT NULL DEFAULT 0',
+      'ALTER TABLE order_settlement_totals_by_seller ADD COLUMN IF NOT EXISTS negative_bank_amount NUMERIC(14,2) NOT NULL DEFAULT 0',
     ]);
     expect(pool.texts().some(text => text.startsWith('ALTER TABLE'))).toBe(false);
     // The metric backfill owns its transaction on a pool client.
@@ -291,9 +291,9 @@ describe('ensureOrderSettlementTotals schema guard', () => {
     await ensureOrderSettlementTotals(pool, ddl);
 
     expect(ddl.texts().filter(text => text.startsWith('ALTER TABLE'))).toEqual([
-      'ALTER TABLE order_settlement_totals ADD COLUMN IF NOT EXISTS settled_sale_amount NUMERIC(14,2) NOT NULL DEFAULT 0',
-      'ALTER TABLE order_settlement_totals ADD COLUMN IF NOT EXISTS settled_quantity INTEGER',
-      'ALTER TABLE order_settlement_totals ADD COLUMN IF NOT EXISTS other_fee NUMERIC(14,2) NOT NULL DEFAULT 0',
+      'ALTER TABLE order_settlement_totals_by_seller ADD COLUMN IF NOT EXISTS settled_sale_amount NUMERIC(14,2) NOT NULL DEFAULT 0',
+      'ALTER TABLE order_settlement_totals_by_seller ADD COLUMN IF NOT EXISTS settled_quantity INTEGER',
+      'ALTER TABLE order_settlement_totals_by_seller ADD COLUMN IF NOT EXISTS other_fee NUMERIC(14,2) NOT NULL DEFAULT 0',
     ]);
     expect(pool.connect).toHaveBeenCalledTimes(1);
   });
@@ -303,7 +303,7 @@ describe('ensureOrderSettlementTotals schema guard', () => {
 
     await ensureOrderSettlementTotals(pool);
 
-    expect(pool.texts()[0]).toMatch(/^CREATE TABLE IF NOT EXISTS order_settlement_totals/);
+    expect(pool.texts()[0]).toMatch(/^CREATE TABLE IF NOT EXISTS order_settlement_totals_by_seller/);
     expect(pool.texts().some(text => text.startsWith('ALTER TABLE'))).toBe(false);
   });
 });

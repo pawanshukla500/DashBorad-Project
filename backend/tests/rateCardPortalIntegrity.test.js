@@ -157,7 +157,7 @@ describe('Portal observations and reviewed publication', () => {
     const statements = db.client.query.mock.calls.map(([sql]) => sql);
     expect(statements.some(sql => sql.includes('INSERT INTO rate_card_notification_log'))).toBe(true);
     expect(statements.some(sql => sql.includes('order_settlement_totals_next'))).toBe(true);
-    expect(statements.some(sql => sql.includes('order_settlement_totals '))).toBe(true);
+    expect(statements.some(sql => sql.includes('order_settlement_totals_by_seller '))).toBe(true);
   });
   it('updates a changed same-day row by id without invalid date closure or duplicate insert', async () => {
     const db=database(); db.tables.rc_commission[0].start_date=date; db.tables.rc_commission[0].rate=0.25;

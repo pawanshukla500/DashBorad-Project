@@ -3,7 +3,12 @@
 // this table only stores the exact per-order aggregate the application already
 // computes repeatedly on every tab.
 
-export const ORDER_SETTLEMENT_TOTALS_TABLE = 'order_settlement_totals';
+import { orderScopeSql } from './orderScopeSql.js';
+
+// One row per order item and seller (order_scope), so two sellers that share an item id keep their own money. The former
+// order_settlement_totals (one row per item id) is left as it was: a rollback finds it and the next import refreshes it.
+export const ORDER_SETTLEMENT_TOTALS_TABLE = 'order_settlement_totals_by_seller';
+const KEY = ['order_item_id', 'order_scope'];
 
 // Meesho rows (marketplace = 'meesho') are signed exactly as exported, one row per posting, and a posting that nets to zero or a
 // negative bank amount still carries its fees (an RTO row is where the return shipping lives): they are summed signed (a credit
@@ -40,6 +45,7 @@ export const SETTLEMENT_FEE_SUMS_SQL = `
 export const ORDER_SETTLEMENT_TOTALS_SELECT = `
   SELECT
     order_item_id,
+    ${orderScopeSql('u')} AS order_scope,
     SUM(bank_settlement)                                             AS net_bank,
     SUM(CASE WHEN bank_settlement < 0 THEN ABS(bank_settlement) ELSE 0 END) AS negative_bank_amount,
     SUM(CASE WHEN refund < 0 THEN ABS(refund) ELSE 0 END)           AS refund_amount,
@@ -59,15 +65,15 @@ export const ORDER_SETTLEMENT_TOTALS_SELECT = `
     -- Flipkart charges fees on the sale price plus offer adjustments, not the sale amount alone.
     COALESCE(MAX(${meesho('CASE WHEN sale_amount > 0 THEN sale_amount END', "CASE WHEN bank_settlement > 0 THEN sale_amount + CASE WHEN marketplace = 'flipkart' THEN COALESCE(total_offer_amount,0) + COALESCE(my_share,0) ELSE 0 END END")}), 0) AS settled_sale_amount,
     MAX(${meesho('CASE WHEN sale_amount > 0 THEN quantity END', 'CASE WHEN bank_settlement > 0 THEN quantity END')}) AS settled_quantity
-  FROM unified_settlements
+  FROM unified_settlements u
   -- A null settlement key cannot join an order, so excluding it preserves all
   -- dashboard/report results while allowing a strong primary key on the read model.
   WHERE order_item_id IS NOT NULL
-  GROUP BY order_item_id
+  GROUP BY order_item_id, order_scope
 `;
 
 const COLUMNS = [
-  'order_item_id', 'net_bank', 'negative_bank_amount', 'refund_amount', 'payment_date', 'row_count', 'refund_count', 'settled_row_count',
+  ...KEY, 'net_bank', 'negative_bank_amount', 'refund_amount', 'payment_date', 'row_count', 'refund_count', 'settled_row_count',
   'commission', 'fixed_fee', 'collection_fee', 'pick_pack_fee', 'shipping_fee',
   'reverse_shipping', 'franchise_fee', 'tcs', 'tds', 'gst_on_mp_fees',
   'settled_reverse_shipping', 'settled_protection_fund',
@@ -95,7 +101,8 @@ const LATER_COLUMNS = [
 export async function ensureOrderSettlementTotals(pool, ddl = pool) {
   await ddl.query(`
     CREATE TABLE IF NOT EXISTS ${ORDER_SETTLEMENT_TOTALS_TABLE} (
-      order_item_id TEXT PRIMARY KEY,
+      order_item_id TEXT NOT NULL,
+      order_scope TEXT NOT NULL,
       net_bank NUMERIC(14,2) NOT NULL DEFAULT 0,
       negative_bank_amount NUMERIC(14,2) NOT NULL DEFAULT 0,
       refund_amount NUMERIC(14,2) NOT NULL DEFAULT 0,
@@ -117,7 +124,8 @@ export async function ensureOrderSettlementTotals(pool, ddl = pool) {
       settled_protection_fund NUMERIC(14,2) NOT NULL DEFAULT 0,
       settled_sale_amount NUMERIC(14,2) NOT NULL DEFAULT 0,
       settled_quantity INTEGER,
-      other_fee NUMERIC(14,2) NOT NULL DEFAULT 0
+      other_fee NUMERIC(14,2) NOT NULL DEFAULT 0,
+      PRIMARY KEY (${KEY.join(', ')})
     )
   `);
   // This model evolves independently of the broader schema version. Detect
@@ -206,7 +214,7 @@ export async function healAmazonOrderItemIds(pool) {
 // (rolling back a whole Flipkart NEFT import, or silently leaving totals stale).
 export const ORDER_SETTLEMENT_TOTALS_LOCK_KEY = 7_140_231_117;
 
-const METRIC_COLUMNS = COLUMNS.filter(column => column !== 'order_item_id');
+const METRIC_COLUMNS = COLUMNS.filter(column => !KEY.includes(column));
 // Stored types of the metric columns (see the CREATE TABLE above).
 const METRIC_COLUMN_TYPES = Object.fromEntries(METRIC_COLUMNS.map(column => [
   column,
@@ -242,7 +250,7 @@ export async function refreshOrderSettlementTotals(queryable) {
     const removed = await client.query(`
       DELETE FROM ${ORDER_SETTLEMENT_TOTALS_TABLE} existing
       WHERE NOT EXISTS (
-        SELECT 1 FROM ${NEXT_TABLE} fresh WHERE fresh.order_item_id = existing.order_item_id
+        SELECT 1 FROM ${NEXT_TABLE} fresh WHERE ${KEY.map(column => `fresh.${column} = existing.${column}`).join(' AND ')}
       )
     `);
     // The change test runs in the SELECT, against the stored row, so unchanged
@@ -255,11 +263,11 @@ export async function refreshOrderSettlementTotals(queryable) {
       INSERT INTO ${ORDER_SETTLEMENT_TOTALS_TABLE} (${COLUMNS.join(', ')})
       SELECT ${COLUMNS.map(column => `fresh.${column}`).join(', ')}
       FROM ${NEXT_TABLE} fresh
-      LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} existing ON existing.order_item_id = fresh.order_item_id
+      LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} existing ON ${KEY.map(column => `existing.${column} = fresh.${column}`).join(' AND ')}
       WHERE existing.order_item_id IS NULL
          OR (${METRIC_COLUMNS.map(column => `existing.${column}`).join(', ')})
             IS DISTINCT FROM (${METRIC_COLUMNS.map(column => `fresh.${column}::${METRIC_COLUMN_TYPES[column]}`).join(', ')})
-      ON CONFLICT (order_item_id) DO UPDATE SET
+      ON CONFLICT (${KEY.join(', ')}) DO UPDATE SET
         ${METRIC_COLUMNS.map(column => `${column} = EXCLUDED.${column}`).join(',\n        ')}
     `);
     if (ownsTransaction) await client.query('COMMIT');
