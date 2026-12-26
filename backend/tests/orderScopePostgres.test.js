@@ -1,0 +1,81 @@
+// One item id used by several sellers: every order keeps its own return, in the reports and in the Myntra status write.
+// The source guard always runs; the rest needs the loopback ratecard_fixture database (isolated schema, synthetic data).
+import { readdirSync, readFileSync } from 'node:fs';
+import express from 'express';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { insertRow, openMeeshoScratch } from './helpers/meeshoPgSeed.js';
+
+const url = process.env.RATECARD_TEST_DATABASE_URL;
+const mocks = vi.hoisted(() => ({ pool: null }));
+vi.mock('../db/index.js', async importOriginal => ({ ...(await importOriginal()), isDbConfigured: async () => true, getPool: () => mocks.pool }));
+
+const FEES = ['commission', 'fixed_fee', 'collection_fee', 'pick_pack_fee', 'shipping_fee', 'reverse_shipping', 'franchise_fee', 'tcs', 'tds', 'gst_on_mp_fees', 'other_fee'];
+
+it('no report joins returns to orders on the item id alone', () => {
+  const offenders = ['routes', 'services'].flatMap(dir => {
+    const base = new URL(`../${dir}/`, import.meta.url);
+    return readdirSync(base).filter(name => name.endsWith('.js')).flatMap(name =>
+      readFileSync(new URL(name, base), 'utf8').split('\n')
+        .filter(line => /JOIN (order_returns|returns) \w+\s+ON \w+\.order_item_id = \w+\.order_item_id/.test(line) && !/marketplace/.test(line))
+        .map(line => `${name}: ${line.trim()}`));
+  });
+  expect(offenders).toEqual([]);
+});
+
+describe.skipIf(!url)('one item id, several sellers (PostgreSQL)', () => {
+  let db; let server; let base;
+  const get = async path => { const res = await fetch(`${base}${path}`); const body = await res.json(); expect(res.status, body.error).toBe(200); return body; };
+  const SELLERS = [['flipkart', 'default'], ['myntra', 'myntra_vb'], ['myntra', 'myntra_ej'], ['meesho', 'shop_a'], ['meesho', 'shop_b'], ['ajio', 'default']];
+  const order = (order_item_id, marketplace, seller_account) => insertRow(db.client, 'orders', {
+    order_item_id, order_id: `${marketplace}/${seller_account}/${order_item_id}`, marketplace, seller_account, order_date: '2026-06-01', final_invoice_amount: 100, orders_status: 'Delivered',
+  });
+  const giveBack = (order_item_id, marketplace, seller_account) => insertRow(db.client, 'returns', {
+    order_item_id, marketplace, seller_account, return_type: 'Customer Return', return_requested_date: '2026-06-05',
+  });
+
+  beforeAll(async () => {
+    db = await openMeeshoScratch(url, 'scope');
+    await db.client.query(`
+      ALTER TABLE returns ADD COLUMN IF NOT EXISTS final_condition TEXT, ADD COLUMN IF NOT EXISTS primary_pv_output TEXT;
+      CREATE VIEW order_returns AS SELECT * FROM returns;
+      CREATE TABLE order_settlement_totals (order_item_id TEXT PRIMARY KEY, net_bank NUMERIC, refund_amount NUMERIC, ${FEES.map(fee => `${fee} NUMERIC`).join(', ')})`);
+    mocks.pool = db.scoped;
+    for (const seller of SELLERS) await order('SAME', ...seller);
+    await order('SHOPSY', 'shopsy', 'default');
+    await order('LEGACY', 'myntra', 'default');
+    // Two of the six sellers got theirs back. Flipkart returns Shopsy orders as its own; an old Myntra order belongs to VB.
+    await giveBack('SAME', 'myntra', 'myntra_ej');
+    await giveBack('SAME', 'meesho', 'shop_b');
+    await giveBack('SHOPSY', 'flipkart', 'default');
+    await giveBack('LEGACY', 'myntra', 'myntra_vb');
+
+    const app = express();
+    app.use((await import('../routes/data.js')).default);
+    server = app.listen(0, '127.0.0.1');
+    await new Promise(done => { server.once('listening', done); });
+    base = `http://127.0.0.1:${server.address().port}`;
+  });
+  afterAll(async () => { await new Promise(done => (server ? server.close(done) : done())); if (db) await db.close(); });
+
+  it('counts each order once, returned only by its own return', async () => {
+    const summary = await get('/summary');
+    expect([+summary.totalOrders, +summary.totalRevenue, +summary.returnCount, +summary.unsettledCount]).toEqual([8, 800, 4, 4]);
+    const vb = await get('/summary?marketplace=myntra_vb');
+    expect([+vb.returnCount, +vb.unsettledCount]).toEqual([0, 1]);
+    const ej = await get('/summary?marketplace=myntra_ej');
+    expect([+ej.returnCount, +ej.unsettledCount]).toEqual([1, 0]);
+  });
+
+  it('lists each return with its own order', async () => {
+    const { RETURN_ORDER_JOIN } = await import('../routes/data.js');
+    const { rows } = await db.client.query(`SELECT o.order_id FROM order_returns ret ${RETURN_ORDER_JOIN}`);
+    expect(rows.map(row => row.order_id).sort()).toEqual(['meesho/shop_b/SAME', 'myntra/default/LEGACY', 'myntra/myntra_ej/SAME', 'shopsy/default/SHOPSY']);
+  });
+
+  it('a Myntra returns upload changes the orders of its own account only', async () => {
+    const { applyReturnStatuses } = await import('../routes/myntraUpload.js');
+    await applyReturnStatuses(db.client, 'myntra_ej');
+    const { rows } = await db.client.query(`SELECT order_id FROM orders WHERE orders_status = 'Return Orders' ORDER BY order_id`);
+    expect(rows.map(row => row.order_id)).toEqual(['myntra/myntra_ej/SAME']);
+  });
+});

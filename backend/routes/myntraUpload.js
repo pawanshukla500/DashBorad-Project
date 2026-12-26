@@ -18,6 +18,7 @@ import { refreshOrderSettlementTotals } from '../services/orderSettlementTotals.
 import { parseSpreadsheet } from '../services/spreadsheetWorker.js';
 import { spreadsheetFileFilter } from '../utils/uploadSecurity.js';
 import { createHeaderIndex } from '../utils/headerIndex.js';
+import { sameOrderSql } from '../services/orderScopeSql.js';
 
 const router = express.Router();
 const upload = multer({
@@ -437,6 +438,36 @@ async function upsertRows(pool, table, columns, rows, conflictColumns, timestamp
 
 const BATCH_CHUNK_SIZE = 1000;
 
+// Map every stored return of the account back onto its order ledger row.
+// It stays account-wide on purpose (an orders upload overwrites the
+// status from the order file, and this restores the return-derived one),
+// but only rows whose values change are written: the unconditional form
+// rewrote every returned order of the account on every returns upload.
+async function applyReturnStatuses(client, sellerAccount) {
+  await client.query(`
+    UPDATE orders o
+    SET return_type = s.return_type,
+        orders_status = s.orders_status
+    FROM (
+      SELECT o2.id, r.return_type,
+        CASE
+          WHEN r.return_reason IN ('Cancel before ship', 'Cancel Before Dispached') THEN 'Cancelled'
+          WHEN r.return_type = 'RTO' THEN 'RTO'
+          WHEN r.return_type = 'Courier Return' THEN 'Cancelled'
+          WHEN o2.orders_status IS NULL OR o2.orders_status IN ('Delivered', 'Shipped', 'Complete', '')
+            THEN 'Return Orders'
+          ELSE o2.orders_status
+        END AS orders_status
+      FROM returns r
+      JOIN orders o2 ON ${sameOrderSql('o2', 'r')}
+      WHERE r.marketplace = 'myntra'
+        AND r.seller_account = $1
+    ) s
+    WHERE o.id = s.id
+      AND (o.return_type IS DISTINCT FROM s.return_type OR o.orders_status IS DISTINCT FROM s.orders_status)
+  `, [sellerAccount]);
+}
+
 async function importRows({ pool, rows, sellerAccount, type, batch }) {
   const skippedRows = [];
   const seenLineIds = new Set();
@@ -646,33 +677,7 @@ async function importRows({ pool, rows, sellerAccount, type, batch }) {
         }
       }
 
-      // Map every stored return of the account back onto its order ledger row.
-      // It stays account-wide on purpose (an orders upload overwrites the
-      // status from the order file, and this restores the return-derived one),
-      // but only rows whose values change are written: the unconditional form
-      // rewrote every returned order of the account on every returns upload.
-      await client.query(`
-        UPDATE orders o
-        SET return_type = s.return_type,
-            orders_status = s.orders_status
-        FROM (
-          SELECT o2.id, r.return_type,
-            CASE
-              WHEN r.return_reason IN ('Cancel before ship', 'Cancel Before Dispached') THEN 'Cancelled'
-              WHEN r.return_type = 'RTO' THEN 'RTO'
-              WHEN r.return_type = 'Courier Return' THEN 'Cancelled'
-              WHEN o2.orders_status IS NULL OR o2.orders_status IN ('Delivered', 'Shipped', 'Complete', '')
-                THEN 'Return Orders'
-              ELSE o2.orders_status
-            END AS orders_status
-          FROM returns r
-          JOIN orders o2 ON o2.order_item_id = r.order_item_id
-          WHERE r.marketplace = 'myntra'
-            AND r.seller_account = $1
-        ) s
-        WHERE o.id = s.id
-          AND (o.return_type IS DISTINCT FROM s.return_type OR o.orders_status IS DISTINCT FROM s.orders_status)
-      `, [sellerAccount]);
+      await applyReturnStatuses(client, sellerAccount);
     }
     await client.query('COMMIT');
   } catch (error) {
@@ -779,6 +784,7 @@ router.get('/template/:type', (req, res) => {
 });
 
 export {
+  applyReturnStatuses,
   ORDER_HEADERS,
   RETURN_HEADERS,
   fulfillment,

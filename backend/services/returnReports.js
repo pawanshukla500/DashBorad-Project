@@ -1,3 +1,5 @@
+import { sameOrderSql } from './orderScopeSql.js';
+
 const TRACKER_FILTERS = Object.freeze({
   'not-received': 'AND rr.order_item_id IS NULL',
   bad: 'AND rr.is_bad_return = TRUE',
@@ -89,7 +91,7 @@ export async function getSpfTracking(pool, { page, pageSize, offset }) {
         r.return_type
       FROM spf
       LEFT JOIN order_spf_tracking ost ON ost.order_item_id = spf.order_item_id
-      LEFT JOIN order_returns r ON r.order_item_id = spf.order_item_id
+      LEFT JOIN order_returns r ON r.order_item_id = spf.order_item_id AND r.marketplace IN ('flipkart', 'shopsy')
       ORDER BY spf.payment_date DESC NULLS LAST
       LIMIT $1 OFFSET $2
     `, [pageSize, offset]),
@@ -235,7 +237,7 @@ export async function getReturnsTracker(pool, {
     -- Amazon FBA/Flex reports have an LPN/RMA return key, not the sales-item key.
     -- Use two indexed joins so exact item keys take precedence and Amazon
     -- rows can fall back to their verified order-id + seller-SKU pair.
-    LEFT JOIN orders o_exact ON o_exact.order_item_id = r.order_item_id
+    LEFT JOIN orders o_exact ON ${sameOrderSql('o_exact', 'r')}
     LEFT JOIN orders o_amazon ON o_amazon.marketplace = 'amazon'
       AND o_amazon.order_id = r.order_id
       AND o_amazon.sku = r.sku

@@ -6,6 +6,7 @@ import { forEachDbBatch } from '../utils/dbBatch.js';
 import { logUpload, saveSkippedRows } from '../services/uploadLog.js';
 import { parseSpreadsheet } from '../services/spreadsheetWorker.js';
 import { pagination } from '../utils/requestParams.js';
+import { sameOrderSql } from '../services/orderScopeSql.js';
 
 const require = createRequire(import.meta.url);
 const XLSX = require('xlsx');
@@ -119,7 +120,7 @@ router.get('/tracking', async (req, res) => {
         spf.status as spf_claim_status,
         spf.settlement_value as spf_amount
       FROM returns r
-      JOIN orders o ON o.order_item_id = r.order_item_id
+      JOIN orders o ON ${sameOrderSql('o', 'r')}
       LEFT JOIN return_tracking rt ON rt.order_item_id = r.order_item_id AND rt.marketplace = $1
       LEFT JOIN fk_spf_claims spf ON spf.order_item_id = r.order_item_id
       WHERE r.marketplace = $1
@@ -209,7 +210,7 @@ router.get('/tracking/download', async (req, res) => {
         spf.status as spf_claim_status,
         spf.settlement_value as spf_amount
       FROM returns r
-      JOIN orders o ON o.order_item_id = r.order_item_id
+      JOIN orders o ON ${sameOrderSql('o', 'r')}
       LEFT JOIN return_tracking rt ON rt.order_item_id = r.order_item_id AND rt.marketplace = $1
       LEFT JOIN fk_spf_claims spf ON spf.order_item_id = r.order_item_id
       WHERE r.marketplace = $1

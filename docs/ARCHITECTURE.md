@@ -261,6 +261,21 @@ The **Outstanding Payments** workspace (`/outstanding-payments`) shows what ever
    - **Pending Invoices**: Invoice-level reconciliation matching billed invoices against actual payments.
    - Interactive `OrderDetailDrawer` for item-level fee and journey audit.
 
+## Order identity
+
+`orders` and `returns` are unique on `(marketplace, seller_account, order_item_id)`, so two sellers can hold the same item id. `backend/services/orderScopeSql.js` says which seller a row belongs to, and `sameOrderSql(x, o)` is the join condition for "the same order item":
+
+| Rows | Scope |
+|---|---|
+| Meesho | the seller account |
+| Myntra | `myntra_ej` (also stored as `45833`), otherwise `myntra_vb`: rows older than the account column are VB's |
+| Shopsy | `flipkart`, which returns and settles Shopsy orders as its own |
+| Everything else | the marketplace, `flipkart` when it is blank |
+
+Every report that asks whether an order came back uses it, and so does the Myntra returns upload when it writes the return status onto orders. Joined on the item id alone, an order counted as returned because another seller had the same id returned, and was counted twice when both had. The scope sits inside a `CASE` so that PostgreSQL treats it as a filter on the item-id join; as a plain equality it expects 1 row in 200 and plans nested loops over the whole ledger.
+
+Known limits: `order_settlement_totals` still has one row per item id, and `returns_received`, `order_spf_tracking` and `fee_disputes` store no seller account.
+
 ## Meesho native reconciliation
 
 Meesho orders, returns and the payment workbook are imported as persisted jobs into account-scoped event tables, rolled up per sub-order, and shown on Payment Check → Meesho (`/api/meesho/*`). A Meesho file posted to the generic `/orders` or `/returns` route is detected and imported by the same native pipeline instead of the Flipkart column mapper (which would otherwise report missing `Order Item ID`, `QTY` and `Amount`). After the event rows merge, the rollup projects into `orders` / `returns` on `(marketplace, seller_account, order_item_id)`; startup and the refresh recreate that unique index if it is missing. Design: [`MEESHO_RECONCILIATION.md`](MEESHO_RECONCILIATION.md).

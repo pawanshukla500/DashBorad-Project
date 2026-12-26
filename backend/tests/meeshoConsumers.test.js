@@ -20,14 +20,13 @@ const CONSUMERS = [
 ];
 
 describe('Meesho consumer SQL guards', () => {
-  it('never joins Meesho orders or returns on order_item_id alone, and never ABS() a posting', () => {
+  it('never ABS() a posting, and reads one by account and suborder', () => {
     for (const path of CONSUMERS) {
       const source = read(path);
       expect(source, path).not.toMatch(/ABS\s*\(\s*(?:p|mpp|posting)\./i);
       expect(source, path).not.toMatch(/FROM meesho_payment_postings[\s\S]{0,200}ABS\s*\(/i);
     }
     const sql = read('../services/meeshoConsumerSql.js');
-    expect(sql).toContain("meesho:' || ${alias}.seller_account || ':' || ${alias}.order_item_id");
     expect(sql).toContain('mpp.seller_account = ${account} AND mpp.suborder_no = ${suborder}');
   });
 

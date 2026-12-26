@@ -19,6 +19,7 @@ import {
 import { refreshAmazonSettlementReportingRollups } from '../services/amazonSettlementReportingRollups.js';
 import { MYNTRA_SYNTHESIZED_RETURN_REASONS, resetOrdersWithoutMyntraPayment } from '../services/myntraSettlementReportingRollups.js';
 import { ORDER_SETTLEMENT_TOTALS_TABLE, refreshOrderSettlementTotals } from '../services/orderSettlementTotals.js';
+import { sameOrderSql } from '../services/orderScopeSql.js';
 import { parseSpreadsheet } from '../services/spreadsheetWorker.js';
 import { spreadsheetFileFilter } from '../utils/uploadSecurity.js';
 import { syncVbExportCatalog } from '../scripts/sync-vb-export-catalog.js';
@@ -2690,7 +2691,7 @@ router.get('/returns/template', async (req, res) => {
         rr.is_bad_return,
         rr.notes
       FROM returns r
-      LEFT JOIN orders o ON o.order_item_id = r.order_item_id
+      LEFT JOIN orders o ON ${sameOrderSql('o', 'r')}
       LEFT JOIN returns_received rr ON rr.order_item_id = r.order_item_id
       LEFT JOIN fk_settlement_orders fko ON fko.order_item_id = r.order_item_id
       WHERE r.order_item_id IS NOT NULL
@@ -2846,7 +2847,7 @@ router.get('/unsettled-orders', async (req, res) => {
         TO_CHAR(s.payment_date,'YYYY-MM-DD')  AS first_payment_date
       FROM orders o
       LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} s ON s.order_item_id = o.order_item_id
-      LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id
+      LEFT JOIN order_returns r ON ${sameOrderSql('r')}
       WHERE (s.order_item_id IS NULL OR COALESCE(s.net_bank, 0) <= 0) ${mpWhere}
       ORDER BY
         CASE WHEN s.order_item_id IS NULL THEN 0

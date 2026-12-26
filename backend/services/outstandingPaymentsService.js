@@ -1,5 +1,6 @@
 import { ORDER_SETTLEMENT_TOTALS_TABLE } from './orderSettlementTotals.js';
-import { meeshoAccountJoinSql, meeshoNonOrderLinesSql, meeshoPaidSql } from './meeshoConsumerSql.js';
+import { orderScopeSql, sameOrderSql } from './orderScopeSql.js';
+import { meeshoNonOrderLinesSql, meeshoPaidSql } from './meeshoConsumerSql.js';
 import { IST_TODAY_SQL, payableStatusSql, RETURNED_STATUSES_SQL } from './orderStatusSql.js';
 
 // An order is unsettled while nothing has paid it. Every marketplace but Meesho reads that from order_settlement_totals (unchanged);
@@ -17,10 +18,10 @@ const NO_PAYMENT_SQL = `NOT (${UNSETTLED_SQL}) AND COALESCE(ost.net_bank, 0) <= 
 const ORDER_SOURCES_SQL = `orders o
     LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} ost ON ost.order_item_id = o.order_item_id
     LEFT JOIN (
-      SELECT DISTINCT ON (order_item_id, CASE WHEN marketplace = 'meesho' THEN seller_account END)
-             order_item_id, marketplace, seller_account, return_type, return_reason
-      FROM order_returns
-    ) rt ON rt.order_item_id = o.order_item_id ${meeshoAccountJoinSql('rt')}`;
+      SELECT DISTINCT ON (r.order_item_id, ${orderScopeSql('r')})
+             r.order_item_id, r.marketplace, r.seller_account, r.return_type, r.return_reason
+      FROM order_returns r
+    ) rt ON ${sameOrderSql('rt')}`;
 
 // Shopsy is a selling framework inside Flipkart, never a channel of its own; older rows may still carry its key.
 const channelSql = column => `CASE WHEN LOWER(${column}) = 'shopsy' THEN 'flipkart' ELSE LOWER(${column}) END`;

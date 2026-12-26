@@ -1,6 +1,7 @@
 import express from 'express';
 import { getPool, isDbConfigured } from '../db/index.js';
 import { ORDER_SETTLEMENT_TOTALS_TABLE } from '../services/orderSettlementTotals.js';
+import { sameOrderSql } from '../services/orderScopeSql.js';
 import { pagination } from '../utils/requestParams.js';
 import { classifyMyntraNod, summarizeMyntraNod } from '../services/myntraNodClassification.js';
 import {
@@ -13,7 +14,7 @@ import {
 import { reportCacheMiddleware } from '../services/reportCache.js';
 import { MASTER_CATEGORY_SQL, MASTER_CATEGORY_JOINS, masterCategoryScalarSql } from '../services/categorySql.js';
 import {
-  meeshoAccountFrom, meeshoAccountJoinSql, meeshoLegacyUnsupersededSql, meeshoNonOrderLinesSql, unsettledOrderSql,
+  meeshoAccountFrom, meeshoLegacyUnsupersededSql, meeshoNonOrderLinesSql, unsettledOrderSql,
 } from '../services/meeshoConsumerSql.js';
 import { IST_TODAY_SQL, payableStatusSql, RETURNED_STATUSES_SQL } from '../services/orderStatusSql.js';
 
@@ -121,13 +122,6 @@ function badDateRange({ startDate, endDate } = {}) {
   return [startDate, endDate].some(d => d && !(/^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(`${d}T00:00:00Z`).toJSON()?.startsWith(d)));
 }
 const DATE_ERROR = 'startDate and endDate must be YYYY-MM-DD';
-
-// Row `x` (a return or settlement) belongs to order row `o`: same marketplace (Shopsy orders are returned and settled as
-// Flipkart) and, where an item id is only unique inside a seller account, the same account. Flipkart and Amazon settlement
-// rows carry no account of their own, so theirs is not compared.
-const sameOrderSql = (x, o = 'o') => `${x}.order_item_id = ${o}.order_item_id
-          AND (${x}.marketplace = ${o}.marketplace OR (${o}.marketplace = 'shopsy' AND ${x}.marketplace = 'flipkart'))
-          AND (${o}.marketplace NOT IN ('meesho', 'myntra') OR ${x}.seller_account = ${o}.seller_account)`;
 
 // ── Filter builder ────────────────────────────────────────────────────────────
 export function buildFilters(q, {
@@ -291,7 +285,7 @@ router.get('/summary', async (req, res) => {
           MAX(fko.payment_date)                       AS period_end,
           COUNT(DISTINCT fko.neft_id)                 AS neft_count
         FROM unified_settlements fko
-        LEFT JOIN order_returns r ON r.order_item_id = fko.order_item_id ${meeshoAccountJoinSql('r', 'fko')}
+        LEFT JOIN order_returns r ON ${sameOrderSql('r', 'fko')}
         LEFT JOIN (
           SELECT order_item_id, COUNT(*) AS cnt
           FROM   unified_settlements
@@ -309,7 +303,7 @@ router.get('/summary', async (req, res) => {
         AND ${payableStatusSql('o')}
         AND o.return_type IS NULL
         AND NOT EXISTS (
-          SELECT 1 FROM order_returns ret WHERE ret.order_item_id = o.order_item_id ${meeshoAccountJoinSql('ret')}
+          SELECT 1 FROM order_returns ret WHERE ${sameOrderSql('ret')}
         )
         ${unsettleWhere}
       `, unsettleVals),
@@ -363,8 +357,8 @@ router.get('/items', async (req, res) => {
           r.return_status, r.return_reason, r.return_type AS ret_type,
           o.category AS order_category, o.orders_status
         FROM unified_settlements fko
-        LEFT JOIN orders  o ON o.order_item_id = fko.order_item_id ${meeshoAccountJoinSql('o', 'fko')}
-        LEFT JOIN order_returns r ON r.order_item_id = fko.order_item_id ${meeshoAccountJoinSql('r', 'fko')}
+        LEFT JOIN orders  o ON ${sameOrderSql('o', 'fko')}
+        LEFT JOIN order_returns r ON ${sameOrderSql('r', 'fko')}
         WHERE 1=1 ${where}
         ORDER BY fko.payment_date DESC, fko.order_item_id, fko.neft_id
         LIMIT ${pageSizeParam} OFFSET ${offsetParam}
@@ -412,7 +406,7 @@ router.get('/unsettled', async (req, res) => {
           o.weight_slab, o.shipping_zone, o.marketplace, o.seller_account,
           rt.return_status, rt.return_type AS ret_type, rt.return_reason
         FROM orders o
-        LEFT JOIN order_returns rt ON rt.order_item_id = o.order_item_id ${meeshoAccountJoinSql('rt')}
+        LEFT JOIN order_returns rt ON ${sameOrderSql('rt')}
         WHERE ${unsettledOrderSql('o')}
         AND ${payableStatusSql('o')}
         AND o.return_type IS NULL
@@ -424,7 +418,7 @@ router.get('/unsettled', async (req, res) => {
       pool.query(`
         SELECT COUNT(*) AS total
         FROM orders o
-        LEFT JOIN order_returns rt ON rt.order_item_id = o.order_item_id ${meeshoAccountJoinSql('rt')}
+        LEFT JOIN order_returns rt ON ${sameOrderSql('rt')}
         WHERE ${unsettledOrderSql('o')}
         AND ${payableStatusSql('o')}
         AND o.return_type IS NULL
@@ -567,7 +561,7 @@ router.get('/outstanding/orders', async (req, res) => {
           COALESCE(rt.return_type, o.return_type) AS ret_type,
           rt.return_reason
         FROM orders o
-        LEFT JOIN order_returns rt ON rt.order_item_id = o.order_item_id ${meeshoAccountJoinSql('rt')}
+        LEFT JOIN order_returns rt ON ${sameOrderSql('rt')}
         WHERE ${unsettledOrderSql('o')} ${filterSql}
         ORDER BY o.order_date DESC NULLS LAST, o.order_item_id
         LIMIT $${vals.length + 1} OFFSET $${vals.length + 2}
@@ -577,7 +571,7 @@ router.get('/outstanding/orders', async (req, res) => {
           COUNT(*) AS total,
           ROUND(COALESCE(SUM(o.final_invoice_amount), 0), 2) AS total_amount
         FROM orders o
-        LEFT JOIN order_returns rt ON rt.order_item_id = o.order_item_id ${meeshoAccountJoinSql('rt')}
+        LEFT JOIN order_returns rt ON ${sameOrderSql('rt')}
         WHERE ${unsettledOrderSql('o')} ${filterSql}
       `, vals),
     ]);
@@ -699,8 +693,8 @@ router.get('/by-order', async (req, res) => {
         rt.return_reason,
         CASE WHEN fko.order_item_id IS NOT NULL THEN true ELSE false END AS is_settled
       FROM orders o
-      LEFT JOIN unified_settlements fko ON fko.order_item_id = o.order_item_id ${meeshoAccountJoinSql('fko')}
-      LEFT JOIN order_returns rt ON rt.order_item_id = o.order_item_id ${meeshoAccountJoinSql('rt')}
+      LEFT JOIN unified_settlements fko ON ${sameOrderSql('fko')}
+      LEFT JOIN order_returns rt ON ${sameOrderSql('rt')}
       WHERE o.order_id = $1
         AND (o.marketplace IS DISTINCT FROM 'meesho' OR $2::text = 'all' OR o.seller_account = $2::text)
       ORDER BY o.order_item_id, fko.payment_date
