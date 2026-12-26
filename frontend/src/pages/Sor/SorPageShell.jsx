@@ -232,7 +232,7 @@ export default function SorPageShell({
           loading={loading}
         />
         <KpiTile
-          label="Overdue > 60 days"
+          label="Over 60 days old"
           value={kpis ? formatSignedINR(Number(kpis.aging61to90) + Number(kpis.aging90plus)) : '—'}
           tone={kpis && Number(kpis.aging61to90) + Number(kpis.aging90plus) > 0 ? 'warn' : 'neutral'}
           loading={loading}
