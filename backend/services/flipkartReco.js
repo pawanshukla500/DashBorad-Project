@@ -30,7 +30,7 @@ export const RECO_FEES = [
 ];
 
 // Rows always shown; any other fee row appears only when it carries an amount.
-const ALWAYS = new Set(['gross_sales', 'sales_returns', 'net_sales', 'commission', 'fixed_fee', 'collection_fee',
+export const ALWAYS_SHOWN = new Set(['gross_sales', 'sales_returns', 'net_sales', 'commission', 'fixed_fee', 'collection_fee',
   'shipping_fee', 'reverse_shipping', 'other_fee', 'gst', 'tcs_tds', 'claims', 'net_settlement']);
 
 export const PARTICULARS = [
@@ -121,11 +121,13 @@ export function reconcileFlipkartOrder({ ledger, returnInfo, invoiceAmount, quan
   put('net_sales', lines.gross_sales.expected + lines.sales_returns.expected, lines.gross_sales.actual + lines.sales_returns.actual);
 
   const unverified = [];
+  const unverifiedKeys = []; // fee lines no rate-card rule priced, whether or not anything was charged yet
   // Rate-card fee → expected deduction for the retained share; unpriced lines are accepted as charged.
   const priced = (key, label, value, share) => {
     const actual = num(L?.[key]);
     if (share <= 0) return put(key, 0, actual);
     if (value == null) {
+      unverifiedKeys.push(key);
       if (Math.abs(actual) > 0.01) unverified.push(label);
       return put(key, actual, actual);
     }
@@ -205,6 +207,7 @@ export function reconcileFlipkartOrder({ ledger, returnInfo, invoiceAmount, quan
     returnKind: ret.kind,
     lines,
     unverified,
+    unverifiedKeys,
     reverseRate,
     tax: { tcs, tds },
     expectedNet,
@@ -235,6 +238,6 @@ export function particularsTotals() {
     rows: () => PARTICULARS.map(([key, label]) => {
       const { expected, actual } = totals.get(key);
       return { key, label, expected: expected / 100 || 0, actual: actual / 100 || 0, difference: (actual - expected) / 100 || 0 };
-    }).filter(row => ALWAYS.has(row.key) || row.expected !== 0 || row.actual !== 0),
+    }).filter(row => ALWAYS_SHOWN.has(row.key) || row.expected !== 0 || row.actual !== 0),
   };
 }

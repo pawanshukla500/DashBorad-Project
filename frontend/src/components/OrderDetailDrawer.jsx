@@ -1,22 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { CircleCheck, Info, TriangleAlert } from 'lucide-react';
 import { fetchOrderDetail } from '../api/client';
+import useFetch from '../hooks/useFetch';
+import OrderStatement, { moneyTone, signedMoney } from './OrderStatement';
 import AmazonOrderTrail from './AmazonOrderTrail';
-import { currencyFull, pct } from '../utils/format';
+import { currencyFull } from '../utils/format';
+import { marketplaceName } from '../utils/marketplaceLabels';
 
 export default function OrderDetailDrawer({ orderItemId, onClose }) {
-  const [data, setData]       = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError]     = useState(null);
-
-  useEffect(() => {
-    if (!orderItemId) return;
-    setLoading(true); setError(null); setData(null);
-    fetchOrderDetail(orderItemId)
-      .then(setData)
-      .catch(e => setError(e?.response?.data?.error || e.message))
-      .finally(() => setLoading(false));
-  }, [orderItemId]);
+  // useFetch drops the answer to a superseded order and marks the previous one stale.
+  const { data, stale, loading, refreshing, error } = useFetch(
+    () => fetchOrderDetail(orderItemId), [orderItemId], { enabled: Boolean(orderItemId) },
+  );
+  const current = stale ? null : data;
 
   useEffect(() => {
     const h = e => { if (e.key === 'Escape') onClose(); };
@@ -42,9 +38,9 @@ export default function OrderDetailDrawer({ orderItemId, onClose }) {
         </div>
 
         <div className="flex-1 overflow-y-auto">
-          {loading && <LoadingState />}
+          {!current && !error && (loading || refreshing || stale) && <LoadingState />}
           {error   && <ErrorState msg={error} />}
-          {data    && <DetailContent data={data} />}
+          {current && <DetailContent data={current} />}
         </div>
       </div>
     </>
@@ -69,7 +65,8 @@ export function OrderIdCell({ id, onOpen }) {
 
 // ─── Main content ─────────────────────────────────────────────────────────────
 function DetailContent({ data }) {
-  const { order, returnInfo, settlementRows, bankReceived, refundAmount, settlementStatus, rcAudit } = data;
+  const { order, returnInfo, settlementRows, bankReceived, refundAmount, settlementStatus, rcAudit, statement } = data;
+  const marketplace = order?.marketplace || settlementRows[0]?.marketplace || 'flipkart';
 
   return (
     <div className="divide-y divide-border">
@@ -80,8 +77,8 @@ function DetailContent({ data }) {
           {settlementStatus}
         </span>
         {bankReceived !== 0 && (
-          <span className="ml-auto text-sm font-semibold text-ink tabular-nums">
-            Net: {bankReceived >= 0 ? '+' : ''}{currencyFull(bankReceived)}
+          <span className={`ml-auto text-sm font-semibold tabular-nums ${moneyTone(bankReceived)}`}>
+            Net: {signedMoney(bankReceived)}
           </span>
         )}
       </div>
@@ -93,7 +90,15 @@ function DetailContent({ data }) {
             <Grid2>
               <Field label="Order date"    value={order.orderDate} />
               <Field label="Order ID"      value={order.orderId} mono />
-              <Field label="Category"      value={<Tag color="indigo">{order.category}</Tag>} />
+              <Field label="Order item ID" value={order.orderItemId} mono />
+              <Field label="Seller account" value={order.sellerAccount} />
+              <Field label="Product"       value={order.productName} />
+              <Field label="Brand"         value={order.brandName} />
+              <Field label="Master SKU"    value={order.masterSku} mono />
+              <Field label="Order type"    value={order.orderType} />
+              <Field label="Return status" value={returnInfo?.returnStatus} />
+              <Field label="Rate card from" value={rcAudit?.effectiveFrom} />
+              <Field label="Category"      value={<Tag color="indigo">{order.masterCategory || order.category}</Tag>} />
               <Field label="Fulfilment"    value={<Tag color="sky">{order.fulfilmentType}</Tag>} />
               <Field label="Channel"       value={order.sellingChannel} />
               <Field label="Status"        value={order.ordersStatus} />
@@ -122,10 +127,16 @@ function DetailContent({ data }) {
         )}
       </Section>
 
+      {statement && (
+        <Section icon="balance" title="Expected vs actual">
+          <OrderStatement statement={statement} />
+        </Section>
+      )}
+
       {/* NEFT Cycle Breakdown — FK-portal style */}
       {settlementRows.length > 0 && (
         <Section icon="account_balance" title="Settlement by NEFT cycle">
-          <NeftCycleTable rows={settlementRows} />
+          <NeftCycleTable rows={settlementRows} marketplace={marketplace} />
         </Section>
       )}
 
@@ -172,7 +183,7 @@ function DetailContent({ data }) {
         <Section icon="hourglass_empty" title="Settlement">
           <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-center">
             <p className="text-amber-700 font-medium text-sm">No settlement found for this order</p>
-            <p className="text-amber-700 text-xs mt-1">This order has not yet been processed in any NEFT payment cycle by Flipkart.</p>
+            <p className="text-amber-700 text-xs mt-1">This order has not yet been processed in any imported {marketplaceName(marketplace)} payment.</p>
           </div>
         </Section>
       )}
@@ -254,12 +265,18 @@ function RcFeeComparison({ rcAudit, order }) {
   );
 }
 // ─── NEFT Cycle Breakdown Table (FK-portal style) ────────────────────────────
-function NeftCycleTable({ rows }) {
+function NeftCycleTable({ rows, marketplace }) {
   const n = rows.length;
+  // Flipkart stores deductions negative; the other marketplaces store charges positive (a reversal negative).
+  const direction = /^(flipkart|shopsy)$/i.test(marketplace) ? 1 : -1;
+  const charged = new Set(['commission', 'fixedFee', 'collectionFee', 'pickPackFee', 'shippingFee', 'reverseShipping',
+    'noCostEmiFee', 'customerAddonRecovery', 'franchiseFee', 'shopsyMarketingFee', 'cancellationFee',
+    'installationFee', 'techVisitFee', 'uninstallationFee', 'mpOtherFee', 'gstOnMpFees', 'tcs', 'tds']);
+  const signOf = key => (charged.has(key) ? direction : 1);
 
   const any  = (...keys) => keys.some(k => rows.some(r => Math.abs(+(r[k] || 0)) > 0.001));
-  const sum  = key => rows.reduce((s, r) => s + (+(r[key] || 0)), 0);
-  const val  = (r, key) => +(r[key] || 0);
+  const val  = (r, key) => signOf(key) * +(r[key] || 0);
+  const sum  = key => rows.reduce((s, r) => s + val(r, key), 0);
 
   // Fee lines use raw sign from DB: Forward = negative (deduction), Reverse = positive (credit back)
   const feeLines = [
@@ -274,6 +291,10 @@ function NeftCycleTable({ rows }) {
     { key: 'franchiseFee',          label: 'Franchise fee' },
     { key: 'shopsyMarketingFee',    label: 'Shopsy marketing' },
     { key: 'cancellationFee',       label: 'Cancellation fee' },
+    { key: 'installationFee',       label: 'Installation fee' },
+    { key: 'techVisitFee',          label: 'Tech visit fee' },
+    { key: 'uninstallationFee',     label: 'Uninstallation & packaging fee' },
+    { key: 'mpOtherFee',            label: 'Other marketplace fees' },
   ].filter(l => any(l.key));
 
   const taxLines = [
@@ -369,11 +390,20 @@ function NeftCycleTable({ rows }) {
 
           {/* ── Customer Add-ons ── */}
           {any('customerAddons') && (
-            <DataRow label="Customer add-ons amount"
+            <DataRow label={marketplace === 'amazon' ? 'Other credits' : 'Customer add-ons amount'}
               values={rows.map(r => val(r, 'customerAddons'))} total={sum('customerAddons')}
               n={n} fmtV={fmtV} fmtTotal={fmtTotal}
             />
           )}
+
+          {[['spfReceivedAmount', 'Claims & reimbursements'], ['protectionFund', 'Protection fund'], ['offerAdjustments', 'Offer adjustments']]
+            .filter(([key]) => any(key))
+            .map(([key, label]) => (
+              <DataRow key={key} label={label}
+                values={rows.map(r => val(r, key))} total={sum(key)}
+                n={n} fmtV={fmtV} fmtTotal={fmtTotal}
+              />
+            ))}
 
           {/* ── Refund Amount ── */}
           {any('refund') && (

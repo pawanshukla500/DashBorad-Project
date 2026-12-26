@@ -2977,6 +2977,36 @@ async function fetchAmazonReconciliationRowsUncached(pool, query = {}) {
   return rowResult.rows;
 }
 
+/** The order/SKU ledger priced by the configured rules and waivers: the reconciliation page and the order drawer. */
+export async function compareAmazonRows(pool, query = {}) {
+  const sellerAccount = String(query.seller_account || 'default').trim() || 'default';
+  const [rawRows, rulesByAccount] = await Promise.all([
+    fetchAmazonReconciliationRows(pool, query),
+    (async () => {
+      if (sellerAccount !== 'all') return new Map([[sellerAccount, await getAmazonRateRules(pool, sellerAccount)]]);
+      const { rows: accountRows } = await pool.query('SELECT DISTINCT seller_account FROM amazon_rate_card_rules WHERE is_active = TRUE');
+      const perAccount = await Promise.all(accountRows.map(row => getAmazonRateRules(pool, row.seller_account)));
+      return new Map(accountRows.map((row, index) => [row.seller_account, perAccount[index]]));
+    })(),
+  ]);
+  const rules = sellerAccount === 'all' ? [...rulesByAccount.values()].flat() : rulesByAccount.get(sellerAccount) || [];
+  const { rows: waivers } = await pool.query('SELECT * FROM amazon_fee_waivers');
+  const feeCategories = new Map();
+  const orderSkus = new Map(); // one shipment's weight handling is split over the lines of a multi-item order
+  for (const row of rawRows) if (row.sku) orderSkus.set(row.order_id, (orderSkus.get(row.order_id) || new Set()).add(row.sku));
+  const comparedRows = rawRows.map(raw => {
+    const account = raw.seller_account || 'default';
+    if (!feeCategories.has(account)) feeCategories.set(account, feeCategoryMap(rulesByAccount.get(account)));
+    const row = {
+      ...raw,
+      fee_category: feeCategories.get(account)[raw.category] || suggestFeeCategory(raw.category),
+      order_lines: orderSkus.get(raw.order_id)?.size || 0,
+    };
+    return { ...row, fees: buildAmazonFeeComparison(row, rulesByAccount.get(account) || [], waivers.filter(w => w.seller_account === account)) };
+  });
+  return { rows: comparedRows, rules };
+}
+
 // GET /api/upload/amazon-settlement/reconciliation
 // Order/SKU fee ledger with actual charged amounts, configured expected amounts,
 // and a separate refund-credit treatment. It never compares a refund event to
@@ -2986,30 +3016,7 @@ router.get('/amazon-settlement/reconciliation', async (req, res) => {
   try {
     const sellerAccount = String(req.query.seller_account || 'default').trim() || 'default';
     const pool = getPool();
-    const [rawRows, rulesByAccount] = await Promise.all([
-      fetchAmazonReconciliationRows(pool, req.query),
-      (async () => {
-        if (sellerAccount !== 'all') return new Map([[sellerAccount, await getAmazonRateRules(pool, sellerAccount)]]);
-        const { rows: accountRows } = await pool.query('SELECT DISTINCT seller_account FROM amazon_rate_card_rules WHERE is_active = TRUE');
-        const perAccount = await Promise.all(accountRows.map(row => getAmazonRateRules(pool, row.seller_account)));
-        return new Map(accountRows.map((row, index) => [row.seller_account, perAccount[index]]));
-      })(),
-    ]);
-    const rules = sellerAccount === 'all' ? [...rulesByAccount.values()].flat() : rulesByAccount.get(sellerAccount) || [];
-    const { rows: waivers } = await pool.query('SELECT * FROM amazon_fee_waivers');
-    const feeCategories = new Map();
-    const orderSkus = new Map(); // one shipment's weight handling is split over the lines of a multi-item order
-    for (const row of rawRows) if (row.sku) orderSkus.set(row.order_id, (orderSkus.get(row.order_id) || new Set()).add(row.sku));
-    const comparedRows = rawRows.map(raw => {
-      const account = raw.seller_account || 'default';
-      if (!feeCategories.has(account)) feeCategories.set(account, feeCategoryMap(rulesByAccount.get(account)));
-      const row = {
-        ...raw,
-        fee_category: feeCategories.get(account)[raw.category] || suggestFeeCategory(raw.category),
-        order_lines: orderSkus.get(raw.order_id)?.size || 0,
-      };
-      return { ...row, fees: buildAmazonFeeComparison(row, rulesByAccount.get(account) || [], waivers.filter(w => w.seller_account === account)) };
-    });
+    const { rows: comparedRows, rules } = await compareAmazonRows(pool, req.query);
     // Every disputable weight handling line of the selection, for the case sheet; the report itself is paged.
     if (req.query.disputes === 'weight') {
       return res.json({

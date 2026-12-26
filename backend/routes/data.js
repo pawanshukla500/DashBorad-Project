@@ -2,7 +2,9 @@ import express from 'express';
 import { getPool } from '../db/index.js';
 import { attachRcFees } from '../services/orderFeeService.js';
 // GET /order/:id: the drawer's fee check is a drill-down of Payment Check's engine.
-import { auditOrder, buildFeeAuditQuery, loadRateCard } from '../services/feeAudit.js';
+import { auditOrder, buildFeeAuditQuery, expectedFeesForOrder, loadRateCard, reconcileRow, toAuditOrder } from '../services/feeAudit.js';
+import { amazonStatement, flipkartStatement, ledgerStatement } from '../services/orderStatement.js';
+import { compareAmazonRows } from './amazonUpload.js';
 import {
   COGS_JOINS, COGS_TOTAL_SQL, COGS_UNIT_SQL, NET_CASH_SQL, SETT_CTE as SHARED_SETT_CTE, SETT_FEE_SQL, applyChargesConfig,
 } from '../services/settlementSql.js';
@@ -1422,6 +1424,9 @@ router.get('/order/:orderItemId', async (req, res) => {
           o.order_id                                   AS "orderId",
           TO_CHAR(COALESCE(o.order_date, ost.payment_date), 'DD-Mon-YYYY') AS "orderDate",
           o.category, o.sku, o.marketplace,
+          ${MASTER_CATEGORY_SQL}                       AS "masterCategory",
+          ${MASTER_SKU_SQL}                            AS "masterSku",
+          COALESCE(vsm.product_name, sm_mp.product_name, sm_all.product_name, o.product_name) AS "productName",
           o.fulfilment_type                            AS "fulfilmentType",
           o.selling_channel                            AS "sellingChannel",
           o.delivery_state                             AS "deliveryState",
@@ -1447,6 +1452,7 @@ router.get('/order/:orderItemId', async (req, res) => {
           COALESCE(NULLIF(o.brand, ''), o.brand_name)  AS "brandName"
         FROM orders o
         LEFT JOIN order_settlement_totals ost ON ost.order_item_id = o.order_item_id
+        ${CATEGORY_JOINS}
         WHERE o.order_item_id = $1 AND (o.marketplace IS DISTINCT FROM 'meesho' OR o.seller_account = $2)
       `, [id, meeshoAccount]);
       retRes = await client.query(`
@@ -1495,6 +1501,11 @@ router.get('/order/:orderItemId', async (req, res) => {
           franchise_fee                                     AS "franchiseFee",
           shopsy_marketing_fee                              AS "shopsyMarketingFee",
           cancellation_fee                                  AS "cancellationFee",
+          installation_fee                                  AS "installationFee",
+          tech_visit_fee                                    AS "techVisitFee",
+          uninstallation_fee                                AS "uninstallationFee",
+          protection_fund                                   AS "protectionFund",
+          offer_adjustments                                 AS "offerAdjustments",
           tcs, tds,
           gst_on_mp_fees                                    AS "gstOnMpFees",
           offer_amount_discount_mp                          AS "offerAmountDiscountMp",
@@ -1552,6 +1563,8 @@ router.get('/order/:orderItemId', async (req, res) => {
 
     // ── Rate-card check: the same engine, columns and ±₹2 rule as Payment Check ──
     let rcAudit = null;
+    let audit = null;
+    let statement = null;
     const auditRow = auditRes.rows.find(r => r.marketplace !== 'meesho' || r.seller_account === meeshoAccount) || null;
     if (auditRow && auditRow.marketplace !== 'amazon') {
       // No swallow: loadRateCard throws only when its query failed (an
@@ -1559,7 +1572,12 @@ router.get('/order/:orderItemId', async (req, res) => {
       // the outer 500, not as "does not cover this marketplace".
       {
         const rc = await loadRateCard(auditRow.marketplace || 'flipkart', auditRow.seller_account);
-        const audit = auditOrder(rc, auditRow);
+        audit = auditOrder(rc, auditRow);
+        if (['flipkart', 'shopsy'].includes(toAuditOrder(auditRow).marketplace)) {
+          statement = flipkartStatement(audit.reco || reconcileRow(rc, auditRow), auditRow.ledger);
+        }
+        // The card that priced the order: the commission row in force on its order date.
+        const card = rc ? expectedFeesForOrder(rc, auditRow, auditRow.ledger?.order_date ? { orderDate: auditRow.ledger.order_date } : {}).commissionMeta : null;
         rcAudit = {
           status: audit.status,
           configured: Boolean(rc),
@@ -1568,6 +1586,8 @@ router.get('/order/:orderItemId', async (req, res) => {
           invoiceAmount: audit.invoiceAmount,
           rateCategory: audit.rateCategory,
           rateCategoryKey: audit.rateCategoryKey,
+          effectiveFrom: card?.startDate || null,
+          effectiveTo: card?.endDate || null,
           tolerance: 2,
           lines: audit.lines,
           issues: audit.issues,
@@ -1582,6 +1602,21 @@ router.get('/order/:orderItemId', async (req, res) => {
       }
     }
 
+    // ── Expected vs actual statement, from whichever engine prices this marketplace ──
+    const order = orderRes.rows[0] || null;
+    const marketplace = auditRow?.marketplace || order?.marketplace || settlementRows[0]?.marketplace || 'flipkart';
+    const sellerAccount = auditRow?.seller_account || order?.sellerAccount || settlementRows[0]?.sellerAccount || 'default';
+    if (!statement && marketplace === 'amazon') {
+      const orderId = order?.orderId || settlementRows[0]?.orderId;
+      if (orderId) {
+        const { rows } = await compareAmazonRows(pool, { order_id: orderId, seller_account: sellerAccount });
+        statement = amazonStatement(rows.filter(row => !order?.sku || !row.sku || row.sku === order.sku));
+      }
+    }
+    if (!statement && marketplace !== 'amazon' && (order || settlementRows.length)) {
+      statement = ledgerStatement({ marketplace, rows: settlementRows, audit, invoiceAmount: order?.finalInvoiceAmount });
+    }
+
     res.json({
       order:         orderRes.rows[0] || null,
       returnInfo:    retRes.rows[0]   || null,
@@ -1590,6 +1625,7 @@ router.get('/order/:orderItemId', async (req, res) => {
       refundAmount:  Math.abs(refundTotal),
       settlementStatus,
       rcAudit,
+      statement,
       meesho,
     });
   } catch (err) {
