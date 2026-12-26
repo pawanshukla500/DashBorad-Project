@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { createAgentRunner, GAP_CHECK_MS } from '../agentRunner.js';
-import { listDeliveries } from '../outbox.js';
+import { enqueueDelivery, listDeliveries, outboxSummary } from '../outbox.js';
 import { loadBackfillState, nextBackfillItem, markBackfillRunning, recoverInterruptedBackfill, saveBackfillState } from '../historicalBackfill.js';
 import * as client from '../workerClient.js';
 
@@ -174,6 +174,18 @@ test('a result queued during a pass goes out with the caller\'s own flush, and a
     assert.equal(server.results.length, 2);
     assert.equal(agent.summary().outbox.pending, 0);
   });
+});
+
+test('a queued file that cannot be read is kept and reported, never silently dropped', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-'));
+  enqueueDelivery(dir, { kind: 'agent_run', payload: {} });
+  const broken = path.join(dir, 'outbox', '0-broken.json');
+  fs.writeFileSync(broken, '{"kind":');
+  assert.equal(listDeliveries(dir).length, 1);
+  const summary = outboxSummary(dir);
+  assert.equal(summary.pending, 2);
+  assert.match(summary.lastError, /^1 queued result file\(s\) cannot be read/);
+  assert.ok(fs.existsSync(broken));
 });
 
 test('nothing is sent without an operator or admin sign-in, and nothing is dropped', async () => {

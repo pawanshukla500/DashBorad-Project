@@ -20,7 +20,8 @@ Data & Setup → Uploads (Amazon is fetched by the server's SP-API sync).
 Every result is written to `outbox/` in the app's data folder before it is sent
 (`desktop/outbox.js`: one file per delivery, written atomically). A delivery is removed only after
 the server accepts it. A failed one is retried after 1 minute, doubling to 30 minutes, with no
-limit, across app and Windows restarts.
+limit, across app and Windows restarts. A queued file that cannot be read is never sent or deleted:
+it counts as waiting and is reported as the last delivery error on the desktop and the web.
 
 Sending twice is safe:
 

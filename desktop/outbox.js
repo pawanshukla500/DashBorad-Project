@@ -18,7 +18,17 @@ function write(dir, entry) {
   try { fs.writeFileSync(fd, JSON.stringify(entry)); fs.fsyncSync(fd); }
   finally { fs.closeSync(fd); }
   fs.renameSync(temp, fileOf(dir, entry.id));
+  flushFolder(folder(dir));
   return entry;
+}
+
+// The rename has to survive a power cut too. Best effort: the entry is already queued, and Windows cannot flush a folder.
+function flushFolder(target) {
+  if (process.platform === 'win32') return;
+  try {
+    const fd = fs.openSync(target, 'r');
+    try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  } catch { /* a filesystem that cannot flush a folder */ }
 }
 
 let sequence = 0; // keeps entries queued within one millisecond in order
@@ -30,14 +40,18 @@ export function enqueueDelivery(dir, { kind, payload }, now = new Date()) {
   });
 }
 
-/** Oldest first. A file that cannot be read is left on disk for inspection, never deleted. */
-export function listDeliveries(dir) {
+// A file that cannot be read is left on disk for inspection, never deleted, and counted so it is reported.
+function readDeliveries(dir) {
   let names = [];
-  try { names = fs.readdirSync(folder(dir)).filter(name => name.endsWith('.json')).sort(); } catch { return []; }
-  return names.flatMap(name => {
+  try { names = fs.readdirSync(folder(dir)).filter(name => name.endsWith('.json')).sort(); } catch { /* nothing queued yet */ }
+  const entries = names.flatMap(name => {
     try { return [JSON.parse(fs.readFileSync(path.join(folder(dir), name), 'utf8'))]; } catch { return []; }
   });
+  return { entries, unreadable: names.length - entries.length };
 }
+
+/** Oldest first. */
+export const listDeliveries = dir => readDeliveries(dir).entries;
 
 export const dueDeliveries = (dir, now = Date.now()) =>
   listDeliveries(dir).filter(entry => !entry.nextAttemptAt || Date.parse(entry.nextAttemptAt) <= now);
@@ -55,10 +69,12 @@ export function removeDelivery(dir, id) {
 }
 
 export function outboxSummary(dir) {
-  const entries = listDeliveries(dir);
+  const { entries, unreadable } = readDeliveries(dir);
   return {
-    pending: entries.length,
+    pending: entries.length + unreadable,
     oldestAt: entries[0]?.createdAt || null,
-    lastError: entries.map(entry => entry.lastError).filter(Boolean).pop() || null
+    lastError: unreadable
+      ? `${unreadable} queued result file(s) cannot be read and will not be sent. They are kept in the outbox folder.`
+      : entries.map(entry => entry.lastError).filter(Boolean).pop() || null
   };
 }

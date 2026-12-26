@@ -910,6 +910,8 @@ function showSignInBanner(status) {
       try {
         const result = await window.ratecardAPI.runInteractiveLogin(item.account);
         if (!result?.success) appendTerminalLine(result?.error || 'Sign-in was not completed.');
+      } catch (error) {
+        appendTerminalLine(`Sign-in was not completed: ${error.message}`);
       } finally {
         button.disabled = false;
         await loadSessionStatusUI();
