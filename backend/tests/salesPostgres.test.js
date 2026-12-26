@@ -3,6 +3,7 @@
 import express from 'express';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { insertRow, openMeeshoScratch } from './helpers/meeshoPgSeed.js';
+import { meeshoSettlementUnifiedSelect } from '../services/meeshoSettlementReportingRollups.js';
 
 const url = process.env.RATECARD_TEST_DATABASE_URL;
 const mocks = vi.hoisted(() => ({ pool: null }));
@@ -27,8 +28,13 @@ describe.skipIf(!url)('Sales Analysis (PostgreSQL)', () => {
     db = await openMeeshoScratch(url, 'sales');
     await db.client.query(`
       ALTER TABLE returns ADD COLUMN final_condition TEXT, ADD COLUMN primary_pv_output TEXT;
+      ALTER TABLE orders ${FEES.slice(0, 5).map(fee => `ADD COLUMN IF NOT EXISTS ${fee} NUMERIC DEFAULT 2`).join(', ')};
       CREATE VIEW order_returns AS SELECT DISTINCT ON (marketplace, seller_account, order_item_id) * FROM returns;
-      CREATE TABLE order_settlement_totals (order_item_id TEXT PRIMARY KEY, net_bank NUMERIC, refund_amount NUMERIC, ${FEES.map(fee => `${fee} NUMERIC`).join(', ')})`);
+      CREATE TABLE order_settlement_totals (order_item_id TEXT PRIMARY KEY, net_bank NUMERIC, refund_amount NUMERIC, ${FEES.map(fee => `${fee} NUMERIC`).join(', ')});
+      -- Read by the cash half of Statements, which these tests leave empty.
+      CREATE VIEW unified_settlements AS ${meeshoSettlementUnifiedSelect()};
+      ${['fk_ads', 'fk_google_ads', 'fk_storage_recall', 'fk_spf_claims'].map(table => `CREATE TABLE ${table} (payment_date DATE, settlement_value NUMERIC);`).join(' ')}
+      CREATE TABLE mp_invoices (marketplace TEXT, seller_account TEXT, payment_date DATE, amount_received NUMERIC, order_type TEXT, order_release_id TEXT, order_line_id TEXT)`);
     mocks.pool = db.scoped;
     const app = express();
     app.use((await import('../routes/data.js')).default);
@@ -68,6 +74,14 @@ describe.skipIf(!url)('Sales Analysis (PostgreSQL)', () => {
       .toEqual({ cancelled: 3, courier: 0, customer: 0, other_return: 3, not_delivered: 3, kept: 4 });
     expect(+summary.totalOrders).toBe(13);
     expect(summary.unsettledCount).toBe(4);
+  });
+
+  it('carries forward on Statements only the sales Sales Analysis shows as awaiting payment', async () => {
+    const statement = async mp => (await get(`/settlement/sale-statement?marketplace=${mp}`)).saleData
+      .map(({ monthKey, orderCount, settledCount, pendingCount, pendingInvoice, pendingExpectedNet }) => ({ monthKey, orderCount, settledCount, pendingCount, pendingInvoice, pendingExpectedNet }));
+    // From the two tests above: 12 courier returns without a payment, and 9 cancelled, returned or in-transit Myntra items, are not awaited.
+    expect(await statement('flipkart')).toEqual([{ monthKey: '2026-05', orderCount: 100, settledCount: 83, pendingCount: 5, pendingInvoice: 500, pendingExpectedNet: 450 }]);
+    expect(await statement('myntra_vb')).toEqual([{ monthKey: '2026-05', orderCount: 13, settledCount: 0, pendingCount: 4, pendingInvoice: 400, pendingExpectedNet: 360 }]);
   });
 
   it('compares a running month with the same days of the month before, also when the filter starts later', async () => {

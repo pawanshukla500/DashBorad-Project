@@ -196,6 +196,9 @@ const ORDER_OUTCOME_SQL = `CASE
             WHEN o.return_type IS NOT NULL OR NOT (${payableStatusSql('o')}) THEN 'other_return'
             ELSE 'kept' END`;
 
+// A sale the marketplace still has to pay: not settled, cancelled, returned or in transit. Needs the aliases o, s and ret.
+const UNPAID_SALE_SQL = `s.order_item_id IS NULL AND ${payableStatusSql('o')} AND o.return_type IS NULL AND ret.order_item_id IS NULL`;
+
 // ── GET /api/summary ───────────────────────────────────────────────────────────
 router.get('/summary', async (req, res) => {
   try {
@@ -244,8 +247,8 @@ router.get('/summary', async (req, res) => {
               COALESCE(s.pick_pack_fee,0)+COALESCE(s.shipping_fee,0)+
               COALESCE(s.reverse_shipping,0)+COALESCE(s.franchise_fee,0)+
               COALESCE(s.tcs,0)+COALESCE(s.tds,0)+COALESCE(s.gst_on_mp_fees,0)+COALESCE(s.other_fee,0)) AS fees,
-          COUNT(*) FILTER (WHERE s.order_item_id IS NULL AND ${payableStatusSql('o')} AND o.return_type IS NULL AND ret.order_item_id IS NULL) AS unsettled_count,
-          SUM(o.final_invoice_amount) FILTER (WHERE s.order_item_id IS NULL AND ${payableStatusSql('o')} AND o.return_type IS NULL AND ret.order_item_id IS NULL) AS unsettled_amount
+          COUNT(*) FILTER (WHERE ${UNPAID_SALE_SQL}) AS unsettled_count,
+          SUM(o.final_invoice_amount) FILTER (WHERE ${UNPAID_SALE_SQL}) AS unsettled_amount
         FROM orders o
         LEFT JOIN order_returns ret ON ret.order_item_id = o.order_item_id
         LEFT JOIN sett s ON s.order_item_id = o.order_item_id
@@ -1238,7 +1241,7 @@ router.get('/settlement/summary', async (req, res) => {
         SUM(CASE WHEN s.order_item_id IS NOT NULL AND COALESCE(s.net_bank,0)>0 AND s.refund_count>0 THEN 1 ELSE 0 END) AS "partialReturnCount",
         SUM(CASE WHEN s.order_item_id IS NOT NULL AND COALESCE(s.net_bank,0)=0 AND s.refund_count>0 THEN 1 ELSE 0 END) AS "fullyReturnedCount",
         SUM(CASE WHEN s.order_item_id IS NOT NULL AND COALESCE(s.net_bank,0)<0                       THEN 1 ELSE 0 END) AS "clawbackCount",
-        SUM(CASE WHEN s.order_item_id IS NULL AND ${payableStatusSql('o')} AND o.return_type IS NULL AND ret.order_item_id IS NULL THEN 1 ELSE 0 END) AS "unsettledCount",
+        SUM(CASE WHEN ${UNPAID_SALE_SQL} THEN 1 ELSE 0 END) AS "unsettledCount",
         COALESCE(SUM(CASE WHEN COALESCE(s.net_bank,0)>0 THEN s.net_bank ELSE 0 END),0)       AS "totalBankReceived",
         COALESCE(SUM(CASE WHEN COALESCE(s.net_bank,0)<0 THEN ABS(s.net_bank) ELSE 0 END),0)  AS "totalDeducted",
         COALESCE(SUM(COALESCE(s.net_bank,0)),0)                                               AS "netBank",
@@ -1928,18 +1931,19 @@ router.get('/settlement/sale-statement', async (req, res) => {
         -- Returns / clawback from settlement
         COALESCE(SUM(CASE WHEN s.order_item_id IS NOT NULL THEN s.refund_amount ELSE 0 END), 0)  AS return_amount,
         COUNT(CASE WHEN s.order_item_id IS NOT NULL THEN 1 END)            AS settled_count,
-        COUNT(CASE WHEN s.order_item_id IS NULL     THEN 1 END)            AS pending_count,
+        -- Carry forward: sales the marketplace still has to pay, the rule of Sales and Outstanding Payments
+        COUNT(*) FILTER (WHERE ${UNPAID_SALE_SQL})                         AS pending_count,
         COUNT(CASE WHEN s.refund_amount > 0.01      THEN 1 END)            AS return_count,
         -- Bank received (settled orders net)
         COALESCE(SUM(CASE WHEN s.order_item_id IS NOT NULL THEN s.net_bank ELSE 0 END), 0)       AS bank_received,
         -- Pending invoice total
-        COALESCE(SUM(CASE WHEN s.order_item_id IS NULL THEN o.final_invoice_amount ELSE 0 END), 0) AS pending_invoice,
+        COALESCE(SUM(o.final_invoice_amount) FILTER (WHERE ${UNPAID_SALE_SQL}), 0) AS pending_invoice,
         -- VB-calculated fees for pending orders (from orders export columns)
-        COALESCE(SUM(CASE WHEN s.order_item_id IS NULL THEN
+        COALESCE(SUM(
           ABS(COALESCE(o.commission,0)) + ABS(COALESCE(o.fixed_fee,0)) +
           ABS(COALESCE(o.collection_fee,0)) + ABS(COALESCE(o.pick_pack_fee,0)) +
           ABS(COALESCE(o.shipping_fee,0))
-        ELSE 0 END), 0)                                                    AS pending_vb_fees,
+        ) FILTER (WHERE ${UNPAID_SALE_SQL}), 0)                            AS pending_vb_fees,
         -- Marketplace fees (settled orders only, from order_settlement_totals)
         COALESCE(SUM(s.commission), 0)       AS mp_commission,
         COALESCE(SUM(s.fixed_fee), 0)        AS mp_fixed_fee,
@@ -1954,6 +1958,7 @@ router.get('/settlement/sale-statement', async (req, res) => {
         COALESCE(SUM(s.other_fee), 0)        AS mp_other
       FROM orders o
       LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} s ON s.order_item_id = o.order_item_id
+      LEFT JOIN order_returns ret ON ret.order_item_id = o.order_item_id
       WHERE o.order_date IS NOT NULL ${mpCond}
       GROUP BY DATE_TRUNC('month', o.order_date)
       ORDER BY DATE_TRUNC('month', o.order_date)
