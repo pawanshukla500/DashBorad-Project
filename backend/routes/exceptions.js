@@ -154,7 +154,7 @@ router.get('/', async (req, res) => {
         WHERE r.return_requested_date::date < ${IST_TODAY_SQL} - 14
           AND r.is_received IS NOT TRUE AND r.return_completion_date IS NULL
           AND COALESCE(r.return_status, '') NOT ILIKE ALL (ARRAY['%complete%','%cancel%','%closed%'])
-          AND NOT (r.marketplace = 'meesho' AND LOWER(r.return_status) = 'delivered')
+          AND NOT (r.marketplace = 'meesho' AND LOWER(COALESCE(r.return_status, '')) = 'delivered')
           AND ${returnClassSql('r')} <> 'pre_dispatch'
         GROUP BY 1, 2
         ORDER BY count DESC
@@ -263,11 +263,13 @@ router.get('/', async (req, res) => {
     const visible = all.filter(inScope)
       .map(item => ({ ...item, resolution: resolutionOf(item, resolutionMap.get(item.key)) }))
       .filter(item => req.query.includeResolved === 'true' || item.resolution.status !== 'resolved')
-      .sort((a, b) => (b.severity === 'critical') - (a.severity === 'critical'));
+      .sort((a, b) => (a.resolution.status === 'resolved') - (b.resolution.status === 'resolved')
+        || (b.severity === 'critical') - (a.severity === 'critical'));
 
-    // The summary counts every open issue; the list is cut per type only after resolved issues are gone, so resolving the
-    // ones shown brings up the next ones.
+    // The summary counts every open issue. The list is cut per type with open issues first, so resolving the ones shown
+    // brings up the next ones; `hidden` says how many of each type are left out.
     const summary = { total: 0 };
+    const hidden = {};
     const shown = {};
     const items = [];
     for (const item of visible) {
@@ -276,9 +278,10 @@ router.get('/', async (req, res) => {
       }
       shown[item.type] = (shown[item.type] || 0) + 1;
       if (shown[item.type] <= SHOWN_PER_TYPE) items.push(item);
+      else hidden[item.type] = (hidden[item.type] || 0) + 1;
     }
 
-    res.json({ summary, items, hidden: visible.length - items.length });
+    res.json({ summary, items, hidden });
   } catch (error) {
     console.error('[exceptions]', error);
     res.status(500).json({ error: error.message });

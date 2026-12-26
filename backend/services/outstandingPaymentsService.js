@@ -171,7 +171,7 @@ export async function updateOutstandingConfig(pool, channelKey, { grace_period_d
 
 /**
  * Orders awaiting payment for more than 30 days, per channel and seller account: the orders in the two oldest tiers above.
- * `since` is the day the newest of them passed 30 days.
+ * `since` is the day the newest of them passed 30 days; an order without a date counts from its upload.
  */
 export async function agedUnpaidOrders(pool) {
   const age = `COALESCE(${IST_TODAY_SQL} - o.order_date::date, 999)`;
@@ -179,7 +179,7 @@ export async function agedUnpaidOrders(pool) {
     SELECT ${channelSql('o.marketplace')} AS marketplace, ${accountSql('o.marketplace', 'o.seller_account')} AS seller_account,
       COUNT(*)::int AS count, COUNT(*) FILTER (WHERE ${age} > 60)::int AS over_60_count,
       SUM(o.final_invoice_amount) AS amount, SUM(o.final_invoice_amount) FILTER (WHERE ${age} > 60) AS over_60_amount,
-      TO_CHAR(MIN(o.order_date), 'YYYY-MM-DD') AS oldest, TO_CHAR(MAX(o.order_date)::date + 31, 'YYYY-MM-DD') AS since
+      TO_CHAR(MIN(o.order_date), 'YYYY-MM-DD') AS oldest, TO_CHAR(MAX(COALESCE(o.order_date::date + 31, (o.uploaded_at AT TIME ZONE 'Asia/Kolkata')::date)), 'YYYY-MM-DD') AS since
     FROM ${ORDER_SOURCES_SQL}
     WHERE ${age} > 30 AND ${RECEIVABLE_SQL}
     GROUP BY 1, 2

@@ -422,12 +422,14 @@ describe('Exception Inbox', () => {
   it('asks for the marketplace chosen in the header, and says what is open again or not listed', async () => {
     session.filters = { marketplace: 'myntra_vb', startDate: '2026-01-01' };
     api.fetchExceptions.mockResolvedValueOnce({
-      summary: { total: 31, warning: 31 }, hidden: 6,
+      summary: { total: 31, warning: 31 }, hidden: { unmapped_sku: 6 },
       items: [{ ...ITEM, resolution: { status: 'open', reopened: true, resolved_at: '2026-12-01T06:00:00Z' } }],
     });
     renderPage(<ExceptionInboxPage />);
     expect(await screen.findByText(/Open again: new cases since it was resolved on/)).toBeTruthy();
     expect(screen.getByText(/^6 more not shown/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Failed uploads' }));
+    expect(screen.queryByText(/more not shown/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Resolve' })).toBeTruthy();
     expect(api.fetchExceptions).toHaveBeenCalledWith({ includeResolved: false, marketplace: 'myntra_vb' });
   });

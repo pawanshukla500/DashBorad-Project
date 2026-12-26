@@ -70,7 +70,7 @@ describe.skipIf(!url)('Exception Inbox (PostgreSQL)', () => {
     expect(await keys('unresolved_returns')).toEqual([]);
     await giveBack('flipkart', 15);
     await giveBack('flipkart', 40, { return_status: null });
-    await giveBack('meesho', 40, { return_status: 'in transit', seller_account: 'second' });
+    await giveBack('meesho', 40, { return_status: null, seller_account: 'second' });
     const items = (await inbox()).items.filter(item => item.type === 'unresolved_returns');
     expect(items.map(item => [item.key, +item.count])).toEqual([['returns:flipkart:default', 2], ['returns:meesho:second', 1]]);
     expect(items[0].detail).toContain('1 of them have no status in the marketplace file.');
@@ -86,6 +86,11 @@ describe.skipIf(!url)('Exception Inbox (PostgreSQL)', () => {
     expect(again).toMatchObject({ key: 'unsettled:flipkart:default', resolution: { status: 'open', reopened: true } });
     expect(body.summary.unsettled_orders).toBe(1);
     expect(await keys('unsettled_orders', '?includeResolved=true')).toHaveLength(2);
+
+    // An order without a date joins on the day it is uploaded.
+    await order('zepto', 0, { order_date: null });
+    await resolve('unsettled:zepto:default', 1);
+    expect(await keys('unsettled_orders', '?marketplace=zepto')).toEqual(['unsettled:zepto:default']);
   });
 
   it('raises a rate gap only where these rate cards are the ones that are checked', async () => {
@@ -96,10 +101,14 @@ describe.skipIf(!url)('Exception Inbox (PostgreSQL)', () => {
   it('shows 25 unmapped SKUs at a time, counts them all, and brings up the next when one is resolved', async () => {
     for (let i = 0; i < 27; i += 1) await order('ajio', 1, { sku: `NEW-${i}` });
     const first = await inbox('?marketplace=ajio');
-    expect([first.items.length, first.summary.unmapped_sku, first.hidden]).toEqual([25, 27, 2]);
+    expect([first.items.length, first.summary.unmapped_sku, first.hidden]).toEqual([25, 27, { unmapped_sku: 2 }]);
     await resolve(first.items[0].key, 0);
     const next = await inbox('?marketplace=ajio');
-    expect([next.items.length, next.summary.unmapped_sku, next.hidden]).toEqual([25, 26, 1]);
+    expect([next.items.length, next.summary.unmapped_sku, next.hidden]).toEqual([25, 26, { unmapped_sku: 1 }]);
+    // With resolved issues shown, the open ones still fill the list first.
+    const all = await inbox('?marketplace=ajio&includeResolved=true');
+    expect(all.items.every(item => item.resolution.status === 'open')).toBe(true);
+    expect(all.hidden).toEqual({ unmapped_sku: 2 });
     // Critical issues lead the list, however many warnings there are.
     const severities = (await inbox()).items.map(item => item.severity);
     expect(severities.lastIndexOf('critical')).toBeLessThan(severities.indexOf('warning'));

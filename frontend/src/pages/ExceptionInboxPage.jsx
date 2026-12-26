@@ -41,6 +41,7 @@ export default function ExceptionInboxPage() {
     () => !current ? [] : type === 'all' ? current.items : current.items.filter(item => item.type === type),
     [current, type]
   );
+  const notShown = Object.entries(current?.hidden || {}).reduce((sum, [key, count]) => sum + (type === 'all' || key === type ? count : 0), 0);
 
   const resolve = async (item, status) => {
     setBusyKey(item.key);
@@ -159,9 +160,9 @@ export default function ExceptionInboxPage() {
                 })}
               </div>
             )}
-            {view?.hidden > 0 && (
+            {notShown > 0 && (
               <p className="border-t border-border p-3 text-center text-xs text-secondary">
-                {view.hidden.toLocaleString('en-IN')} more not shown: the list holds the first 25 of each kind. Resolve these to see the next ones.
+                {notShown.toLocaleString('en-IN')} more not shown: the list holds the first 25 of each kind. Resolve these to see the next ones.
               </p>
             )}
             {view != null && report.refreshing && <div className="border-t border-border p-3 text-center text-xs font-medium text-secondary">Refreshing exceptions…</div>}
