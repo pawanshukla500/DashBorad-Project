@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import properLockfile from 'proper-lockfile';
 import { createManualLoginWindowManager, normalizeElectronSessionCookies } from '../manualLoginWindow.js';
 import { FLIPKART_DASHBOARD_URL, FLIPKART_MANUAL_LOGIN_URL, inspectFlipkartLoginState } from '../portalSession.js';
 import { waitForFlipkartAuthenticatedPage } from '../portalLoginWaiter.js';
@@ -1515,6 +1516,67 @@ test('cookie reset waits for a cross-process save and removes its snapshot befor
     if (previous === undefined) delete process.env.RECON_USER_DATA_DIR;
     else process.env.RECON_USER_DATA_DIR = previous;
     fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+// Fails the first `failures` attempts to take the vault lock the way Windows does while the lock folder is being deleted.
+async function withFailingVaultLock(t, { platform, code, failures }, run) {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rcw-vault-lock-error-'));
+  const previous = process.env.RECON_USER_DATA_DIR;
+  const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
+  const { lock, lockSync } = properLockfile;
+  let attempts = 0;
+  const failOr = real => (...args) => {
+    attempts += 1;
+    if (attempts <= failures) throw Object.assign(new Error(`${code}: operation not permitted, mkdir`), { code, syscall: 'mkdir' });
+    return real(...args);
+  };
+  const mocks = [t.mock.method(properLockfile, 'lock', failOr(lock)), t.mock.method(properLockfile, 'lockSync', failOr(lockSync))];
+  try {
+    process.env.RECON_USER_DATA_DIR = tempDir;
+    Object.defineProperty(process, 'platform', { ...realPlatform, value: platform });
+    await run(path.join(tempDir, 'cookies.json'), () => attempts);
+  } finally {
+    Object.defineProperty(process, 'platform', realPlatform);
+    mocks.forEach(mocked => mocked.mock.restore());
+    if (previous === undefined) delete process.env.RECON_USER_DATA_DIR;
+    else process.env.RECON_USER_DATA_DIR = previous;
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
+const VAULT_LOCK_USERS = {
+  sync: async cookiePath => getCookieVaultGeneration(cookiePath),
+  async: cookiePath => clearEncryptedCookieSnapshotsAsync([cookiePath])
+};
+
+test('a Windows lock folder that is still being deleted is waited for', async t => {
+  for (const [name, takeLock] of Object.entries(VAULT_LOCK_USERS)) {
+    for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+      await withFailingVaultLock(t, { platform: 'win32', code, failures: 1 }, async (cookiePath, attempts) => {
+        await takeLock(cookiePath);
+        assert.equal(attempts(), 2, `${name} ${code}`);
+      });
+    }
+  }
+});
+
+test('a lasting permission error on the vault lock is reported as itself, at once outside Windows', async t => {
+  for (const [name, takeLock] of Object.entries(VAULT_LOCK_USERS)) {
+    await withFailingVaultLock(t, { platform: 'win32', code: 'EPERM', failures: Infinity }, async (cookiePath, attempts) => {
+      let now = Date.now();
+      const clock = t.mock.method(Date, 'now', () => (now += 1000)); // reach the wait limit without waiting for it
+      try {
+        await assert.rejects(takeLock(cookiePath), { code: 'EPERM' });
+      } finally {
+        clock.mock.restore();
+      }
+      assert.ok(attempts() > 1, `${name} must retry before giving up`);
+    });
+    await withFailingVaultLock(t, { platform: 'linux', code: 'EPERM', failures: Infinity }, async (cookiePath, attempts) => {
+      await assert.rejects(takeLock(cookiePath), { code: 'EPERM' });
+      assert.equal(attempts(), 1, name);
+    });
   }
 });
 
