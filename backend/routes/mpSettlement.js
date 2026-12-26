@@ -35,6 +35,7 @@ import { mirrorAjioInvoicesToSor, rebuildAjioSorLedger } from '../services/sorMi
 import { createHeaderIndex } from '../utils/headerIndex.js';
 import { adoptLegacyFingerprints, readLegacyTextRows } from '../utils/legacyTextParse.js';
 import { payableStatusSql } from '../services/orderStatusSql.js';
+import { sameOrderSql } from '../services/orderScopeSql.js';
 
 const router = express.Router();
 const upload = multer({
@@ -1290,7 +1291,7 @@ const handleMonthlySummary = async (req, res) => {
           AND ${payableStatusSql('o')}
           AND o.return_type IS NULL
           AND NOT EXISTS (
-            SELECT 1 FROM returns r WHERE r.order_item_id = o.order_item_id
+            SELECT 1 FROM returns r WHERE ${sameOrderSql('r')}
           )
           AND NOT EXISTS (
             SELECT 1 FROM mp_invoices i

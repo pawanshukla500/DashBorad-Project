@@ -1,11 +1,12 @@
 import express from 'express';
 import { getPool, isDbConfigured } from '../db/index.js';
 import { SETT_CTE } from '../services/settlementSql.js';
+import { sameOrderSql } from '../services/orderScopeSql.js';
 import { ORDER_SETTLEMENT_TOTALS_TABLE } from '../services/orderSettlementTotals.js';
 import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL } from '../services/categorySql.js';
 import { reportCacheMiddleware } from '../services/reportCache.js';
 import {
-  meeshoAccountFrom, meeshoAccountJoinSql, meeshoLegacyUnsupersededSql, meeshoNonOrderLinesSql, meeshoPaidSql,
+  meeshoAccountFrom, meeshoLegacyUnsupersededSql, meeshoNonOrderLinesSql, meeshoPaidSql,
 } from '../services/meeshoConsumerSql.js';
 
 // Category breakdowns group by the master category (services/categorySql.js),
@@ -70,7 +71,7 @@ router.get('/marketplace-summary', async (req, res) => {
           COALESCE(s.shipping_fee,0)
         ), 0)                                                                     AS total_fees
       FROM orders o
-      LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id ${meeshoAccountJoinSql('r')}
+      LEFT JOIN order_returns r ON ${sameOrderSql('r')}
       LEFT JOIN sett s ON s.order_item_id = o.order_item_id
       WHERE 1=1 ${where}
       GROUP BY CASE
@@ -100,7 +101,7 @@ router.get('/return-heatmap', async (req, res) => {
           COALESCE(SUM(CASE WHEN r.order_item_id IS NOT NULL THEN o.final_invoice_amount ELSE 0 END),0) AS return_value
         FROM orders o
         ${MASTER_CATEGORY_JOINS}
-        LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id ${meeshoAccountJoinSql('r')}
+        LEFT JOIN order_returns r ON ${sameOrderSql('r')}
         WHERE 1=1 ${where}
           AND o.delivery_state IS NOT NULL AND o.delivery_state <> '' AND o.delivery_state <> '-'
         GROUP BY 1, o.delivery_state, o.marketplace
@@ -116,7 +117,7 @@ router.get('/return-heatmap', async (req, res) => {
           COALESCE(SUM(CASE WHEN r.order_item_id IS NOT NULL THEN o.final_invoice_amount ELSE 0 END),0) AS return_value
         FROM orders o
         ${MASTER_CATEGORY_JOINS}
-        LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id ${meeshoAccountJoinSql('r')}
+        LEFT JOIN order_returns r ON ${sameOrderSql('r')}
         WHERE 1=1 ${where}
         GROUP BY 1, o.marketplace
         ORDER BY returns DESC NULLS LAST
@@ -128,7 +129,7 @@ router.get('/return-heatmap', async (req, res) => {
           COUNT(r.order_item_id)  AS returns,
           ROUND(COUNT(r.order_item_id)::numeric / NULLIF(COUNT(o.order_item_id),0)*100,1) AS return_rate
         FROM orders o
-        LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id ${meeshoAccountJoinSql('r')}
+        LEFT JOIN order_returns r ON ${sameOrderSql('r')}
         WHERE 1=1 ${where}
           AND o.delivery_state IS NOT NULL AND o.delivery_state <> '' AND o.delivery_state <> '-'
         GROUP BY o.delivery_state, o.marketplace
@@ -140,7 +141,7 @@ router.get('/return-heatmap', async (req, res) => {
           r.return_reason, ${CATEGORY} AS category, o.marketplace,
           COUNT(*) AS count
         FROM order_returns r
-        JOIN orders o ON o.order_item_id = r.order_item_id ${meeshoAccountJoinSql('o', 'r')}
+        JOIN orders o ON ${sameOrderSql('o', 'r')}
         ${MASTER_CATEGORY_JOINS}
         WHERE r.return_reason IS NOT NULL AND r.return_reason <> '' ${where}
         GROUP BY r.return_reason, 2, o.marketplace
@@ -176,7 +177,7 @@ router.get('/rto-risk', async (req, res) => {
           COALESCE(SUM(CASE WHEN r.order_item_id IS NOT NULL THEN o.final_invoice_amount ELSE 0 END),0) AS return_value
         FROM orders o
         ${MASTER_CATEGORY_JOINS}
-        LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id ${meeshoAccountJoinSql('r')}
+        LEFT JOIN order_returns r ON ${sameOrderSql('r')}
         WHERE 1=1 ${where}
           AND o.sku IS NOT NULL AND o.sku <> ''
         GROUP BY o.sku, 2, o.marketplace
@@ -192,7 +193,7 @@ router.get('/rto-risk', async (req, res) => {
           ROUND(COUNT(r.order_item_id)::numeric / NULLIF(COUNT(o.order_item_id),0)*100,1) AS return_rate
         FROM orders o
         ${MASTER_CATEGORY_JOINS}
-        LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id ${meeshoAccountJoinSql('r')}
+        LEFT JOIN order_returns r ON ${sameOrderSql('r')}
         WHERE 1=1 ${where}
           AND o.delivery_state IS NOT NULL AND o.delivery_state <> '' AND o.delivery_state <> '-'
         GROUP BY o.delivery_state, 2, o.marketplace
@@ -244,7 +245,7 @@ router.get('/fulfilment-pl', async (req, res) => {
           COUNT(r.order_item_id)                                                  AS returns,
           ROUND(COUNT(r.order_item_id)::numeric / NULLIF(COUNT(o.order_item_id),0)*100,1) AS return_rate
         FROM orders o
-        LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id ${meeshoAccountJoinSql('r')}
+        LEFT JOIN order_returns r ON ${sameOrderSql('r')}
         LEFT JOIN sett s ON s.order_item_id = o.order_item_id
         WHERE 1=1 ${where}
         GROUP BY ft, o.marketplace
@@ -259,7 +260,7 @@ router.get('/fulfilment-pl', async (req, res) => {
           COUNT(r.order_item_id)            AS returns
         FROM orders o
         ${MASTER_CATEGORY_JOINS}
-        LEFT JOIN order_returns r ON r.order_item_id = o.order_item_id ${meeshoAccountJoinSql('r')}
+        LEFT JOIN order_returns r ON ${sameOrderSql('r')}
         WHERE 1=1 ${where}
         GROUP BY 1, ft, o.marketplace
         ORDER BY revenue DESC
@@ -328,7 +329,7 @@ export function buildSpfQueries(rawMp, meeshoAccount = null) {
         COALESCE(o.final_invoice_amount, 0) AS final_invoice_amount,
         COALESCE(c.protection_reason, 'Order Protection Fund') AS claim_reason
       FROM unified_settlements s
-      LEFT JOIN orders o ON o.order_item_id = s.order_item_id
+      LEFT JOIN orders o ON ${sameOrderSql('o', 's')}
       LEFT JOIN fk_spf_claims c ON c.order_item_id = s.order_item_id
       WHERE s.protection_fund > 0 AND s.marketplace = 'flipkart'
     `);
@@ -575,7 +576,7 @@ router.get('/cash-flow', async (req, res) => {
           MAX(TO_CHAR(o.order_date, 'YYYY-MM-DD')) AS newest
         FROM orders o
         LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} fk ON fk.order_item_id = o.order_item_id
-        LEFT JOIN returns ret ON ret.order_item_id = o.order_item_id ${meeshoAccountJoinSql('ret')}
+        LEFT JOIN returns ret ON ${sameOrderSql('ret')}
         -- Meesho is unsettled until its own seller account holds a posting (order_settlement_totals cannot tell accounts apart).
         WHERE (CASE WHEN o.marketplace = 'meesho' THEN NOT ${meeshoPaidSql('o.seller_account', 'o.order_item_id')} ELSE fk.order_item_id IS NULL END)
           AND COALESCE(o.orders_status, '') NOT IN ('Cancelled','CANCELLED','cancelled', 'RTO', 'Customer Return', 'Courier Return', 'Return', 'Refunded', 'Returned')

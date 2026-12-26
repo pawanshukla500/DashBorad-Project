@@ -49,15 +49,6 @@ export const unsettledOrderSql = (o = 'o') => `NOT EXISTS (
         )
         AND NOT (${o}.marketplace = 'meesho' AND ${meeshoPaidSql(`${o}.seller_account`, `${o}.order_item_id`)})`;
 
-/**
- * Extra join condition so a Meesho order only matches rows of its own account (returns, return view, settlement view).
- * Other marketplaces are untouched. `x` is the joined alias, `o` the orders alias.
- */
-export const meeshoAccountJoinSql = (x, o = 'o') => `AND (${o}.marketplace IS DISTINCT FROM 'meesho' OR (${x}.marketplace = 'meesho' AND ${x}.seller_account = ${o}.seller_account))`;
-
-/** Join key that keeps a Meesho return of another account apart, for derived tables that de-duplicate by order_item_id. */
-export const orderReturnKeySql = (alias) => `CASE WHEN ${alias}.marketplace = 'meesho' THEN 'meesho:' || ${alias}.seller_account || ':' || ${alias}.order_item_id ELSE ${alias}.order_item_id END`;
-
 /** A legacy meesho_settlement_items row (alias `l`) that no native posting of the default account has superseded. */
 export const meeshoLegacyUnsupersededSql = (l = 'l') => `NOT EXISTS (
           SELECT 1 FROM meesho_payment_postings np
