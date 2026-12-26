@@ -90,7 +90,7 @@ printed formula; non-zero values surface as residuals. Residual > 0.01 per posti
   (net) + platform recovery/compensation, labelled provisional until a bank statement matches.
 - `unified_settlements` Meesho branch: one row per posting; `refund = Q`, `sale_amount = P`, `bank_settlement = N`, fee columns
   are signed net charges (positive = charge, negative = credit); `ORDER_SETTLEMENT_TOTALS_SELECT` sums Meesho rows signed and
-  without the paid-row filter. `order_settlement_totals` stays keyed by `order_item_id`; the account-safe numbers are in
+  without the paid-row filter. `order_settlement_totals_by_seller` stays keyed by `order_item_id`; the account-safe numbers are in
   `meesho_suborder_rollup` (documented limitation: the same suborder text under two Meesho accounts mixes in the generic totals).
 
 ## 5. Jobs and progress
@@ -114,7 +114,7 @@ The projection upserts on `uq_orders_market_account_item` / `uq_returns_market_a
 
 ## 7. Known limitations
 
-- `order_settlement_totals` stays keyed by `order_item_id`. The same suborder text under two Meesho accounts mixes in that generic table; account-safe numbers live in `meesho_suborder_rollup`.
+- `order_settlement_totals_by_seller` stays keyed by `order_item_id`. The same suborder text under two Meesho accounts mixes in that generic table; account-safe numbers live in `meesho_suborder_rollup`.
 - The provisional account bridge is not matched to a bank statement.
 - Expected settlement stays unknown until a verified Meesho rate card is seeded.
 - TaskFlow Pro was unavailable in the implementation session, so that tracker was not updated.

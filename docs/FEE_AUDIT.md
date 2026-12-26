@@ -110,7 +110,7 @@ Redirects (`frontend/src/App.jsx`): `/rate-audit` → `LegacyFeeAuditRedirect`
 ### Inputs
 
 `buildFeeAuditQuery()` is one parameterised query: `orders` LEFT JOIN
-`order_settlement_totals` (fee columns, `net_bank`, `refund_amount`,
+`order_settlement_totals_by_seller` (fee columns, `net_bank`, `refund_amount`,
 `settled_row_count`, `settled_sale_amount`, `settled_quantity`), plus a
 `fee_disputes` CTE (`jsonb_object_agg(fee_type, dispute_status)` per order line).
 Filters: marketplace, optional seller account (absent = all accounts),
@@ -140,7 +140,7 @@ category. No user value is interpolated.
 | `feeQuantity()` | `settled_quantity`, else `qty`, else 1 |
 | `calculateFees(rc, { …, price, quantity })` | Price bands are looked up on the unit price (`price / quantity`); percentage fees apply to the line total; flat fees (fixed, franchise, flat collection, pick & pack, reverse shipping) are multiplied by the quantity. At quantity 1 the output is unchanged. GST is 18% of commission + fixed + collection + pick & pack + franchise, plus reverse shipping at its dated rate (§3a) |
 
-**Fee columns of `order_settlement_totals`.** Flipkart (which includes Shopsy
+**Fee columns of `order_settlement_totals_by_seller`.** Flipkart (which includes Shopsy
 ledger rows) is the negated sum of **all** settlement rows, so a reversal is a
 credit and GST on return rows counts; `other_fee` holds what Marketplace Fee
 contains beyond the stored columns. Meesho is signed as exported. Myntra and
@@ -150,7 +150,7 @@ Outstanding Payments fee column all read these.
 
 Adding the `other_fee` column is what rebuilds an existing model once.
 
-`order_settlement_totals` carries the two new inputs, both over paid rows
+`order_settlement_totals_by_seller` carries the two new inputs, both over paid rows
 (`bank_settlement > 0`):
 
 - `settled_sale_amount = COALESCE(MAX(sale_amount), 0)`: `MAX`, not `SUM`, so a
@@ -194,7 +194,7 @@ actual MP fees".
 ### Aggregation (`aggregateFeeAudit()`)
 
 - **Actual totals** (net settled, refunds, fee charges, deductions) cover every
-  order with an `order_settlement_totals` row, the same universe as the Sale
+  order with an `order_settlement_totals_by_seller` row, the same universe as the Sale
   Statement; there is no `final_invoice_amount > 0` condition.
 - **Expected and variance** cover comparable settled orders only (`ok`,
   `overcharged`, `undercharged`).
@@ -426,7 +426,7 @@ a time, and "Download exception file" pages through every invoice
 
 - **Statements** (`/statement`): the Reconciliation tab is gone. The Sale
   statement's MP fees is `totalMpFees`, the fees of settled orders from
-  `order_settlement_totals`. Each Flipkart / Myntra account / Meesho row has a
+  `order_settlement_totals_by_seller`. Each Flipkart / Myntra account / Meesho row has a
   "Fee audit" link to `view=monthly&month=<monthKey>` (`monthKey` is `YYYY-MM`
   from SQL, so there is no client-side UTC month shift); the link is hidden for
   All, Amazon and invoice marketplaces. "Also see" links to "Fee audit (Payment
@@ -459,7 +459,7 @@ All now answer 404 (API) or redirect (pages):
 
 - **% of sales** and the effective rate use the settled sale amount (fee base),
   not the invoice.
-- **Sale statement MP fees** sums the fees of `order_settlement_totals`; the old
+- **Sale statement MP fees** sums the fees of `order_settlement_totals_by_seller`; the old
   `ABS()` over every ledger row counted a fee and its reversal twice.
 - **Flipkart fee totals** (2026-12) are signed over all rows. They were `ABS()`
   over paid rows, which overstated commission, TCS and TDS and understated GST,
@@ -505,7 +505,7 @@ read-only against production):
   `fk_storage_recall` and `fk_spf_claims`; Amazon settlement lines without an
   order id; Myntra non-order deductions; Meesho referral and platform lines.
 - **Total received** = Cash in + Ads + Storage + Other.
-- **Fees in cash in** (the `order_settlement_totals` rule, summed by payment
+- **Fees in cash in** (the `order_settlement_totals_by_seller` rule, summed by payment
   month) and **SPF in cash in** (`protection_fund`) are information only.
 - **Not included:** the Flipkart workbook's MP Fee Rebate, Value Added
   Services, TCS_Recovery and TDS sheets are not imported.

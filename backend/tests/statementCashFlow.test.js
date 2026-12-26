@@ -43,7 +43,7 @@ describe('Statements: bank receipts by payment month', () => {
       { paymentMonth: 'May-2026', settledCount: 0, cashIn: 0, cashOut: 0, ads: -7, totalReceived: -7 },
     ]);
     const cashSql = mocks.sql.find(sql => /AS cash_out/.test(sql));
-    // Only Myntra keeps the refunded principal in bank_settlement; fees follow the order_settlement_totals rule.
+    // Only Myntra keeps the refunded principal in bank_settlement; fees follow the order_settlement_totals_by_seller rule.
     expect(cashSql).toContain("SUM(bank_settlement + CASE WHEN marketplace = 'myntra' THEN refund ELSE 0 END) AS cash_in");
     expect(cashSql).toContain(SETTLEMENT_FEE_SUMS_SQL);
   });

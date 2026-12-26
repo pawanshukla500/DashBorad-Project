@@ -140,7 +140,7 @@ So the old `netBank = bankReceived − refunds` subtracted refunds twice for Fli
 
 ## Fee audit
 
-Reconciliation → **Payment Check** (`/payments?mp=&account=&framework=shopsy&sub=&view=breakdown|monthly|issues&month=YYYY-MM&status=`) is the only page that compares charged marketplace fees with the rate card. Every order-grain expected fee comes from `backend/services/feeAudit.js` (DB rate cards only; price base `settled_sale_amount`, or Myntra `total_share_amount`, falling back to the invoice; ±₹2 per fee line) behind the report-cached `GET /api/rate-card/reconcile`. The order drawer (`rcAudit` on `GET /api/order/:id`) and the Sales rate-card estimate (`orderFeeService`) call the same engine. Amazon keeps its `amazon_rate_card_rules` engine and invoice marketplaces their invoice-grain commission check. `order_settlement_totals` carries `settled_sale_amount` and `settled_quantity` for the fee base. Contract, removed endpoints and number changes: [FEE_AUDIT.md](FEE_AUDIT.md).
+Reconciliation → **Payment Check** (`/payments?mp=&account=&framework=shopsy&sub=&view=breakdown|monthly|issues&month=YYYY-MM&status=`) is the only page that compares charged marketplace fees with the rate card. Every order-grain expected fee comes from `backend/services/feeAudit.js` (DB rate cards only; price base `settled_sale_amount`, or Myntra `total_share_amount`, falling back to the invoice; ±₹2 per fee line) behind the report-cached `GET /api/rate-card/reconcile`. The order drawer (`rcAudit` on `GET /api/order/:id`) and the Sales rate-card estimate (`orderFeeService`) call the same engine. Amazon keeps its `amazon_rate_card_rules` engine and invoice marketplaces their invoice-grain commission check. `order_settlement_totals_by_seller` carries `settled_sale_amount` and `settled_quantity` for the fee base. Contract, removed endpoints and number changes: [FEE_AUDIT.md](FEE_AUDIT.md).
 
 ## Frontend Reliability
 
@@ -274,7 +274,18 @@ The **Outstanding Payments** workspace (`/outstanding-payments`) shows what ever
 
 Every report that asks whether an order came back uses it, and so does the Myntra returns upload when it writes the return status onto orders. Joined on the item id alone, an order counted as returned because another seller had the same id returned, and was counted twice when both had. The scope sits inside a `CASE` so that PostgreSQL treats it as a filter on the item-id join; as a plain equality it expects 1 row in 200 and plans nested loops over the whole ledger.
 
-Known limits: `order_settlement_totals` still has one row per item id, and `returns_received`, `order_spf_tracking` and `fee_disputes` store no seller account.
+The settlement totals follow the same rule: `order_settlement_totals_by_seller` has the key `(order_item_id, order_scope)` and joins to `orders` with `orderTotalsSql(s, o)`. Flipkart and Amazon settlement files carry no seller account, so theirs is the marketplace alone.
+
+Known limit: `returns_received`, `order_spf_tracking` and `fee_disputes` store no seller account.
+
+### Releasing the per-seller totals
+
+`order_settlement_totals_by_seller` is a new table. The first start of the release creates it and fills it from `unified_settlements`; nothing alters or empties the former `order_settlement_totals`, which no code reads any more.
+
+1. **Before the release**, run `node backend/scripts/settlement-scope-check.js` against production. It prints four counts from a read-only transaction. `orders_losing_their_payment` must be 0, apart from orders whose only payment belongs to another seller with the same id; any other means settlement rows are stored under another marketplace or account than their order, and has to be explained first.
+2. **After the release**, bank received, fees and unsettled counts change only for ids that several sellers share.
+3. **Rollback** needs no SQL: the previous release reads its own table again. That table stops at the payments imported before the release, and the first import (or `refreshOrderSettlementTotals`) brings it up to date.
+4. The former table can be dropped one release later.
 
 ## Meesho native reconciliation
 

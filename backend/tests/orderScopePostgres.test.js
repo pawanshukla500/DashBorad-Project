@@ -11,14 +11,19 @@ vi.mock('../db/index.js', async importOriginal => ({ ...(await importOriginal())
 
 const FEES = ['commission', 'fixed_fee', 'collection_fee', 'pick_pack_fee', 'shipping_fee', 'reverse_shipping', 'franchise_fee', 'tcs', 'tds', 'gst_on_mp_fees', 'other_fee'];
 
+// What the pattern finds in the backend sources, as "file: text".
+const inSources = pattern => ['db', 'routes', 'services'].flatMap(dir => {
+  const base = new URL(`../${dir}/`, import.meta.url);
+  return readdirSync(base, { recursive: true }).filter(name => name.endsWith('.js')).flatMap(name =>
+    (readFileSync(new URL(name.replaceAll('\\', '/'), base), 'utf8').match(pattern) || []).map(found => `${name}: ${found}`));
+});
+
 it('no report joins returns to orders on the item id alone', () => {
-  const onItemIdAlone = /JOIN\s+(order_returns|returns)\s+\w+\s+ON\s+\w+\.order_item_id\s*=\s*\w+\.order_item_id(?!\s+AND\s+\w+\.marketplace\b)/g;
-  const offenders = ['routes', 'services'].flatMap(dir => {
-    const base = new URL(`../${dir}/`, import.meta.url);
-    return readdirSync(base, { recursive: true }).filter(name => name.endsWith('.js')).flatMap(name =>
-      (readFileSync(new URL(name.replaceAll('\\', '/'), base), 'utf8').match(onItemIdAlone) || []).map(join => `${name}: ${join}`));
-  });
-  expect(offenders).toEqual([]);
+  expect(inSources(/JOIN\s+(order_returns|returns)\s+\w+\s+ON\s+\w+\.order_item_id\s*=\s*\w+\.order_item_id(?!\s+AND\s+\w+\.marketplace\b)/g)).toEqual([]);
+});
+
+it('nothing reads the former totals table, which no import refreshes any more', () => {
+  expect(inSources(/(FROM|JOIN|INTO|UPDATE)\s+order_settlement_totals\b/g)).toEqual([]);
 });
 
 describe.skipIf(!url)('one item id, several sellers (PostgreSQL)', () => {
@@ -37,7 +42,7 @@ describe.skipIf(!url)('one item id, several sellers (PostgreSQL)', () => {
     await db.client.query(`
       ALTER TABLE returns ADD COLUMN IF NOT EXISTS final_condition TEXT, ADD COLUMN IF NOT EXISTS primary_pv_output TEXT;
       CREATE VIEW order_returns AS SELECT * FROM returns;
-      CREATE TABLE order_settlement_totals (order_item_id TEXT PRIMARY KEY, net_bank NUMERIC, refund_amount NUMERIC, ${FEES.map(fee => `${fee} NUMERIC`).join(', ')})`);
+      CREATE TABLE order_settlement_totals_by_seller (order_item_id TEXT, order_scope TEXT, net_bank NUMERIC, refund_amount NUMERIC, ${FEES.map(fee => `${fee} NUMERIC`).join(', ')})`);
     mocks.pool = db.scoped;
     for (const seller of SELLERS) await order('SAME', ...seller);
     await order('SHOPSY', 'shopsy', 'default');

@@ -469,7 +469,7 @@ describe.skipIf(!url)('Meesho unified_settlements branch and settlement totals (
         order_item_id TEXT, marketplace TEXT, bank_settlement NUMERIC, refund NUMERIC, payment_date DATE, commission NUMERIC, fixed_fee NUMERIC,
         collection_fee NUMERIC, pick_pack_fee NUMERIC, shipping_fee NUMERIC, reverse_shipping NUMERIC, franchise_fee NUMERIC, tcs NUMERIC, tds NUMERIC,
         gst_on_mp_fees NUMERIC, protection_fund NUMERIC, sale_amount NUMERIC, quantity BIGINT,
-        total_offer_amount NUMERIC, my_share NUMERIC, marketplace_fee NUMERIC)`);
+        total_offer_amount NUMERIC, my_share NUMERIC, marketplace_fee NUMERIC, seller_account TEXT)`);
     const cols = '(order_item_id, marketplace, bank_settlement, refund, payment_date, commission, fixed_fee, collection_fee, pick_pack_fee, shipping_fee, reverse_shipping, franchise_fee, tcs, tds, gst_on_mp_fees, protection_fund, sale_amount, quantity)';
     await client.query(`INSERT INTO us_mixed ${cols} VALUES
       ('OD1', 'flipkart', 800, 0,    '2026-08-01', -100, -10, -5, 0, -20, 0,   -3, -8, -2, -18, 0, 1000, 1),
@@ -485,14 +485,14 @@ describe.skipIf(!url)('Meesho unified_settlements branch and settlement totals (
     const old = byItem(await totals('us_mixed', LEGACY_TOTALS_SELECT));
     const now = byItem(await totals('us_mixed'));
     expect(Object.keys(now)).toEqual(Object.keys(old));
-    for (const id of ['MYN1', 'AMZ1', 'AMZ2']) expect(now[id]).toEqual(old[id]);
+    for (const [id, order_scope] of [['MYN1', 'myntra_vb'], ['AMZ1', 'amazon'], ['AMZ2', 'amazon']]) expect(now[id]).toEqual({ ...old[id], order_scope });
     expect(old.OD1).toMatchObject({ commission: '100', refund_amount: '300', settled_row_count: '1', reverse_shipping: '45', settled_reverse_shipping: '0' });
     // Flipkart: the ₹30 commission reversal is a credit, not a second charge, and unpaid rows keep their fees.
     expect(now.OD1).toMatchObject({ commission: '70', reverse_shipping: '45', fixed_fee: '10', gst_on_mp_fees: '18', other_fee: '2', refund_amount: '300' });
     expect(now.OD2).toMatchObject({ commission: '50', shipping_fee: '9', gst_on_mp_fees: '3', settled_row_count: '0', other_fee: '0' });
 
     // adding Meesho rows to the same relation changes only Meesho's own order
-    await client.query(`INSERT INTO us_mixed ${cols} VALUES ('MS1', 'meesho', 0, 0, '2026-08-06', 86, 0, 0, 0, 10, 0, 0, 2, 2, 0, 0, 100, 1)`);
+    await client.query(`INSERT INTO us_mixed (seller_account, ${cols.slice(1)} VALUES ('default', 'MS1', 'meesho', 0, 0, '2026-08-06', 86, 0, 0, 0, 10, 0, 0, 2, 2, 0, 0, 100, 1)`);
     const mixed = byItem(await totals('us_mixed'));
     expect({ ...mixed, MS1: undefined }).toEqual({ ...now, MS1: undefined });
     expect(mixed.MS1).toMatchObject({ commission: '86', shipping_fee: '10', tcs: '2', settled_row_count: '1', settled_sale_amount: '100' });
