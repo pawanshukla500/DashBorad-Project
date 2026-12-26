@@ -29,9 +29,9 @@ export function SkeletonKpiCard() {
   );
 }
 
-export function SkeletonKpiGrid({ count = 4 }) {
+export function SkeletonKpiGrid({ count = 4, className = 'gap-4 md:grid-cols-4' }) {
   return (
-    <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+    <div className={`grid grid-cols-2 ${className}`}>
       {Array.from({ length: count }).map((_, i) => (
         <SkeletonKpiCard key={i} />
       ))}

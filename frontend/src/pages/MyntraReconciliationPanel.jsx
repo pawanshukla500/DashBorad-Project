@@ -80,7 +80,8 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
   const nonOrderData = report?.nonOrder || {};
   const nodRows = nonOrderData.myntraNod || NO_ROWS;
   const items = (!orders.stale && orders.data?.data) || NO_ROWS;
-  const total = orders.data?.account === account ? orders.data.total || 0 : 0;
+  // Null until this account's list has answered: an unknown count is not 0.
+  const total = orders.data?.account === account ? orders.data.total || 0 : null;
   const tabCount = (known, value) => (known ? ` (${value.toLocaleString('en-IN')})` : '');
 
   const handleBackfill = async () => {
@@ -337,7 +338,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
       )}
 
       {/* Primary KPI Header Cards */}
-      <ReportRegion label="Myntra settlement totals" report={overview}>{data => (!data ? <SkeletonKpiGrid count={6} /> : (
+      <ReportRegion label="Myntra settlement totals" report={overview}>{data => (!data ? <SkeletonKpiGrid count={6} className="gap-3 sm:grid-cols-3 lg:grid-cols-6" /> : (
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <div className="rounded-xl border border-border bg-surface p-3.5 shadow-xs">
           <div className="text-2xs font-medium text-secondary">Gross sales</div>
@@ -402,7 +403,7 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
               : 'text-secondary hover:bg-surface-container-low'
           }`}
         >
-          Reconciled orders{tabCount(orders.data?.account === account, total)}
+          Reconciled orders{tabCount(total !== null, total)}
         </button>
         <button
           type="button"
@@ -598,9 +599,11 @@ export function MyntraReconciliationPanel({ market, embedded = false, account: c
             <div>
               <span className="font-medium">Order mapping linkage:</span> Settlements are strictly mapped via Order Release ID &amp; Order Line ID (<code>orders.order_item_id = mp_invoices.order_line_id</code>).
             </div>
-            <span className="rounded-full bg-blue-200/80 px-2.5 py-0.5 text-2xs font-medium text-blue-950 tabular-nums">
-              {total} total settlements
-            </span>
+            {total !== null && (
+              <span className="rounded-full bg-blue-200/80 px-2.5 py-0.5 text-2xs font-medium text-blue-950 tabular-nums whitespace-nowrap">
+                {total.toLocaleString('en-IN')} total settlements
+              </span>
+            )}
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-border bg-surface shadow-xs">

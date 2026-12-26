@@ -58,6 +58,18 @@ describe('Myntra account switch', () => {
     expect(within(totals()).getByText('₹2,000.00')).toBeTruthy();
   });
 
+  it('shows no settlement count until the selected account has answered', async () => {
+    let release;
+    open();
+    pick(/^Reconciled orders/);
+    expect(await screen.findByText('0 total settlements')).toBeTruthy();
+    gates.myntra_vb = new Promise(resolve => { release = resolve; });
+    pick('Myntra (VB)');
+    expect(screen.queryByText(/total settlements/)).toBeNull();
+    await act(async () => { release(); });
+    expect(await screen.findByText('0 total settlements')).toBeTruthy();
+  });
+
   it('a failed account shows the error with Retry, never the other account or "no records"', async () => {
     open();
     expect(await screen.findByText('₹3,000.00')).toBeTruthy();
