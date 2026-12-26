@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import ExportButton from '../components/ExportButton';
 import OrderDetailDrawer from '../components/OrderDetailDrawer';
 import { waiverPays } from '../utils/format';
-import { useAnimatedDisplayValue } from '../hooks/useAnimatedDisplayValue';
 import useFetch from '../hooks/useFetch';
 import { fetchAmazonReconciliation, fetchMarketplaceAccounts, invalidateApiReadCache } from '../api/client';
 import { buildAmazonPaymentExport, buildAmazonWeightDisputeExport } from '../utils/exportXlsx';
@@ -29,11 +28,10 @@ function SummaryCard({ label, value, detail, tone = 'slate' }) {
     emerald: 'border-emerald-200 bg-emerald-50 text-emerald-900',
     rose: 'border-rose-200 bg-rose-50 text-rose-900',
   };
-  const animatedValue = useAnimatedDisplayValue(value);
   return (
     <div className={`rounded-xl border p-4 ${tones[tone] || tones.slate}`}>
       <p className="text-2xs font-medium">{label}</p>
-      <p className="mt-1 text-financial-lg tabular-nums">{animatedValue}</p>
+      <p className="mt-1 text-financial-lg tabular-nums">{value}</p>
       {detail && <p className="mt-1 text-xs tabular-nums">{detail}</p>}
     </div>
   );

@@ -24,7 +24,6 @@ vi.mock('../context/AuthContext', () => ({
 vi.mock('../context/FilterContext', () => ({
   useFilters: () => ({ filters: session.filters, refreshKey: 0 }),
 }));
-vi.mock('../hooks/useAnimatedDisplayValue', () => ({ useAnimatedDisplayValue: value => value }));
 vi.mock('recharts', async () => {
   const { createElement: h } = await import('react');
   const Wrap = ({ children }) => h('div', null, children);

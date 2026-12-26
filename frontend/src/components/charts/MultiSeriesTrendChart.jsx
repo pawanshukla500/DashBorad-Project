@@ -9,7 +9,7 @@ import {
   ChartLegendContent,
 } from '@/components/ui/line-charts-9';
 import ChartEmpty from './ChartEmpty';
-import { currency, num } from '@/utils/format';
+import { currency, dateRange, num } from '@/utils/format';
 import { compactCurrency, normalizeTrendRows } from './chartTheme';
 
 /**
@@ -69,7 +69,7 @@ function ReconTooltip({ active, payload, label, seriesKeys }) {
  * @param {string[]} props.series - keys from SERIES (default sales set)
  * @param {string} props.title
  * @param {string} props.subtitle
- * @param {boolean} props.showHeaderStats
+ * @param {boolean} props.showHeaderStats - gross sales of the newest period against the same days before (rows with `comparison`)
  */
 export default function MultiSeriesTrendChart({
   data = [],
@@ -91,11 +91,11 @@ export default function MultiSeriesTrendChart({
   const seriesKeys = series.filter((k) => SERIES[k]);
   const chartConfig = useMemo(() => buildConfig(seriesKeys), [seriesKeys.join(',')]);
 
-  const primaryKey = SERIES[seriesKeys[0]]?.key;
-  const last = rows[rows.length - 1];
-  const prev = rows[rows.length - 2];
-  const lastVal = last?.[primaryKey] || 0;
-  const prevVal = prev?.[primaryKey] || 0;
+  // The API compares the newest period with the same days of the one before it; two bars of different length are not comparable.
+  const newest = data.findLast(d => d.comparison);
+  const comparison = newest?.comparison;
+  const lastVal = +newest?.revenue || 0;
+  const prevVal = +comparison?.previousRevenue || 0;
   const deltaPct = prevVal > 0 ? ((lastVal - prevVal) / prevVal) * 100 : 0;
   const up = deltaPct >= 0;
 
@@ -116,18 +116,19 @@ export default function MultiSeriesTrendChart({
   return (
     <Card className="w-full overflow-hidden">
       <CardContent className="flex flex-col gap-4 p-5">
-        {showHeaderStats && (
+        {showHeaderStats && comparison && (
           <div>
             <h3 className="text-sm text-secondary font-medium mb-1">{title}</h3>
             <div className="flex flex-wrap items-baseline gap-2 sm:gap-3">
               <span className="text-2xl sm:text-3xl font-semibold text-ink tabular-nums">
-                {SERIES[seriesKeys[0]]?.format === 'money' ? currency(lastVal) : num(lastVal)}
+                {currency(lastVal)}
               </span>
-              {rows.length >= 2 && (
+              <span className="text-sm text-secondary tabular-nums">gross sales, {dateRange(comparison.from, comparison.to)}</span>
+              {prevVal > 0 && (
                 <div className={`flex items-center gap-1 text-sm ${up ? 'text-emerald-700' : 'text-rose-700'}`}>
                   {up ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
                   <span className="font-medium tabular-nums">{up ? '+' : ''}{deltaPct.toFixed(1)}%</span>
-                  <span className="text-secondary font-normal">vs prior period</span>
+                  <span className="text-secondary font-normal">vs {dateRange(comparison.previousFrom, comparison.previousTo)}</span>
                 </div>
               )}
             </div>
@@ -135,7 +136,7 @@ export default function MultiSeriesTrendChart({
           </div>
         )}
 
-        {!showHeaderStats && (
+        {!(showHeaderStats && comparison) && (
           <div>
             <h3 className="text-sm font-semibold text-ink">{title}</h3>
             {subtitle && <p className="text-xs text-secondary mt-0.5">{subtitle}</p>}

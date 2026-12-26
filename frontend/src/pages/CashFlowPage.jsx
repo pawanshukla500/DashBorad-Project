@@ -12,7 +12,6 @@ import useFetch from '../hooks/useFetch';
 import { useFilters } from '../context/FilterContext';
 import PageHeader from '../components/PageHeader';
 import ReportRegion from '../components/ReportRegion';
-import { useAnimatedDisplayValue } from '../hooks/useAnimatedDisplayValue';
 import {
   currencyCompact as fmtK,
   formatDateFull as fmtDateFull,
@@ -46,7 +45,6 @@ function KpiCard({ label, value, sub, color = 'slate', icon, alert }) {
     orange:  'bg-orange-50 border-orange-200',
   };
   const valColor = { slate: 'text-ink', indigo: 'text-primary', emerald: 'text-emerald-700', rose: 'text-rose-600', amber: 'text-amber-700', violet: 'text-violet-700', orange: 'text-orange-700' };
-  const animatedValue = useAnimatedDisplayValue(value);
   const Icon = icon;
   return (
     <div className={`rounded-xl border px-5 py-4 shadow-sm ${colorMap[color]} relative`}>
@@ -55,7 +53,7 @@ function KpiCard({ label, value, sub, color = 'slate', icon, alert }) {
         <p className="text-2xs font-medium text-secondary">{label}</p>
         {Icon && <Icon className="w-5 h-5 opacity-50" aria-hidden="true" />}
       </div>
-      <p className={`text-financial-lg leading-tight tabular-nums ${valColor[color]}`}>{animatedValue}</p>
+      <p className={`text-financial-lg leading-tight tabular-nums ${valColor[color]}`}>{value}</p>
       {sub && <p className="text-xs text-secondary mt-0.5">{sub}</p>}
     </div>
   );

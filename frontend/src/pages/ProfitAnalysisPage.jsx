@@ -18,7 +18,6 @@ import { useAuth } from '../context/AuthContext';
 import { hasRole } from '../utils/roles';
 import { OPS_ROLES } from '../navigation';
 import useFetch from '../hooks/useFetch';
-import { useAnimatedDisplayValue } from '../hooks/useAnimatedDisplayValue';
 import PageHeader from '../components/PageHeader';
 import ExportButton from '../components/ExportButton';
 import {
@@ -83,7 +82,6 @@ function KpiCard({ label, value, sub, adjusted, color = 'slate', icon, trend }) 
     violet:  'bg-violet-50 border-violet-200 text-violet-700',
   };
   const trendColor = trend > 0 ? 'text-emerald-600' : trend < 0 ? 'text-rose-500' : 'text-secondary';
-  const animatedValue = useAnimatedDisplayValue(value);
   const Icon = icon;
 
   return (
@@ -92,7 +90,7 @@ function KpiCard({ label, value, sub, adjusted, color = 'slate', icon, trend }) 
         <p className="text-2xs font-medium text-secondary">{label}</p>
         {Icon && <Icon className="w-5 h-5 opacity-60" aria-hidden="true" />}
       </div>
-      <p className={`text-financial-lg leading-tight tabular-nums ${color !== 'slate' ? '' : 'text-ink'}`}>{animatedValue}</p>
+      <p className={`text-financial-lg leading-tight tabular-nums ${color !== 'slate' ? '' : 'text-ink'}`}>{value}</p>
       {sub && <p className="text-xs text-secondary mt-0.5 tabular-nums">{sub}</p>}
       {adjusted && <p className="text-xs font-medium text-amber-800 mt-0.5 tabular-nums">{adjusted}</p>}
       {trend != null && (

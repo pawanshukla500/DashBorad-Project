@@ -17,7 +17,6 @@ vi.mock('../api/client', () => new Proxy({}, {
 }));
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: 'admin', email: 'admin@example.test' } }) }));
 vi.mock('../context/FilterContext', () => ({ useFilters: () => ({ filters: {}, refreshKey: 0 }) }));
-vi.mock('../hooks/useAnimatedDisplayValue', () => ({ useAnimatedDisplayValue: value => value }));
 
 const { AmazonReconciliationPanel } = await import('../pages/AmazonReconciliationPanel');
 

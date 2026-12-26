@@ -66,7 +66,11 @@
   }
 
   .finance-table th {
-    @apply h-9 px-4 text-left font-sans text-label-md text-secondary;
+    @apply h-9 px-4 font-sans text-label-md text-secondary;
+  }
+  /* No specificity: a head with text-right stands over its right-aligned numbers. */
+  :where(.finance-table) th {
+    @apply text-left;
   }
 
   .finance-table td {

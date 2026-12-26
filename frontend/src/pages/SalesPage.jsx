@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useFilters } from '../context/FilterContext';
 import { paymentCheckHref } from '../utils/paymentCheckLinks';
+import { outstandingHref } from '../utils/outstandingLinks';
 import useFetch from '../hooks/useFetch';
 import useResettingPage from '../hooks/useResettingPage';
 import { fetchSummary, fetchSalesTrend, fetchTopProducts, fetchOrders, fetchAllOrders, fetchBrandSales, fetchBrandTopSkus } from '../api/client';
@@ -30,7 +31,8 @@ export default function SalesPage() {
   const productsReport   = useFetch(() => fetchTopProducts(reportFilters, 10), dep);
   const brandSalesReport = useFetch(() => fetchBrandSales(reportFilters), dep);
   const brandSkusReport  = useFetch(() => fetchBrandTopSkus(reportFilters), dep);
-  const { data: orders, loading: lo } = useFetch(() => fetchOrders(reportFilters, page), [...dep, page]);
+  const ordersReport     = useFetch(() => fetchOrders(reportFilters, page), [...dep, page]);
+  const orders = ordersReport.stale ? null : ordersReport.data;
 
   return (
     <>
@@ -46,15 +48,16 @@ export default function SalesPage() {
               Array.from({ length: 4 }).map((_, i) => <SkeletonKpiCard key={i} />)
             ) : (
               <>
-                <KPICard title="Total orders"    value={num(summary.totalOrders)} sub={`Avg ₹${toNum(summary.avgOrderValue).toFixed(0)} / order`} color="indigo" icon={<OrderIcon />} />
+                <KPICard title="Total orders"    value={num(summary.totalOrders)} sub={`Avg ₹${toNum(summary.avgOrderValue).toFixed(0)} per order item`} color="indigo" icon={<OrderIcon />} />
                 <KPICard title="Gross revenue"   value={currency(summary.totalRevenue)}  sub="Customer invoice total" color="sky"    icon={<RevIcon />} />
-                <KPICard title="Bank received"   value={currency(summary.bankReceived ?? summary.myShare)} sub="Net settlement to bank"  color="emerald" icon={<ShareIcon />} />
+                <KPICard title="Bank received"   value={currency(summary.bankReceived ?? summary.myShare)} sub="Net settlement in marketplace reports"  color="emerald" icon={<ShareIcon />} />
                 <KPICard title="Return rate"     value={pct(summary.returnRate)}          sub={`${num(summary.returnCount)} of ${num(summary.totalOrders)} orders`} color="rose" icon={<RetIcon />} />
               </>
             )}
           </div>
         )}
       </ReportRegion>
+      {summaryReport.data?.outcomes && !summaryReport.stale && <OrderOutcomes summary={summaryReport.data} filters={filters} />}
 
       {/* Charts */}
       <ReportRegion label="Sales trend" report={trendReport}>{data => data == null ? <SkeletonChart /> : <SalesTrendChart data={data} />}</ReportRegion>
@@ -69,7 +72,7 @@ export default function SalesPage() {
         <div className="px-5 py-4 border-b border-border flex items-center justify-between">
           <div>
             <h3 className="text-sm font-semibold text-ink">Orders</h3>
-            <p className="text-xs text-secondary mt-0.5 tabular-nums">{num(orders?.total)} total records</p>
+            <p className="text-xs text-secondary mt-0.5 tabular-nums">{orders ? `${num(orders.total)} order items` : ordersReport.error ? 'Not available' : 'Loading'}</p>
           </div>
           <div className="flex items-center gap-3 flex-wrap">
             <ExportButton
@@ -92,8 +95,8 @@ export default function SalesPage() {
             <button onClick={() => setPage(p => p+1)} disabled={!orders || orders.data.length < 50} className="px-3 py-1.5 text-xs rounded-lg border border-border text-secondary disabled:opacity-40 hover:bg-surface-container-low">Next</button>
           </div>
         </div>
-        <div className="overflow-x-auto">
-          {lo ? <TableSkeleton /> : (
+        <ReportRegion label="Orders" report={ordersReport} className="overflow-x-auto">{list => (
+          list == null ? <TableSkeleton /> : (
             <table className="finance-table">
               <thead>
                 <tr className="bg-surface-container-low border-b border-border">
@@ -106,7 +109,7 @@ export default function SalesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {(orders?.data || []).map((o, i) => {
+                {(list.data || []).map((o, i) => {
                   const hasRc = o.rcTotalFees != null;
                   // Myntra stores its seller price in total_share_amount (myntraUpload.js), not an offer amount.
                   const offerAmount = o.marketplace === 'myntra' ? null : o.totalShareAmount;
@@ -167,13 +170,63 @@ export default function SalesPage() {
                 })}
               </tbody>
             </table>
-          )}
-        </div>
+          )
+        )}</ReportRegion>
       </div>
     </div>
 
     <OrderDetailDrawer orderItemId={selectedId} onClose={() => setSelectedId(null)} />
     </>
+  );
+}
+
+// ── What became of the orders ─────────────────────────────────────────────────
+// Every order item is in one row above the line, so those rows add up to Ordered; the two rows under Kept add up to Kept.
+function OrderOutcomes({ summary, filters }) {
+  const { outcomes } = summary;
+  const total = +summary.totalOrders || 0;
+  const awaiting = { orders: +summary.unsettledCount || 0, amount: +summary.unsettledAmount || 0 };
+  const rows = [
+    ['Ordered', { orders: total, amount: summary.totalRevenue }, 'font-semibold text-ink'],
+    ['Cancelled', outcomes.cancelled],
+    ['Courier return (RTO)', outcomes.courier],
+    ['Customer return', outcomes.customer],
+    ['Other or unrecorded return', outcomes.other_return],
+    ['Shipped, packed or lost', outcomes.not_delivered],
+    ['Kept', outcomes.kept, 'font-semibold text-ink'],
+    ['Settled', { orders: outcomes.kept.orders - awaiting.orders, amount: outcomes.kept.amount - awaiting.amount }, 'text-secondary', 'pl-5'],
+    ['Awaiting payment', awaiting, 'text-secondary', 'pl-5'],
+  ];
+  return (
+    <section aria-labelledby="order-outcomes-title" className="bg-surface rounded-xl border border-border overflow-hidden">
+      <div className="px-5 py-4 border-b border-border flex items-center justify-between flex-wrap gap-3">
+        <div>
+          <h3 id="order-outcomes-title" className="text-sm font-semibold text-ink">What became of these orders</h3>
+          <p className="text-xs text-secondary mt-0.5">By order date, at invoice value. An order with two items counts as two.</p>
+        </div>
+        <Link to={outstandingHref(filters)} className="px-3 py-1.5 text-xs rounded-lg border border-border font-medium text-secondary transition-colors hover:bg-surface-container-low hover:text-primary">Outstanding Payments</Link>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="finance-table">
+          <thead>
+            <tr className="bg-surface-container-low border-b border-border">
+              <th className="text-left px-4 py-2.5 text-secondary font-medium">Outcome</th>
+              {['Order items', 'Value', 'Share of items'].map(h => <th key={h} className="text-right px-4 py-2.5 text-secondary font-medium whitespace-nowrap">{h}</th>)}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {rows.map(([label, value, style = 'text-ink', indent = '']) => (
+              <tr key={label}>
+                <th scope="row"><span className={`block text-[13px] ${style} ${indent}`}>{label}</span></th>
+                <td className={`text-right px-4 py-2.5 tabular-nums ${style}`}>{num(value.orders)}</td>
+                <td className={`text-right px-4 py-2.5 tabular-nums whitespace-nowrap ${style}`}>&#8377;{fmtInr(value.amount)}</td>
+                <td className={`text-right px-4 py-2.5 tabular-nums ${style}`}>{total ? pct((value.orders / total) * 100) : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
@@ -214,7 +267,8 @@ function BrandSalesSection({ data }) {
   if (!data) return <SectionSkeleton title="Brand performance" />;
   if (combined.length === 0) return null;
 
-  const maxRev = Math.max(...combined.map(r => +r.revenue), 1);
+  // Unknown is a row like any other, so the shares add up to 100%.
+  const totalRev = combined.reduce((sum, r) => sum + toNum(r.revenue), 0);
 
   return (
     <div className="bg-surface rounded-xl border border-border overflow-hidden">
@@ -245,7 +299,7 @@ function BrandSalesSection({ data }) {
             <tbody className="divide-y divide-border">
               {combined.map(r => {
                 const bc = brandPalette(r.brand);
-                const barPct = (+r.revenue / maxRev) * 100;
+                const sharePct = totalRev > 0 ? (toNum(r.revenue) / totalRev) * 100 : 0;
                 return (
                   <tr key={r.brand} className="hover:bg-surface-container-low/60 transition-colors">
                     <td className="px-4 py-3">
@@ -266,9 +320,9 @@ function BrandSalesSection({ data }) {
                     <td className="px-4 py-3 w-40">
                       <div className="flex items-center gap-2">
                         <div className="flex-1 h-2 bg-surface-container rounded-full overflow-hidden">
-                          <div className={`h-full rounded-full ${bc.bar}`} style={{ width: `${barPct}%` }} />
+                          <div className={`h-full rounded-full ${bc.bar}`} style={{ width: `${sharePct}%` }} />
                         </div>
-                        <span className="text-secondary text-2xs tabular-nums w-8 text-right">{barPct.toFixed(0)}%</span>
+                        <span className="text-secondary text-2xs tabular-nums w-10 text-right">{pct(sharePct)}</span>
                       </div>
                     </td>
                   </tr>

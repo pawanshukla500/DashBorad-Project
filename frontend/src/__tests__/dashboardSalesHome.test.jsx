@@ -54,17 +54,6 @@ const kpiValue = title => screen.getByRole('group', { name: title }).querySelect
 const snapshotValues = () => Object.fromEntries(SNAPSHOT_TITLES.map(title => [title, kpiValue(title)]));
 
 beforeEach(() => {
-  // KPI values count up unless reduced motion is preferred; jsdom has no matchMedia.
-  window.matchMedia = query => ({
-    matches: String(query).includes('prefers-reduced-motion'),
-    media: query,
-    onchange: null,
-    addEventListener() {},
-    removeEventListener() {},
-    addListener() {},
-    removeListener() {},
-    dispatchEvent() { return false; },
-  });
   session.filters = {};
   api.fetchSummary.mockResolvedValue(SUMMARY);
   api.fetchSalesTrend.mockResolvedValue([]);
@@ -115,7 +104,7 @@ describe('Test 1: the Dashboard keeps a values-only sales snapshot and returns h
     const snapshot = await screen.findByRole('region', { name: 'Sales snapshot' });
     await within(snapshot).findByRole('group', { name: 'Total orders' });
     expect(within(within(snapshot).getByRole('group', { name: 'Total orders' })).getByText('100 returns')).toBeTruthy();
-    expect(within(within(snapshot).getByRole('group', { name: 'Gross revenue' })).getByText('Avg ₹370 per order')).toBeTruthy();
+    expect(within(within(snapshot).getByRole('group', { name: 'Gross revenue' })).getByText('Avg ₹370 per order item')).toBeTruthy();
     // Marketplace fees include commission: /summary totalFees (₹5.0K) + totalCommission (₹2.0K).
     expect(within(within(snapshot).getByRole('group', { name: 'Bank received' })).getByText('₹7.0K in marketplace fees')).toBeTruthy();
 
@@ -336,6 +325,63 @@ describe('Test 2b: Sales orders table and brand reports read what /orders and th
     expect(within(brands).queryByRole('alert')).toBeNull();
     expect(document.activeElement).toBe(brands);
     expect(api.fetchBrandSales).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Test 2e: what became of the orders, brand share and the trend comparison', () => {
+  const part = (orders, amount) => ({ orders, amount });
+  // 100 ordered, 30 returned, 70 kept, 65 paid, 5 awaiting payment.
+  const OUTCOMES = { cancelled: part(0, 0), courier: part(12, 1200), customer: part(18, 1800), other_return: part(0, 0), not_delivered: part(0, 0), kept: part(70, 7000) };
+
+  it('shows one row per outcome, and splits the kept orders into settled and awaiting payment', async () => {
+    api.fetchSummary.mockResolvedValue({ ...SUMMARY, totalOrders: 100, totalRevenue: 10000, unsettledCount: 5, unsettledAmount: 500, outcomes: OUTCOMES });
+    renderAt('/sales', <SalesPage />);
+    const card = await screen.findByRole('region', { name: 'What became of these orders' });
+    const cells = label => within(within(card).getByRole('rowheader', { name: label }).closest('tr')).getAllByRole('cell').map(cell => cell.textContent);
+    expect(cells('Ordered')).toEqual(['100', '₹10,000', '100.0%']);
+    expect(cells('Courier return (RTO)')).toEqual(['12', '₹1,200', '12.0%']);
+    expect(cells('Customer return')).toEqual(['18', '₹1,800', '18.0%']);
+    expect(cells('Kept')).toEqual(['70', '₹7,000', '70.0%']);
+    expect(cells('Settled')).toEqual(['65', '₹6,500', '65.0%']);
+    expect(cells('Awaiting payment')).toEqual(['5', '₹500', '5.0%']);
+  });
+
+  it('brand share is of all revenue, Unknown included, not of the largest brand', async () => {
+    const brand = (name, revenue) => ({ brand: name, orders: 1, revenue, myShare: 0, returns: 0, returnRate: 0 });
+    api.fetchBrandSales.mockResolvedValue({ combined: [brand('Youthnic', '600.00'), brand('Sangria', '300.00'), brand('Unknown', '100.00')], byMarketplace: [] });
+    renderAt('/sales', <SalesPage />);
+    const brands = screen.getByRole('region', { name: 'Brand performance' });
+    await within(brands).findByText('Youthnic');
+    for (const share of ['60.0%', '30.0%', '10.0%']) expect(within(brands).getByText(share)).toBeTruthy();
+  });
+
+  it('names both periods of the trend comparison, and makes none without an earlier period', async () => {
+    const row = { period: '2026-12', revenue: '900.00', myShare: 0, orders: 9, returns: 0 };
+    const comparison = { from: '2026-12-01', to: '2026-12-20', previousFrom: '2026-11-01', previousTo: '2026-11-20', previousRevenue: '1000.00' };
+    // The whole of November is far larger: comparing with it would read as a collapse.
+    api.fetchSalesTrend.mockResolvedValue([{ ...row, period: '2026-11', revenue: '9000.00' }, { ...row, comparison }]);
+    renderAt('/sales', <SalesPage />);
+    const trend = screen.getByRole('region', { name: 'Sales trend' });
+    expect((await within(trend).findByText(/^gross sales,/)).textContent).toMatch(/1\s?–\s?20 Dec 2026/);
+    expect(within(trend).getByText('-10.0%')).toBeTruthy();
+    expect(within(trend).getByText(/^vs/).textContent).toMatch(/1\s?–\s?20 Nov 2026/);
+    cleanup();
+
+    api.fetchSalesTrend.mockResolvedValue([{ ...row, comparison: { ...comparison, previousRevenue: '0' } }]);
+    renderAt('/sales', <SalesPage />);
+    expect(await screen.findByText(/^gross sales,/)).toBeTruthy();
+    expect(screen.queryByText(/^vs/)).toBeNull();
+  });
+
+  it('the Orders table says loading or shows the error, never 0 order items', async () => {
+    api.fetchOrders.mockRejectedValueOnce(new Error('orders unavailable'));
+    renderAt('/sales', <SalesPage />);
+    expect(screen.getByText('Loading')).toBeTruthy();
+    const table = screen.getByRole('region', { name: 'Orders' });
+    expect(within(await within(table).findByRole('alert')).getByText('orders unavailable')).toBeTruthy();
+    expect(screen.queryByText('0 order items')).toBeNull();
+    fireEvent.click(within(table).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('0 order items')).toBeTruthy();
   });
 });
 

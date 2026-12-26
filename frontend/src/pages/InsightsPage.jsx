@@ -17,7 +17,6 @@ import IndiaStateMap from '../components/charts/IndiaStateMap';
 import PageHeader from '../components/PageHeader';
 import ReportRegion from '../components/ReportRegion';
 import TabGroup from '../components/TabGroup';
-import { useAnimatedDisplayValue } from '../hooks/useAnimatedDisplayValue';
 import {
   currencyCompact as fmtK,
   formatNumber as fmt,
@@ -71,7 +70,6 @@ function KpiCard({ label, value, sub, color = 'slate', icon }) {
     orange:  'bg-orange-50 border-orange-200',
   };
   const valColor = { slate: 'text-ink', indigo: 'text-primary', rose: 'text-rose-600', amber: 'text-amber-700', emerald: 'text-emerald-700', violet: 'text-violet-700', orange: 'text-orange-700' };
-  const animatedValue = useAnimatedDisplayValue(value);
   const Icon = icon;
   return (
     <div className={`rounded-2xl border px-5 py-4 shadow-sm ${colorMap[color]}`}>
@@ -79,7 +77,7 @@ function KpiCard({ label, value, sub, color = 'slate', icon }) {
         <p className="text-2xs font-medium text-secondary">{label}</p>
         {Icon && <Icon className="w-5 h-5 opacity-50" aria-hidden="true" />}
       </div>
-      <p className={`text-2xl font-semibold leading-tight tabular-nums ${valColor[color]}`}>{animatedValue}</p>
+      <p className={`text-2xl font-semibold leading-tight tabular-nums ${valColor[color]}`}>{value}</p>
       {sub && <p className="text-xs text-secondary mt-0.5 tabular-nums">{sub}</p>}
     </div>
   );

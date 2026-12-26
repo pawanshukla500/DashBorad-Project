@@ -185,6 +185,17 @@ router.post('/fetch', async (req, res) => {
   }
 });
 
+// Every order item has exactly one outcome, so the outcomes add up to all of them. `kept` is what a marketplace pays a sale for: its
+// unpaid part is `unsettledCount`, the rule of Outstanding Payments.
+const ORDER_OUTCOMES = ['cancelled', 'courier', 'customer', 'other_return', 'not_delivered', 'kept'];
+const ORDER_OUTCOME_SQL = `CASE
+            WHEN ret.order_item_id IS NOT NULL THEN CASE ${returnClassSql('ret')}
+              WHEN 'pre_dispatch' THEN 'cancelled' WHEN 'courier' THEN 'courier' WHEN 'customer' THEN 'customer' ELSE 'other_return' END
+            WHEN o.orders_status = 'Cancelled' THEN 'cancelled'
+            WHEN o.orders_status IN ('SH', 'PK', 'Lost', 'Disposed') THEN 'not_delivered'
+            WHEN o.return_type IS NOT NULL OR NOT (${payableStatusSql('o')}) THEN 'other_return'
+            ELSE 'kept' END`;
+
 // ── GET /api/summary ───────────────────────────────────────────────────────────
 router.get('/summary', async (req, res) => {
   try {
@@ -215,11 +226,15 @@ router.get('/summary', async (req, res) => {
         COALESCE(SUM(orders) FILTER (WHERE qc_state = 'bad'), 0)             AS "badReturns",
         COALESCE(SUM(orders) FILTER (WHERE qc_state = 'pending'), 0)         AS "pendingCondition",
         COALESCE(SUM(orders) FILTER (WHERE qc_state = 'unclassified'), 0)    AS "unclassifiedCondition",
-        COALESCE(SUM(orders) FILTER (WHERE qc_state = 'not_applicable'), 0)  AS "notApplicableCondition"
+        COALESCE(SUM(orders) FILTER (WHERE qc_state = 'not_applicable'), 0)  AS "notApplicableCondition",
+        ${ORDER_OUTCOMES.map(key => `JSONB_BUILD_OBJECT(
+          'orders', COALESCE(SUM(orders) FILTER (WHERE outcome = '${key}'), 0),
+          'amount', COALESCE(SUM(revenue) FILTER (WHERE outcome = '${key}'), 0)) AS "outcome_${key}"`).join(',\n        ')}
       FROM (
         SELECT
           CASE WHEN ret.order_item_id IS NOT NULL THEN ${returnClassSql('ret')} END AS return_class,
           CASE WHEN ret.order_item_id IS NOT NULL THEN ${returnQcSql('ret')} END    AS qc_state,
+          ${ORDER_OUTCOME_SQL} AS outcome,
           COUNT(*)                    AS orders,
           SUM(o.final_invoice_amount) AS revenue,
           SUM(s.net_bank)             AS net_bank,
@@ -235,13 +250,19 @@ router.get('/summary', async (req, res) => {
         LEFT JOIN order_returns ret ON ret.order_item_id = o.order_item_id
         LEFT JOIN sett s ON s.order_item_id = o.order_item_id
         WHERE 1=1 ${where}
-        GROUP BY 1, 2
+        GROUP BY 1, 2, 3
       ) part
     `, values);
     const d = rows[0];
+    const outcomes = {};
+    for (const key of ORDER_OUTCOMES) {
+      outcomes[key] = d[`outcome_${key}`];
+      delete d[`outcome_${key}`];
+    }
     const bankReceived = +(d.bankReceived) || 0;
     res.json({
       ...d,
+      outcomes,
       bankReceived,
       // Legacy aliases — same value as bankReceived (do not invent a second number)
       myShare: bankReceived,
@@ -266,6 +287,32 @@ router.get('/summary', async (req, res) => {
   }
 });
 
+// The newest period is usually still running, so it is compared with the same days of the period before it, whatever the date filter.
+async function samePeriodBefore(pool, query, groupBy, lastDay) {
+  const unit = ['day', 'week', 'month'].includes(groupBy) ? groupBy : 'month';
+  const { where, values } = buildWhere({ ...query, startDate: undefined, endDate: undefined });
+  const last = values.push(lastDay);
+  const filterStart = values.push(query.startDate || null);
+  const { rows } = await pool.query(`
+    WITH period AS (
+      SELECT DATE_TRUNC('${unit}', d.last)::date AS start, d.last::date AS last,
+             (DATE_TRUNC('${unit}', d.last) - INTERVAL '1 ${unit}')::date AS previous_start,
+             (DATE_TRUNC('${unit}', d.last) + INTERVAL '1 ${unit}')::date - 1 AS period_end
+      FROM (SELECT $${last}::timestamp AS last) d
+    ), span AS (
+      SELECT GREATEST(start, $${filterStart}::date) AS first, last, previous_start + (GREATEST(start, $${filterStart}::date) - start) AS previous_first,
+             CASE WHEN last = period_end THEN start - 1 ELSE LEAST(previous_start + (last - start), start - 1) END AS previous_last
+      FROM period
+    )
+    SELECT TO_CHAR(first, 'YYYY-MM-DD') AS "from", TO_CHAR(last, 'YYYY-MM-DD') AS "to",
+           TO_CHAR(previous_first, 'YYYY-MM-DD') AS "previousFrom", TO_CHAR(previous_last, 'YYYY-MM-DD') AS "previousTo",
+           (SELECT COALESCE(SUM(o.final_invoice_amount), 0) FROM orders o
+             WHERE o.order_date BETWEEN span.previous_first AND span.previous_last ${where}) AS "previousRevenue"
+    FROM span
+  `, values);
+  return rows[0];
+}
+
 // ── GET /api/sales-trend ───────────────────────────────────────────────────────
 router.get('/sales-trend', async (req, res) => {
   try {
@@ -280,7 +327,8 @@ router.get('/sales-trend', async (req, res) => {
         COALESCE(SUM(o.final_invoice_amount), 0)   AS revenue,
         COALESCE(SUM(COALESCE(s.net_bank, 0)), 0)  AS "myShare",
         COUNT(*)                                   AS orders,
-        COUNT(ret.order_item_id)                   AS returns
+        COUNT(ret.order_item_id)                   AS returns,
+        TO_CHAR(MAX(o.order_date), 'YYYY-MM-DD')   AS "lastDay"
       FROM orders o
       LEFT JOIN order_returns ret ON ret.order_item_id = o.order_item_id
       LEFT JOIN sett s ON s.order_item_id = o.order_item_id
@@ -289,6 +337,8 @@ router.get('/sales-trend', async (req, res) => {
       HAVING COUNT(*) >= 1
       ORDER BY period
     `, values);
+    const newest = rows.findLast(row => row.lastDay);
+    if (newest) newest.comparison = await samePeriodBefore(pool, q, groupBy, newest.lastDay);
     res.json(rows);
   } catch (err) {
     console.error(err);

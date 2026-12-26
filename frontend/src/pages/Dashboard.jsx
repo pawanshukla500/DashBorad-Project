@@ -341,7 +341,7 @@ export default function Dashboard() {
                   <KPICard compact title="Total orders" value={num(summary?.totalOrders)} icon={<OrdersIcon />}
                     sub={`${num(summary?.returnCount || 0)} returns`} />
                   <KPICard compact title="Gross revenue" value={currency(summary?.totalRevenue)} icon={<RevenueIcon />}
-                    sub={`Avg ${currency(summary?.avgOrderValue)} per order`} />
+                    sub={`Avg ${currency(summary?.avgOrderValue)} per order item`} />
                   <KPICard compact title="Bank received" value={currency(summary?.bankReceived ?? summary?.myShare)} icon={<BankIcon />}
                     sub={`${currency((+summary?.totalFees || 0) + (+summary?.totalCommission || 0))} in marketplace fees`} />
                 </>

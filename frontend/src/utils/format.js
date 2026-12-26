@@ -58,6 +58,10 @@ export function formatDateShort(value) {
   return new Date(value).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
 }
 
+const DAY_RANGE = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+/** Two ISO days as one range, e.g. "1–20 Dec 2026". */
+export function dateRange(from, to) { return DAY_RANGE.formatRange(new Date(from), new Date(to)); }
+
 /** Upload timestamp with its age, e.g. "02 Dec 2026, 10:30 am (3 h ago)". */
 export function formatUploadTime(value) {
   const date = new Date(value);
