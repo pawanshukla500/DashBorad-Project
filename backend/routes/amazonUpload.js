@@ -61,6 +61,7 @@ import {
 import { replaceAmazonSettlement } from '../services/amazonSettlementIngest.js';
 import { refreshAmazonSettlementReportingRollups } from '../services/amazonSettlementReportingRollups.js';
 import { refreshOrderSettlementTotals } from '../services/orderSettlementTotals.js';
+import { recordFeeSignals } from '../services/feeSignals.js';
 import { invalidateReportCache } from '../services/reportCache.js';
 import { parseSpreadsheet } from '../services/spreadsheetWorker.js';
 import {
@@ -1781,6 +1782,29 @@ router.get('/amazon-settlement/progress/:jobId', (req, res) => {
   res.json(job);
 });
 
+/** Order deductions no known fee code covers go to the fee signals: alerted once each, never dropped. Never throws. */
+export async function recordUnknownAmazonCharges(pool, settlementIds) {
+  try {
+    const { rows } = await pool.query(`
+      SELECT amount_type, amount_description, COUNT(*)::int AS lines
+      FROM amazon_settlement_lines
+      WHERE settlement_id = ANY($1) AND order_id IS NOT NULL AND transaction_type IN ('Order', 'Refund')
+        AND amount < 0 AND amount_type IS DISTINCT FROM 'ItemPrice' AND (${AMAZON_FEE_CODE_CASE_SQL}) = 'other'
+      GROUP BY amount_type, amount_description
+    `, [settlementIds]);
+    if (!rows.length) return;
+    await recordFeeSignals(pool, {
+      marketplace: 'amazon',
+      source: 'settlement_upload',
+      signals: rows.map(row => ({
+        location: row.amount_type || 'settlement', label: row.amount_description || 'Unnamed charge', sample: { lines: row.lines },
+      })),
+    });
+  } catch (error) {
+    console.warn('[amazon-settlement] unknown charges not recorded:', error.message);
+  }
+}
+
 export async function processAmazonSettlementWorkbook({ buffer, filename, jobId = null }) {
   const pool = getPool();
   const job = jobId ? amazonSettlementJobs.get(jobId) : null;
@@ -2001,6 +2025,7 @@ export async function processAmazonSettlementWorkbook({ buffer, filename, jobId 
       'ok',
     );
     await saveSkippedRows(pool, logId, skippedRows);
+    await recordUnknownAmazonCharges(pool, [...new Set(allSettlementIds)]);
     clearSkuSettlementBenchmarkCache('amazon');
     void notifySkuSettlementBenchmarkAfterImport(pool, 'amazon')
       .catch(error => console.warn('[sku settlement notification]', error.message));
