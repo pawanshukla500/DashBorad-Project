@@ -232,9 +232,10 @@ export default function SorPageShell({
           loading={loading}
         />
         <KpiTile
-          label="Overdue > 60 days"
+          label="Over 60 days old"
           value={kpis ? formatSignedINR(Number(kpis.aging61to90) + Number(kpis.aging90plus)) : '—'}
           tone={kpis && Number(kpis.aging61to90) + Number(kpis.aging90plus) > 0 ? 'warn' : 'neutral'}
+          sub="includes invoices without a date"
           loading={loading}
         />
         <KpiTile
@@ -270,7 +271,7 @@ export default function SorPageShell({
                 ['0–30 days', kpis.aging0to30],
                 ['31–60 days', kpis.aging31to60],
                 ['61–90 days', kpis.aging61to90],
-                ['90+ days', kpis.aging90plus],
+                ['90+ days or no date', kpis.aging90plus],
               ]}
             />
           </div>
@@ -583,7 +584,7 @@ function AgingBars({ buckets }) {
         const amount = Math.max(0, Number(value) || 0);
         const width = amount > 0 && max > 0 ? Math.max(2, Math.round((amount / max) * 100)) : 0;
         return (
-          <li key={label} className="grid grid-cols-[88px_1fr_auto] items-center gap-3 text-sm">
+          <li key={label} className="grid grid-cols-[136px_1fr_auto] items-center gap-3 text-sm">
             <span className="text-secondary tabular-nums">{label}</span>
             <span className="h-2 overflow-hidden rounded-full bg-surface-container-low" aria-hidden="true">
               <span className="block h-full rounded-full bg-primary" style={{ width: `${width}%` }} />

@@ -108,7 +108,7 @@ router.get('/tracking', async (req, res) => {
     const query = `
       SELECT 
         o.order_id,
-        o.order_item_id,
+        r.order_item_id,
         o.order_date,
         o.sku,
         r.return_id,
@@ -120,11 +120,11 @@ router.get('/tracking', async (req, res) => {
         spf.status as spf_claim_status,
         spf.settlement_value as spf_amount
       FROM returns r
-      JOIN orders o ON ${sameOrderSql('o', 'r')}
+      LEFT JOIN orders o ON ${sameOrderSql('o', 'r')}
       LEFT JOIN return_tracking rt ON rt.order_item_id = r.order_item_id AND rt.marketplace = $1
       LEFT JOIN fk_spf_claims spf ON spf.order_item_id = r.order_item_id
       WHERE r.marketplace = $1
-      ORDER BY o.order_date DESC NULLS LAST
+      ORDER BY o.order_date DESC NULLS LAST, r.order_item_id
       LIMIT $2 OFFSET $3
     `;
 
@@ -200,7 +200,7 @@ router.get('/tracking/download', async (req, res) => {
     const query = `
       SELECT 
         o.order_id,
-        o.order_item_id,
+        r.order_item_id,
         o.order_date,
         o.sku,
         r.return_status as marketplace_return_status,
@@ -210,7 +210,7 @@ router.get('/tracking/download', async (req, res) => {
         spf.status as spf_claim_status,
         spf.settlement_value as spf_amount
       FROM returns r
-      JOIN orders o ON ${sameOrderSql('o', 'r')}
+      LEFT JOIN orders o ON ${sameOrderSql('o', 'r')}
       LEFT JOIN return_tracking rt ON rt.order_item_id = r.order_item_id AND rt.marketplace = $1
       LEFT JOIN fk_spf_claims spf ON spf.order_item_id = r.order_item_id
       WHERE r.marketplace = $1
