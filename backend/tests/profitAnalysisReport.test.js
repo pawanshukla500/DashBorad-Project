@@ -78,7 +78,10 @@ mocks.answer = async (rawSql) => {
   }
   const row = staticColumns(mocks.order);
   for (const alias of MONEY_ALIASES) {
-    const expr = selectedExpression(sql, alias);
+    // /summary adds up a grouped subquery: read the money expression that subquery selects.
+    const outer = selectedExpression(sql, alias);
+    const inner = /^\s*COALESCE\(SUM\((\w+)\), 0\)\s*$/.exec(outer || '');
+    const expr = inner ? selectedExpression(sql, inner[1]) : outer;
     if (expr != null) row[alias] = String(evaluate(expr, mocks.order));
   }
   return { rows: [row] };

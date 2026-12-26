@@ -16,6 +16,7 @@ import { brandDisplaySql, brandKey, brandKeySql, brandRawSql } from '../services
 import { meeshoAccountFrom, meeshoNonOrderLinesSql } from '../services/meeshoConsumerSql.js';
 import { APPLICABLE_FIXED_FEE_ORDER_SQL, ORDER_FULFILMENT_SQL, ORDER_RATE_CATEGORY_SQL, ORDER_RATE_MARKETPLACE_SQL, BASE_FULFILMENT_SQL, collectionFulfilmentOrderSql, collectionFulfilmentWhereSql, orderMarketplaceFilterSql } from '../services/orderRateChannel.js';
 import { payableStatusSql, RETURNED_STATUSES_SQL } from '../services/orderStatusSql.js';
+import { RETURN_CLASS_LABELS, returnClassSql, returnQcSql } from '../services/returnClassSql.js';
 
 const router = express.Router();
 
@@ -189,40 +190,53 @@ router.get('/summary', async (req, res) => {
   try {
     const pool = getPool();
     const { where, values } = buildWhere(req.query);
+    // Grouped by return class and QC state first, so each CASE runs once per return, then added up.
     const { rows } = await pool.query(`
       ${SETT_CTE}
       SELECT
-        COUNT(*)                                                                   AS "totalOrders",
-        COALESCE(SUM(o.final_invoice_amount), 0)                                  AS "totalRevenue",
-        COALESCE(SUM(o.final_invoice_amount), 0)                                  AS "totalSaleAmount",
+        COALESCE(SUM(orders), 0)                                             AS "totalOrders",
+        COALESCE(SUM(revenue), 0)                                            AS "totalRevenue",
+        COALESCE(SUM(revenue), 0)                                            AS "totalSaleAmount",
         -- Bank Received = net settlement cash (glossary). Legacy aliases below.
-        COALESCE(SUM(COALESCE(s.net_bank,0)), 0)                                  AS "bankReceived",
+        COALESCE(SUM(net_bank), 0)                                           AS "bankReceived",
         -- Refunds debited in settlements (refund_amount is stored positive).
-        COALESCE(SUM(COALESCE(s.refund_amount,0)), 0)                             AS "totalRefunds",
-        COALESCE(SUM(COALESCE(s.commission,0)), 0)                                AS "totalCommission",
-        COALESCE(SUM(COALESCE(s.fixed_fee,0)+COALESCE(s.collection_fee,0)+
-                     COALESCE(s.pick_pack_fee,0)+COALESCE(s.shipping_fee,0)+
-                     COALESCE(s.reverse_shipping,0)+COALESCE(s.franchise_fee,0)+
-                     COALESCE(s.tcs,0)+COALESCE(s.tds,0)+COALESCE(s.gst_on_mp_fees,0)+COALESCE(s.other_fee,0)), 0) AS "totalFees",
-        COUNT(*) FILTER (WHERE s.order_item_id IS NULL AND ${payableStatusSql('o')} AND o.return_type IS NULL AND ret.order_item_id IS NULL) AS "unsettledCount",
-        COALESCE(SUM(o.final_invoice_amount) FILTER (WHERE s.order_item_id IS NULL AND ${payableStatusSql('o')} AND o.return_type IS NULL AND ret.order_item_id IS NULL), 0) AS "unsettledAmount",
-        COUNT(ret.order_item_id)                                                   AS "returnCount",
-        SUM(CASE WHEN ret.return_type ILIKE '%customer%' OR ret.return_type = 'Return' THEN 1 ELSE 0 END) AS "customerReturns",
-        SUM(CASE WHEN ret.return_type ILIKE '%courier%' OR ret.return_type ILIKE '%rto%' THEN 1 ELSE 0 END) AS "courierReturns",
-        -- QC outcome from final_condition, fallback primary_pv_output (not return_reason)
-        SUM(CASE WHEN ret.order_item_id IS NOT NULL AND LOWER(COALESCE(NULLIF(TRIM(ret.final_condition),''), NULLIF(TRIM(ret.primary_pv_output),''), ''))
-              ~ '(damag|reject|fail|bad|defect|scrap|unsell)' THEN 1 ELSE 0 END) AS "badReturns",
-        SUM(CASE WHEN ret.order_item_id IS NOT NULL AND LOWER(COALESCE(NULLIF(TRIM(ret.final_condition),''), NULLIF(TRIM(ret.primary_pv_output),''), ''))
-              ~ '(good|sellable|pass|new|unopened|undamaged)'
-              AND LOWER(COALESCE(NULLIF(TRIM(ret.final_condition),''), NULLIF(TRIM(ret.primary_pv_output),''), ''))
-              !~ '(damag|reject|fail|bad|defect|scrap|unsell)' THEN 1 ELSE 0 END) AS "goodReturns",
-        SUM(CASE WHEN ret.order_item_id IS NOT NULL
-              AND COALESCE(NULLIF(TRIM(ret.final_condition),''), NULLIF(TRIM(ret.primary_pv_output),''), '') = ''
-              THEN 1 ELSE 0 END) AS "pendingCondition"
-      FROM orders o
-      LEFT JOIN order_returns ret ON ret.order_item_id = o.order_item_id
-      LEFT JOIN sett s ON s.order_item_id = o.order_item_id
-      WHERE 1=1 ${where}
+        COALESCE(SUM(refunds), 0)                                            AS "totalRefunds",
+        COALESCE(SUM(commission), 0)                                         AS "totalCommission",
+        COALESCE(SUM(fees), 0)                                               AS "totalFees",
+        COALESCE(SUM(unsettled_count), 0)                                    AS "unsettledCount",
+        COALESCE(SUM(unsettled_amount), 0)                                   AS "unsettledAmount",
+        COALESCE(SUM(orders) FILTER (WHERE return_class IS NOT NULL), 0)     AS "returnCount",
+        COALESCE(SUM(orders) FILTER (WHERE return_class = 'customer'), 0)    AS "customerReturns",
+        COALESCE(SUM(orders) FILTER (WHERE return_class = 'courier'), 0)     AS "courierReturns",
+        COALESCE(SUM(orders) FILTER (WHERE return_class = 'pre_dispatch'), 0)      AS "preDispatchCancellations",
+        COALESCE(SUM(orders) FILTER (WHERE return_class = 'request_cancelled'), 0) AS "cancelledReturnRequests",
+        COALESCE(SUM(orders) FILTER (WHERE return_class IN ('exchange', 'unclassified')), 0) AS "otherReturns",
+        COALESCE(SUM(orders) FILTER (WHERE qc_state = 'good'), 0)            AS "goodReturns",
+        COALESCE(SUM(orders) FILTER (WHERE qc_state = 'bad'), 0)             AS "badReturns",
+        COALESCE(SUM(orders) FILTER (WHERE qc_state = 'pending'), 0)         AS "pendingCondition",
+        COALESCE(SUM(orders) FILTER (WHERE qc_state = 'unclassified'), 0)    AS "unclassifiedCondition",
+        COALESCE(SUM(orders) FILTER (WHERE qc_state = 'not_applicable'), 0)  AS "notApplicableCondition"
+      FROM (
+        SELECT
+          CASE WHEN ret.order_item_id IS NOT NULL THEN ${returnClassSql('ret')} END AS return_class,
+          CASE WHEN ret.order_item_id IS NOT NULL THEN ${returnQcSql('ret')} END    AS qc_state,
+          COUNT(*)                    AS orders,
+          SUM(o.final_invoice_amount) AS revenue,
+          SUM(s.net_bank)             AS net_bank,
+          SUM(s.refund_amount)        AS refunds,
+          SUM(s.commission)           AS commission,
+          SUM(COALESCE(s.fixed_fee,0)+COALESCE(s.collection_fee,0)+
+              COALESCE(s.pick_pack_fee,0)+COALESCE(s.shipping_fee,0)+
+              COALESCE(s.reverse_shipping,0)+COALESCE(s.franchise_fee,0)+
+              COALESCE(s.tcs,0)+COALESCE(s.tds,0)+COALESCE(s.gst_on_mp_fees,0)+COALESCE(s.other_fee,0)) AS fees,
+          COUNT(*) FILTER (WHERE s.order_item_id IS NULL AND ${payableStatusSql('o')} AND o.return_type IS NULL AND ret.order_item_id IS NULL) AS unsettled_count,
+          SUM(o.final_invoice_amount) FILTER (WHERE s.order_item_id IS NULL AND ${payableStatusSql('o')} AND o.return_type IS NULL AND ret.order_item_id IS NULL) AS unsettled_amount
+        FROM orders o
+        LEFT JOIN order_returns ret ON ret.order_item_id = o.order_item_id
+        LEFT JOIN sett s ON s.order_item_id = o.order_item_id
+        WHERE 1=1 ${where}
+        GROUP BY 1, 2
+      ) part
     `, values);
     const d = rows[0];
     const bankReceived = +(d.bankReceived) || 0;
@@ -236,6 +250,11 @@ router.get('/summary', async (req, res) => {
       goodReturns:       +d.goodReturns       || 0,
       badReturns:        +d.badReturns        || 0,
       pendingCondition:  +d.pendingCondition  || 0,
+      unclassifiedCondition:    +d.unclassifiedCondition    || 0,
+      notApplicableCondition:   +d.notApplicableCondition   || 0,
+      preDispatchCancellations: +d.preDispatchCancellations || 0,
+      cancelledReturnRequests:  +d.cancelledReturnRequests  || 0,
+      otherReturns:             +d.otherReturns             || 0,
       unsettledCount:    +d.unsettledCount    || 0,
       unsettledAmount:   +d.unsettledAmount   || 0,
       returnRate:    d.totalOrders > 0 ? (d.returnCount / d.totalOrders) * 100 : 0,
@@ -289,13 +308,14 @@ router.get('/return-trend', async (req, res) => {
         ${period}                                                                AS period,
         COUNT(*)                                                                 AS orders,
         COUNT(ret.order_item_id)                                                AS returns,
-        SUM(CASE WHEN ret.return_type ILIKE '%customer%' OR ret.return_type = 'Return' THEN 1 ELSE 0 END) AS "customerReturns",
-        SUM(CASE WHEN ret.return_type ILIKE '%courier%' OR ret.return_type ILIKE '%rto%' THEN 1 ELSE 0 END) AS "courierReturns",
+        COUNT(*) FILTER (WHERE ret.return_class = 'customer')                    AS "customerReturns",
+        COUNT(*) FILTER (WHERE ret.return_class = 'courier')                     AS "courierReturns",
+        COUNT(*) FILTER (WHERE ret.return_class NOT IN ('customer', 'courier'))  AS "otherReturns",
         CASE WHEN COUNT(*) > 0
           THEN ROUND((COUNT(ret.order_item_id)::numeric / COUNT(*) * 100), 1)
           ELSE 0 END                                                            AS "returnRate"
       FROM orders o
-      LEFT JOIN order_returns ret ON ret.order_item_id = o.order_item_id
+      LEFT JOIN (SELECT r.order_item_id, ${returnClassSql('r')} AS return_class FROM order_returns r) ret ON ret.order_item_id = o.order_item_id
       WHERE 1=1 ${where}
       GROUP BY ${period}
       HAVING COUNT(*) >= 5
@@ -338,15 +358,15 @@ router.get('/return-types', async (req, res) => {
     const { where, values } = buildWhere(req.query);
     const { rows } = await pool.query(`
       SELECT
-        COALESCE(ret.return_type, 'Unknown') AS type,
-        COUNT(*)                             AS count
+        ${returnClassSql('ret')} AS type,
+        COUNT(*)                 AS count
       FROM orders o
       INNER JOIN order_returns ret ON ret.order_item_id = o.order_item_id
       WHERE 1=1 ${where}
-      GROUP BY COALESCE(ret.return_type, 'Unknown')
+      GROUP BY 1
       ORDER BY count DESC
     `, values);
-    res.json(rows);
+    res.json(rows.map(row => ({ ...row, label: RETURN_CLASS_LABELS[row.type] })));
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: err.message });
@@ -810,10 +830,9 @@ export function buildSkuReturnSummaryQuery(skuView = 'listing', where = '') {
         TO_CHAR(DATE_TRUNC('month', o.order_date), 'Mon-YYYY')                AS month,
         DATE_TRUNC('month', o.order_date)                                     AS month_sort,
         SUM(COALESCE(o.qty, 1))                                               AS gross,
-        COALESCE(SUM(CASE WHEN r.return_type ILIKE '%customer%' OR r.return_type = 'Return'
-                          THEN COALESCE(r.quantity,1) END), 0)                AS returns,
-        COALESCE(SUM(CASE WHEN r.return_type ILIKE '%courier%' OR r.return_type ILIKE '%rto%'
-                          THEN COALESCE(r.quantity,1) END), 0)                AS rto
+        COALESCE(SUM(COALESCE(r.quantity,1)) FILTER (WHERE ${returnClassSql('r')} = 'customer'), 0) AS returns,
+        -- Units that never reached the customer: courier returns and cancellations before dispatch.
+        COALESCE(SUM(COALESCE(r.quantity,1)) FILTER (WHERE ${returnClassSql('r')} IN ('courier', 'pre_dispatch')), 0) AS rto
       FROM orders o
       ${skuJoin}
       LEFT JOIN order_returns r
@@ -1037,8 +1056,8 @@ router.get('/sku-orders', async (req, res) => {
           COALESCE(SUM(o.final_invoice_amount), 0)                                  AS "totalInvoice",
           COALESCE(SUM(o.my_share), 0)                                              AS "totalMyShare",
           COUNT(ret.order_item_id)                                                   AS "returnCount",
-          COUNT(CASE WHEN ret.return_type ILIKE '%customer%' OR ret.return_type = 'Return' THEN 1 END) AS "customerReturns",
-          COUNT(CASE WHEN ret.return_type ILIKE '%courier%' OR ret.return_type ILIKE '%rto%' THEN 1 END) AS "courierReturns"
+          COUNT(ret.order_item_id) FILTER (WHERE ${returnClassSql('ret')} = 'customer') AS "customerReturns",
+          COUNT(ret.order_item_id) FILTER (WHERE ${returnClassSql('ret')} IN ('courier', 'pre_dispatch')) AS "courierReturns"
         FROM orders o
         LEFT JOIN order_returns ret ON ret.order_item_id = o.order_item_id
         ${skuFilter.join}
@@ -1130,7 +1149,7 @@ export function buildReturnsListQueries(query, { pageSize, offset }) {
         LIMIT $${values.push(pageSize)} OFFSET $${values.push(offset)}
       `;
   const countSql = `
-        SELECT COUNT(*) AS total
+        SELECT COUNT(*) AS total, COUNT(DISTINCT o.id) AS orders, COUNT(*) FILTER (WHERE o.id IS NULL) AS unmatched
         FROM returns ret
         ${RETURN_ORDER_JOIN}
         WHERE 1=1 ${where}
@@ -1147,7 +1166,9 @@ router.get('/returns', async (req, res) => {
       pool.query(dataSql, dataValues),
       pool.query(countSql, countValues),
     ]);
-    res.json({ total: +cnt.rows[0].total, data: data.rows });
+    // orders + unmatched + further records of the same order = total, so the list ties to the Returns headline.
+    const { total, orders, unmatched } = cnt.rows[0];
+    res.json({ total: +total, orders: +orders, unmatched: +unmatched, data: data.rows });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: err.message });
