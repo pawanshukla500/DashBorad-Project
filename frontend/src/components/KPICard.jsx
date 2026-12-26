@@ -1,5 +1,3 @@
-import { useAnimatedDisplayValue } from '../hooks/useAnimatedDisplayValue';
-
 const TONES = {
   primary: { bg: 'bg-primary/10', text: 'text-primary', border: 'border-primary/20' },
   success: { bg: 'bg-emerald-50', text: 'text-success', border: 'border-emerald-100' },
@@ -22,7 +20,6 @@ const ALIAS = {
 export default function KPICard({ title, label, value, sub, color = 'primary', icon, compact = false, onClick }) {
   const tone = TONES[ALIAS[color] || color] || TONES.primary;
   const heading = title || label;
-  const animatedValue = useAnimatedDisplayValue(value);
 
   return (
     <div
@@ -44,7 +41,7 @@ export default function KPICard({ title, label, value, sub, color = 'primary', i
         )}
       </div>
       <div className="min-w-0">
-        <p className="break-words font-sans text-financial-lg text-ink tabular-nums">{animatedValue}</p>
+        <p className="break-words font-sans text-financial-lg text-ink tabular-nums">{value}</p>
         {sub && <p className="mt-1 min-w-0 font-sans text-body-sm text-secondary tabular-nums">{sub}</p>}
       </div>
     </div>

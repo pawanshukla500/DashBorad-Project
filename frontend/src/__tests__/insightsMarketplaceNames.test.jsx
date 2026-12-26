@@ -16,7 +16,6 @@ vi.mock('../api/client', () => new Proxy({}, {
   has: () => true,
 }));
 vi.mock('../context/FilterContext', () => ({ useFilters: () => ({ filters: {}, refreshKey: 0 }) }));
-vi.mock('../hooks/useAnimatedDisplayValue', () => ({ useAnimatedDisplayValue: value => value }));
 vi.mock('recharts', async () => {
   const { createElement: h } = await import('react');
   const Wrap = ({ children }) => h('div', null, children);

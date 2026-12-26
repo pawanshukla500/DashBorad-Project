@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import ExportButton from '../components/ExportButton';
+import ReportError from '../components/ReportError';
 import OrderDetailDrawer from '../components/OrderDetailDrawer';
 import { waiverPays } from '../utils/format';
-import { useAnimatedDisplayValue } from '../hooks/useAnimatedDisplayValue';
 import useFetch from '../hooks/useFetch';
 import { fetchAmazonReconciliation, fetchMarketplaceAccounts, invalidateApiReadCache } from '../api/client';
 import { buildAmazonPaymentExport, buildAmazonWeightDisputeExport } from '../utils/exportXlsx';
@@ -29,11 +29,10 @@ function SummaryCard({ label, value, detail, tone = 'slate' }) {
     emerald: 'border-emerald-200 bg-emerald-50 text-emerald-900',
     rose: 'border-rose-200 bg-rose-50 text-rose-900',
   };
-  const animatedValue = useAnimatedDisplayValue(value);
   return (
     <div className={`rounded-xl border p-4 ${tones[tone] || tones.slate}`}>
       <p className="text-2xs font-medium">{label}</p>
-      <p className="mt-1 text-financial-lg tabular-nums">{animatedValue}</p>
+      <p className="mt-1 text-financial-lg tabular-nums">{value}</p>
       {detail && <p className="mt-1 text-xs tabular-nums">{detail}</p>}
     </div>
   );
@@ -106,6 +105,7 @@ export function AmazonReconciliationPanel({ account = 'all', onAccountChange }) 
   const [month, setMonth] = useState('latest');
   const [page, setPage] = useState(1);
   const [openOrder, setOpenOrder] = useState(null);
+  const ledgerRef = useRef(null);
   const { data: accountsData } = useFetch(() => fetchMarketplaceAccounts('amazon'), []);
   const accounts = accountsData?.accounts || [];
 
@@ -117,7 +117,7 @@ export function AmazonReconciliationPanel({ account = 'all', onAccountChange }) 
     pageSize: 100,
   }), [month, page, account]);
   const selection = `${account}|${month}`;
-  const { data, loading, stale, error, refetch } = useFetch(
+  const { data, loading, stale, error, errorStatus, refetch } = useFetch(
     () => fetchAmazonReconciliation(request).then(report => ({ ...report, selection })),
     [month, page, account],
   );
@@ -145,7 +145,7 @@ export function AmazonReconciliationPanel({ account = 'all', onAccountChange }) 
   const nonZeroFeeCodes = useMemo(() => new Set((data?.feeBreakdown || []).filter(row => row.actualTotal > 0 || row.credits > 0 || row.expectedTotal > 0 || row.variance !== 0).map(row => row.code)), [data]);
 
   return (
-    <div className="space-y-5">
+    <div ref={ledgerRef} tabIndex={-1} role="region" aria-label="Amazon payment check" className="space-y-5">
       <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs leading-relaxed text-blue-900">
         <b className="font-medium">How it works:</b> Principal + Product Tax is the sale value. Shipping and shipping tax are shown against their discount lines. FBA uses Pick & Pack; Flex uses Technology Fee. Weight handling, closing fee, GST, TCS/TDS, returns, and fulfilment-fee credits stay separate. Return rows are marked for review instead of being falsely compared to a full-sale rate; only the refund fee is checked on them, per returned unit. Event waivers apply by order date and never to exchange orders. Amazon splits weight handling across the items of one order, so those lines are not judged. Expected charges come from the Payment Check rules on Rate Cards → Amazon.
       </div>
@@ -163,8 +163,8 @@ export function AmazonReconciliationPanel({ account = 'all', onAccountChange }) 
         </label>
         <div className="flex flex-wrap gap-2"><ExportButton label="Download visible payment check" disabled={busy || !reportShown || !data?.rows?.length} buildExport={() => buildAmazonPaymentExport(data, month === 'latest' ? 'latest-settlement-month' : month)} /><ExportButton label="Download weight disputes" disabled={busy || !reportShown || !data?.rows?.length} buildExport={async () => buildAmazonWeightDisputeExport((await fetchAmazonReconciliation({ ...request, disputes: 'weight' })).disputes, month === 'latest' ? 'latest-settlement-month' : month || 'all-data')} /><button type="button" onClick={() => selectMonth('latest')} className="rounded-lg border border-border px-3 py-2 text-xs font-medium text-secondary hover:bg-surface-container-low">Latest month</button><button type="button" onClick={() => selectMonth('')} className="rounded-lg border border-border px-3 py-2 text-xs font-medium text-secondary hover:bg-surface-container-low">All data</button><button type="button" onClick={refreshReport} disabled={busy} className="rounded-lg bg-primary px-3 py-2 text-xs font-medium text-on-primary disabled:opacity-60">{busy ? 'Refreshing…' : 'Refresh'}</button></div>
       </div>
-      {reportShown && busy && <p className="text-xs font-medium text-secondary">Loading the page…</p>}
-      {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><span>{reportShown ? `Showing the last verified payment report. Refresh failed: ${error}` : error}</span><button type="button" onClick={refetch} className="rounded-md border border-amber-300 bg-surface px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-100">Retry</button></div>}
+      {reportShown && busy && <p role="status" className="text-xs font-medium text-secondary">Loading the page…</p>}
+      {error && <ReportError msg={reportShown ? `Showing the last verified payment report. Refresh failed: ${error}` : error} status={errorStatus} onRetry={refetch} focusRef={ledgerRef} />}
       {!reportShown && !error ? <div role="status" className="rounded-xl border border-border bg-surface p-10 text-center text-sm text-secondary">Loading Amazon settlement ledger…</div> : reportShown && <>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
           <SummaryCard label="Sale value" value={amount(data.summary.grossSales)} detail={`${data.summary.saleLines.toLocaleString()} sale lines`} />

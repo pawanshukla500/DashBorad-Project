@@ -133,7 +133,7 @@ Create a coherent high-fidelity system for these screens using the same layout, 
 - Use icon-only buttons only when universally recognizable, always with tooltip/accessible label.
 - Tables must have sticky headers where appropriate, sensible row density, sortable columns, filters, pagination, and visible export action for analysts.
 - Design all chart tooltips and loading states. If data is stale, retain the previous values and display a subtle `Last updated ...` indicator—never replace real data with fake zeros.
-- Animate KPI number changes with a 450–560 ms ease-out count-up, but only when a value genuinely changes. Keep the currency prefix/suffix stable, use tabular figures to prevent layout shift, and respect reduced-motion preferences by updating instantly.
+- Show a financial figure at its exact value at once, never counting up to it: a frame of the animation is a wrong number. Keep the currency prefix/suffix stable and use tabular figures.
 
 ### Content tone
 

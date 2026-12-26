@@ -6,7 +6,6 @@ import { useFilters } from '../context/FilterContext';
 import PageHeader from '../components/PageHeader';
 import ExportButton from '../components/ExportButton';
 import UploadLink from '../components/UploadLink';
-import { useAnimatedDisplayValue } from '../hooks/useAnimatedDisplayValue';
 import useFetch from '../hooks/useFetch';
 import useResettingPage from '../hooks/useResettingPage';
 import {
@@ -292,8 +291,7 @@ function LedgerPaymentPanel({ market }) {
 
 function Metric({ label, value, sub, tone = 'slate' }) {
   const tones = { slate: 'border-border bg-surface', emerald: 'border-emerald-200 bg-emerald-50', rose: 'border-rose-200 bg-rose-50', amber: 'border-amber-200 bg-amber-50' };
-  const animatedValue = useAnimatedDisplayValue(value);
-  return <div className={`rounded-xl border p-4 ${tones[tone] || tones.slate}`}><p className="text-2xs font-medium text-secondary">{label}</p><p className="mt-1 text-xl font-semibold tabular-nums text-ink">{animatedValue}</p>{sub && <p className="mt-1 text-xs text-secondary tabular-nums">{sub}</p>}</div>;
+  return <div className={`rounded-xl border p-4 ${tones[tone] || tones.slate}`}><p className="text-2xs font-medium text-secondary">{label}</p><p className="mt-1 text-xl font-semibold tabular-nums text-ink">{value}</p>{sub && <p className="mt-1 text-xs text-secondary tabular-nums">{sub}</p>}</div>;
 }
 
 function ExceptionTable({ rows = [], type }) {

@@ -41,7 +41,7 @@ const { default: OrderDetailDrawer } = await import('../components/OrderDetailDr
 
 // Illustrative figures only.
 const SALE_ROW = {
-  saleMonth: 'Oct-2026', monthKey: '2026-10', monthSort: '2026-10-01', orderCount: 10, grossSale: 10000,
+  saleMonth: 'Oct-2026', monthKey: '2026-10', monthSort: '2026-10-01', orderCount: 13, grossSale: 10000,
   returnAmount: 500, returnCount: 1, netSale: 9500, totalMpFees: 1234.5, bankReceived: 7000,
   settledCount: 8, pendingCount: 2, pendingInvoice: 2000, pendingVbFees: 300, pendingExpectedNet: 1700, settlementPct: 70,
 };
@@ -120,6 +120,8 @@ describe('Statements', () => {
     expect(document.body.textContent).not.toContain('NaN');
     expect(screen.getAllByText(/1,234\.5/).length).toBeGreaterThan(0);
     expect(screen.getByText(/2 orders pending · ₹2,000/)).toBeTruthy();
+    // 13 ordered = 8 settled + 2 awaiting payment + 3 cancelled, returned or in transit.
+    expect(screen.getByText('3 not payable')).toBeTruthy();
   });
 });
 

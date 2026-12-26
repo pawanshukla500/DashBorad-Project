@@ -17,7 +17,6 @@ vi.mock('../api/client', () => new Proxy({}, {
 }));
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: 'admin', email: 'admin@example.test' } }) }));
 vi.mock('../context/FilterContext', () => ({ useFilters: () => ({ filters: {}, refreshKey: 0 }) }));
-vi.mock('../hooks/useAnimatedDisplayValue', () => ({ useAnimatedDisplayValue: value => value }));
 
 const { AmazonReconciliationPanel } = await import('../pages/AmazonReconciliationPanel');
 
@@ -84,6 +83,7 @@ describe('Payment Check › Amazon', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.click(within(await screen.findByText(/still unavailable/).then(text => text.closest('[role="alert"]'))).getByRole('button', { name: 'Retry' }));
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Amazon payment check' }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(api.fetchAmazonReconciliation.mock.calls.map(([query]) => query.page)).toEqual([1, 2, 2, 2]);
   });

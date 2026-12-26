@@ -8,7 +8,7 @@ import ExportButton from '../components/ExportButton';
 import { buildStatementExport } from '../utils/exportXlsx';
 import useFetch from '../hooks/useFetch';
 import { useFilters } from '../context/FilterContext';
-import { currencyFull, currency } from '../utils/format';
+import { currencyFull, currency, num } from '../utils/format';
 import EmptyState from '../components/EmptyState';
 import ReportRegion from '../components/ReportRegion';
 import StatementPdfUpload from '../components/StatementPdfUpload';
@@ -180,9 +180,9 @@ function SaleStatementView({ data, marketplace }) {
     <div className="space-y-5">
       {/* KPIs */}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-        <KPICard label="Total gross sale"   value={currency(totals.grossSale)}    color="indigo"  sub={`${totals.orderCount} orders`} />
+        <KPICard label="Total gross sale"   value={currency(totals.grossSale)}    color="indigo"  sub={`${num(totals.orderCount)} order items`} />
         <KPICard label="Bank received (MP)" value={currency(totals.bankReceived)} color="emerald" sub={`${settlePct}% of gross sale settled`} />
-        <KPICard label="Carry forward"      value={currency(totals.pendingNet)}   color="amber"   sub={`${totals.pendingCount} orders pending settlement`} />
+        <KPICard label="Carry forward"      value={currency(totals.pendingNet)}   color="amber"   sub={`${num(totals.pendingCount)} order items awaiting payment`} />
         <KPICard label="MP fees deducted"   value={currency(totals.totalMpFees)}  color="rose"    sub={totals.grossSale > 0 ? `${(totals.totalMpFees/totals.grossSale*100).toFixed(1)}% of gross` : '—'} />
       </div>
 
@@ -192,9 +192,9 @@ function SaleStatementView({ data, marketplace }) {
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
         <span>
-          This view starts from <strong className="font-medium">your sale data (order date)</strong>. Marketplace Settlement sheet = bank payment confirmation only —
-          Marketplace settles 10–15 days after dispatch. Orders with no settlement entry are shown as <strong className="font-medium">Carry forward</strong>
-          (estimated net = invoice minus VB-calculated fees).
+          This view starts from <strong className="font-medium">your sale data (order date)</strong>. Bank received is what the marketplace settlement reports show for those orders.
+          <strong className="font-medium"> Carry forward</strong> is the sales with no settlement yet, leaving out orders cancelled, returned or still in transit
+          (estimated net = invoice minus the fees in the order report).
         </span>
       </div>
 
@@ -205,18 +205,18 @@ function SaleStatementView({ data, marketplace }) {
           <span className="text-xs text-secondary">MP fees = fees of settled orders · charged vs rate card is in Payment Check</span>
         </div>
         <div className="overflow-x-auto">
-          <table className="finance-table">
+          <table className="finance-table [&_td]:px-3 [&_th]:px-3">
             <thead>
               <tr className="bg-surface-container-low border-b border-border">
                 {['Sale month','Orders','Gross sale','Returns','MP fees','Bank received','Carry forward','Settled %'].map(h => (
-                  <th key={h} className={`px-4 py-3 text-secondary font-medium whitespace-nowrap ${h==='Sale month'||h==='Orders'?'text-left':'text-right'}`}>{h}</th>
+                  <th key={h} className={`px-4 py-3 text-secondary font-medium whitespace-nowrap ${h==='Sale month'?'text-left':'text-right'}`}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {rows.map(r => (
                 <tr key={r.saleMonth} className="border-b border-border transition-colors hover:bg-surface-container-low/80">
-                  <td className="px-4 py-3 font-semibold text-primary">
+                  <td className="px-4 py-3 font-semibold text-primary whitespace-nowrap">
                     {r.saleMonth}
                     {showFeeAudit && (
                       <Link to={paymentCheckHref(marketplace, { view: 'monthly', month: r.monthKey })} className="block text-2xs font-medium text-secondary hover:text-primary hover:underline">
@@ -224,24 +224,29 @@ function SaleStatementView({ data, marketplace }) {
                       </Link>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-right text-secondary">{r.orderCount}</td>
+                  <td className="px-4 py-3 text-right text-secondary">
+                    {num(r.orderCount)}
+                    {r.orderCount > r.settledCount + r.pendingCount && (
+                      <div className="text-2xs whitespace-nowrap">{num(r.orderCount - r.settledCount - r.pendingCount)} not payable</div>
+                    )}
+                  </td>
                   <td className="px-4 py-3 text-right font-medium text-ink">{currencyFull(r.grossSale)}</td>
                   <td className="px-4 py-3 text-right text-rose-600">
-                    {r.returnAmount > 0 ? <>−{currencyFull(r.returnAmount)}<div className="text-2xs text-secondary">{r.returnCount} orders</div></> : <span className="text-secondary">—</span>}
+                    {r.returnAmount > 0 ? <>−{currencyFull(r.returnAmount)}<div className="text-2xs text-secondary">{num(r.returnCount)} orders</div></> : <span className="text-secondary">—</span>}
                   </td>
                   <td className="px-4 py-3 text-right text-amber-700">
                     {r.totalMpFees > 0 ? <>−{currencyFull(r.totalMpFees)}<div className="text-2xs text-secondary">{r.grossSale>0?(r.totalMpFees/r.grossSale*100).toFixed(1):0}%</div></> : <span className="text-secondary">—</span>}
                   </td>
                   <td className="px-4 py-3 text-right">
                     <span className="font-medium text-emerald-700">{currencyFull(r.bankReceived)}</span>
-                    <div className="text-2xs text-secondary">{r.settledCount} orders</div>
+                    <div className="text-2xs text-secondary">{num(r.settledCount)} orders</div>
                   </td>
                   <td className="px-4 py-3 text-right">
                     {r.pendingCount > 0 ? (
                       <><span className="font-medium text-amber-700">{currencyFull(r.pendingExpectedNet)}</span>
-                      <div className="text-2xs text-secondary">{r.pendingCount} orders pending · {currencyFull(r.pendingInvoice)} invoiced</div></>
+                      <div className="text-2xs text-secondary">{num(r.pendingCount)} orders pending · {currencyFull(r.pendingInvoice)} invoiced</div></>
                     ) : (
-                      <span className="text-emerald-600 text-2xs font-medium">✓ Fully settled</span>
+                      <span className="text-emerald-700 text-2xs font-medium whitespace-nowrap">✓ Nothing awaited</span>
                     )}
                   </td>
                   <td className="px-4 py-3"><SettlePctBar pct={r.settlementPct} /></td>
@@ -249,7 +254,7 @@ function SaleStatementView({ data, marketplace }) {
               ))}
               <tr className="bg-primary text-white font-medium border-t-2 border-primary">
                 <td className="px-4 py-3 text-surface">Total</td>
-                <td className="px-4 py-3 text-right text-primary-fixed-dim">{totals.orderCount}</td>
+                <td className="px-4 py-3 text-right text-primary-fixed-dim">{num(totals.orderCount)}</td>
                 <td className="px-4 py-3 text-right">{currencyFull(totals.grossSale)}</td>
                 <td className="px-4 py-3 text-right text-rose-200">−{currencyFull(totals.returnAmount)}</td>
                 <td className="px-4 py-3 text-right text-amber-300">−{currencyFull(totals.totalMpFees)}</td>
