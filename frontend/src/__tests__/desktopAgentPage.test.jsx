@@ -19,7 +19,8 @@ const status = {
       accounts: [{ account: 'myntra_ej', state: 'needs_login', since: '2026-12-20T06:00:00.000Z' }] } }],
   streams: [{ marketplace: 'flipkart', seller_account: 'default', report_type: 'rate_card', last_success_at: '2026-12-18T08:00:00.000Z',
     last_attempt_at: '2026-12-20T08:00:00.000Z', last_status: 'failed', last_error: 'Seller Hub timed out',
-    missing: [{ from: '2026-12-19', to: '2026-12-20', days: 2 }] }],
+    missing: [{ from: '2026-12-19', to: '2026-12-20', days: 2 }] },
+    { marketplace: 'myntra_ej', seller_account: 'myntra_ej', report_type: 'myntra_logistics', last_status: 'success', missing: null }],
   jobs: { pending: [{ id: 5, marketplace: 'shopsy', seller_account: 'default', status: 'queued', created_at: '2026-12-20T08:00:00.000Z' },
     { id: 6, marketplace: 'myntra', seller_account: 'myntra_vb', status: 'queued', created_at: '2026-12-20T08:00:00.000Z' }], failed: [] },
   runs: [], failedRuns: [], versions: [], documents: []
@@ -42,6 +43,7 @@ describe('Desktop Agent page', () => {
     expect(screen.getByText(/sign-in needed since/)).toBeTruthy();
     expect(screen.getByText(/2 results are waiting/)).toBeTruthy();
     expect(screen.getByText('2026-12-19 to 2026-12-20 (2 days)')).toBeTruthy();
+    expect(screen.getByText('Not tracked')).toBeTruthy();
     expect(screen.getByText('Seller Hub timed out')).toBeTruthy();
   });
 

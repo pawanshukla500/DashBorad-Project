@@ -132,7 +132,7 @@ export async function agentStatus(pool, now = new Date()) {
     agents,
     streams: [
       ...rateCards.map(row => ({ ...row, report_type: 'rate_card', missing: dateRanges(gaps[row.seller_account][row.marketplace]) })),
-      ...runStreams.map(row => ({ ...row, report_type: 'myntra_logistics', missing: [] }))
+      ...runStreams.map(row => ({ ...row, report_type: 'myntra_logistics', missing: null })) // missed dates are not tracked for Myntra
     ],
     jobs: { pending, failed: failedJobs },
     runs, failedRuns, versions, documents

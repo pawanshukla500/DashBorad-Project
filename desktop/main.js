@@ -150,7 +150,7 @@ const agent = createAgentRunner({
   onSignInChange: handleSignInChange,
   onDelivered: entry => {
     // A scheduled day counts as done once the server has the run.
-    if (entry.kind !== 'rate_card_run' || entry.payload.source !== 'desktop_schedule' || entry.payload.error) return;
+    if (entry.kind !== 'rate_card_run' || entry.payload.source !== 'desktop_schedule' || entry.payload.error || agent.rejectionOf(entry.id)) return;
     saveConfig({ ...loadConfig(), lastScheduledRunDate: entry.payload.localDate });
   }
 });
@@ -1154,9 +1154,12 @@ async function checkDailySchedule() {
       });
       await agent.flush();
       queued = agent.isQueued(delivery.id);
-      send(queued
-        ? '⏰ ReconCentral could not take the scheduled run yet. It is saved on this PC and will be sent automatically.'
-        : '⏰ Scheduled run reported to ReconCentral.');
+      // Cards the server refused are a failed attempt, tried again like any other.
+      const rejected = agent.rejectionOf(delivery.id);
+      if (rejected) error ||= `ReconCentral rejected the run: ${rejected}`;
+      send(rejected ? `⏰ ${error}`
+        : queued ? '⏰ ReconCentral could not take the scheduled run yet. It is saved on this PC and will be sent automatically.'
+          : '⏰ Scheduled run reported to ReconCentral.');
     }
 
     // Re-read the config so settings saved during the run are kept. A failed extraction retries in 30 minutes.

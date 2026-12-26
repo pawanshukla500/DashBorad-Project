@@ -18,3 +18,8 @@ test('a historical scrape is queued before it is reported', () => {
   assert.match(body, /localDate: item\.date/);
   assert.match(main, /authorize: \(\) => authorizeSession\(\),/);
 });
+
+test('a scheduled run the server refused never counts the day as done', () => {
+  assert.match(main, /entry\.payload\.error \|\| agent\.rejectionOf\(entry\.id\)\) return;/);
+  assert.match(main, /if \(rejected\) error \|\|= /);
+});

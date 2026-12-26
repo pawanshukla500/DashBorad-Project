@@ -42,7 +42,7 @@ store.query = async (sql, params = []) => {
   if (text.includes('FROM rc_')) return { rows: [] };
   if (text.includes('FROM orders')) return { rows: [{ category: 'kurta', order_rows: 1, valid_fsn_order_rows: 1 }] };
   if (text.includes("status = 'completed'")) {
-    const job = store.jobs.find(item => item.id === Number(params[2]));
+    const job = store.jobs.find(item => item.id === Number(text.includes('Documents received') ? params[0] : params[2]));
     job.status = 'completed';
     return { rows: [job] };
   }
@@ -65,6 +65,8 @@ describe('desktop agent to server', () => {
   const clock = new Date(2026, 11, 25, 13, 0, 0);
 
   beforeAll(async () => {
+    // The server reads today from the system clock: it must be the runner's day, whenever this runs.
+    vi.useFakeTimers({ toFake: ['Date'], now: clock });
     const app = express();
     app.get('/api/health', (_req, res) => res.json({ dataSource: 'sql' }));
     app.use(express.json({ limit: '50mb' }));
@@ -87,6 +89,7 @@ describe('desktop agent to server', () => {
   });
 
   afterAll(async () => {
+    vi.useRealTimers();
     process.env.NODE_ENV = previous.node;
     if (previous.api === undefined) delete process.env.API_SERVER_URL; else process.env.API_SERVER_URL = previous.api;
     client.clearCachedActiveServer();

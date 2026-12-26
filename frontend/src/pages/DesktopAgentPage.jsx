@@ -15,9 +15,11 @@ const time = value => (value ? formatUploadTime(value) : '—');
 const clock = value => (value
   ? new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })
   : '—');
-const ranges = list => (list?.length
-  ? list.map(range => (range.days === 1 ? range.from : `${range.from} to ${range.to} (${range.days} days)`)).join(', ')
-  : 'None');
+// null means nobody checked, which is not the same as no date missing.
+const ranges = list => {
+  if (!list) return 'Not tracked';
+  return list.length ? list.map(range => (range.days === 1 ? range.from : `${range.from} to ${range.to} (${range.days} days)`)).join(', ') : 'None';
+};
 const BAD = new Set(['failed', 'incomplete', 'signin_required']);
 
 function Panel({ title, children }) {
