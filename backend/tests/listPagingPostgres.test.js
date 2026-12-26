@@ -113,4 +113,20 @@ describe.skipIf(!url)('Order and return lists (PostgreSQL)', () => {
     const unmatched = await get('/returns?category=Uncategorized');
     expect([unmatched.total, ids(unmatched)]).toEqual([1, ['LPN-9']]);
   });
+
+  it('counts matched orders and unmatched returns the same with and without a filter', async () => {
+    // One Amazon order line stored twice, two returns for it, and a synthetic return that must not match by id.
+    for (const id of ['AZ-1', 'AZ-2']) {
+      await insertRow(db.client, 'orders', { order_id: '403-1', order_item_id: id, sku: 'SKU-A', marketplace: 'amazon', order_date: '2026-08-02', qty: 1 });
+    }
+    for (const id of ['LPN-1', 'LPN-2']) {
+      await insertRow(db.client, 'returns', { order_item_id: id, order_id: '403-1', sku: 'SKU-A', marketplace: 'amazon', return_requested_date: '2026-08-12' });
+    }
+    await insertRow(db.client, 'returns', { order_item_id: 'RET_I1', marketplace: 'flipkart', return_requested_date: '2026-08-12' });
+    const counts = ({ total, orders, unmatched }) => ({ total, orders, unmatched });
+    const all = counts(await get('/returns'));
+    expect(all).toEqual({ total: 6, orders: 2, unmatched: 2 });
+    expect(counts(await get('/returns?startDate=2000-01-01&endDate=2100-01-01'))).toEqual(all);
+  });
+
 });

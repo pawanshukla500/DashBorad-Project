@@ -1183,6 +1183,21 @@ export const RETURN_ORDER_JOIN = `
           LIMIT 1
         ) o ON TRUE`;
 
+/**
+ * The unfiltered counts of RETURN_ORDER_JOIN, set-based (4 s of per-return lookups on 344k returns otherwise).
+ * Amazon picks the same order per (order_id, sku) as the join does; order_item_id is unique for the rest.
+ */
+export const RETURN_COUNTS_SQL = `
+  SELECT COUNT(*) AS total, COUNT(DISTINCT COALESCE(o1.id, o2.id)) AS orders,
+         COUNT(*) FILTER (WHERE o1.id IS NULL AND o2.id IS NULL) AS unmatched
+  FROM returns ret
+  LEFT JOIN orders o1
+    ON ret.marketplace IS DISTINCT FROM 'amazon' AND ret.order_item_id NOT LIKE 'RET\\_%' AND o1.order_item_id = ret.order_item_id
+  LEFT JOIN (
+    SELECT DISTINCT ON (order_id, sku) id, order_id, sku FROM orders WHERE marketplace = 'amazon'
+    ORDER BY order_id, sku, order_date DESC NULLS LAST, id
+  ) o2 ON ret.marketplace = 'amazon' AND o2.order_id = ret.order_id AND o2.sku = ret.sku`;
+
 // ── GET /api/returns ──────────────────────────────────────────────────────────
 /**
  * SQL for the Returns list and its count. Every return is listed, matched to
@@ -1228,12 +1243,15 @@ export function buildReturnsListQueries(query, { pageSize, offset }) {
         ORDER BY ret.return_requested_date DESC NULLS LAST, o.order_date DESC NULLS LAST, ret.order_item_id, ret.id
         LIMIT $${values.push(pageSize)} OFFSET $${values.push(offset)}
       `;
-  const countSql = `
+  // Filters read the matched order, so they need the per-return match; without any, two hash joins count the same.
+  const countSql = count.where
+    ? `
         SELECT COUNT(*) AS total, COUNT(DISTINCT o.id) AS orders, COUNT(*) FILTER (WHERE o.id IS NULL) AS unmatched
         FROM returns ret
         ${RETURN_ORDER_JOIN}
         WHERE 1=1 ${count.where}
-      `;
+      `
+    : RETURN_COUNTS_SQL;
   return { dataSql, dataValues: values, countSql, countValues };
 }
 
