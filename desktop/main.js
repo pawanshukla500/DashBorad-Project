@@ -934,6 +934,7 @@ async function executeBackgroundWorkerJob(session, job) {
       parameters: job.parameters
     });
 
+    const account = job.seller_account || job.parameters?.seller_account || 'default';
     await reportJobProgress(session, job.id, 10, 'Worker claimed job. Preparing browser extraction...');
     if (mainWindow) {
       mainWindow.webContents.send('scrape-progress', `📥 Processing remote web job #${job.id} (${job.marketplace})...`);
@@ -942,7 +943,7 @@ async function executeBackgroundWorkerJob(session, job) {
     const scrapeRes = await withBrowserTask(async () => {
       return await executeScrapeProcess({
         marketplace: job.marketplace,
-        seller_account: job.seller_account || job.parameters?.seller_account || 'default',
+        seller_account: account,
         scopeVerticals: job.parameters?.verticals,
         brand: job.parameters?.brand,
         requireCompleteCoverage: true,
@@ -963,7 +964,7 @@ async function executeBackgroundWorkerJob(session, job) {
 
     if (!scrapeRes.success) {
       // A Myntra job may be filed under 'myntra', with the account alone naming it.
-      if (isMyntraSignInError(scrapeRes)) agent.setSignedIn(job.marketplace === 'myntra' ? job.seller_account : job.marketplace, false, scrapeRes.error);
+      if (isMyntraSignInError(scrapeRes)) agent.setSignedIn(job.marketplace === 'myntra' ? account : job.marketplace, false, scrapeRes.error);
       throw new Error(scrapeRes.error || 'Scrape failed');
     }
     if (scrapeRes.coverage?.complete === false &&

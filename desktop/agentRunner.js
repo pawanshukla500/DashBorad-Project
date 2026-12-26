@@ -45,10 +45,12 @@ export function createAgentRunner({
         log('warn', 'agent.delivery.retry', { kind: entry.kind, attempts: entry.attempts + 1, reason: error.message });
         continue;
       }
-      // The server has it: nothing that fails from here on may queue it again.
-      removeDelivery(dir, entry.id);
+      // The server has it: a local error from here on neither queues it again nor stops the pass.
+      // A file that cannot be removed is sent again later, which the server takes as the same delivery.
+      for (const step of [() => removeDelivery(dir, entry.id), () => onDelivered(entry)]) {
+        try { step(); } catch (error) { log('warn', 'agent.delivery.after_failed', { kind: entry.kind, reason: error.message }); }
+      }
       log('info', 'agent.delivery.done', { kind: entry.kind, attempts: entry.attempts + 1 });
-      try { onDelivered(entry); } catch (error) { log('warn', 'agent.delivery.callback_failed', { kind: entry.kind, reason: error.message }); }
     }
   }
 

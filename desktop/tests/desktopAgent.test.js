@@ -156,11 +156,21 @@ test('a duplicate of an already completed run sends no results again', async () 
 
 test('a result queued during a pass goes out with the caller\'s own flush, and a failing callback never requeues it', async () => {
   await withReconCentral(async ({ server, start }) => {
-    const agent = start({ onDelivered: () => { throw new Error('config not writable'); } });
+    let entered, release;
+    const underway = new Promise(resolve => { entered = resolve; });
+    const held = new Promise(resolve => { release = resolve; });
+    // The pass asks for the sign-in after it has read what is due, so holding it here holds a pass in progress.
+    const agent = start({
+      authorize: async () => { entered(); await held; return operator; },
+      onDelivered: () => { throw new Error('config not writable'); }
+    });
     agent.queueRateCardRun(rateRun);
-    const first = agent.flush();
+    void agent.flush();
+    await underway;
     agent.queueRateCardRun({ ...rateRun, localDate: '2026-12-24', runStartedAt: 'R2' });
-    await Promise.all([first, agent.flush()]);
+    const own = agent.flush();
+    release();
+    await own;
     assert.equal(server.results.length, 2);
     assert.equal(agent.summary().outbox.pending, 0);
   });
