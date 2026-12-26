@@ -19,12 +19,13 @@ import ReturnTrendChart from '../components/charts/ReturnTrendChart';
 import OrderDetailDrawer, { OrderIdCell } from '../components/OrderDetailDrawer';
 import { currency, pct, num } from '../utils/format';
 
+// Same hues as the Return trend chart, whose blue "Cancelled / other" line holds the last three.
 const TYPE_COLORS = {
   customer: '#f59e0b',
-  courier: '#8b5cf6',
-  pre_dispatch: '#64748b',
-  request_cancelled: '#94a3b8',
-  exchange: '#0ea5e9',
+  courier: '#64748b',
+  pre_dispatch: '#0ea5e9',
+  request_cancelled: '#7dd3fc',
+  exchange: '#8b5cf6',
 };
 
 // Every row is one part of the same total, so the shares add up to 100%.

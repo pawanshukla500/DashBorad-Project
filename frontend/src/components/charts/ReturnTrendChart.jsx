@@ -9,7 +9,7 @@ export default function ReturnTrendChart({ data = [] }) {
       data={data}
       series={['customerReturns', 'courierReturns', ...(data.some(d => +d.otherReturns > 0) ? ['otherReturns'] : []), 'returnRate']}
       title="Return trend"
-      subtitle="Customer vs courier returns with return rate %"
+      subtitle="Customer, courier and cancelled returns with return rate %"
       showHeaderStats={false}
     />
   );
