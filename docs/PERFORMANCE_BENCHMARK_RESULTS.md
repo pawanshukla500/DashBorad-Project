@@ -75,7 +75,7 @@ less than the run-to-run variation seen on this machine or are unchanged code.
 | Pagination < 1 s | met for orders (under 130 ms), returns (0.84 s) and reconciliation (0.1 s). Missed for Outstanding orders (1.3 s): two passes over every order with its settlement totals |
 | Cached dashboard API < 500 ms | met: under 5 ms |
 | Cached reconciliation report < 500 ms | met: under 15 ms |
-| Dashboard initial load < 3 s | **missed cold: 4.7 s** for `/api/summary`; 2 ms once cached |
+| Dashboard initial load < 3 s | **missed cold: 7.1 s** for `/api/summary` on current `master` (see below); 2 ms once cached |
 | Filter change < 1 s | **missed cold** for sales charts (2 to 4 s); met when cached and for lists |
 
 Still slow when cold, with the reason:
@@ -91,6 +91,26 @@ Still slow when cold, with the reason:
 These are cached per data version, so one person waits after each upload. Going
 further needs stored per-order rollups or a single-scan rewrite of each report;
 neither is in this change.
+
+## Against `master` after its seller-scoping fix
+
+`master` moved while this was built (a return now counts only for the same
+seller's order), which makes the return joins heavier. Re-measured on the same
+data, cold median:
+
+| Endpoint | `master` | This change |
+|---|---|---|
+| `summary` | 8.7 s | 7.1 s |
+| `ordersPage1` | 8.7 s | 95 ms |
+| `returnsPage1` | 4.3 s | 0.97 s |
+| `monthlyStatement` | 18.4 s | 16.3 s |
+| `outstandingSummary` | 10.1 s | 10.6 s |
+| `outstandingOrders` | 1.5 s | 1.8 s |
+| `orderFk` | 443 ms | 28 ms |
+
+So the cold dashboard summary is now **7.1 s**, not the 4.7 s in the table above.
+The two Outstanding reports are unchanged code and differ by run-to-run
+variation. The tables above were measured before that change to `master`.
 
 ## Load, four data sizes
 
