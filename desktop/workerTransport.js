@@ -60,6 +60,16 @@ const pathOf = url => {
   }
 };
 
+/**
+ * An answer from the proxy or from the server's start-up gate: the request never reached a handler, so it is
+ * safe to send again even when the call is not idempotent. Traefik answers a plain-text 404 while a deploy
+ * replaces the container; the API's own 404s are JSON.
+ */
+export function neverReachedHandler(status, contentType, text) {
+  if (Number(status) === 404) return !/json/i.test(String(contentType || ''));
+  return Number(status) === 503 && /"DATABASE_STARTING"/.test(String(text || ''));
+}
+
 function responseLike(res, text) {
   return {
     ok: res.ok,
@@ -88,7 +98,7 @@ export async function workerRequest(url, options = {}) {
     observer = null,
     ...init
   } = options;
-  const attempts = idempotent ? Math.max(1, Number(maxAttempts) || 1) : 1;
+  const attempts = Math.max(1, Number(maxAttempts) || 1);
   const method = String(init.method || 'GET').toUpperCase();
   const path = pathOf(url);
   const started = Date.now();
@@ -104,7 +114,8 @@ export async function workerRequest(url, options = {}) {
     try {
       const res = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs), ...init, redirect: 'error' });
       const text = await res.text();
-      if (!(idempotent && attempt < attempts && isRetryableStatus(res.status))) return responseLike(res, text);
+      const unreached = neverReachedHandler(res.status, res.headers?.get?.('content-type'), text);
+      if (!(attempt < attempts && (unreached || (idempotent && isRetryableStatus(res.status))))) return responseLike(res, text);
       failure = Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
     } catch (error) {
       if (!(idempotent && attempt < attempts && isTransientTransportError(error))) {

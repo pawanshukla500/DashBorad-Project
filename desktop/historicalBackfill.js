@@ -112,12 +112,15 @@ export function startBackfill(state, request, { today, now }) {
   const dates = parseBackfillRange(request, { today });
   const base = state && Array.isArray(state.items) ? state : createBackfillState({ dates: [], requestedAt: new Date(now).toISOString() });
   const requested = new Set(dates);
-  const items = base.items.map(item => (requested.has(item.date) && item.status === 'failed'
-    ? { ...item, status: 'pending', attempts: 0, retryAt: null, error: null }
+  // Recovery asks for dates the server does not have, so one finished locally is queued again too.
+  const origin = request.recovery ? 'recovery' : 'sample';
+  const restart = request.recovery ? ['failed', 'done'] : ['failed'];
+  const items = base.items.map(item => (requested.has(item.date) && restart.includes(item.status)
+    ? { ...item, status: 'pending', attempts: 0, origin: request.recovery ? origin : item.origin, retryAt: null, error: null }
     : item));
   const known = new Set(items.map(item => item.date));
   items.push(...dates.filter(date => !known.has(date))
-    .map(date => ({ date, status: 'pending', attempts: 0, origin: 'sample', retryAt: null, error: null })));
+    .map(date => ({ date, status: 'pending', attempts: 0, origin, retryAt: null, error: null })));
   return { ...base, requestedAt: base.requestedAt || new Date(now).toISOString(), items: items.sort((a, b) => a.date.localeCompare(b.date)) };
 }
 
@@ -150,6 +153,8 @@ export function recordBackfillResult(state, date, outcome, now) {
   if (!item) return state;
   if (outcome.ok) {
     Object.assign(item, { status: 'done', retryAt: null, error: null, completedAt: new Date(now).toISOString() });
+    // A recovered date is one missed day, not a sample of a range: it never asks for midpoints.
+    if (item.origin === 'recovery') return state;
     state.samples = { ...state.samples, [date]: outcome.fingerprint };
     const known = new Set(state.items.map(entry => entry.date));
     for (const midpoint of refinementDates(state.samples)) {
@@ -170,6 +175,16 @@ export function recordBackfillResult(state, date, outcome, now) {
     Object.assign(item, { status: 'pending', retryAt: new Date(now + BACKFILL_FAILURE_RETRY_MS).toISOString() });
   }
   return state;
+}
+
+/** A card refused after its date was marked done (it was queued during an outage) makes that date a failed one. */
+export function applyRefusals(state, rejectionOf, now) {
+  const refused = (state?.items || []).filter(item => item.status === 'done' && item.deliveryId && rejectionOf(item.deliveryId));
+  for (const item of refused) {
+    delete state.samples?.[item.date]; // the server never took that card: it is no evidence of a change
+    recordBackfillResult(state, item.date, { ok: false, error: rejectionOf(item.deliveryId) }, now);
+  }
+  return refused.length > 0;
 }
 
 export function backfillSummary(state) {

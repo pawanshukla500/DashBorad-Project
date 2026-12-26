@@ -67,6 +67,12 @@ contextBridge.exposeInMainWorld('ratecardAPI', {
     ipcRenderer.on('schedule-run-finished', subscription);
     return () => ipcRenderer.removeListener('schedule-run-finished', subscription);
   },
+  getAgentStatus: () => ipcRenderer.invoke('get-agent-status'),
+  onAgentStatus: (callback) => {
+    const subscription = (event, status) => callback(status);
+    ipcRenderer.on('agent-status', subscription);
+    return () => ipcRenderer.removeListener('agent-status', subscription);
+  },
   onScrapeCompleted: (callback) => {
     const subscription = (event, result) => callback(result);
     ipcRenderer.on('scrape-completed', subscription);

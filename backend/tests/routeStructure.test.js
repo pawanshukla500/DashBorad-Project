@@ -17,7 +17,7 @@ describe('API route structure', () => {
     expect(statementCalls[0][1]).toBe(mutationAccessGuard);
   });
 
-  it.each(['/api/amazon-fc', '/api/disputes', '/api/upload', '/api/mp-settlement'])(
+  it.each(['/api/amazon-fc', '/api/disputes', '/api/upload', '/api/mp-settlement', '/api/agent'])(
     'protects mutations under %s',
     (path) => {
       const app = { use: vi.fn() };

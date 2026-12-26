@@ -71,7 +71,7 @@ export async function getActiveBackendUrl(forceProbe = false) {
     cachedActiveServer = await Promise.any(candidates.map(async server => {
       const normalized = server.replace(/\/+$/, '');
       const res = await fetch(`${normalized}/api/health`, {
-        signal: AbortSignal.timeout(1000), redirect: 'error', headers: { Accept: 'application/json' }
+        signal: AbortSignal.timeout(5000), redirect: 'error', headers: { Accept: 'application/json' }
       });
       const data = await res.json();
       if (!res.ok || data?.dataSource !== 'sql') throw new Error('Backend is not ready.');
@@ -98,7 +98,7 @@ export function getHeaders(token, targetUrl) {
   return headers;
 }
 
-async function safeFetch(url, { timeoutMs = 3000, idempotent, ...options } = {}) {
+async function safeFetch(url, { timeoutMs = 10000, idempotent, ...options } = {}) {
   if (!isAllowedBackendUrl(url)) throw new Error('Untrusted backend URL.');
   const method = String(options.method || 'GET').toUpperCase();
   try {
@@ -576,6 +576,25 @@ export async function revealMarketplacePasswordViaApi(session, accountId) {
   return String(body.password || '');
 }
 
+async function agentRequest(session, path, { method = 'GET', payload } = {}) {
+  const base = await getActiveBackendUrl();
+  const res = await safeFetch(`${base}/api/agent${path}`, { method, idempotent: true, timeoutMs: 60000,
+    headers: getHeaders(session?.idToken, base), ...(payload ? { body: JSON.stringify(payload) } : {}) });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(body.error || `ReconCentral answered HTTP ${res.status}`), { status: res.status });
+  return body;
+}
+
+/** Dates the server has no committed rate-card run for. */
+export const fetchAgentGapsViaApi = (session, sellerAccount = 'default', marketplaces = ['flipkart', 'shopsy']) =>
+  agentRequest(session, `/gaps?${new URLSearchParams({ seller_account: sellerAccount, marketplaces: marketplaces.join(',') })}`);
+
+/** Records one run. Repeating the same run_key changes nothing, so it is safe to send again. */
+export const reportAgentRunViaApi = (session, run) => agentRequest(session, '/runs', { method: 'POST', payload: run });
+
+/** Stores one captured portal document. The same bytes for the same account are stored once. */
+export const uploadAgentDocumentViaApi = (session, document) => agentRequest(session, '/documents', { method: 'POST', payload: document });
+
 /** A manual run covers the whole account only with all brands, no chosen verticals and coverage not marked incomplete. */
 export function isFullManualRunScope({ brand = 'all', verticals = [], coverage = null } = {}) {
   return String(brand || 'all').trim().toLowerCase() === 'all' && !(Array.isArray(verticals) && verticals.length > 0) && coverage?.complete !== false;
@@ -585,8 +604,10 @@ export function isFullManualRunScope({ brand = 'all', verticals = [], coverage =
  * Report one desktop run (scheduled, or manual with source 'desktop_manual') to the server: one RATE_CARD_SYNC
  * job per marketplace, then its results, or /fail so the server's monitoring alerts on a failed run.
  * Never throws: the caller only logs the returned per-marketplace summary.
+ * With `retryLater` (a queued delivery) a failed send leaves the job open and returns 'retry', so the same
+ * results are sent again later under the same job key instead of being reported as a failed run.
  */
-export async function reportScheduledExtractionViaApi(session, { marketplaceCards = [], error = null, localDate, attempt = 1, sellerAccount = 'default', marketplaces, runStartedAt = new Date().toISOString(), source = 'desktop_schedule', scope } = {}, isCurrent = () => true) {
+export async function reportScheduledExtractionViaApi(session, { marketplaceCards = [], error = null, localDate, attempt = 1, sellerAccount = 'default', marketplaces, runStartedAt = new Date().toISOString(), source = 'desktop_schedule', scope, retryLater = false } = {}, isCurrent = () => true) {
   const manual = source === 'desktop_manual';
   const cards = Array.isArray(marketplaceCards) ? marketplaceCards : [];
   const account = String(sellerAccount || 'default').trim() || 'default';
@@ -610,6 +631,13 @@ export async function reportScheduledExtractionViaApi(session, { marketplaceCard
       const body = await created.json().catch(() => ({}));
       if (!created.ok || !body.job?.id) throw new Error(body.error || `Run report job could not be created (HTTP ${created.status}).`);
       entry.jobId = body.job.id;
+      // The same delivery sent before: a job the server already closed is not sent again.
+      if (body.existing && ['completed', 'failed', 'cancelled'].includes(body.job.status)) {
+        entry.status = { completed: 'submitted', failed: 'failure_reported', cancelled: 'rejected_by_server' }[body.job.status];
+        // Someone cancelled it on ReconCentral: that stands, but the results never went in.
+        if (body.job.status === 'cancelled') entry.error = 'The job was cancelled on ReconCentral, so its results were not sent.';
+        continue;
+      }
       let failure = error || (mpCards.length ? null : `No rate cards were extracted for ${marketplace}.`);
       if (!failure) {
         try {
@@ -624,6 +652,11 @@ export async function reportScheduledExtractionViaApi(session, { marketplaceCard
             entry.error = submitError.message;
             continue;
           }
+          if (retryLater) {
+            entry.status = 'retry';
+            entry.error = submitError.message;
+            continue;
+          }
           failure = `${manual ? 'Manual' : 'Scheduled'} results could not be submitted: ${submitError.message}`;
         }
       }
@@ -635,7 +668,8 @@ export async function reportScheduledExtractionViaApi(session, { marketplaceCard
       entry.status = 'error';
       entry.error = reportError.message;
       // Never leave a job this run created queued forever: no worker claims RATE_CARD_SYNC jobs.
-      if (entry.jobId != null) {
+      // A queued delivery keeps its job and finishes it on a later attempt.
+      if (entry.jobId != null && !retryLater) {
         await discardWorkerJobResults(session, entry.jobId, null, `${manual ? 'Manual' : 'Scheduled'} run report incomplete: ${reportError.message}`.slice(0, 500))
           .then(() => { entry.discarded = true; })
           .catch(discardError => { entry.error = `${entry.error}; the job could not be cancelled: ${discardError.message}`; });

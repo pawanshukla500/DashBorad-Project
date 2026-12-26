@@ -28,6 +28,7 @@ import sorUploadRoutes from './sorUpload.js';
 import marketplaceAccountsRoutes from './marketplaceAccounts.js';
 import marketplaceAnalysisRoutes from './marketplaceAnalysis.js';
 import { workersRouter, workerJobsRouter } from './workerJobs.js';
+import desktopAgentRoutes from './desktopAgent.js';
 import {
   authMiddleware,
   mutationAccessGuard,
@@ -48,6 +49,7 @@ function protectMutations(app, path) {
 // writes rate cards and still invalidates.
 const NON_REPORT_MUTATION_PATHS = [
   /^\/workers(?:\/|$)/,
+  /^\/agent(?:\/|$)/,
   /^\/worker-jobs\/?$/,
   /^\/worker-jobs\/[^/]+\/(?:progress|fail|results|discard-results|cancel)\/?$/,
 ];
@@ -172,4 +174,7 @@ export function mountApiRoutes(app) {
   app.use('/api/workers', workersRouter);
   protectMutations(app, '/api/worker-jobs');
   app.use('/api/worker-jobs', workerJobsRouter);
+  // Desktop agent: run log, captured documents, missed dates and the dashboard's status (reads are analyst+).
+  protectMutations(app, '/api/agent');
+  app.use('/api/agent', desktopAgentRoutes);
 }

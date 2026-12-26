@@ -418,6 +418,9 @@ export const fetchUnconfiguredCategories  = () => api.get('/rate-card/unconfigur
 export const checkCategoryRateCard        = (category, sync = false) => api.post('/rate-card/check-category', { category, sync }).then(r => r.data);
 export const syncFlipkartRateCards        = (options = {}) => api.post('/rate-card/sync-flipkart', options).then(r => r.data);
 export const fetchWorkers                  = () => api.get('/workers', { cache: false }).then(r => r.data);
+export const fetchAgentStatus              = () => api.get('/agent/status', { cache: false }).then(r => r.data);
+export const fetchAgentAlerts              = () => api.get('/agent/alerts', { cache: false }).then(r => r.data);
+export const downloadAgentDocument         = (id) => api.get(`/agent/documents/${id}/download`, { responseType: 'blob' }).then(r => r.data);
 export const fetchWorkerJobs               = (params = {}) => api.get('/worker-jobs', { params, cache: false }).then(r => r.data);
 export const fetchWorkerJob                = (id) => api.get(`/worker-jobs/${id}`, { cache: false }).then(r => r.data);
 export const createWorkerJob               = (data) => api.post('/worker-jobs', data).then(r => r.data);

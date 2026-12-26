@@ -24,6 +24,7 @@ import { runRateCardShopsyLegacyMigration } from './rateCardShopsyLegacyMigratio
 import { runShopsyChannelMigration } from './shopsyChannelMigration.js';
 import { runRateCardMonitoringMigration } from './rateCardMonitoringMigration.js';
 import { runFeeSignalsMigration } from './feeSignalsMigration.js';
+import { runDesktopAgentMigration } from './desktopAgentMigration.js';
 import { runAmazonSpApiMigration, runAmazonReturnsDateMigration, runAmazonOrderItemIdentityMigration, runAmazonRateCardMigration, runAmazonFeeWaiverMigration, runAmazonRefundFeeBackfill } from './amazonSpApiMigration.js';
 import { invalidateAmazonReconciliationCache } from '../services/amazonReconciliationCache.js';
 import { MEESHO_SCHEMA_VERSION, MEESHO_UPLOAD_LOG_ID_VERSION, ensureMeeshoSchemaOn, widenUploadLogIds } from './meeshoSchema.js';
@@ -4047,6 +4048,10 @@ export async function ensureRateCardWorkerSchema(pool) {
   if (mig6 === false) {
     console.error('[db] 2026.12.fee-signals-1 is pending; new-fee signals are not recorded until it applies on a later start.');
   }
+
+  // Its own readiness: a pending agent migration must not take the worker routes down.
+  setFeatureReadiness('desktop-agent', (await runDesktopAgentMigration(pool, runVersionedMigration)) !== false,
+    'Desktop agent monitoring is being set up (a database migration is pending); it is retried on the next start.');
 
   return mig1 !== false && mig2 !== false && mig3 !== false && mig4 !== false && mig5 !== false && mig6 !== false;
 }
