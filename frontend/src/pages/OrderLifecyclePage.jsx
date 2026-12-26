@@ -49,12 +49,12 @@ export default function OrderLifecyclePage() {
               </thead>
               <tbody className="divide-y divide-border">
                 {data.data.map(row => (
-                  <tr 
-                    key={row.id}
-                    className="hover:bg-surface-container-low transition-colors cursor-pointer"
-                    onClick={() => setOrderDrawerId(row.order_item_id)}
-                  >
-                    <td className="px-5 py-3.5 font-mono text-xs font-medium text-primary">{row.order_id}</td>
+                  <tr key={row.id} className="hover:bg-surface-container-low transition-colors">
+                    <td className="px-5 py-3.5">
+                      <button type="button" onClick={() => setOrderDrawerId(row.order_item_id)} className="font-mono text-xs font-medium text-primary hover:underline">
+                        {row.order_id}
+                      </button>
+                    </td>
                     <td className="px-5 py-3.5 capitalize">{row.marketplace}</td>
                     <td className="px-5 py-3.5 whitespace-nowrap tabular-nums">{formatDateShort(row.order_date)}</td>
                     <td className="px-5 py-3.5 text-right font-medium tabular-nums">{currency(row.final_invoice_amount)}</td>
@@ -68,7 +68,7 @@ export default function OrderLifecyclePage() {
                       )}
                     </td>
                     <td className="px-5 py-3.5 text-right font-medium tabular-nums">{Number(row.settlement_count) || '—'}</td>
-                    <td className={`px-5 py-3.5 text-right font-semibold tabular-nums ${row.total_bank_settlement > 0 ? 'text-emerald-600' : row.total_bank_settlement < 0 ? 'text-rose-600' : 'text-secondary'}`}>
+                    <td className={`px-5 py-3.5 text-right font-semibold tabular-nums ${row.total_bank_settlement > 0 ? 'text-emerald-700' : row.total_bank_settlement < 0 ? 'text-rose-700' : 'text-secondary'}`}>
                       {Number(row.settlement_count) ? currency(row.total_bank_settlement) : 'Not settled'}
                     </td>
                   </tr>

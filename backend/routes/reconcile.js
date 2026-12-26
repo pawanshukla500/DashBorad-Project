@@ -152,7 +152,7 @@ export function buildFilters(q, {
   if (q.neftId)         { const neft = `$${values.push(q.neftId)}`; conds.push(onSettlement(s => `${s}.neft_id = ${neft}`)); }
   if (q.orderId)        { conds.push(`(${alias}.order_id = $${values.push(q.orderId)} OR ${alias}.order_item_id = $${values.push(q.orderId)})`); }
   if (q.suspiciousOnly === '1') {
-    conds.push(`(${alias}.marketplace IS DISTINCT FROM 'meesho' AND ${onSettlement(s => `${s}.bank_settlement < 0`)} AND NOT EXISTS (SELECT 1 FROM order_returns rx WHERE rx.order_item_id = ${alias}.order_item_id))`);
+    conds.push(`(${alias}.marketplace IS DISTINCT FROM 'meesho' AND ${onSettlement(s => `${s}.bank_settlement < 0`)} AND NOT EXISTS (SELECT 1 FROM order_returns rx WHERE ${sameOrderSql('rx', alias)}))`);
   }
   return { where: conds.length ? ' AND ' + conds.join(' AND ') : '', values };
 }

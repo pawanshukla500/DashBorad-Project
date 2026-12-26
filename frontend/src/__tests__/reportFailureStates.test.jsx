@@ -336,7 +336,7 @@ describe('Order Linkup', () => {
     api.fetchUnifiedLinkup.mockImplementation(async ({ marketplace, page }) => linkup(`${marketplace}-${page}`));
     session.filters = { marketplace: 'flipkart', startDate: '2026-01-01' };
     const view = renderPage(<OrderLifecyclePage />);
-    await screen.findByText('ORDER-flipkart-1');
+    expect(await screen.findByRole('button', { name: 'ORDER-flipkart-1' })).toBeTruthy(); // the order opens from the keyboard
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await screen.findByText('ORDER-flipkart-2');
 

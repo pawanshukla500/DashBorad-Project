@@ -80,6 +80,13 @@ describe.skipIf(!url)('Order Linkup (PostgreSQL)', () => {
     }
   });
 
+  it('does not let another account\'s return explain a negative settlement', async () => {
+    await settle('SAME', 'myntra', 'EJ-2', -75, { seller_account: 'myntra_ej' }); // only the VB and Flipkart orders were returned
+    const { body } = await get('/unified-linkup?suspiciousOnly=1');
+    expect(body.data.map(r => [r.order_item_id, r.seller_account])).toEqual([['SAME', 'myntra_ej'], ['SHOPSY', 'default']]);
+    await db.client.query("DELETE FROM unified_settlements WHERE neft_id = 'EJ-2'");
+  });
+
   it('nets a Flipkart fee reversal instead of charging it twice', async () => {
     const { body: summary } = await get('/summary?marketplace=flipkart');
     expect(Number(summary.total_deductions)).toBe(32); // 120 charged − 118 reversed + 30 return shipping
