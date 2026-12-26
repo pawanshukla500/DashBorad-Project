@@ -1,4 +1,5 @@
 import express from 'express';
+import { isDeepStrictEqual } from 'node:util';
 import { getPool } from '../db/index.js';
 import { requireRole } from '../utils/authMiddleware.js';
 import { requireFeatureReady } from '../services/featureReadiness.js';
@@ -322,7 +323,8 @@ workerJobsRouter.post('/', requireRole('operator', 'admin'), async (req, res) =>
     // The same key again is the desktop retrying a create whose answer it never got: hand back that job.
     const { rows } = await pool.query('SELECT * FROM worker_jobs WHERE idempotency_key = $1', [key]);
     const job = rows[0];
-    if (!job || job.marketplace !== marketplace || job.seller_account !== seller_account || job.job_type !== job_type) {
+    if (!job || job.marketplace !== marketplace || job.seller_account !== seller_account || job.job_type !== job_type
+        || !isDeepStrictEqual(job.parameters, parameters)) {
       return res.status(409).json({ error: 'This idempotency key belongs to another job.', code: 'IDEMPOTENCY_KEY_REUSED' });
     }
     res.json({ success: true, job, existing: true });

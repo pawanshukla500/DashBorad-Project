@@ -1,6 +1,6 @@
 // End to end across the two programs: the desktop's real queue and HTTP client against the real server
-// routes. Only PostgreSQL, file storage and the rate comparison are stand-ins, so a payload one side sends
-// and the other refuses fails here.
+// routes. Only PostgreSQL, file storage, the rate comparison and the extraction pipeline are stand-ins, so a
+// payload one side sends and the other refuses fails here.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { createServer } from 'node:http';
@@ -32,7 +32,7 @@ store.query = async (sql, params = []) => {
   if (text.includes('INSERT INTO worker_jobs')) {
     const [key, marketplace, seller_account, job_type] = params;
     if (store.jobs.some(job => job.idempotency_key === key)) return { rows: [] };
-    const job = { id: store.jobs.length + 1, idempotency_key: key, marketplace, seller_account, job_type, status: 'queued', parameters: {}, lease_worker_id: null };
+    const job = { id: store.jobs.length + 1, idempotency_key: key, marketplace, seller_account, job_type, status: 'queued', parameters: JSON.parse(params[5]), lease_worker_id: null };
     store.jobs.push(job);
     return { rows: [job] };
   }

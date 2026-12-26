@@ -80,7 +80,7 @@ describe('agent API access', () => {
 
 describe('agent run log', () => {
   it('rejects a run with an unknown account, date or key without writing', async () => {
-    for (const bad of [{ marketplace: 'amazon' }, { run_date: 'today' }, { run_key: 'x' }, { status: 'done' }, { job_id: 'abc' }]) {
+    for (const bad of [{ marketplace: 'amazon' }, { run_date: 'today' }, { run_date: '2026-13-40' }, { run_date: '2026-02-30' }, { run_date: null }, { run_key: 'x' }, { status: 'done' }, { job_id: 'abc' }]) {
       expect((await post('/agent/runs', run(bad))).status).toBe(400);
     }
     expect(state.query).not.toHaveBeenCalled();
@@ -175,11 +175,12 @@ describe('agent alerts', () => {
 
 describe('worker changes the agent relies on', () => {
   it('returns the existing job when the same create is sent again, and refuses a reused key', async () => {
-    const stored = { id: 9, marketplace: 'flipkart', seller_account: 'default', job_type: 'RATE_CARD_SYNC', status: 'completed' };
+    const stored = { id: 9, marketplace: 'flipkart', seller_account: 'default', job_type: 'RATE_CARD_SYNC', status: 'completed', parameters: {} };
     state.query.mockImplementation(async sql => ({ rows: String(sql).includes('INSERT') ? [] : [stored] }));
     const body = { marketplace: 'flipkart', job_type: 'RATE_CARD_SYNC', idempotency_key: 'schedule:flipkart:default:2026-12-20:1:x' };
     expect(await (await post('/worker-jobs', body)).json()).toMatchObject({ existing: true, job: { id: 9 } });
     expect((await post('/worker-jobs', { ...body, marketplace: 'shopsy' })).status).toBe(409);
+    expect((await post('/worker-jobs', { ...body, parameters: { source: 'desktop_manual' } })).status).toBe(409);
   });
 
   it('stores only allow-listed agent fields from a heartbeat', () => {

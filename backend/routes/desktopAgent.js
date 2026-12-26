@@ -5,6 +5,7 @@
 import express from 'express';
 import { getPool } from '../db/index.js';
 import { requireRole } from '../utils/authMiddleware.js';
+import { normalizeSqlDate } from '../utils/dateNormalizer.js';
 import { requireFeatureReady } from '../services/featureReadiness.js';
 import { getStorageBucket } from '../utils/firebaseAdmin.js';
 import {
@@ -53,7 +54,7 @@ router.post('/runs', handle('Record run', async (req, res) => {
   const jobId = run.job_id == null ? null : Number(run.job_id);
   if (!/^[0-9a-f]{64}$/.test(run.run_key || '') || !AGENT_MARKETPLACES.includes(run.marketplace)
       || !ACCOUNT.test(run.seller_account || '') || !REPORT_TYPES.includes(run.report_type)
-      || !RUN_STATUSES.includes(run.status) || !/^\d{4}-\d{2}-\d{2}$/.test(run.run_date || '')
+      || !RUN_STATUSES.includes(run.status) || !run.run_date || normalizeSqlDate(run.run_date) !== run.run_date
       || (jobId !== null && !(Number.isInteger(jobId) && jobId > 0))) {
     return res.status(400).json({ error: 'Invalid agent run.' });
   }

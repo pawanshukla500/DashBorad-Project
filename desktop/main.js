@@ -157,13 +157,16 @@ const agent = createAgentRunner({
 
 // Sign-out of one account pauses only that account. It is shown in the app, the tray, a system
 // notification and, through the heartbeat and run log, on the web dashboard.
-function handleSignInChange({ label, signedIn }) {
+function handleSignInChange({ account, label, signedIn }) {
   const waiting = agent.signInRequired();
   tray?.setToolTip(waiting.length ? `Sign-in needed: ${waiting.map(item => item.label).join(', ')}` : 'ReconCentral RateCard Worker');
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('agent-status', { signInRequired: waiting });
   if (signedIn) {
     // The paused work (today's run, then the missed dates) starts now instead of at its next slot.
     lastScheduleAttemptAt = 0;
+    // Today's tries spent while signed out must not hold back the run for the renewed Seller Hub sign-in.
+    const config = loadConfig();
+    if (account === 'flipkart_shopsy' && config.scheduleState?.lastResult === 'failed') saveConfig({ ...config, scheduleState: null });
     setTimeout(runScheduleCheck, 5000);
     return;
   }
