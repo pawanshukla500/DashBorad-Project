@@ -386,7 +386,7 @@ export default function OutstandingPaymentsPage() {
     { label: 'Returns', amount: -(kpis.returns || 0) },
     { label: 'Marketplace fees', amount: -(kpis.marketplace_fees || 0) },
     { label: 'Payment received', amount: -(kpis.payment_received || 0) },
-    { label: 'Not payable now', amount: -(kpis.not_payable || 0), note: `${num(b2cTotal.not_payable_count)} orders without a settlement that are in transit, cancelled or lost, or returned Meesho orders` },
+    { label: 'Not payable now', amount: -(kpis.not_payable || 0), note: `${num(b2cTotal.not_payable_count)} orders without a settlement that are packed, in transit or lost, and Meesho orders that were cancelled or returned` },
     { label: 'Settlement difference', amount: -(kpis.settlement_difference || 0), note: 'What settlements added (+) or withheld (−) beyond the lines above: offers, claims, part payments' },
     { label: 'Orders awaiting payment', amount: kpis.unsettled, total: true, note: `${num(b2cTotal.orders_count)} orders` },
     { label: 'Pending invoices', amount: kpis.settled_not_paid },

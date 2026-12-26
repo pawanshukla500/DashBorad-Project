@@ -105,6 +105,9 @@ describe.skipIf(!url)('Outstanding matrix (PostgreSQL)', () => {
     }
     expect(channel(matrix, 'myntra').accounts.map(a => [a.account_key, a.unsettled])).toEqual([['myntra_ej', 400], ['myntra_vb', 57], ['default', 5]]);
     expect(channel(matrix, 'myntra').unsettled).toBe(462);
+    // An invoice stored without an account sits in the default row, and stays there when that row is selected.
+    await insertRow(db.client, 'mp_invoices', { marketplace: 'myntra', seller_account: null, invoice_date: '2026-08-10', net_payable: 9, amount_received: 0 });
+    expect((await computeOutstandingMatrix(db.scoped, { marketplace: 'myntra', sellerAccount: 'default' })).kpis).toMatchObject({ unsettled: 5, settled_not_paid: 9 });
     // Selecting VB also reads the rows stored under its seller id.
     expect((await computeOutstandingMatrix(db.scoped, { marketplace: 'myntra', sellerAccount: 'myntra_vb' })).kpis.unsettled).toBe(57);
   });

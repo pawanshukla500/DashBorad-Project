@@ -256,7 +256,7 @@ export async function computeOutstandingMatrix(pool, filters = {}) {
   `, orderSel.values);
 
   // 3. Query pending invoices from mp_invoices
-  const invoiceSel = selection({ marketplace: 'marketplace', account: 'seller_account', date: 'invoice_date' });
+  const invoiceSel = selection({ marketplace: 'marketplace', account: "COALESCE(seller_account, 'default')", date: 'invoice_date' });
   const pendingInvoicesRes = await pool.query(`
     SELECT
       ${channelSql('marketplace')} AS marketplace,

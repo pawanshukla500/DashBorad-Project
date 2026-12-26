@@ -608,7 +608,7 @@ router.get('/outstanding/invoices', async (req, res) => {
     let filterSql = '';
     const vals = [];
     if (mkt) filterSql += ` AND marketplace = ANY($${vals.push(channelMarketplaces(mkt))})`;
-    if (sellerAcc && sellerAcc !== 'all') filterSql += ` AND seller_account = ANY($${vals.push(storedAccounts(sellerAcc))})`;
+    if (sellerAcc && sellerAcc !== 'all') filterSql += ` AND COALESCE(seller_account, 'default') = ANY($${vals.push(storedAccounts(sellerAcc))})`;
     if (req.query.startDate) filterSql += ` AND invoice_date >= $${vals.push(req.query.startDate)}`;
     if (req.query.endDate) filterSql += ` AND invoice_date <= $${vals.push(req.query.endDate)}`;
     if (search) {
