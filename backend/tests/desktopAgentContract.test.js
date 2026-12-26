@@ -62,7 +62,7 @@ store.query = async (sql, params = []) => {
 describe('desktop agent to server', () => {
   let server, dir, runner;
   const previous = { node: process.env.NODE_ENV, api: process.env.API_SERVER_URL };
-  const clock = new Date(2026, 11, 25, 13, 0, 0);
+  const clock = new Date('2026-12-25T12:00:00Z'); // the 25th both in India and on the test machine
 
   beforeAll(async () => {
     // The server reads today from the system clock: it must be the runner's day, whenever this runs.

@@ -20,7 +20,7 @@ vi.mock('../utils/firebaseAdmin.js', () => ({
 
 const { default: agentRoutes } = await import('../routes/desktopAgent.js');
 const { workerJobsRouter, safeWorkerMetadata } = await import('../routes/workerJobs.js');
-const { agentAlerts, dateRanges, findGaps, verifyDocument } = await import('../services/desktopAgent.js');
+const { agentAlerts, agentStatus, dateRanges, findGaps, verifyDocument } = await import('../services/desktopAgent.js');
 const { mutationAccessGuard } = await import('../utils/authMiddleware.js');
 const { mutationChangesReportData } = await import('../routes/index.js');
 
@@ -157,6 +157,15 @@ describe('missed dates', () => {
 
   it('refuses an unknown marketplace', async () => {
     expect((await get('/agent/gaps?seller_account=default&marketplaces=amazon')).status).toBe(400);
+  });
+});
+
+describe('agent status', () => {
+  it('calls missed dates unknown, not none, for a marketplace that never committed a run', async () => {
+    const pool = { query: async sql => ({ rows: String(sql).includes('AS last_success_date') && String(sql).includes('FROM rate_card_extractions')
+      ? [{ marketplace: 'flipkart', seller_account: 'default', last_success_at: null }] : [] }) };
+    const { streams } = await agentStatus(pool);
+    expect(streams[0].missing).toBeNull();
   });
 });
 

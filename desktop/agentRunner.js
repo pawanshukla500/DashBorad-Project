@@ -19,7 +19,6 @@ export function createAgentRunner({
   log = () => {}, onSignInChange = () => {}, onDelivered = () => {}
 }) {
   let flushed = Promise.resolve();
-  const rejections = new Map(); // delivery id -> why the server refused it, for whoever queued it
 
   async function deliver(entry, session) {
     if (entry.kind === 'rate_card_run') {
@@ -29,7 +28,9 @@ export function createAgentRunner({
       const refused = summary.filter(item => item.status === 'rejected_by_server');
       if (refused.length) {
         const reason = refused.map(item => `${item.marketplace}: ${item.error || item.status}`).join('; ');
-        rejections.set(entry.id, reason);
+        // On disk before the entry is removed: a restart must not turn a refusal into a success.
+        const state = loadAgentState(dir);
+        saveAgentState(dir, { ...state, refusals: Object.fromEntries([...Object.entries(state.refusals), [entry.id, reason]].slice(-100)) });
         log('warn', 'agent.delivery.refused', { kind: entry.kind, reason });
       }
       return;
@@ -66,7 +67,7 @@ export function createAgentRunner({
 
   const queueRateCardRun = payload => enqueueDelivery(dir, { kind: 'rate_card_run', payload }, now());
   const isQueued = id => listDeliveries(dir).some(entry => entry.id === id);
-  const rejectionOf = id => rejections.get(id) || null;
+  const rejectionOf = id => loadAgentState(dir).refusals[id] || null;
   const queuedCardDates = () => listDeliveries(dir)
     .filter(entry => entry.kind === 'rate_card_run' && !entry.payload.error)
     .map(entry => entry.payload.localDate);

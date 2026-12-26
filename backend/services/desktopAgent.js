@@ -131,7 +131,8 @@ export async function agentStatus(pool, now = new Date()) {
   return {
     agents,
     streams: [
-      ...rateCards.map(row => ({ ...row, report_type: 'rate_card', missing: dateRanges(gaps[row.seller_account][row.marketplace]) })),
+      // Without one committed run there is no checkpoint: nothing is known to be missing or complete.
+      ...rateCards.map(row => ({ ...row, report_type: 'rate_card', missing: row.last_success_at ? dateRanges(gaps[row.seller_account][row.marketplace]) : null })),
       ...runStreams.map(row => ({ ...row, report_type: 'myntra_logistics', missing: null })) // missed dates are not tracked for Myntra
     ],
     jobs: { pending, failed: failedJobs },

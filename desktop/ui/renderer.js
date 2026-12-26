@@ -908,7 +908,7 @@ function showSignInBanner(status) {
       button.disabled = true;
       appendTerminalLine(`Opening the ${item.label} sign-in page. Complete sign-in manually and leave the browser open until it is confirmed.`);
       try {
-        const result = await window.ratecardAPI.runInteractiveLogin(item.account);
+        const result = await window.ratecardAPI.runInteractiveLogin({ marketplace: item.account });
         if (!result?.success) appendTerminalLine(result?.error || 'Sign-in was not completed.');
       } catch (error) {
         appendTerminalLine(`Sign-in was not completed: ${error.message}`);

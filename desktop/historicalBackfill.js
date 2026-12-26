@@ -180,7 +180,10 @@ export function recordBackfillResult(state, date, outcome, now) {
 /** A card refused after its date was marked done (it was queued during an outage) makes that date a failed one. */
 export function applyRefusals(state, rejectionOf, now) {
   const refused = (state?.items || []).filter(item => item.status === 'done' && item.deliveryId && rejectionOf(item.deliveryId));
-  for (const item of refused) recordBackfillResult(state, item.date, { ok: false, error: rejectionOf(item.deliveryId) }, now);
+  for (const item of refused) {
+    delete state.samples?.[item.date]; // the server never took that card: it is no evidence of a change
+    recordBackfillResult(state, item.date, { ok: false, error: rejectionOf(item.deliveryId) }, now);
+  }
   return refused.length > 0;
 }
 

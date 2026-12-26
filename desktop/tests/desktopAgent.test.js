@@ -199,6 +199,7 @@ test('a card the server refuses leaves the queue and is reported to whoever queu
     await agent.flush();
     assert.equal(agent.isQueued(delivery.id), false);
     assert.match(agent.rejectionOf(delivery.id), /^flipkart: card refused/);
+    assert.match(start().rejectionOf(delivery.id), /^flipkart: card refused/, 'still known after a restart');
   });
 });
 
@@ -223,9 +224,13 @@ test('two runs of one account in the same minute are two records', () => {
 });
 
 test('a backfill date whose queued card is refused later is tried again', () => {
-  const state = { items: [{ date: '2026-12-01', status: 'done', attempts: 0, deliveryId: 'd1' }, { date: '2026-12-02', status: 'done', attempts: 0, deliveryId: 'd2' }] };
+  const state = {
+    items: [{ date: '2026-12-01', status: 'done', attempts: 0, deliveryId: 'd1' }, { date: '2026-12-02', status: 'done', attempts: 0, deliveryId: 'd2' }],
+    samples: { '2026-12-01': 'a', '2026-12-02': 'b' }
+  };
   assert.equal(applyRefusals(state, id => (id === 'd1' ? 'flipkart: card refused' : null), Date.now()), true);
   assert.deepEqual(state.items.map(item => [item.status, item.error ?? null]), [['pending', 'flipkart: card refused'], ['done', null]]);
+  assert.deepEqual(state.samples, { '2026-12-02': 'b' });
   assert.equal(applyRefusals(state, () => null, Date.now()), false);
 });
 

@@ -15,7 +15,10 @@ export const isMyntraSignInError = result => result?.errorCode === 'SIGNIN_REQUI
 export function loadAgentState(dir) {
   let stored = {};
   try { stored = JSON.parse(fs.readFileSync(path.join(dir, STATE_FILE), 'utf8')) || {}; } catch {}
-  return { accounts: stored.accounts || {}, recoveries: stored.recoveries || {}, gapCheckedAt: stored.gapCheckedAt || null };
+  return {
+    accounts: stored.accounts || {}, recoveries: stored.recoveries || {}, gapCheckedAt: stored.gapCheckedAt || null,
+    refusals: stored.refusals || {} // delivery id -> why the server refused it
+  };
 }
 
 export function saveAgentState(dir, state) {
