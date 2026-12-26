@@ -218,6 +218,13 @@ export function reconcileFlipkartOrder({ ledger, returnInfo, invoiceAmount, quan
 export function particularsTotals() {
   const totals = new Map(PARTICULARS.map(([key]) => [key, { expected: 0, actual: 0 }]));
   return {
+    totals,
+    merge(other) {
+      for (const [key, total] of totals) {
+        total.expected += other.totals.get(key).expected;
+        total.actual += other.totals.get(key).actual;
+      }
+    },
     add(result) {
       for (const [key, total] of totals) {
         // In paise, so the summary equals the sum of the order rows exactly.
