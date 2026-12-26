@@ -49,7 +49,7 @@ export default function SalesPage() {
               Array.from({ length: 4 }).map((_, i) => <SkeletonKpiCard key={i} />)
             ) : (
               <>
-                <KPICard title="Total orders"    value={num(summary.totalOrders)} sub={`Avg ₹${toNum(summary.avgOrderValue).toFixed(0)} per order item`} color="indigo" icon={<OrderIcon />} />
+                <KPICard title="Total orders"    value={num(summary.totalOrders)} sub={`Avg ${currency(summary.avgOrderValue)} per order item`} color="indigo" icon={<OrderIcon />} />
                 <KPICard title="Gross revenue"   value={currency(summary.totalRevenue)}  sub="Customer invoice total" color="sky"    icon={<RevIcon />} />
                 <KPICard title="Bank received"   value={currency(summary.bankReceived ?? summary.myShare)} sub="Net settlement in marketplace reports"  color="emerald" icon={<ShareIcon />} />
                 <KPICard title="Return rate"     value={pct(summary.returnRate)}          sub={`${num(summary.returnCount)} of ${num(summary.totalOrders)} orders`} color="rose" icon={<RetIcon />} />

@@ -209,14 +209,14 @@ function SaleStatementView({ data, marketplace }) {
             <thead>
               <tr className="bg-surface-container-low border-b border-border">
                 {['Sale month','Orders','Gross sale','Returns','MP fees','Bank received','Carry forward','Settled %'].map(h => (
-                  <th key={h} className={`px-4 py-3 text-secondary font-medium whitespace-nowrap ${h==='Sale month'?'text-left':'text-right'}`}>{h}</th>
+                  <th key={h} className={`py-3 text-secondary font-medium whitespace-nowrap ${h==='Sale month'?'text-left':'text-right'}`}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {rows.map(r => (
                 <tr key={r.saleMonth} className="border-b border-border transition-colors hover:bg-surface-container-low/80">
-                  <td className="px-4 py-3 font-semibold text-primary whitespace-nowrap">
+                  <td className="py-3 font-semibold text-primary whitespace-nowrap">
                     {r.saleMonth}
                     {showFeeAudit && (
                       <Link to={paymentCheckHref(marketplace, { view: 'monthly', month: r.monthKey })} className="block text-2xs font-medium text-secondary hover:text-primary hover:underline">
@@ -224,24 +224,24 @@ function SaleStatementView({ data, marketplace }) {
                       </Link>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-right text-secondary">
+                  <td className="py-3 text-right text-secondary">
                     {num(r.orderCount)}
                     {r.orderCount > r.settledCount + r.pendingCount && (
                       <div className="text-2xs whitespace-nowrap">{num(r.orderCount - r.settledCount - r.pendingCount)} not payable</div>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-right font-medium text-ink">{currencyFull(r.grossSale)}</td>
-                  <td className="px-4 py-3 text-right text-rose-600">
+                  <td className="py-3 text-right font-medium text-ink">{currencyFull(r.grossSale)}</td>
+                  <td className="py-3 text-right text-rose-600">
                     {r.returnAmount > 0 ? <>−{currencyFull(r.returnAmount)}<div className="text-2xs text-secondary">{num(r.returnCount)} orders</div></> : <span className="text-secondary">—</span>}
                   </td>
-                  <td className="px-4 py-3 text-right text-amber-700">
+                  <td className="py-3 text-right text-amber-700">
                     {r.totalMpFees > 0 ? <>−{currencyFull(r.totalMpFees)}<div className="text-2xs text-secondary">{r.grossSale>0?(r.totalMpFees/r.grossSale*100).toFixed(1):0}%</div></> : <span className="text-secondary">—</span>}
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="py-3 text-right">
                     <span className="font-medium text-emerald-700">{currencyFull(r.bankReceived)}</span>
                     <div className="text-2xs text-secondary">{num(r.settledCount)} orders</div>
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="py-3 text-right">
                     {r.pendingCount > 0 ? (
                       <><span className="font-medium text-amber-700">{currencyFull(r.pendingExpectedNet)}</span>
                       <div className="text-2xs text-secondary">{num(r.pendingCount)} orders pending · {currencyFull(r.pendingInvoice)} invoiced</div></>
@@ -249,18 +249,18 @@ function SaleStatementView({ data, marketplace }) {
                       <span className="text-emerald-700 text-2xs font-medium whitespace-nowrap">✓ Nothing awaited</span>
                     )}
                   </td>
-                  <td className="px-4 py-3"><SettlePctBar pct={r.settlementPct} /></td>
+                  <td className="py-3"><SettlePctBar pct={r.settlementPct} /></td>
                 </tr>
               ))}
               <tr className="bg-primary text-white font-medium border-t-2 border-primary">
-                <td className="px-4 py-3 text-surface">Total</td>
-                <td className="px-4 py-3 text-right text-primary-fixed-dim">{num(totals.orderCount)}</td>
-                <td className="px-4 py-3 text-right">{currencyFull(totals.grossSale)}</td>
-                <td className="px-4 py-3 text-right text-rose-200">−{currencyFull(totals.returnAmount)}</td>
-                <td className="px-4 py-3 text-right text-amber-300">−{currencyFull(totals.totalMpFees)}</td>
-                <td className="px-4 py-3 text-right text-emerald-300">{currencyFull(totals.bankReceived)}</td>
-                <td className="px-4 py-3 text-right text-amber-300">{currencyFull(totals.pendingNet)}</td>
-                <td className="px-4 py-3 text-right text-primary-fixed-dim">{settlePct}%</td>
+                <td className="py-3 text-surface">Total</td>
+                <td className="py-3 text-right text-primary-fixed-dim">{num(totals.orderCount)}</td>
+                <td className="py-3 text-right">{currencyFull(totals.grossSale)}</td>
+                <td className="py-3 text-right text-rose-200">−{currencyFull(totals.returnAmount)}</td>
+                <td className="py-3 text-right text-amber-300">−{currencyFull(totals.totalMpFees)}</td>
+                <td className="py-3 text-right text-emerald-300">{currencyFull(totals.bankReceived)}</td>
+                <td className="py-3 text-right text-amber-300">{currencyFull(totals.pendingNet)}</td>
+                <td className="py-3 text-right text-primary-fixed-dim">{settlePct}%</td>
               </tr>
             </tbody>
           </table>
