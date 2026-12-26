@@ -101,7 +101,7 @@ if (smokeOutput) {
   app.setPath('userData', persistDesktopUserDataDirChoice());
 }
 const stagedExtraction = createStagedExtractionState();
-import { backfillAsOfDate, backfillSummary, loadBackfillState, markBackfillRunning, nextBackfillItem, recoverInterruptedBackfill, recordBackfillResult, saveBackfillState, snapshotFingerprint, startBackfill, takeBackfillRequest } from './historicalBackfill.js';
+import { backfillAsOfDate, backfillSummary, loadBackfillState, markBackfillRunning, nextBackfillItem, recoverInterruptedBackfill, recordBackfillResult, saveBackfillState, snapshotFingerprint, startBackfill, takeBackfillRequest, applyRefusals } from './historicalBackfill.js';
 import { setWorkerTransportObserver } from './workerTransport.js';
 import { restoreCookiesOnLivePage } from './cookieRestore.js';
 import { readSellerHubSessionReport, writeSellerHubSessionReport } from './sellerHubSessionReport.js';
@@ -1192,6 +1192,7 @@ async function runBackfillTick() {
   if (backfillRunActive || scheduledRunActive || withBrowserTask.busy || isWorkerExecutingJob || stagedExtraction.publicationInProgress) return;
   const now = new Date();
   let state = recoverInterruptedBackfill(loadBackfillState(USER_DATA_DIR));
+  if (applyRefusals(state, agent.rejectionOf, now.getTime())) saveBackfillState(USER_DATA_DIR, state);
   const queued = takeBackfillRequest(USER_DATA_DIR);
   if (queued?.error) desktopLogger.error('backfill.rejected', new Error(queued.error), { reason: queued.error });
   if (queued?.request) {
@@ -1238,6 +1239,7 @@ async function runBackfillTick() {
       // A card the server refused is a failed date. One still waiting to be sent is safe on disk and counts as done.
       const rejected = agent.rejectionOf(delivery.id);
       recordBackfillResult(state, item.date, rejected ? { ok: false, error: rejected } : { ok: true, fingerprint: snapshotFingerprint(cards) }, Date.now());
+      item.deliveryId = delivery.id;
     }
   } catch (error) {
     recordBackfillResult(state, item.date, { ok: false, error: error.message }, Date.now());

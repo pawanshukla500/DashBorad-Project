@@ -7,7 +7,7 @@ import http from 'node:http';
 import { createAgentRunner, GAP_CHECK_MS } from '../agentRunner.js';
 import { dueDeliveries, enqueueDelivery, listDeliveries, outboxSummary } from '../outbox.js';
 import { planRecovery } from '../agentState.js';
-import { loadBackfillState, nextBackfillItem, markBackfillRunning, recoverInterruptedBackfill, saveBackfillState } from '../historicalBackfill.js';
+import { applyRefusals, loadBackfillState, nextBackfillItem, markBackfillRunning, recoverInterruptedBackfill, saveBackfillState } from '../historicalBackfill.js';
 import * as client from '../workerClient.js';
 
 // The real runner and HTTP client against a fake ReconCentral that can be unreachable, mid-deploy or failing.
@@ -220,6 +220,13 @@ test('two runs of one account in the same minute are two records', () => {
   const keys = [agent.queueAgentRun(run), agent.queueAgentRun(run)].map(entry => entry.payload.run.run_key);
   assert.notEqual(keys[0], keys[1]);
   assert.match(keys[0], /^[0-9a-f]{64}$/);
+});
+
+test('a backfill date whose queued card is refused later is tried again', () => {
+  const state = { items: [{ date: '2026-12-01', status: 'done', attempts: 0, deliveryId: 'd1' }, { date: '2026-12-02', status: 'done', attempts: 0, deliveryId: 'd2' }] };
+  assert.equal(applyRefusals(state, id => (id === 'd1' ? 'flipkart: card refused' : null), Date.now()), true);
+  assert.deepEqual(state.items.map(item => [item.status, item.error ?? null]), [['pending', 'flipkart: card refused'], ['done', null]]);
+  assert.equal(applyRefusals(state, () => null, Date.now()), false);
 });
 
 test('dates past the backfill limit keep all their recovery tries', () => {
