@@ -27,6 +27,13 @@ const SETUP = [
   `CREATE TABLE order_settlement_totals (order_item_id TEXT PRIMARY KEY, payment_date DATE, settled_sale_amount NUMERIC,
      settled_quantity INT, ${FEES.map(column => `${column} NUMERIC`).join(', ')})`,
   'CREATE VIEW order_returns AS SELECT * FROM returns',
+  `CREATE TABLE unified_settlements (payment_date DATE, marketplace TEXT, seller_account TEXT, order_item_id TEXT,
+     bank_settlement NUMERIC, sale_amount NUMERIC, total_offer_amount NUMERIC, my_share NUMERIC, tcs NUMERIC, tds NUMERIC,
+     gst_on_mp_fees NUMERIC, ${FEES.slice(1).map(column => `${column} NUMERIC`).join(', ')})`,
+  'CREATE TABLE fk_spf_claims (payment_date DATE, settlement_value NUMERIC)',
+  'CREATE TABLE fk_storage_recall (payment_date DATE, service_name TEXT, settlement_value NUMERIC)',
+  'CREATE TABLE fk_ads (payment_date DATE, settlement_value NUMERIC)',
+  'CREATE TABLE fk_google_ads (payment_date DATE, settlement_value NUMERIC)',
 ];
 
 describe.skipIf(!url)('Order and return lists (PostgreSQL)', () => {
@@ -82,6 +89,21 @@ describe.skipIf(!url)('Order and return lists (PostgreSQL)', () => {
     expect(page.total).toBe(3);
     expect(ids(page)).toEqual(['I5', 'I3', 'I1']);
     expect((await get('/orders?category=nothing&includeRc=false')).total).toBe(0);
+  });
+
+  it('counts an order once in the monthly statement however many payments it has', async () => {
+    // I1 is paid twice and clawed back once in August; I2 once.
+    for (const [id, day, bank, sale, commission] of [['I1', 3, 80, 100, -10], ['I1', 9, 5, 0, -1], ['I1', 20, -50, -60, 4], ['I2', 4, 150, 200, -20]]) {
+      await insertRow(db.client, 'unified_settlements', {
+        payment_date: `2026-08-${String(day).padStart(2, '0')}`, marketplace: 'flipkart', order_item_id: id,
+        bank_settlement: bank, sale_amount: sale, commission,
+      });
+    }
+    const { months, data } = await get('/settlement/monthly-statement?marketplace=flipkart');
+    expect(months).toEqual(['2026-08']);
+    const net = name => data.find(row => row.description === name).net;
+    expect([net('Sale Amount'), net('Returns Reversal'), net('Commission'), net('NET SETTLED')]).toEqual([300, -60, -31, 185]);
+    expect(data[0].period).toBe('2026-08-03 — 2026-08-20');
   });
 
   it('lists every return, counts it, and keeps unmatched ones under Uncategorized', async () => {

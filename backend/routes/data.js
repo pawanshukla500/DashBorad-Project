@@ -1739,29 +1739,34 @@ router.get('/settlement/monthly-statement', async (req, res) => {
     const meeshoAccount = includeMeesho ? meeshoStatementAccount(req) : null;
 
     const [ordRes, spfRes, storRes, adsRes, gadsRes, meeshoRes, meeshoLinesRes] = await Promise.all([
+      // Grouped per order first: COUNT(DISTINCT) over every settlement row forced a sort of the whole view on disk.
       pool.query(`
-        SELECT ${M} AS month,
-          TO_CHAR(MIN(payment_date), 'YYYY-MM-DD') AS period_start,
-          TO_CHAR(MAX(payment_date), 'YYYY-MM-DD') AS period_end,
-          SUM(CASE WHEN bank_settlement>0 THEN COALESCE(sale_amount,0)        ELSE 0 END) AS gross_sales,
-          SUM(CASE WHEN bank_settlement>0 THEN COALESCE(total_offer_amount,0) ELSE 0 END) AS offer_amount,
-          SUM(CASE WHEN bank_settlement>0 THEN COALESCE(my_share,0)           ELSE 0 END) AS my_share,
-          SUM(CASE WHEN bank_settlement<0 THEN ABS(COALESCE(sale_amount,0))   ELSE 0 END) AS returns_reversal,
-          SUM(bank_settlement) AS net_orders,
-          SUM(CASE WHEN bank_settlement>0 THEN ABS(COALESCE(commission,0))       ELSE 0 END) AS commission,
-          SUM(CASE WHEN bank_settlement>0 THEN ABS(COALESCE(fixed_fee,0))        ELSE 0 END) AS fixed_fee,
-          SUM(CASE WHEN bank_settlement>0 THEN ABS(COALESCE(collection_fee,0))   ELSE 0 END) AS collection_fee,
-          SUM(CASE WHEN bank_settlement>0 THEN ABS(COALESCE(pick_pack_fee,0))    ELSE 0 END) AS pick_pack_fee,
-          SUM(CASE WHEN bank_settlement>0 THEN ABS(COALESCE(shipping_fee,0))     ELSE 0 END) AS shipping_fee,
-          SUM(CASE WHEN bank_settlement>0 THEN ABS(COALESCE(reverse_shipping,0)) ELSE 0 END) AS reverse_shipping,
-          SUM(CASE WHEN bank_settlement>0 THEN ABS(COALESCE(franchise_fee,0))    ELSE 0 END) AS franchise_fee,
-          SUM(CASE WHEN bank_settlement>0 THEN ABS(COALESCE(tcs,0))              ELSE 0 END) AS tcs,
-          SUM(CASE WHEN bank_settlement>0 THEN ABS(COALESCE(tds,0))              ELSE 0 END) AS tds,
-          SUM(CASE WHEN bank_settlement>0 THEN ABS(COALESCE(gst_on_mp_fees,0))   ELSE 0 END) AS gst_on_mp_fees,
-          COUNT(DISTINCT CASE WHEN bank_settlement>0 THEN order_item_id END) AS sale_count,
-          COUNT(DISTINCT CASE WHEN bank_settlement<0 THEN order_item_id END) AS return_count
-        FROM unified_settlements WHERE payment_date IS NOT NULL AND marketplace IS DISTINCT FROM 'meesho' ${mpCond}
-        GROUP BY ${M}`, mpParams),
+        SELECT month,
+          TO_CHAR(MIN(period_start), 'YYYY-MM-DD') AS period_start,
+          TO_CHAR(MAX(period_end), 'YYYY-MM-DD') AS period_end,
+          ${['gross_sales', 'offer_amount', 'my_share', 'returns_reversal', 'net_orders', 'commission', 'fixed_fee',
+    'collection_fee', 'pick_pack_fee', 'shipping_fee', 'reverse_shipping', 'franchise_fee', 'tcs', 'tds', 'gst_on_mp_fees']
+    .map(column => `SUM(${column}) AS ${column}`).join(', ')},
+          COUNT(*) FILTER (WHERE sold AND order_item_id IS NOT NULL) AS sale_count,
+          COUNT(*) FILTER (WHERE returned AND order_item_id IS NOT NULL) AS return_count
+        FROM (
+          SELECT ${M} AS month, order_item_id,
+            MIN(payment_date) AS period_start,
+            MAX(payment_date) AS period_end,
+            SUM(CASE WHEN bank_settlement>0 THEN COALESCE(sale_amount,0)        ELSE 0 END) AS gross_sales,
+            SUM(CASE WHEN bank_settlement>0 THEN COALESCE(total_offer_amount,0) ELSE 0 END) AS offer_amount,
+            SUM(CASE WHEN bank_settlement>0 THEN COALESCE(my_share,0)           ELSE 0 END) AS my_share,
+            SUM(CASE WHEN bank_settlement<0 THEN ABS(COALESCE(sale_amount,0))   ELSE 0 END) AS returns_reversal,
+            SUM(bank_settlement) AS net_orders,
+            ${['commission', 'fixed_fee', 'collection_fee', 'pick_pack_fee', 'shipping_fee', 'reverse_shipping',
+    'franchise_fee', 'tcs', 'tds', 'gst_on_mp_fees']
+    .map(column => `SUM(CASE WHEN bank_settlement>0 THEN ABS(COALESCE(${column},0)) ELSE 0 END) AS ${column}`).join(', ')},
+            BOOL_OR(bank_settlement>0) AS sold,
+            BOOL_OR(bank_settlement<0) AS returned
+          FROM unified_settlements WHERE payment_date IS NOT NULL AND marketplace IS DISTINCT FROM 'meesho' ${mpCond}
+          GROUP BY 1, 2
+        ) per_order
+        GROUP BY month`, mpParams),
 
       pool.query(`
         SELECT ${M} AS month, SUM(settlement_value) AS spf_total
