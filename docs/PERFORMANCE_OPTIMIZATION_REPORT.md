@@ -25,6 +25,10 @@ Already in place from upstream and kept: the Outstanding orders count, the
 shared Redis report cache, its invalidation and its concurrency gate. No second
 cache was added.
 
+The fee audit's loops over a full history now pause every 500 orders, so health
+checks and other requests are answered while it computes. Its memory use on a
+large history is unchanged: every order is still held at once.
+
 ## Indexes
 
 Migration `2026.12.lookup-indexes-2`, built with `CREATE INDEX CONCURRENTLY`

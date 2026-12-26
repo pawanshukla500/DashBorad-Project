@@ -419,7 +419,18 @@ function compactIssue(audit, month) {
  * Sale Statement universe). Expected values and variance cover comparable
  * settled orders only (status ok / overcharged / undercharged).
  */
-export function aggregateFeeAudit(rows, cards = new Map()) {
+// Full-history loops pause every YIELD_EVERY orders so health checks and other requests are answered meanwhile.
+const YIELD_EVERY = 500;
+const runNow = steps => { let step; do step = steps.next(); while (!step.done); return step.value; };
+async function runPaced(steps) {
+  let step;
+  while (!(step = steps.next()).done) await new Promise(setImmediate);
+  return step.value;
+}
+
+export const aggregateFeeAudit = (rows, cards = new Map()) => runNow(feeAuditSteps(rows, cards));
+
+function* feeAuditSteps(rows, cards) {
   const lines = new Map([...FEE_LINES, ...TAX_LINES].map(line => [line.key, {
     key: line.key, label: line.label, group: FEE_LINES.includes(line) ? 'mp' : 'tax', actual: line.actual,
     compared: line.compared !== false, charged: 0, chargedCompared: 0, expected: 0, comparedOrders: 0,
@@ -431,7 +442,9 @@ export function aggregateFeeAudit(rows, cards = new Map()) {
   const noRuleRows = [];
   let statutoryExpected = 0;
 
+  let seen = 0;
   for (const row of rows) {
+    if (++seen % YIELD_EVERY === 0) yield;
     const o = toAuditOrder(row);
     const month = row.month || String(o.orderDate || '').slice(0, 7) || 'unknown';
     if (!months.has(month)) months.set(month, emptyMonth(month));
@@ -761,7 +774,7 @@ async function loadAuditRows(pool, scope) {
 export async function computeFeeAudit(pool, scope) {
   return memoized(memo, MEMO_MAX, scope, async () => {
     const { rows, cards, rulesConfigured } = await loadAuditRows(pool, scope);
-    return { ...aggregateFeeAudit(rows, cards), rulesConfigured };
+    return { ...await runPaced(feeAuditSteps(rows, cards)), rulesConfigured };
   });
 }
 
@@ -769,7 +782,9 @@ async function cardsForRows(rows, scope) {
   const defaultAccount = scope.marketplace === 'myntra' ? 'myntra_vb' : 'default';
   const account = scope.sellerAccount || defaultAccount;
   const pairs = new Map([[cardKey(scope.marketplace, account), [scope.marketplace, account]]]);
+  let seen = 0;
   for (const row of rows) {
+    if (++seen % YIELD_EVERY === 0) await new Promise(setImmediate);
     const o = toAuditOrder(row);
     pairs.set(cardKey(o.marketplace, o.sellerAccount), [o.marketplace, o.sellerAccount]);
   }
@@ -786,20 +801,22 @@ const reconcileAuditRow = (cards, row) => {
 
 // What any status filter or page needs without keeping the priced orders: the particulars summed per status
 // (they add up) and one sort entry per order, largest difference first.
-function summarizeReconciliation(rows, cards) {
+function* summarizeReconciliation(rows, cards) {
   const statuses = new Map();
-  const entries = rows.map((row, index) => {
+  const entries = [];
+  for (const [index, row] of rows.entries()) {
+    if (index % YIELD_EVERY === YIELD_EVERY - 1) yield;
     const result = reconcileAuditRow(cards, row);
     if (!statuses.has(result.status)) statuses.set(result.status, particularsTotals());
     statuses.get(result.status).add(result);
-    return {
+    entries.push({
       status: result.status,
       difference: Math.abs(result.difference),
       id: String(result.orderItemId),
       account: row.seller_account,
       index,
-    };
-  });
+    });
+  }
   entries.sort((a, b) => b.difference - a.difference || a.id.localeCompare(b.id));
   return { statuses, entries };
 }
@@ -834,7 +851,7 @@ const reconciliationOf = ({ particulars, counts, page }, rows, cards) => ({
  * the orders the status filter lists, so summary and order view cannot differ.
  */
 export function aggregateReconciliation(rows, cards, options) {
-  const picked = pickReconciliation(summarizeReconciliation(rows, cards), options);
+  const picked = pickReconciliation(runNow(summarizeReconciliation(rows, cards)), options);
   return reconciliationOf(picked, picked.slice.map(entry => rows[entry.index]), cards);
 }
 
@@ -850,7 +867,7 @@ export async function computeReconciliation(pool, scope, options) {
   let loaded = null;
   const summary = await memoized(recoMemo, RECO_MEMO_MAX, scope, async () => {
     loaded = await loadAuditRows(pool, scope);
-    return { ...summarizeReconciliation(loaded.rows, loaded.cards), rulesConfigured: loaded.rulesConfigured };
+    return { ...await runPaced(summarizeReconciliation(loaded.rows, loaded.cards)), rulesConfigured: loaded.rulesConfigured };
   });
   const picked = pickReconciliation(summary, options);
   let rows;
