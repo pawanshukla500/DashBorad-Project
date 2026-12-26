@@ -484,7 +484,8 @@ router.get('/:portal/ledger-report', async (req, res) => {
     const period = `${query.from || 'Beginning'} to ${query.to || 'latest entry'}`;
     const typeLabel = { sale: 'Invoice', payment: 'Payment', return: 'Return', deduction: 'Deduction' };
     const open = outstanding.rows.filter(row => row.ledger_status === 'open');
-    const over60 = open.filter(row => Number(row.age_days) > 60);
+    // Undated invoices count as old, as in the page's 90+ bucket.
+    const over60 = open.filter(row => row.age_days === null || Number(row.age_days) > 60);
 
     const workbook = XLSX.utils.book_new();
     const summary = XLSX.utils.aoa_to_sheet([
@@ -503,7 +504,7 @@ router.get('/:portal/ledger-report', async (req, res) => {
       [],
       ['Invoices with outstanding', open.length],
       ['Outstanding on those invoices', money(open.reduce((sum, row) => sum + Number(row.outstanding), 0))],
-      ['Over 60 days old', money(over60.reduce((sum, row) => sum + Number(row.outstanding), 0))],
+      ['Over 60 days old or without a date', money(over60.reduce((sum, row) => sum + Number(row.outstanding), 0))],
     ]);
     summary['!cols'] = [{ wch: 30 }, { wch: 40 }];
     XLSX.utils.book_append_sheet(workbook, summary, 'Summary');
