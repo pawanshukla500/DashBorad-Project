@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from 'react';
+import { useState, useEffect, useCallback, useRef, Fragment } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   fetchOutstandingSummary,
@@ -332,68 +332,23 @@ export default function OutstandingPaymentsPage() {
   const handleExportFull = async () => {
     if (!data) return;
     const today = new Date().toISOString().slice(0, 10);
-    const b2cHeaders = [
-      'Channels',
-      'Total Orders (Rs)',
-      'Orders Count',
-      'Returns (Rs)',
-      'Returns Count',
-      'Marketplace Fees (Rs)',
-      'Payment Received (Rs)',
-      'Net Outstanding (Rs)',
-      'OverDue (>60d) (Rs)',
-      'Due In Grace (Rs)',
-      'Upcoming (Rs)',
+    const columns = [
+      ['Total orders (Rs)', 'total_orders_amount', 18], ['Orders', 'total_orders_count', 12],
+      ['Returns (Rs)', 'returns_amount', 18], ['Returned orders', 'returns_orders_count', 14],
+      ['Marketplace fees (Rs)', 'marketplace_fees', 20], ['Payment received (Rs)', 'payment_received', 20],
+      ['Not payable now (Rs)', 'not_payable_amount', 20], ['Settlement difference (Rs)', 'settlement_difference', 22],
+      ['Orders awaiting payment (Rs)', 'unsettled', 24], ['Pending invoices (Rs)', 'settled_not_paid', 20], ['Outstanding (Rs)', 'total', 20],
+      ['0-15 days old (Rs)', 'aging_0_15', 18], ['16-30 days old (Rs)', 'aging_16_30', 18],
+      ['31-60 days old (Rs)', 'aging_31_60', 18], ['Over 60 days old (Rs)', 'aging_60_plus', 20],
+      ['Settled without a payment (orders)', 'no_payment_count', 28], ['Settled without a payment (Rs)', 'no_payment_amount', 26],
     ];
-    const b2cRows = [];
-    for (const c of data.b2c?.channels || []) {
-      b2cRows.push([
-        c.channel_name,
-        c.total_orders_amount || 0,
-        c.total_orders_count || 0,
-        c.returns_amount || 0,
-        c.returns_orders_count || 0,
-        c.marketplace_fees || 0,
-        c.payment_received || 0,
-        c.total || 0,
-        c.overdue || 0,
-        c.due_in_grace || 0,
-        c.upcoming || 0,
-      ]);
-      if (c.accounts && c.accounts.length > 0) {
-        for (const a of c.accounts) {
-          b2cRows.push([
-            `  - ${a.account_name}${a.seller_id ? ` (ID: ${a.seller_id})` : ''}`,
-            a.total_orders_amount || 0,
-            a.total_orders_count || 0,
-            a.returns_amount || 0,
-            a.returns_orders_count || 0,
-            a.marketplace_fees || 0,
-            a.payment_received || 0,
-            a.total || 0,
-            a.overdue || 0,
-            a.due_in_grace || 0,
-            a.upcoming || 0,
-          ]);
-        }
-      }
-    }
-    if (data.b2c?.total) {
-      const t = data.b2c.total;
-      b2cRows.push([
-        'Total Consolidated',
-        t.total_orders_amount || 0,
-        t.total_orders_count || 0,
-        t.returns_amount || 0,
-        t.returns_orders_count || 0,
-        t.marketplace_fees || 0,
-        t.payment_received || 0,
-        t.total || 0,
-        t.overdue || 0,
-        t.due_in_grace || 0,
-        t.upcoming || 0,
-      ]);
-    }
+    const b2cHeaders = ['Channels', ...columns.map(([label]) => label)];
+    const b2cRow = (name, row) => [name, ...columns.map(([, key]) => row[key] || 0)];
+    const b2cRows = (data.b2c?.channels || []).flatMap(c => [
+      b2cRow(c.channel_name, c),
+      ...(c.has_accounts ? c.accounts.map(a => b2cRow(`  - ${a.account_name}`, a)) : []),
+    ]);
+    if (data.b2c?.total) b2cRows.push(b2cRow('Total', data.b2c.total));
 
     const d2cHeaders = ['Vendors', 'Settled Not Paid (Rs)', 'Settled Adjusted (Rs)', 'Total (Rs)', 'OverDue (Rs)', 'Due (In Grace) (Rs)', 'Upcoming (Rs)'];
     const d2cRows = (data.d2c?.vendors || []).map(v => [
@@ -412,7 +367,7 @@ export default function OutstandingPaymentsPage() {
 
     await exportXlsx(
       [
-        { sheetName: 'B2C Outstanding', headers: b2cHeaders, rows: b2cRows, colWidths: [28, 20, 14, 18, 14, 20, 22, 20, 18, 18, 18] },
+        { sheetName: 'B2C Outstanding', headers: b2cHeaders, rows: b2cRows, colWidths: [28, ...columns.map(([, , width]) => width)] },
         { sheetName: 'D2C Outstanding', headers: d2cHeaders, rows: d2cRows, colWidths: [20, 20, 20, 20, 18, 18, 18] },
       ],
       `Outstanding_Payments_Consolidated_${today}`
@@ -425,18 +380,18 @@ export default function OutstandingPaymentsPage() {
   const d2cVendors = data?.d2c?.vendors || [];
   const d2cTotal = data?.d2c?.total || {};
 
-  // Aging totals across all channels
-  const totalAging0to30 = useMemo(() => {
-    return b2cChannels.reduce((sum, c) => sum + (c.due_in_grace || 0) + (c.upcoming || 0), 0);
-  }, [b2cChannels]);
-
-  const totalAging31to60 = useMemo(() => {
-    return b2cChannels.reduce((sum, c) => sum + (c.overdue_31_60 || 0), 0);
-  }, [b2cChannels]);
-
-  const totalAging60Plus = useMemo(() => {
-    return b2cChannels.reduce((sum, c) => sum + (c.overdue_60_plus || c.overdue || 0), 0);
-  }, [b2cChannels]);
+  // Each line is part of one sum: total orders less the lines below it is the value of the orders awaiting payment.
+  const bridge = [
+    { label: 'Total orders', amount: kpis.total_orders },
+    { label: 'Returns', amount: -(kpis.returns || 0) },
+    { label: 'Marketplace fees', amount: -(kpis.marketplace_fees || 0) },
+    { label: 'Payment received', amount: -(kpis.payment_received || 0) },
+    { label: 'Not payable now', amount: -(kpis.not_payable || 0), note: `${num(b2cTotal.not_payable_count)} orders without a settlement that are packed, in transit or lost, and Meesho orders that were cancelled or returned` },
+    { label: 'Settlement difference', amount: -(kpis.settlement_difference || 0), note: 'What settlements added (+) or withheld (−) beyond the lines above: offers, claims, part payments' },
+    { label: 'Orders awaiting payment', amount: kpis.unsettled, total: true, note: `${num(b2cTotal.orders_count)} orders` },
+    { label: 'Pending invoices', amount: kpis.settled_not_paid },
+    { label: 'Total outstanding', amount: kpis.total_outstanding, total: true },
+  ];
 
   return (
     <div className="space-y-6 pb-20">
@@ -454,7 +409,7 @@ export default function OutstandingPaymentsPage() {
           </div>
           <h1 className="font-display text-headline-lg font-semibold text-ink">Outstanding Payments</h1>
           <p className="text-body-sm text-secondary mt-0.5">
-            Audit-grade marketplace receivables, fee reconciliation & aging settlement matrix
+            Invoice value of orders and invoices the marketplaces have not paid yet, by age
           </p>
         </div>
 
@@ -511,7 +466,7 @@ export default function OutstandingPaymentsPage() {
       )}
 
       {/* 2. Top 5 Accounts Payable & Receivable KPI Cards */}
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
         {/* TOTAL ORDERS (Gross GMV) */}
         <div className="rounded-xl border border-sky-200/80 bg-surface p-4 flex flex-col justify-between shadow-xs hover:border-sky-300 transition">
           <div className="flex items-center justify-between">
@@ -523,8 +478,8 @@ export default function OutstandingPaymentsPage() {
             </div>
           </div>
           <div className="mt-3">
-            <span className="text-financial-lg text-ink tabular-nums">
-              {data?.kpis ? formatCurrency(kpis.total_orders || kpis.unsettled) : '—'}
+            <span className="text-2xl font-semibold text-ink tabular-nums whitespace-nowrap">
+              {data?.kpis ? formatCurrency(kpis.total_orders) : '—'}
             </span>
             <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs text-secondary mt-1 tabular-nums">
               <span>Gross order value</span>
@@ -546,11 +501,11 @@ export default function OutstandingPaymentsPage() {
             </div>
           </div>
           <div className="mt-3">
-            <span className="text-financial-lg text-ink tabular-nums">
+            <span className="text-2xl font-semibold text-ink tabular-nums whitespace-nowrap">
               {data?.kpis ? formatCurrency(kpis.returns) : '—'}
             </span>
             <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs text-secondary mt-1 tabular-nums">
-              <span>Customer & RTO refunds</span>
+              <span>Refunds, or invoice value of returned orders</span>
               {b2cTotal.returns_orders_count > 0 && (
                 <span className="text-rose-600 font-medium whitespace-nowrap">{num(b2cTotal.returns_orders_count)} returns</span>
               )}
@@ -569,7 +524,7 @@ export default function OutstandingPaymentsPage() {
             </div>
           </div>
           <div className="mt-3">
-            <span className="text-financial-lg text-ink tabular-nums">
+            <span className="text-2xl font-semibold text-ink tabular-nums whitespace-nowrap">
               {data?.kpis ? formatCurrency(kpis.marketplace_fees) : '—'}
             </span>
             <div className="text-xs text-secondary mt-1 tabular-nums">
@@ -589,11 +544,11 @@ export default function OutstandingPaymentsPage() {
             </div>
           </div>
           <div className="mt-3">
-            <span className="text-financial-lg text-ink tabular-nums">
+            <span className="text-2xl font-semibold text-ink tabular-nums whitespace-nowrap">
               {data?.kpis ? formatCurrency(kpis.payment_received) : '—'}
             </span>
             <div className="text-xs text-secondary mt-1 tabular-nums">
-              Direct bank payouts settled
+              Net amount in settlement files
             </div>
           </div>
         </div>
@@ -610,14 +565,14 @@ export default function OutstandingPaymentsPage() {
             </div>
           </div>
           <div className="mt-3">
-            <span className="text-financial-lg text-white tabular-nums">
+            <span className="text-2xl font-semibold text-white tabular-nums whitespace-nowrap">
               {data?.kpis ? formatCurrency(kpis.total_outstanding) : '—'}
             </span>
             <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs text-white/80 mt-1 tabular-nums">
-              <span>Net receivable balance</span>
-              {totalAging60Plus > 0 && (
+              <span>Invoice value, before fees</span>
+              {b2cTotal.aging_60_plus > 0 && (
                 <span className="bg-white/20 text-white px-1.5 py-0.5 rounded text-xs font-medium whitespace-nowrap">
-                  {formatCurrency(totalAging60Plus)} overdue
+                  {formatCurrency(b2cTotal.aging_60_plus)} over 60 days old
                 </span>
               )}
             </div>
@@ -625,49 +580,40 @@ export default function OutstandingPaymentsPage() {
         </div>
       </div>
 
-      {/* 3. Reconciliation Equation & Aging Ribbon */}
-      <div className="rounded-xl border border-border bg-surface p-3.5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        {/* Accounting Equation */}
-        <div className="flex items-center gap-1.5 flex-wrap text-[13px] text-secondary">
-          <span className="font-medium text-ink mr-1">Formula</span>
-          <span className="bg-sky-50 text-sky-800 border border-sky-200 px-2.5 py-1 rounded-md font-medium shadow-2xs">
-            Total orders
-          </span>
-          <span className="text-secondary font-medium">−</span>
-          <span className="bg-rose-50 text-rose-800 border border-rose-200 px-2.5 py-1 rounded-md font-medium shadow-2xs">
-            Returns
-          </span>
-          <span className="text-secondary font-medium">−</span>
-          <span className="bg-purple-50 text-purple-800 border border-purple-200 px-2.5 py-1 rounded-md font-medium shadow-2xs">
-            Marketplace fees
-          </span>
-          <span className="text-secondary font-medium">−</span>
-          <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-md font-medium shadow-2xs">
-            Payment received
-          </span>
-          <span className="text-secondary font-medium">=</span>
-          <span className="bg-primary text-on-primary px-3 py-1 rounded-md font-medium shadow-xs">
-            Outstanding
-          </span>
-        </div>
-
-        {/* Aging Buckets Mini Pills */}
-        <div className="flex items-center gap-2 flex-wrap text-[13px] tabular-nums">
-          <span className="text-secondary">Aging</span>
-          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-emerald-700 whitespace-nowrap">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            &lt;30d: {formatCurrency(totalAging0to30)}
-          </span>
-          <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-amber-700 whitespace-nowrap">
-            <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-            31-60d: {formatCurrency(totalAging31to60)}
-          </span>
-          <span className="inline-flex items-center gap-1 rounded-md bg-rose-50 border border-rose-200 px-2 py-0.5 text-rose-700 font-medium whitespace-nowrap">
-            <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
-            &gt;60d: {formatCurrency(totalAging60Plus)}
-          </span>
-        </div>
-      </div>
+      {/* 3. How the total is reached, and how old it is */}
+      {data?.kpis && (
+        <section aria-label="How the outstanding total is reached" className="rounded-xl border border-border bg-surface p-4 shadow-xs grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <div>
+            <h2 className="text-base font-semibold text-ink">How this total is reached</h2>
+            <dl className="mt-2 divide-y divide-border text-[13px]">
+              {bridge.map(({ label, amount, note, total }) => (
+                <div key={label} className={`flex items-baseline justify-between gap-4 py-1.5 ${total ? 'font-semibold text-ink' : 'text-secondary'}`}>
+                  <dt>{label}{note && <span className="block text-xs font-normal text-secondary">{note}</span>}</dt>
+                  <dd className="tabular-nums whitespace-nowrap">{formatCurrency(amount)}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+          <div className="text-[13px]">
+            <h2 className="text-base font-semibold text-ink">Age of the outstanding amount</h2>
+            <p className="text-xs text-secondary mt-0.5">Days since the order or invoice date. Payment due dates are not recorded, so this does not say what is overdue.</p>
+            <dl className="mt-2 divide-y divide-border tabular-nums">
+              {[['0–15 days', 'aging_0_15'], ['16–30 days', 'aging_16_30'], ['31–60 days', 'aging_31_60'], ['Over 60 days', 'aging_60_plus']].map(([label, key]) => (
+                <div key={key} className="flex items-baseline justify-between gap-4 py-1.5 text-secondary">
+                  <dt>{label}</dt>
+                  <dd className={`whitespace-nowrap ${key === 'aging_60_plus' && b2cTotal[key] > 0 ? 'font-medium text-rose-700' : 'text-ink'}`}>{formatCurrency(b2cTotal[key])}</dd>
+                </div>
+              ))}
+            </dl>
+            {b2cTotal.no_payment_count > 0 && (
+              <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                {num(b2cTotal.no_payment_count)} more orders ({formatCurrency(b2cTotal.no_payment_amount)}) have a settlement that paid nothing and no return to explain it.
+                They are not in the total; check them in Payment Check.
+              </p>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* 4. Section 1: B2C Marketplaces Table */}
       <div className="rounded-xl border border-border bg-surface overflow-hidden shadow-xs">
@@ -680,7 +626,7 @@ export default function OutstandingPaymentsPage() {
             <div>
               <h2 className="text-base font-semibold text-ink">B2C marketplaces</h2>
               <p className="text-xs text-secondary">
-                Click any row or account to filter unsettled orders and audit aging
+                Click a channel or account to list its orders below
               </p>
             </div>
           </div>
@@ -710,8 +656,8 @@ export default function OutstandingPaymentsPage() {
                 <th className="py-3 px-3 text-right">Returns</th>
                 <th className="py-3 px-3 text-right">Marketplace fees</th>
                 <th className="py-3 px-3 text-right">Payment received</th>
-                <th className="py-3 px-3 text-right text-ink">Net outstanding</th>
-                <th className="py-3 px-3 text-right">Overdue (&gt;60d)</th>
+                <th className="py-3 px-3 text-right text-ink">Outstanding</th>
+                <th className="py-3 px-3 text-right">Over 60 days old</th>
                 <th className="py-3 px-3 text-center">Status</th>
                 <th className="py-3 px-3 text-center">Action</th>
               </tr>
@@ -736,18 +682,18 @@ export default function OutstandingPaymentsPage() {
                       Settled
                     </span>
                   );
-                } else if ((channel.overdue || 0) > 0) {
+                } else if ((channel.aging_60_plus || 0) > 0) {
                   statusBadge = (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200">
-                      <span className="h-1.5 w-1.5 rounded-full bg-rose-600 animate-pulse" />
-                      Overdue
+                      <span className="h-1.5 w-1.5 rounded-full bg-rose-600" />
+                      Over 60 days
                     </span>
                   );
                 } else {
                   statusBadge = (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
                       <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                      Current
+                      Within 60 days
                     </span>
                   );
                 }
@@ -837,11 +783,11 @@ export default function OutstandingPaymentsPage() {
                         </span>
                       </td>
 
-                      {/* Overdue (>60d) */}
+                      {/* Over 60 days old */}
                       <td className="py-3 px-3 text-right tabular-nums">
-                        {Number(channel.overdue || 0) > 0 ? (
+                        {Number(channel.aging_60_plus || 0) > 0 ? (
                           <span className="font-medium text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200 whitespace-nowrap">
-                            {formatCurrency(channel.overdue || 0)}
+                            {formatCurrency(channel.aging_60_plus || 0)}
                           </span>
                         ) : (
                           <span className="text-secondary">₹0</span>
@@ -902,9 +848,11 @@ export default function OutstandingPaymentsPage() {
                                 showAccountBadge={true}
                               />
                               <span>{acc.account_name}</span>
-                              <span className="rounded bg-surface px-1.5 py-0.5 text-xs font-mono text-secondary border border-border">
-                                ID: {acc.seller_id}
-                              </span>
+                              {acc.seller_id && (
+                                <span className="rounded bg-surface px-1.5 py-0.5 text-xs font-mono text-secondary border border-border">
+                                  ID: {acc.seller_id}
+                                </span>
+                              )}
                             </button>
                           </td>
 
@@ -939,9 +887,9 @@ export default function OutstandingPaymentsPage() {
                           </td>
 
                           <td className="py-2.5 px-3 text-right tabular-nums">
-                            {Number(acc.overdue || 0) > 0 ? (
+                            {Number(acc.aging_60_plus || 0) > 0 ? (
                               <span className="font-medium text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200 whitespace-nowrap">
-                                {formatCurrency(acc.overdue || 0)}
+                                {formatCurrency(acc.aging_60_plus || 0)}
                               </span>
                             ) : (
                               <span className="text-secondary">₹0</span>
@@ -949,9 +897,9 @@ export default function OutstandingPaymentsPage() {
                           </td>
 
                           <td className="py-2.5 px-3 text-center">
-                            {(acc.overdue || 0) > 0 ? (
+                            {(acc.aging_60_plus || 0) > 0 ? (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200">
-                                Overdue
+                                Over 60 days
                               </span>
                             ) : (acc.total || 0) > 0 ? (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200">
@@ -1015,7 +963,7 @@ export default function OutstandingPaymentsPage() {
                   {formatCurrency(b2cTotal.total || 0)}
                 </td>
                 <td className="py-3 px-3 text-right tabular-nums text-rose-700">
-                  {formatCurrency(b2cTotal.overdue || 0)}
+                  {formatCurrency(b2cTotal.aging_60_plus || 0)}
                 </td>
                 <td className="py-3 px-3 text-center">
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-primary-container text-on-primary-container border border-primary/20">
@@ -1068,7 +1016,7 @@ export default function OutstandingPaymentsPage() {
             <div>
               <h2 className="text-base font-semibold text-ink">D2C payment gateways & logistics</h2>
               <p className="text-xs text-secondary">
-                Direct-to-consumer gateways (PhonePe, Gokwik) & COD courier remittance (Ekart, Bluedart)
+                Not connected: no gateway or courier payment file is imported yet, so every row stays at ₹0
               </p>
             </div>
           </div>
@@ -1159,7 +1107,7 @@ export default function OutstandingPaymentsPage() {
               }`}
             >
               <span className="material-symbols-outlined text-[16px]">receipt</span>
-              Unsettled delivered orders {activeDrilldownTab === 'orders' && !(ordersError && !ordersError.kept) ? `(${num(ordersPagination.total)})` : ''}
+              Orders awaiting payment {activeDrilldownTab === 'orders' && !(ordersError && !ordersError.kept) ? `(${num(ordersPagination.total)})` : ''}
             </button>
 
             <button
@@ -1269,10 +1217,10 @@ export default function OutstandingPaymentsPage() {
                     className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-[13px] text-secondary focus:outline-none focus:ring-2 focus:ring-primary/40"
                   >
                     <option value="">All aging tiers</option>
-                    <option value="0-15">0-15 days (upcoming)</option>
-                    <option value="16-30">16-30 days (in grace)</option>
-                    <option value="31-60">31-60 days (aging due)</option>
-                    <option value="60+">60+ days (high overdue)</option>
+                    <option value="0-15">0-15 days</option>
+                    <option value="16-30">16-30 days</option>
+                    <option value="31-60">31-60 days</option>
+                    <option value="60+">60+ days</option>
                   </select>
                 )}
 
@@ -1363,7 +1311,7 @@ export default function OutstandingPaymentsPage() {
                   </>
                 ) : (
                   <>
-                    <strong className="font-medium">Unsettled delivered orders:</strong> Active orders dispatched and delivered to customers that are awaiting bank settlement from marketplaces. All cancelled orders and returns are strictly excluded from this receivable ledger.
+                    <strong className="font-medium">Orders awaiting payment:</strong> no settlement, no return, and a status that can still be paid. When a marketplace sends no delivery status, its orders stay listed until a settlement or return arrives. Amounts are invoice values, before fees.
                   </>
                 )}
               </div>
@@ -1387,7 +1335,7 @@ export default function OutstandingPaymentsPage() {
                     ? 'No orders match your filter criteria.'
                     : activeDrilldownTab === 'returns'
                     ? 'No return records found for this selection.'
-                    : 'All delivered orders for this selection are settled.'
+                    : 'No order in this selection is awaiting payment.'
                 }
                 actionTo={null}
               />
@@ -1614,7 +1562,7 @@ export default function OutstandingPaymentsPage() {
               <div>
                 <h3 className="font-display font-semibold text-ink text-base">Configure settlement cycles & grace periods</h3>
                 <p className="text-xs text-secondary mt-0.5">
-                  Set settlement cycle days and grace thresholds for overdue risk classification
+                  Kept for reference. The ages on this page count from the order date and do not use these days
                 </p>
               </div>
               <button

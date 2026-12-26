@@ -497,7 +497,7 @@ The system features an automated, zero-code discovery pipeline for any new marke
 The backend (`outstandingPaymentsService.js`) dynamically discovers all marketplaces via a unified database union query:
 
 ```sql
-SELECT DISTINCT LOWER(marketplace) AS marketplace FROM (
+SELECT DISTINCT CASE WHEN LOWER(marketplace) = 'shopsy' THEN 'flipkart' ELSE LOWER(marketplace) END AS marketplace FROM (
   SELECT marketplace FROM orders WHERE marketplace IS NOT NULL
   UNION
   SELECT marketplace FROM mp_config WHERE is_active = true
@@ -513,24 +513,26 @@ Any channel found in `orders`, `mp_config`, `marketplace_accounts`, or `mp_invoi
 ### 9.2 Pure Live Database Reconciliation Formula
 All metrics on the Outstanding Payments dashboard are 100% computed from live database tables with zero mock or baseline fallbacks:
 
-$$\text{Total Orders} - \text{Returns} - \text{Marketplace Fees} - \text{Payment Received} = \text{Outstanding}$$
+$$\text{Total Orders} - \text{Returns} - \text{Marketplace Fees} - \text{Payment Received} - \text{Not Payable Now} - \text{Settlement Difference} + \text{Pending Invoices} = \text{Outstanding}$$
 
 | Metric | Source Table / Field | Calculation Logic |
 | :--- | :--- | :--- |
 | **Total Orders** | `orders.final_invoice_amount` | `SUM(o.final_invoice_amount)` across all orders for this marketplace. |
-| **Orders Count** | `orders.order_item_id` | `COUNT(DISTINCT o.order_item_id)` |
-| **Returns** | `order_settlement_totals.refund_amount` | `SUM(ost.refund_amount)` for refunds linked to orders. |
+| **Orders Count** | `orders` | One per order row (unique per marketplace, seller account and item id). |
+| **Returns** | `order_settlement_totals.refund_amount` | The refund the settlement states, else the invoice value of a returned order (Meesho: stated refunds only). |
 | **Marketplace Fees** | `order_settlement_totals` | `SUM(commission + fixed_fee + collection_fee + pick_pack_fee + shipping_fee + reverse_shipping + franchise_fee + tcs + tds + gst_on_mp_fees)` |
 | **Payment Received** | `order_settlement_totals.net_bank` | `SUM(ost.net_bank)` deposited payouts from the marketplace. |
 | **Outstanding** | `orders` + `mp_invoices` | Sum of `final_invoice_amount` for unsettled orders that can still be paid (`backend/services/orderStatusSql.js`; no settlement, no return) + unpaid invoices. |
-| **Overdue (>60d)** | `orders.order_date` | Those orders where the India-date age `today - order_date` is over 60 days. |
+| **Not Payable Now** | `orders` | No settlement, not returned, and a status that cannot be paid now (packed, in transit, lost, cancelled). |
+| **Settlement Difference** | derived | What settlements added or withheld outside the lines above (offers, claims, part payments). |
+| **Age tiers** | `orders.order_date`, `mp_invoices.invoice_date` | India-date age of the outstanding amount: 0–15, 16–30, 31–60, over 60 days. Not a due date. |
 
 ### 9.3 Behavior When a New Portal is Added
 1. **Before Files Are Uploaded**:
    - The portal appears with status `No Orders` and values set to `₹0` (clean display, zero artificial numbers).
 2. **After Order File Ingestion (`POST /api/upload/orders`)**:
    - `Total Orders` and order counts immediately populate in real time.
-   - Status transitions to `Current` or `Overdue` based on order age.
+   - Status becomes `Within 60 days` or `Over 60 days` from the order age.
    - Outstanding balance reflects gross invoice value pending settlement.
 3. **After Settlement / Return Ingestion**:
    - `order_settlement_totals` is automatically refreshed via `refreshOrderSettlementTotals(pool)`.
@@ -540,7 +542,7 @@ $$\text{Total Orders} - \text{Returns} - \text{Marketplace Fees} - \text{Payment
 
 ### 9.4 Multi-Account Hierarchies
 - If a marketplace has multiple seller accounts (e.g. `myntra_ej` with Seller ID `45833` and `myntra_vb` with Seller ID `10708`, or future multi-account portals like Meesho Account 1 & Account 2), the system automatically groups them under the parent channel.
-- Operators can click the expandable chevron (`>`) to reveal individual account balances, orders counts, seller IDs, fees, and overdue amounts.
+- Operators can click the expandable chevron (`>`) to reveal individual account balances, orders counts, seller IDs, fees, and amounts over 60 days old.
 
 ### 9.5 Adding a New Portal: Step-by-Step Guide
 To introduce a new marketplace (e.g. `ajio` or `meesho`):

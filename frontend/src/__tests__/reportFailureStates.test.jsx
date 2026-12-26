@@ -247,16 +247,37 @@ describe('Outstanding Payments drilldown', () => {
   beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
   afterEach(() => { vi.restoreAllMocks(); });
 
-  it('a failed orders request shows ReportError, never "All delivered orders … are settled"', async () => {
+  it('shows lines that add up to the total, true ages, and orders settled without a payment', async () => {
+    const total = {
+      total_orders_count: 9, not_payable_count: 1, orders_count: 3, no_payment_count: 2, no_payment_amount: 80,
+      aging_0_15: 100, aging_16_30: 0, aging_31_60: 250, aging_60_plus: 0, total: 350,
+    };
+    api.fetchOutstandingSummary.mockResolvedValue({
+      kpis: { total_orders: 1000, returns: 200, marketplace_fees: 100, payment_received: 450, not_payable: 50, settlement_difference: -120, unsettled: 320, settled_not_paid: 30, total_outstanding: 350 },
+      b2c: { channels: [{ channel_key: 'flipkart', channel_name: 'Flipkart', total_orders_amount: 1000, ...total, accounts: [] }], total },
+      d2c: { vendors: [], total: {} },
+    });
+    renderOutstanding();
+    const section = await screen.findByRole('region', { name: 'How the outstanding total is reached' });
+    const amounts = [...section.querySelectorAll('dl')].map(dl => [...dl.querySelectorAll('dd')].map(dd => Number(dd.textContent.replace(/[₹,]/g, ''))));
+    expect(amounts[0]).toEqual([1000, -200, -100, -450, -50, 120, 320, 30, 350]);
+    expect(amounts[1]).toEqual([100, 0, 250, 0]);
+    expect(within(section).getByText(/2 more orders \(₹80\) have a settlement that paid nothing/)).toBeTruthy();
+    // Nothing is over 60 days old, so no figure falls back to the 31–60 day amount.
+    expect(screen.queryByText(/over 60 days old$/)).toBeNull();
+    expect(screen.getByText('Within 60 days')).toBeTruthy();
+  });
+
+  it('a failed orders request shows ReportError, never "No order … is awaiting payment"', async () => {
     api.fetchOutstandingOrders.mockRejectedValue(failure('orders unavailable'));
     renderOutstanding();
     // The filter effect and the debounced search both load page 1 on mount.
     await waitFor(() => expect(api.fetchOutstandingOrders).toHaveBeenCalledTimes(2));
     const alert = await alertIn('Unsettled orders');
     expect(within(alert).getByText('orders unavailable')).toBeTruthy();
-    expect(screen.queryByText('All delivered orders for this selection are settled.')).toBeNull();
+    expect(screen.queryByText('No order in this selection is awaiting payment.')).toBeNull();
     expect(screen.queryByText('No outstanding orders')).toBeNull();
-    expect(tab('Unsettled delivered orders').textContent).not.toMatch(/\(0\)/);
+    expect(tab('Orders awaiting payment').textContent).not.toMatch(/\(0\)/);
 
     api.fetchOutstandingOrders.mockResolvedValueOnce({ data: [ORDER], total: 1, page: 1, pageSize: 50 });
     fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));

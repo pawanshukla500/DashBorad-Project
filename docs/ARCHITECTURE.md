@@ -238,10 +238,13 @@ The **SOR Level Payment Reco** workspace (invoice-grain reconciliation across My
 
 ## Outstanding Payments & Accounts Payable / Receivable Architecture
 
-The **Outstanding Payments** workspace (`/outstanding-payments`) provides an audit-grade, live accounts payable and receivable matrix across all connected marketplaces:
+The **Outstanding Payments** workspace (`/outstanding-payments`) shows what every marketplace still has to pay, computed live:
 
 1. **Reconciliation Invariant**:
-   - `Total Orders (Gross Order Value) − Returns (Customer & RTO refunds) − Marketplace Fees (Commissions, shipping, closing, taxes) − Payment Received (Settled bank payouts) = Net Outstanding Receivable`.
+   - Outstanding = invoice value of orders awaiting payment (no settlement, no return, a status that can still be paid) + pending invoices. It is not reduced by the fees those orders will be charged.
+   - The page shows the exact bridge: `Total orders − Returns − Marketplace fees − Payment received − Not payable now − Settlement difference = Orders awaiting payment`, `+ Pending invoices = Outstanding`. "Not payable now" is orders without a settlement whose status cannot be paid (packed, in transit, lost, cancelled); on Meesho it includes returned orders, because only the payment file states a Meesho refund. "Settlement difference" is what settlements added or withheld outside the fee and refund columns (offers, claims, part payments).
+   - Orders with a settlement that paid nothing and no return (`no_payment_count` / `no_payment_amount`) are shown beside the total. Until 2026-12-26 they silently counted as settled.
+   - Every seller account found in the data has its own row, so account rows add up to the channel. Shopsy rows count inside Flipkart.
    - Returns and cancellations deduct revenue at source (Net Due = ₹0), preventing artificial overstatement of expected cash flow.
    - `backend/services/orderStatusSql.js` is the one rule for which statuses can still be paid, used by Outstanding, the Dashboard unsettled figures and the reconciliation lists: returned or cancelled statuses (including `Return Initiated` and `Return Orders`), Myntra `SH` / `PK` (not delivered) and Meesho `Lost` / `Disposed` (claims, not sales) are not owed. A NULL status stays counted: Flipkart and Amazon send none, so delivery cannot be proven from it.
    - The summary and its drilldowns follow the page's marketplace, account and order-date filters (invoice date for invoices).
@@ -250,10 +253,7 @@ The **Outstanding Payments** workspace (`/outstanding-payments`) provides an aud
    - `frontend/src/components/MarketplaceLogo.jsx`: Centralized official Brandfetch CDN logos (`Flipkart`, `Amazon`, `Myntra`, `Meesho`, `Reliance Retail (AJIO)`, `Cocoblu`, `Shopify`) with resilient inline color badges and offline fallback lettermarks.
    - Distinct sub-account badging for Myntra EJ (45833) and Myntra VB (10708).
 
-3. **Aging Buckets & Risk Classification** (age in days from the order date to today in India; this is not a contractual due date, and the configured grace and payment-cycle days do not yet move these buckets):
-   - **Current (<30 Days)**: Within standard marketplace payment and grace cycles.
-   - **Aging / Due (31–60 Days)**: Past normal cycle, actively monitored.
-   - **Overdue (>60 Days)**: High collection priority; flagged with visual alert badges for portal case escalation.
+3. **Ageing**: days from the order date (invoice date for invoices) to today in India, in four tiers: 0–15, 16–30, 31–60 and over 60. The tiers add up to the outstanding total; a row without a date is in the oldest tier. This is an age, not a due date: no verified payment terms are stored, so the page never says "overdue", and the configured grace and payment-cycle days are kept for reference only.
 
 4. **Multi-Grain Audit Drilldown**:
    - **Unsettled Delivered Orders**: Active orders delivered to customers awaiting settlement.
