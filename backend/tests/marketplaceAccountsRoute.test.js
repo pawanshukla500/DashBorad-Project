@@ -349,13 +349,14 @@ describe('DELETE /api/marketplace-accounts/:id', () => {
 });
 
 describe('POST /api/marketplace-accounts', () => {
-  it('rejects malformed marketplaces or display names and any Myntra account but VB / EJ, saving nothing', async () => {
+  it('rejects malformed marketplaces or display names and any Myntra account but VB / EJ, and Shopsy as a channel, saving nothing', async () => {
     for (const body of [
       { marketplace: 'myntra', account_id: 'myntra_x' },
       { marketplace: 'myntra', account_id: 'default' },
       { marketplace: 'myntra' },
       { marketplace: 'Bad Market!', account_id: 'x' },
       { marketplace: 'myntra_vb', account_id: 'x' },
+      { marketplace: 'Shopsy', account_id: 'x' },
       { marketplace: 'x'.repeat(33), account_id: 'x' },
       { marketplace: 'amazon', account_id: 'x', display_name: 42 },
       { marketplace: 'amazon', account_id: 'x', display_name: { name: 'x' } },

@@ -1,5 +1,5 @@
 // Links into Payment Check (/payments). URL contract:
-// /payments?mp=<id>&account=<seller_account>&sub=<panel sub-tab>&view=reconciliation|breakdown|monthly|issues&month=YYYY-MM&status=<issue filter>
+// /payments?mp=<id>&account=<seller_account>&framework=shopsy&sub=<panel sub-tab>&view=reconciliation|breakdown|monthly|issues&month=YYYY-MM&status=<issue filter>
 // Only the order-grain fee audit (FeeAuditPanel) reads view and month, and it
 // runs for Flipkart, Myntra (per account) and Meesho, never Amazon (own engine)
 // or invoice / ledger marketplaces.
@@ -19,8 +19,6 @@ export function hasFeeAudit(marketplace) {
 
 /** Payment Check for a FilterBar marketplace id (Myntra accounts are ids). */
 export function paymentCheckHref(marketplace, { view, month, sub, account } = {}) {
-  // Shopsy has its own fee-audit scope: mp=shopsy audits shopsy orders
-  // against the shopsy rate card (the flipkart scope excludes both).
   const id = clean(marketplace);
   if (!id || id === 'all') return '/payments';
   const params = new URLSearchParams();
@@ -28,7 +26,9 @@ export function paymentCheckHref(marketplace, { view, month, sub, account } = {}
     params.set('mp', 'myntra');
     params.set('account', id);
   } else {
-    params.set('mp', id);
+    // Shopsy is a selling framework inside the Flipkart tab, whose own scope already includes its orders.
+    params.set('mp', id === 'shopsy' ? 'flipkart' : id);
+    if (id === 'shopsy') params.set('framework', 'shopsy');
     if (account && account !== 'all') params.set('account', account);
   }
   if (sub) params.set('sub', sub);
@@ -43,7 +43,7 @@ export function paymentCheckHref(marketplace, { view, month, sub, account } = {}
 export function legacyFeeAuditHref(globalMarketplace) {
   const id = clean(globalMarketplace);
   if (!id || id === 'all' || id === 'flipkart') return '/payments?mp=flipkart&view=breakdown';
-  if (id === 'shopsy') return '/payments?mp=shopsy&view=breakdown';
+  if (id === 'shopsy') return '/payments?mp=flipkart&framework=shopsy&view=breakdown';
   if (MYNTRA_ACCOUNTS.has(id)) return `/payments?mp=myntra&account=${id}&sub=rate&view=issues`;
   if (id === 'meesho') return '/payments?mp=meesho&sub=rate&view=issues';
   return `/payments?${new URLSearchParams({ mp: id })}`;

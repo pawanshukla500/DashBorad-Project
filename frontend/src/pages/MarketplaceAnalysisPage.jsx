@@ -23,7 +23,7 @@ import { hasRole } from '../utils/roles';
 import { currencyCompact, formatDateFull } from '../utils/format';
 import { AXIS_TICK, GRID_PROPS, TOOLTIP_STYLE } from '../components/charts/chartTheme';
 
-const COMMON_MARKETPLACES = ['flipkart', 'amazon', 'myntra', 'meesho', 'ajio', 'shopsy', 'nykaa', 'jiomart', 'tatacliq', 'firstcry', 'snapdeal', 'shopify'];
+const COMMON_MARKETPLACES = ['flipkart', 'amazon', 'myntra', 'meesho', 'ajio', 'nykaa', 'jiomart', 'tatacliq', 'firstcry', 'snapdeal', 'shopify'];
 
 const SEVERITY = {
   critical: { label: 'Critical', chip: 'bg-rose-50 text-rose-700 border-rose-200', bar: 'bg-rose-600' },

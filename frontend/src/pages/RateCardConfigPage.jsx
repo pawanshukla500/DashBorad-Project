@@ -148,8 +148,8 @@ function rowStatus(row, date = toDateStr(new Date())) {
 }
 
 /* ─── Marketplace definitions ─────────────────────────────────── */
-// Shopsy is a sub-channel of Flipkart — its categories appear under Flipkart
-// as "shopsy_kurta", "shopsy_ethnic_set" etc. (prefixed, not a separate marketplace).
+// Shopsy is a selling framework of Flipkart: its rate rows are stored under
+// 'shopsy', and the page reaches them from the Flipkart card, not a channel card.
 // Defined with the link helpers so Payment Check can tell which marketplaces
 // actually have a Rate Cards page (one list, never two that drift).
 const MARKETPLACES = RATE_CARD_MARKETPLACES;
@@ -2409,7 +2409,7 @@ function AccountStrip({ marketplace, value, onChange }) {
   const isMyntra  = marketplace === 'myntra' || marketplace === 'myntra_vb' || marketplace === 'myntra_ej';
   const accountLabel = isMyntra ? 'Myntra account' : 'Account';
   // Myntra has only its fixed VB / EJ accounts, so the Admin add form gets no preselection.
-  const manageHref = `/admin-center?tab=marketplace${isMyntra ? '' : `&marketplace=${marketplace}`}`;
+  const manageHref = `/admin-center?tab=marketplace${isMyntra ? '' : `&marketplace=${marketplace === 'shopsy' ? 'flipkart' : marketplace}`}`;
 
   // Loads the picker list for this marketplace. Only the newest request may
   // apply its result: a slow response for the marketplace the user just left
@@ -2531,7 +2531,7 @@ function FeeTypeCoveragePanel({ feeType, coverage, marketplace, sellerAccount, o
             <p className="text-2xs text-secondary">
               {isOptional
                 ? `${cfg.title} is optional — add rows only for categories that charge it.`
-                : `Missing ${cfg.title.toLowerCase()} defaults to zero in reconciliation — configure each category.`}
+                : `Orders without a ${cfg.title.toLowerCase()} rate cannot be checked in Payment Check. Configure each category.`}
             </p>
             <button
               type="button"
@@ -3421,8 +3421,13 @@ export default function RateCardConfigPage() {
     selectRateCard(mp, meta?.defaultAccount || 'default');
   };
 
+  // Amazon is priced only from amazon_rate_card_rules (AmazonRateCardEditor); the generic fee tables do not apply to it.
+  const isAmazon = marketplace === 'amazon';
+  const isFlipkartFamily = marketplace === 'flipkart' || marketplace === 'shopsy';
+
   // Load coverage whenever marketplace, account, or coverageVer changes
   useEffect(() => {
+    if (isAmazon) { setCoverage(null); return undefined; }
     setCoverage(undefined);
     let cancelled = false;
     Promise.all([
@@ -3453,7 +3458,7 @@ export default function RateCardConfigPage() {
       if (!cancelled) setCoverage(null);
     });
     return () => { cancelled = true; };
-  }, [marketplace, sellerAccount, coverageVer]);
+  }, [marketplace, sellerAccount, coverageVer, isAmazon]);
 
   // Make sure tab is valid if marketplace changes (if we had different tabs)
   useEffect(() => {
@@ -3492,8 +3497,8 @@ export default function RateCardConfigPage() {
           )}
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2.5">
-          {MARKETPLACES.map(mp => {
-            const isSelected = marketplace === mp.id;
+          {MARKETPLACES.filter(mp => mp.id !== 'shopsy').map(mp => {
+            const isSelected = marketplace === mp.id || (mp.id === 'flipkart' && isFlipkartFamily);
             return (
               <button
                 key={mp.id}
@@ -3526,7 +3531,17 @@ export default function RateCardConfigPage() {
 
         {/* Account strip & utility bar */}
         <div className="mt-4 pt-3.5 border-t border-border flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {isFlipkartFamily && (
+              <div role="group" aria-label="Flipkart selling framework" className="flex gap-1.5">
+                {[['flipkart', 'Flipkart'], ['shopsy', 'Shopsy']].map(([id, label]) => (
+                  <button key={id} type="button" aria-pressed={marketplace === id} onClick={() => selectRateCard(id, sellerAccount)}
+                    className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${marketplace === id ? 'border-primary bg-primary text-on-primary' : 'border-border text-secondary hover:bg-surface-container'}`}>
+                    {label} rates
+                  </button>
+                ))}
+              </div>
+            )}
             <AccountStrip marketplace={marketplace} value={sellerAccount} onChange={setAccount} />
           </div>
           <div className="flex items-center gap-2">
@@ -3557,12 +3572,14 @@ export default function RateCardConfigPage() {
         </div>
       )}
 
-      {coverage !== null && (
+      {!isAmazon && coverage !== null && (
         <MarketplaceCoverageSummary coverage={coverage} marketplace={marketplace} />
       )}
 
+      {isAmazon && <AmazonRateCardEditor sellerAccount={sellerAccount} />}
+
       {/* ── 2. Fee Type Tabs Bar ── */}
-      <div id="fee-type-tabs" className="bg-surface rounded-2xl border border-border shadow-sm overflow-hidden">
+      {!isAmazon && <div id="fee-type-tabs" className="bg-surface rounded-2xl border border-border shadow-sm overflow-hidden">
         <div className="border-b border-border px-3 pt-3 flex gap-1.5 overflow-x-auto bg-surface-container-low/40">
           {TABS.map(key => {
             const cfg    = FEE_CONFIGS[key];
@@ -3608,15 +3625,11 @@ export default function RateCardConfigPage() {
             onCoverageDirty={handleCoverageDirty}
           />
         </div>
-      </div>
+      </div>}
 
       {/* ── 3. Operations panels (below the fee tables they support) ── */}
       {marketplace === 'flipkart' && (
         <FlipkartAutomationPanel onSyncComplete={handleCoverageDirty} />
-      )}
-
-      {marketplace === 'amazon' && (
-        <AmazonRateCardEditor sellerAccount={sellerAccount} />
       )}
 
       {isAdmin && (
@@ -3636,12 +3649,12 @@ export default function RateCardConfigPage() {
         <MyntraLogisticsSeedPanel key={marketplace} initialAccount={marketplace} />
       )}
 
-      <RateCardVersionPanel
+      {!isAmazon && <RateCardVersionPanel
         key={`versions-${ratesVer}`}
         marketplace={marketplace}
         sellerAccount={sellerAccount}
         onRestored={handleCoverageDirty}
-      />
+      />}
 
       <RateCardNotificationPanel />
     </div>

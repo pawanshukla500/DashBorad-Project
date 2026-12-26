@@ -103,19 +103,19 @@ describe('Add account', () => {
     renderAt('/admin-center');
     await screen.findByRole('heading', { name: 'FK Outlet' });
     openAddForm();
-    submitAdd('shopsy', '  Indo Era  ');
+    submitAdd('jiomart', '  Indo Era  ');
     await waitFor(() => expect(spies.saveMarketplaceAccount)
-      .toHaveBeenCalledWith({ marketplace: 'shopsy', account_id: 'Indo Era', display_name: 'Indo Era' }));
+      .toHaveBeenCalledWith({ marketplace: 'jiomart', account_id: 'Indo Era', display_name: 'Indo Era' }));
     await waitFor(() => expect(spies.fetchMarketplaceCredentialAccounts).toHaveBeenCalledTimes(2));
   });
 
-  it('offers no Myntra marketplace', async () => {
+  it('offers no Myntra marketplace, and no Shopsy: it sells from the Flipkart accounts', async () => {
     renderAt('/admin-center');
     await screen.findByRole('heading', { name: 'FK Outlet' });
     openAddForm();
     const values = [...screen.getByLabelText('Marketplace').options].map(option => option.value);
-    expect(values).toEqual(expect.arrayContaining(['flipkart', 'shopsy', 'amazon', 'meesho', 'jiomart', 'ajio', 'cocoblu', 'shopify']));
-    expect(values.filter(value => value.startsWith('myntra'))).toEqual([]);
+    expect(values).toEqual(expect.arrayContaining(['flipkart', 'amazon', 'meesho', 'jiomart', 'ajio', 'cocoblu', 'shopify']));
+    expect(values.filter(value => value.startsWith('myntra') || value === 'shopsy')).toEqual([]);
   });
 
   it('refuses blank, duplicate, reserved and malformed names without saving', async () => {
@@ -123,10 +123,10 @@ describe('Add account', () => {
     await screen.findByRole('heading', { name: 'FK Outlet' });
     openAddForm();
     for (const [marketplace, name, message] of [
-      ['shopsy', '   ', /Enter an account name/],
+      ['jiomart', '   ', /Enter an account name/],
       ['flipkart', 'FK Outlet', /already has an active account/],
       ['amazon', 'Default', /reserved/],
-      ['shopsy', 'MYNTRA_VB', /reserved/],
+      ['jiomart', 'MYNTRA_VB', /reserved/],
       ['amazon', 'x'.repeat(129), /128 characters/],
       ['amazon', 'a\u0007b', /control characters/],
     ]) {
@@ -137,10 +137,10 @@ describe('Add account', () => {
   });
 
   it('preselects the marketplace a Rate Cards link names', async () => {
-    renderAt('/admin-center?tab=marketplace&marketplace=shopsy');
+    renderAt('/admin-center?tab=marketplace&marketplace=meesho');
     await screen.findByRole('heading', { name: 'FK Outlet' });
     openAddForm();
-    expect(screen.getByLabelText('Marketplace').value).toBe('shopsy');
+    expect(screen.getByLabelText('Marketplace').value).toBe('meesho');
   });
 });
 
@@ -212,7 +212,7 @@ describe('focus and announcements', () => {
     expect(document.activeElement).toBe(toggle);
 
     openAddForm();
-    submitAdd('shopsy', 'Indo Era');
+    submitAdd('jiomart', 'Indo Era');
     expect((await screen.findByRole('status')).textContent).toMatch(/Account "Indo Era" added to/);
     expect(screen.queryByRole('form', { name: 'Add marketplace account' })).toBeNull();
     expect(document.activeElement).toBe(toggle);

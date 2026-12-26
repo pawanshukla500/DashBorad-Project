@@ -7,6 +7,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 // is created but can never be selected. Rate Cards only reads accounts.
 let inserts;
 let queries;
+let listedAccounts;
+let accountOwners;
 
 vi.mock('../db/index.js', () => ({
   isDbConfigured: async () => true,
@@ -16,6 +18,10 @@ vi.mock('../db/index.js', () => ({
       if (/INSERT INTO marketplace_accounts/i.test(sql)) {
         inserts.push(params);
         return { rows: [{ id: inserts.length, marketplace: params[0], account_id: params[1], display_name: params[2] }] };
+      }
+      if (/SELECT account_id, display_name FROM marketplace_accounts/.test(sql)) {
+        accountOwners = params[0];
+        return { rows: listedAccounts };
       }
       return { rows: [] };
     }),
@@ -51,6 +57,8 @@ afterAll(() => new Promise(resolve => server.close(resolve)));
 beforeEach(() => {
   inserts = [];
   queries = [];
+  listedAccounts = [];
+  accountOwners = null;
 });
 
 const APIS = [
@@ -119,6 +127,17 @@ describe('Rate Cards account endpoints are read-only', () => {
     const res = await fetch(`${baseUrl}/api/rate-card/accounts?marketplace=amazon`);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ accounts: [{ account_id: 'default', display_name: 'Default Account' }] });
+  });
+
+  it('lists the Flipkart seller accounts for Shopsy, each once', async () => {
+    listedAccounts = [
+      { account_id: 'default', display_name: 'Flipkart' },
+      { account_id: 'FK Outlet', display_name: 'FK Outlet' },
+      { account_id: 'default', display_name: 'Shopsy' },
+    ];
+    const res = await fetch(`${baseUrl}/api/rate-card/accounts?marketplace=shopsy`);
+    expect((await res.json()).accounts.map(a => a.display_name)).toEqual(['Flipkart', 'FK Outlet']);
+    expect(accountOwners).toEqual(['flipkart', 'shopsy']);
   });
 });
 

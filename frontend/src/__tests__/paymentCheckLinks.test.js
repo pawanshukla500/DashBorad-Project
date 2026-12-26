@@ -14,7 +14,8 @@ describe('paymentCheckHref', () => {
 
   it('carries view and month only for the order-grain fee audit marketplaces', () => {
     expect(paymentCheckHref('flipkart', { view: 'issues' })).toBe('/payments?mp=flipkart&view=issues');
-    expect(paymentCheckHref('shopsy', { view: 'issues' })).toBe('/payments?mp=shopsy&view=issues');
+    // Shopsy is Flipkart with its selling framework selected, never a marketplace of its own.
+    expect(paymentCheckHref('shopsy', { view: 'issues' })).toBe('/payments?mp=flipkart&framework=shopsy&view=issues');
     expect(hasFeeAudit('shopsy')).toBe(true);
     expect(paymentCheckHref('meesho', { view: 'monthly', month: '2026-01' })).toBe('/payments?mp=meesho&view=monthly&month=2026-01');
     // Amazon has its own engine; invoice and ledger marketplaces have no fee audit view.
@@ -34,7 +35,6 @@ describe('paymentCheckHref', () => {
 
   it('knows which marketplaces have the fee audit', () => {
     expect(['flipkart', 'myntra_vb', 'myntra_ej', 'meesho'].every(hasFeeAudit)).toBe(true);
-    // Shopsy has its own fee-audit scope (shopsy orders, shopsy rate card).
     expect(hasFeeAudit('shopsy')).toBe(true);
     expect(['', 'all', 'amazon', 'cocoblu'].some(hasFeeAudit)).toBe(false);
   });
@@ -44,7 +44,7 @@ describe('legacyFeeAuditHref (old /rate-audit bookmarks)', () => {
   it.each([
     ['', '/payments?mp=flipkart&view=breakdown'],
     ['flipkart', '/payments?mp=flipkart&view=breakdown'],
-    ['shopsy', '/payments?mp=shopsy&view=breakdown'],
+    ['shopsy', '/payments?mp=flipkart&framework=shopsy&view=breakdown'],
     ['myntra_ej', '/payments?mp=myntra&account=myntra_ej&sub=rate&view=issues'],
     ['meesho', '/payments?mp=meesho&sub=rate&view=issues'],
     ['amazon', '/payments?mp=amazon'],

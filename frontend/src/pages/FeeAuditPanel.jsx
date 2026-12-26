@@ -50,7 +50,7 @@ const PALETTE = {
   mp: ['#902A4A', '#B8577A', '#6E1F38', '#D98BA6', '#4A1426', '#C46A8C', '#E8B4C6'],
   tax: ['#B45309', '#D97706', '#F59E0B'],
 };
-const MARKETPLACE_NAMES = { flipkart: 'Flipkart', myntra: 'Myntra', meesho: 'Meesho' };
+const MARKETPLACE_NAMES = { flipkart: 'Flipkart', shopsy: 'Flipkart (Shopsy)', myntra: 'Myntra', meesho: 'Meesho' };
 const ACCOUNT_NAMES = { myntra_vb: 'VB', myntra_ej: 'EJ' };
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 

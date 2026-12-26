@@ -557,7 +557,10 @@ bullet here.
   (`view=reconciliation`). Reconciliation → Payment Check (`/payments`,
   `frontend/src/pages/PaymentReconciliationPage.jsx`) is the only page that
   shows marketplace fees charged vs expected. Its URL contract is
-  `/payments?mp=&account=&sub=&view=reconciliation|breakdown|monthly|issues&month=YYYY-MM&status=`;
+  `/payments?mp=&account=&framework=shopsy&sub=&view=reconciliation|breakdown|monthly|issues&month=YYYY-MM&status=`;
+  Shopsy is not a marketplace tab: it is the `framework=shopsy` filter of the
+  Flipkart tab (an old `?mp=shopsy` link still opens it), and SOR portals
+  (Cocoblu, Zepto) have no tab here because `/sor` owns them;
   links are built only by `paymentCheckHref()` / `legacyFeeAuditHref()`
   (`frontend/src/utils/paymentCheckLinks.js`), and `view` / `month` apply only
   to Flipkart, the Myntra accounts and Meesho. Flipkart renders `FeeAuditPanel`
@@ -698,7 +701,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging deploys**: a push to `master` runs CI and, when that passes, deploys production on Hostinger through `.github/workflows/deploy-hostinger.yml`. A pull request never deploys. `workflow_dispatch` remains available for a rollback drill or a redeploy.
 - **paymentapp backups**: `scripts/deploy/hostinger-deploy.sh` dumps `paymentapp` before every deploy (`/opt/backups/reconcentral-predeploy/`, newest 5) and `reconcentral-paymentapp-backup.timer` runs `scripts/deploy/paymentapp-nightly-backup.sh` at 03:00 IST (`/opt/backups/reconcentral-nightly/`, newest 7). Both log in as `DATABASE_URL`'s user, with its password only in `psql`/`pg_dump`'s environment (`docker exec -e PGPASSWORD`), never on argv or in logs; the shared helpers must stay identical (`test-hostinger-deploy.sh` 17d). Do not dispatch with `skip_predeploy_backup` except to unblock an urgent fix. Details: [`docs/HOSTINGER_DEPLOY.md`](docs/HOSTINGER_DEPLOY.md).
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-25 with the desktop agent: 185 files, 1794 tests, of which 16 files / 187 tests are skipped locally without `RATECARD_TEST_DATABASE_URL` (169 files / 1607 tests pass); they run with the loopback fixture URL (`backend/vitest.config.js` runs the files one at a time when that variable is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 46 files, 442 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-25 with the desktop agent: 185 files, 1795 tests, of which 16 files / 187 tests are skipped locally without `RATECARD_TEST_DATABASE_URL` (169 files / 1608 tests pass); they run with the loopback fixture URL (`backend/vitest.config.js` runs the files one at a time when that variable is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 46 files, 446 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 
