@@ -227,11 +227,12 @@ export default function AdminCenterPage() {
       .map(a => ({ ...a, key: `account-${a.id}`, isExtra: true })),
   ];
   // Myntra is excluded: it has exactly the VB and EJ accounts, which already have cards.
+  // Shopsy is excluded: it is a selling framework of the Flipkart accounts.
   const addMarketplaceOptions = [...new Set([
     ...RATE_CARD_MARKETPLACES.map(m => m.id),
     ...DEFAULT_MARKETPLACE_CONFIGS.map(c => c.marketplace),
     ...marketplaceAccounts.map(a => a.marketplace),
-  ])].filter(id => !id.startsWith('myntra'));
+  ])].filter(id => !id.startsWith('myntra') && id !== 'shopsy');
   const selectedAddMarketplace = addMarketplaceOptions.includes(addMarketplace) ? addMarketplace : addMarketplaceOptions[0];
 
   // The form unmounts on close; hand focus back to the button that opened it.

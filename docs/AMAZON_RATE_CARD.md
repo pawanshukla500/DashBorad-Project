@@ -3,6 +3,8 @@
 Rate Cards → Amazon holds the rules that Payment Check compares Amazon fees against
 (`amazon_rate_card_rules`, engine `backend/services/amazonReconciliation.js`). An admin
 can fill it from Amazon's public fee page and add the seller's own terms on top.
+It is the only Amazon rate card: the page shows no generic `rc_*` fee tabs, coverage
+gaps or version history for Amazon, because nothing prices Amazon from those tables.
 
 ## Published card
 

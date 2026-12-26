@@ -1273,7 +1273,10 @@ router.get('/accounts', async (req, res) => {
     const isMyntra = rawMp === 'myntra';
     const marketplace = isMyntra ? 'myntra' : rawMp;
     const pool = getPool();
-    const { rows } = await pool.query('SELECT account_id, display_name FROM marketplace_accounts WHERE marketplace = $1 AND is_active = true ORDER BY id', [marketplace]);
+    // Shopsy is sold from the Flipkart seller accounts; an account saved earlier under 'shopsy' stays selectable.
+    const owners = marketplace === 'shopsy' ? ['flipkart', 'shopsy'] : [marketplace];
+    const { rows: listed } = await pool.query('SELECT account_id, display_name FROM marketplace_accounts WHERE marketplace = ANY($1) AND is_active = true ORDER BY marketplace, id', [owners]);
+    const rows = listed.filter((r, i) => listed.findIndex(x => x.account_id === r.account_id) === i);
     if (!isMyntra && !rows.some(r => r.account_id === 'default')) {
       rows.unshift({ account_id: 'default', display_name: 'Default Account' });
     }

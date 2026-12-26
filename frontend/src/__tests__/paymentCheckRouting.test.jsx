@@ -2,7 +2,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigationType } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -162,6 +162,41 @@ describe('Payment Check routing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Download exception file' }));
     await waitFor(() => expect(api.fetchAllMpInvoices).toHaveBeenCalledWith('cocoblue', { status: '', rateStatus: 'discrepancy' }));
     expect(xlsx.exportXlsx).toHaveBeenCalled();
+  });
+
+  it('shows one Flipkart tab, names Myntra plainly and leaves SOR portals to the SOR workspace', async () => {
+    api.fetchMpConfig.mockResolvedValue([
+      { marketplace: 'shopsy', display_name: 'Shopsy', reco_type: 'order', is_active: true },
+      { marketplace: 'myntra', display_name: 'Myntra SOR', reco_type: 'invoice', is_active: true },
+      { marketplace: 'cocoblue', display_name: 'Cocoblue', reco_type: 'invoice', is_active: true },
+      { marketplace: 'zepto', display_name: 'Zepto', reco_type: 'ledger', is_active: true },
+      { marketplace: 'ajio', display_name: 'AJIO', reco_type: 'invoice', is_active: true },
+    ]);
+    renderAt('/payments');
+    await screen.findByRole('button', { name: 'AJIO' });
+    const tabs = within(screen.getByRole('group', { name: 'Marketplace payment checks' })).getAllByRole('button').map(tab => tab.textContent);
+    expect(tabs).toEqual(['SKU benchmark', 'Flipkart', 'Amazon', 'Myntra', 'Meesho', 'AJIO']);
+  });
+
+  it('opens an old Shopsy link as Flipkart with the Shopsy framework, and back to all orders', async () => {
+    renderAt('/payments?mp=shopsy&view=breakdown');
+    expect(await screen.findByRole('button', { name: 'Flipkart', pressed: true })).toBeTruthy();
+    const framework = screen.getByLabelText('Selling framework');
+    expect(framework.value).toBe('shopsy');
+    // The Shopsy account list is the Flipkart accounts plus any saved earlier under shopsy.
+    expect(api.fetchMarketplaceAccounts).toHaveBeenLastCalledWith('shopsy');
+    expect(api.fetchRateCardReconcile).toHaveBeenLastCalledWith(expect.objectContaining({ marketplace: 'shopsy' }));
+
+    fireEvent.change(framework, { target: { value: 'all' } });
+    await waitFor(() => expect(api.fetchRateCardReconcile).toHaveBeenLastCalledWith(expect.objectContaining({ marketplace: 'flipkart' })));
+    expect(search().get('mp')).toBe('flipkart');
+    expect(search().get('framework')).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Selling framework'), { target: { value: 'shopsy' } });
+    expect(search().get('framework')).toBe('shopsy');
+    // The framework belongs to Flipkart: another marketplace drops it.
+    fireEvent.click(screen.getByRole('button', { name: 'Amazon' }));
+    expect(screen.getByTestId('location').textContent).toBe('?mp=amazon');
   });
 
   it('falls back to the first marketplace once config has loaded without it', async () => {

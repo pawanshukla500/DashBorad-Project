@@ -39,9 +39,9 @@ function RateCardLink({ to, className, children }) {
 
 const MONEY = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const money = value => MONEY.format(Number(value || 0));
+// Shopsy is a selling framework of Flipkart, not a marketplace: it is a filter inside the Flipkart tab.
 const PRESET_MARKETS = [
   { marketplace: 'flipkart', display_name: 'Flipkart', reco_type: 'order', color: 'indigo' },
-  { marketplace: 'shopsy', display_name: 'Shopsy', reco_type: 'order', color: 'indigo' },
   { marketplace: 'amazon', display_name: 'Amazon', reco_type: 'order', color: 'amber' },
   { marketplace: 'myntra', display_name: 'Myntra', reco_type: 'order', color: 'rose' },
   { marketplace: 'meesho', display_name: 'Meesho', reco_type: 'order', color: 'emerald' },
@@ -52,6 +52,8 @@ const BENCHMARK_MARKETS = [
   { key: 'meesho', label: 'Meesho' },
   { key: 'myntra', label: 'Myntra' },
 ];
+// Invoice portals reconciled in the SOR workspace: no tab here, but an existing ?mp= link still opens their invoices.
+const SOR_MARKETS = new Set(['cocoblu', 'cocoblue', 'zepto']);
 const MYNTRA_ACCOUNTS = ['myntra_vb', 'myntra_ej'];
 const SUB_TAB_MARKETS = ['myntra', 'meesho'];
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -490,20 +492,30 @@ function SettlementBenchmarkPanel() {
   </section>;
 }
 
-// Flipkart's fee audit covers every seller account unless one is picked.
-function FeeAuditTab({ marketplace, account, onAccountChange, feeAudit }) {
-  const { data } = useFetch(() => fetchMarketplaceAccounts(marketplace), []);
+// Flipkart's fee audit covers every seller account and both selling frameworks unless one is picked.
+function FeeAuditTab({ account, onAccountChange, framework, onFrameworkChange, feeAudit }) {
+  const marketplace = framework === 'shopsy' ? 'shopsy' : 'flipkart';
+  const { data } = useFetch(() => fetchMarketplaceAccounts(marketplace), [marketplace]);
   const accounts = data?.accounts || [];
   return <section className="space-y-4">
-    <label className="flex w-fit items-center gap-2 text-xs font-medium text-secondary">
-      Seller account
-      <select value={account} onChange={event => onAccountChange(event.target.value)} className="rounded-lg border border-border bg-surface px-3 py-2 text-xs font-medium text-ink outline-none focus:border-primary">
-        <option value="all">All accounts</option>
-        {accounts.map(item => <option key={item.account_id} value={item.account_id}>{item.display_name || item.account_id}</option>)}
-        {account !== 'all' && !accounts.some(item => item.account_id === account) && <option value={account}>{account}</option>}
-      </select>
-    </label>
-    <FeeAuditPanel marketplace={marketplace} account={account} {...feeAudit} />
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+      <label className="flex w-fit items-center gap-2 text-xs font-medium text-secondary">
+        Seller account
+        <select value={account} onChange={event => onAccountChange(event.target.value)} className="rounded-lg border border-border bg-surface px-3 py-2 text-xs font-medium text-ink outline-none focus:border-primary">
+          <option value="all">All accounts</option>
+          {accounts.map(item => <option key={item.account_id} value={item.account_id}>{item.display_name || item.account_id}</option>)}
+          {account !== 'all' && !accounts.some(item => item.account_id === account) && <option value={account}>{account}</option>}
+        </select>
+      </label>
+      <label className="flex w-fit items-center gap-2 text-xs font-medium text-secondary">
+        Selling framework
+        <select value={framework} onChange={event => onFrameworkChange(event.target.value)} className="rounded-lg border border-border bg-surface px-3 py-2 text-xs font-medium text-ink outline-none focus:border-primary">
+          <option value="all">All (Flipkart and Shopsy)</option>
+          <option value="shopsy">Shopsy only</option>
+        </select>
+      </label>
+    </div>
+    <FeeAuditPanel key={marketplace} marketplace={marketplace} account={account} {...feeAudit} />
   </section>;
 }
 
@@ -511,18 +523,22 @@ export default function PaymentReconciliationPage() {
   const { data: config, loading: configLoading, error: configError } = useFetch(fetchMpConfig, []);
   const markets = useMemo(() => {
     const all = [...PRESET_MARKETS];
-    (config || []).filter(row => row.is_active).forEach(row => {
+    (config || []).filter(row => row.is_active && row.marketplace !== 'shopsy').forEach(row => {
       const index = all.findIndex(item => item.marketplace === row.marketplace);
-      if (index >= 0) all[index] = { ...all[index], ...row };
+      // mp_config still names the Myntra marketplace "Myntra SOR"; SOR is its own workspace.
+      if (index >= 0) all[index] = { ...all[index], ...row, display_name: all[index].display_name };
       else all.push(row);
     });
     const priority = ['flipkart', 'amazon', 'myntra', 'meesho'];
     return all.sort((a, b) => (priority.indexOf(a.marketplace) + 1 || 99) - (priority.indexOf(b.marketplace) + 1 || 99));
   }, [config]);
   // URL contract (utils/paymentCheckLinks.js):
-  // ?mp=&account=&sub=&view=breakdown|monthly|issues&month=YYYY-MM&status=
+  // ?mp=&account=&framework=&sub=&view=breakdown|monthly|issues&month=YYYY-MM&status=
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeKey = searchParams.get('mp') || 'flipkart';
+  const requestedKey = searchParams.get('mp') || 'flipkart';
+  // An old ?mp=shopsy link is Flipkart with the Shopsy framework selected.
+  const activeKey = requestedKey === 'shopsy' ? 'flipkart' : requestedKey;
+  const framework = requestedKey === 'shopsy' || (activeKey === 'flipkart' && searchParams.get('framework') === 'shopsy') ? 'shopsy' : 'all';
   const active = markets.find(market => market.marketplace === activeKey) || markets[0];
   const rawAccount = (searchParams.get('account') || '').trim();
   // The page owns the account (the panels unmount on every tab switch), so the
@@ -543,8 +559,9 @@ export default function PaymentReconciliationPage() {
   }, { replace: true });
   const selectMarket = id => {
     accountsByMarket.current[activeKey] = account;
-    updateParams({ mp: id, account: accountsByMarket.current[id], sub: '', view: '', month: '', status: '' });
+    updateParams({ mp: id, account: accountsByMarket.current[id], framework: '', sub: '', view: '', month: '', status: '' });
   };
+  const selectFramework = id => updateParams({ mp: 'flipkart', framework: id });
   const selectAccount = id => updateParams({ account: id });
   // Leaving the rate sub-tab drops its view, which would force 'rate' back.
   const selectSub = id => updateParams(id === 'rate' ? { sub: id } : { sub: id, view: '', month: '', status: '' });
@@ -562,7 +579,7 @@ export default function PaymentReconciliationPage() {
   // rather than a card for the wrong marketplace.
   const rateCardHref = activeKey === 'sku-benchmark'
     ? rateCardConfigHref()
-    : rateCardConfigHref(active?.marketplace || 'flipkart', account !== 'all' ? account : '') ?? rateCardConfigHref();
+    : rateCardConfigHref(framework === 'shopsy' ? 'shopsy' : active?.marketplace || 'flipkart', account !== 'all' ? account : '') ?? rateCardConfigHref();
 
   // Only once mp_config has answered (or failed): before that a configured
   // marketplace such as ?mp=cocoblu is not in the list yet.
@@ -572,7 +589,7 @@ export default function PaymentReconciliationPage() {
       setSearchParams(previous => {
         const next = new URLSearchParams(previous);
         next.set('mp', markets[0].marketplace);
-        ['account', 'sub', 'view', 'month', 'status'].forEach(key => next.delete(key));
+        ['account', 'framework', 'sub', 'view', 'month', 'status'].forEach(key => next.delete(key));
         return next;
       }, { replace: true });
     }
@@ -593,8 +610,8 @@ export default function PaymentReconciliationPage() {
     {configError && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">Marketplace configuration could not be refreshed. Showing the core payment tabs.</div>}
     <div className="flex gap-2 overflow-x-auto rounded-xl border border-border bg-surface p-2" role="group" aria-label="Marketplace payment checks">
       <button type="button" onClick={() => selectMarket('sku-benchmark')} aria-pressed={activeKey === 'sku-benchmark'} className={`shrink-0 rounded-lg px-4 py-2 text-sm font-medium transition ${activeKey === 'sku-benchmark' ? 'bg-primary text-on-primary shadow-sm' : 'text-secondary hover:bg-surface-container-low'}`}>SKU benchmark</button>
-      {markets.map(market => <button key={market.marketplace} type="button" onClick={() => selectMarket(market.marketplace)} aria-pressed={activeKey === market.marketplace} className={`shrink-0 rounded-lg px-4 py-2 text-sm font-medium transition ${activeKey === market.marketplace ? 'bg-primary text-on-primary shadow-sm' : 'text-secondary hover:bg-surface-container-low'}`}>{market.display_name}{market.reco_type === 'setup' && <span className="ml-1.5 text-2xs font-medium opacity-70">Setup</span>}</button>)}
+      {markets.filter(market => !SOR_MARKETS.has(market.marketplace) || market.marketplace === activeKey).map(market => <button key={market.marketplace} type="button" onClick={() => selectMarket(market.marketplace)} aria-pressed={activeKey === market.marketplace} className={`shrink-0 rounded-lg px-4 py-2 text-sm font-medium transition ${activeKey === market.marketplace ? 'bg-primary text-on-primary shadow-sm' : 'text-secondary hover:bg-surface-container-low'}`}>{market.display_name}{market.reco_type === 'setup' && <span className="ml-1.5 text-2xs font-medium opacity-70">Setup</span>}</button>)}
     </div>
-    {configLoading && !config ? <LoadingPanel label="marketplace configuration" /> : activeKey === 'sku-benchmark' ? <SettlementBenchmarkPanel /> : active?.marketplace === 'flipkart' || active?.marketplace === 'shopsy' ? <FeeAuditTab key={active.marketplace} marketplace={active.marketplace} account={account} onAccountChange={selectAccount} feeAudit={feeAudit} /> : active?.marketplace === 'amazon' ? <AmazonReconciliationPanel account={account} onAccountChange={selectAccount} /> : active?.marketplace === 'myntra' ? <MyntraReconciliationPanel market={active} embedded account={account} onAccountChange={selectAccount} sub={sub} onSubChange={selectSub} feeAudit={feeAudit} /> : active?.marketplace === 'meesho' ? <MeeshoReconciliationPanel market={active} embedded account={account} sub={sub} onSubChange={selectSub} feeAudit={feeAudit} /> : active?.reco_type === 'invoice' ? <InvoicePaymentPanel market={active} /> : active?.reco_type === 'ledger' ? <LedgerPaymentPanel market={active} /> : <SetupPanel market={active || PRESET_MARKETS[0]} />}
+    {configLoading && !config ? <LoadingPanel label="marketplace configuration" /> : activeKey === 'sku-benchmark' ? <SettlementBenchmarkPanel /> : active?.marketplace === 'flipkart' ? <FeeAuditTab account={account} onAccountChange={selectAccount} framework={framework} onFrameworkChange={selectFramework} feeAudit={feeAudit} /> : active?.marketplace === 'amazon' ? <AmazonReconciliationPanel account={account} onAccountChange={selectAccount} /> : active?.marketplace === 'myntra' ? <MyntraReconciliationPanel market={active} embedded account={account} onAccountChange={selectAccount} sub={sub} onSubChange={selectSub} feeAudit={feeAudit} /> : active?.marketplace === 'meesho' ? <MeeshoReconciliationPanel market={active} embedded account={account} sub={sub} onSubChange={selectSub} feeAudit={feeAudit} /> : active?.reco_type === 'invoice' ? <InvoicePaymentPanel market={active} /> : active?.reco_type === 'ledger' ? <LedgerPaymentPanel market={active} /> : <SetupPanel market={active || PRESET_MARKETS[0]} />}
   </div>;
 }

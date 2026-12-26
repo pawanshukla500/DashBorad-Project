@@ -491,7 +491,7 @@ When adding new marketplace features or maintaining existing upload routines:
 
 ## 9. Dynamic Marketplace Auto-Discovery & Outstanding Payments Architecture
 
-The system features an automated, zero-code discovery pipeline for any new marketplace portal (e.g. **Meesho**, **Ajio**, **Shopsy**, **Cocoblue**, **Zepto**, **JioMart**, or any future channel). When data for a new portal is uploaded, it automatically surfaces across the application without requiring code modifications or UI redeployment.
+The system features an automated, zero-code discovery pipeline for any new marketplace portal (e.g. **Meesho**, **Ajio**, **Cocoblue**, **Zepto**, **JioMart**, or any future channel). When data for a new portal is uploaded, it automatically surfaces across the application without requiring code modifications or UI redeployment.
 
 ### 9.1 Multi-Source Portal Discovery Engine
 The backend (`outstandingPaymentsService.js`) dynamically discovers all marketplaces via a unified database union query:
@@ -762,7 +762,7 @@ writes were removed and answer 404; nothing in `backend/` or `desktop/` may run
 | `POST /api/marketplace-accounts` | operator, admin (the UI that calls it is admin only) | Upsert on `(marketplace, account_id)`. Always writes `is_active = true` (adding the same account again restores it); an `is_active` in the body is ignored. See the rules below. |
 | `PUT /api/marketplace-accounts/:id` | operator, admin | Edits display name, seller / login ids, password, portal URL, logo, auth type, metadata. Does not accept `is_active`; a blank, whitespace-only or null `display_name` answers 400 `Display name is required`. |
 | `DELETE /api/marketplace-accounts/:id` | admin | Soft deactivate (`is_active = false`, `updated_at`, `updated_by`); the row, its credentials and its rate card / order data stay. Checked in order: 400 unless the id is a positive integer within the `SERIAL` range; 404 for an unknown id; 409 `Default and Myntra VB/EJ accounts cannot be deactivated` for `account_id = 'default'` or Myntra `myntra_vb` / `myntra_ej`. |
-| `GET /api/rate-card/accounts?marketplace=` | signed-in | Read-only Rate Cards picker: active `account_id` / `display_name` for the marketplace, with a synthetic `default` when none is stored; `myntra_vb` / `myntra_ej` return just that account. |
+| `GET /api/rate-card/accounts?marketplace=` | signed-in | Read-only Rate Cards picker: active `account_id` / `display_name` for the marketplace, with a synthetic `default` when none is stored; `myntra_vb` / `myntra_ej` return just that account, and `shopsy` returns the Flipkart seller accounts. |
 
 `POST` rules:
 
@@ -772,7 +772,8 @@ writes were removed and answer 404; nothing in `backend/` or `desktop/` may run
 2. Any key starting with `myntra` other than `myntra` itself is refused, and
    marketplace `myntra` accepts only `myntra_vb` and `myntra_ej` (`default`
    included in the refusal). The seller IDs stay locked: `myntra_vb` →
-   `10708`, `myntra_ej` → `45833`.
+   `10708`, `myntra_ej` → `45833`. `shopsy` is refused: it is a selling
+   framework of the Flipkart accounts, not a marketplace.
 3. `account_id` is trimmed, at most 128 characters and free of control
    characters; blank becomes `default` (the Configure flow on default cards).
 4. On conflict, an omitted (or blank) `display_name`, `portal_url`,

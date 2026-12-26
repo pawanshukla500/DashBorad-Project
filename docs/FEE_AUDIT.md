@@ -26,12 +26,17 @@ replaced (duplicate set 2 of 11, 2026-12).
 ## 2. URL contract
 
 ```text
-/payments?mp=<id>&account=<seller_account>&sub=<panel sub-tab>&view=reconciliation|breakdown|monthly|issues&month=YYYY-MM&status=overcharged|undercharged|no_rule
+/payments?mp=<id>&account=<seller_account>&framework=shopsy&sub=<panel sub-tab>&view=reconciliation|breakdown|monthly|issues&month=YYYY-MM&status=overcharged|undercharged|no_rule
 ```
 
 - `mp`: a `mp_config` marketplace id, or `sku-benchmark`. A configured id such as
   `?mp=cocoblu` survives the first render: the fallback to the first marketplace
   runs only after `mp_config` has loaded (or failed) and the id is not in it.
+  Shopsy is never a marketplace here: an old `?mp=shopsy` link opens Flipkart
+  with `framework=shopsy`. SOR portals (Cocoblu, Zepto) get no tab; `/sor` owns
+  them, and only an explicit `?mp=` deep link still opens their old panel.
+- `framework`: `shopsy` narrows the Flipkart tab to Shopsy orders and the
+  `shopsy` rate card; absent means all Flipkart orders, Shopsy included.
 - `account`: the seller account. Myntra accepts only `myntra_vb` / `myntra_ej`;
   anything else, or no value, means all accounts.
 - `sub`: the Myntra / Meesho panel sub-tab. A valid `view` on Myntra or Meesho
@@ -58,7 +63,8 @@ Build links only with `frontend/src/utils/paymentCheckLinks.js`:
   `meesho`; Amazon and invoice / ledger marketplaces get `?mp=<id>` only.
 - `hasFeeAudit(marketplace)` says whether a row may show a fee-audit link.
 - `legacyFeeAuditHref(globalMarketplace)` maps an old `/rate-audit` bookmark:
-  All / Flipkart / Shopsy → `mp=flipkart&view=breakdown`; Myntra accounts →
+  All / Flipkart → `mp=flipkart&view=breakdown`; Shopsy →
+  `mp=flipkart&framework=shopsy&view=breakdown`; Myntra accounts →
   `mp=myntra&account=<id>&sub=rate&view=issues`; Meesho →
   `mp=meesho&sub=rate&view=issues`; anything else → `mp=<id>`.
 

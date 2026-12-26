@@ -251,6 +251,9 @@ router.post('/', requireRole('operator', 'admin'), async (req, res) => {
   if (cleanMarketplace.startsWith('myntra') && cleanMarketplace !== 'myntra') {
     return res.status(400).json({ error: "Myntra accounts belong to marketplace 'myntra'" });
   }
+  if (cleanMarketplace === 'shopsy') {
+    return res.status(400).json({ error: "Shopsy is a selling framework of Flipkart: add the seller account under marketplace 'flipkart'" });
+  }
   if (cleanMarketplace === 'myntra' && !MYNTRA_ACCOUNTS.has(cleanAccountId)) {
     return res.status(400).json({ error: 'Myntra accepts only the myntra_vb and myntra_ej accounts' });
   }

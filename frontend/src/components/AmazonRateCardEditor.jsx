@@ -347,7 +347,7 @@ export default function AmazonRateCardEditor({ sellerAccount = 'default' }) {
               {showMissing && (
                 <div className="px-4 pb-4 border-t border-orange-100/80">
                   <p className="text-2xs text-secondary py-2">
-                    Missing {activeTabConfig.label.toLowerCase()} defaults to zero in reconciliation — configure each category or add an 'ALL' catch-all rule.
+                    A charged {activeTabConfig.label.toLowerCase()} without a rule shows as "not configured" in Payment Check. Configure each category, or add an 'ALL' rule.
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                     {missingCategories.map(cat => (

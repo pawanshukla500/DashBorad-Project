@@ -10,7 +10,7 @@ const COMMISSION_ROW = {
   rate: 0.14, start_date: '2026-01-01', end_date: null,
 };
 
-const hoisted = vi.hoisted(() => ({ savePeriodCalls: 0 }));
+const hoisted = vi.hoisted(() => ({ savePeriodCalls: 0, configCalls: [] }));
 
 vi.mock('../api/client', () => new Proxy({}, {
   get(_target, name) {
@@ -23,13 +23,19 @@ vi.mock('../api/client', () => new Proxy({}, {
       return () => Promise.resolve({ accounts: [{ account_id: 'default', display_name: 'Default' }] });
     }
     if (name === 'fetchRateCardConfig') {
-      return type => Promise.resolve({ rows: type === 'commission' ? [COMMISSION_ROW] : [] });
+      return (type, marketplace) => { hoisted.configCalls.push(marketplace); return Promise.resolve({ rows: type === 'commission' ? [COMMISSION_ROW] : [] }); };
     }
     if (name === 'fetchRateCardCategoryList') {
       return () => Promise.resolve({
         categories: ['kurta', 'gown'],
         brands: ['Ethnic Junction'],
         brandGaps: { gown: ['Ethnic Junction'] },
+      });
+    }
+    if (name === 'fetchAmazonPublishedRateCard') {
+      return () => Promise.resolve({
+        source: { url: 'https://sell.amazon.in/fees-and-pricing' },
+        feeCategories: [], stepLevels: [], categories: [], loadedRules: 0, unlinked: { skus: 0, orders: 0 },
       });
     }
     if (name === 'fetchFilters') {
@@ -61,15 +67,37 @@ vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: 'admi
 
 const { default: RateCardConfigPage } = await import('../pages/RateCardConfigPage');
 
-function renderPage() {
+function renderPage(marketplace = 'flipkart') {
   return render(
-    <MemoryRouter useTransitions={false} initialEntries={['/rate-card-config?marketplace=flipkart&account=default']}>
+    <MemoryRouter useTransitions={false} initialEntries={[`/rate-card-config?marketplace=${marketplace}&account=default`]}>
       <RateCardConfigPage />
     </MemoryRouter>,
   );
 }
 
 afterEach(() => { cleanup(); });
+
+describe('One rate card per marketplace', () => {
+  it('shows Amazon only its own editor: no generic fee tabs, gaps, versions or requests', async () => {
+    hoisted.configCalls.length = 0;
+    renderPage('amazon');
+    expect(await screen.findByRole('group', { name: 'Amazon rate card view' })).toBeTruthy();
+    expect(document.getElementById('fee-type-tabs')).toBeNull();
+    expect(screen.queryByText(/missing configs by fee type/)).toBeNull();
+    expect(screen.queryByText(/defaults to zero/)).toBeNull();
+    expect(hoisted.configCalls).toEqual([]);
+  });
+
+  it('offers Shopsy as a Flipkart selling framework, not as a channel', async () => {
+    renderPage('shopsy');
+    const frameworks = await screen.findByRole('group', { name: 'Flipkart selling framework' });
+    expect(within(frameworks).getByRole('button', { name: 'Shopsy rates', pressed: true })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Shopsy.*Active channel/ })).toBeNull();
+    hoisted.configCalls.length = 0;
+    fireEvent.click(within(frameworks).getByRole('button', { name: 'Flipkart rates' }));
+    await waitFor(() => expect(hoisted.configCalls).toContain('flipkart'));
+  });
+});
 
 describe('Rate Card tabs', () => {
   it('shows a 14% commission as "14%", not "14.%", and brand-gap chips for missing categories', async () => {
