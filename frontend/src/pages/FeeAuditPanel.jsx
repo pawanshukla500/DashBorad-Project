@@ -236,7 +236,7 @@ function BreakdownView({ summary, byFee, statutoryGst }) {
   const composition = byFee.filter(line => line.charged > 0);
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-4 xl:grid-cols-6">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <KPICard label="Settled sale (fee base)" value={currencyFull(summary.saleValue)} sub={`${num(summary.ordersWithSettlement)} orders with a settlement`} />
         <KPICard label="Total deducted" value={currencyFull(summary.totalDeducted)} sub={`${pct(summary.deductionPct)} of fee base`} />
         <KPICard label="MP fees" value={currencyFull(mpCharged)} sub={`${pct(summary.saleValue > 0 ? (mpCharged / summary.saleValue) * 100 : 0)} of fee base`} />
@@ -379,7 +379,7 @@ function MonthlyView({ byMonth, byFee, month, onMonthChange, marketplace, accoun
           No {scopeLabel} orders in {monthLabel(month)} within the selected dates. Choose a listed month or widen the date range.
         </p>
       ) : (
-        <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <KPICard label="Settled sale (fee base)" value={currencyFull(totals.saleValue)} sub={`Gross invoice ${currencyFull(totals.invoiceValue)}`} />
           <KPICard label="Net settled" value={currencyFull(totals.netSettled)} sub={`${num(totals.settledOrders)} settled orders`} />
           <KPICard label="Deductions" value={currencyFull(totals.totalDeducted)} sub={`Effective rate ${pct(totals.saleValue > 0 ? (totals.totalDeducted / totals.saleValue) * 100 : 0)}`} />
@@ -482,7 +482,7 @@ function IssuesView({ data, summary, status, onStatusChange, page, setPage, onOp
   const pages = Math.max(1, Math.ceil((issues.total || 0) / PAGE_SIZE));
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KPICard label="Orders checked" value={num(summary.checkedOrders)} sub={`of ${num(summary.settledOrders)} settled · ${num(summary.noRuleOrders)} without a rule`} />
         <KPICard label="Discrepancies" value={num(summary.issueCount)} sub={`${pct(summary.issuePct)} of checked`} color={summary.issueCount > 0 ? 'rose' : 'emerald'} />
         <KPICard label="Total overcharged" value={currencyFull(summary.totalOvercharged)} sub={`${num(summary.overchargedCount)} orders`} color="rose" />
