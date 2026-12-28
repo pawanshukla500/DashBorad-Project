@@ -762,7 +762,8 @@ bullet here.
   three different ways across Sales, the drawer and Payment Check) plus an
   "Audit fees" link; the Sale statement shows
   `totalMpFees` (`order_settlement_totals` fees: Flipkart signed over all rows,
-  others paid rows plus all reverse shipping) and a per-row "Fee audit" link from its SQL `monthKey`.
+  other marketplaces too, signed over all rows, since `2026.12.reversal-netting-1`
+  recomputes the totals once after startup) and a per-row "Fee audit" link from its SQL `monthKey`.
   `order_settlement_totals` carries `settled_sale_amount` (MAX of paid-row
   `sale_amount`, so a re-settlement never doubles it) and `settled_quantity`
   as `LATER_COLUMNS` (one rebuild, no `CURRENT_SCHEMA_VERSION` bump). `/rate-audit`
@@ -909,7 +910,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging deploys**: a push to `master` runs CI and, when that passes, deploys production on Hostinger through `.github/workflows/deploy-hostinger.yml`. A pull request never deploys. `workflow_dispatch` remains available for a rollback drill or a redeploy.
 - **paymentapp backups**: `scripts/deploy/hostinger-deploy.sh` dumps `paymentapp` before every deploy (`/opt/backups/reconcentral-predeploy/`, newest 5) and `reconcentral-paymentapp-backup.timer` runs `scripts/deploy/paymentapp-nightly-backup.sh` at 03:00 IST (`/opt/backups/reconcentral-nightly/`, newest 7). Both log in as `DATABASE_URL`'s user, with its password only in `psql`/`pg_dump`'s environment (`docker exec -e PGPASSWORD`), never on argv or in logs; the shared helpers must stay identical (`test-hostinger-deploy.sh` 17d). Do not dispatch with `skip_predeploy_backup` except to unblock an urgent fix. Details: [`docs/HOSTINGER_DEPLOY.md`](docs/HOSTINGER_DEPLOY.md).
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-28 with the order-drawer statement: 197 files, 1848 tests, of which 22 files / 220 tests are skipped locally without `RATECARD_TEST_DATABASE_URL` (175 files / 1628 tests pass); they run with the loopback fixture URL (`backend/vitest.config.js` runs the files one at a time when that variable is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 47 files, 466 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-28 with the order-drawer statement: 198 files, 1850 tests, of which 22 files / 220 tests are skipped locally without `RATECARD_TEST_DATABASE_URL` (176 files / 1630 tests pass); they run with the loopback fixture URL (`backend/vitest.config.js` runs the files one at a time when that variable is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 47 files, 466 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 

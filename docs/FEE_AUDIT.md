@@ -140,13 +140,23 @@ category. No user value is interpolated.
 | `feeQuantity()` | `settled_quantity`, else `qty`, else 1 |
 | `calculateFees(rc, { …, price, quantity })` | Price bands are looked up on the unit price (`price / quantity`); percentage fees apply to the line total; flat fees (fixed, franchise, flat collection, pick & pack, reverse shipping) are multiplied by the quantity. At quantity 1 the output is unchanged. GST is 18% of commission + fixed + collection + pick & pack + franchise, plus reverse shipping at its dated rate (§3a) |
 
-**Fee columns of `order_settlement_totals`.** Flipkart (which includes Shopsy
-ledger rows) is the negated sum of **all** settlement rows, so a reversal is a
-credit and GST on return rows counts; `other_fee` holds what Marketplace Fee
-contains beyond the stored columns. Meesho is signed as exported. Myntra and
-Amazon sum paid rows (reverse shipping over all rows): their exports carry no
-negative reversal rows. Profit & Loss, `/summary`, Statements MP fees and the
-Outstanding Payments fee column all read these.
+**Fee columns of `order_settlement_totals`.** Every fee column is summed over
+**all** settlement rows of the order, so a reversal is a credit and the fees of
+return rows count. Flipkart (which includes Shopsy ledger rows) stores a charge
+negative and is negated; Meesho, Amazon and Myntra rows hold a charge positive.
+`other_fee` holds what Flipkart's Marketplace Fee contains beyond the stored
+columns. Profit & Loss, `/summary`, Statements MP fees and the Outstanding
+Payments fee column all read these.
+
+Amazon and Myntra summed paid rows until 2026-12-28. The stored totals are
+recomputed once by `2026.12.reversal-netting-1`, which runs after the API is
+ready (it reads the whole ledger); until it finishes, the old figures show. A
+failed run is retried on the next start. Rolling the code back needs no step:
+the next import rebuilds the totals with the older expression.
+
+Because a returned order's fees are now net of the reversal, the rate card check
+(outside the Flipkart ledger) neither calls such an order undercharged nor
+compares its GST, TCS and TDS; a charge above the card is still flagged.
 
 Adding the `other_fee` column is what rebuilds an existing model once.
 

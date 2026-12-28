@@ -81,8 +81,9 @@ starts it again. With more than one API instance each computes its own.
 
 ## Migration and rollback
 
-Nothing destructive and no data migration, so no restore is needed for this
-change; the deploy still takes its usual backup.
+Nothing destructive, and no source data changes; the only recalculation is the
+derived settlement totals (below), which has not been rehearsed on a restored
+copy of production. The deploy still takes its usual backup.
 
 | To undo | Do |
 |---|---|
@@ -90,13 +91,18 @@ change; the deploy still takes its usual backup.
 | the indexes | `DROP INDEX CONCURRENTLY` for each of the three names; safe to leave in place |
 | `work_mem` | set `PG_WORK_MEM` to `16MB` and restart the app container |
 
+`2026.12.reversal-netting-1` recomputes `order_settlement_totals` once, after
+the API is ready, so that Amazon and Myntra fee reversals are netted. It reads
+the whole ledger (over a minute at production size) in one transaction; readers
+keep the old totals until it commits, and imports wait on the rebuild lock. It
+writes only that derived table. Rolling the code back needs no step: the next
+import rebuilds the totals with the older expression.
+
 ## Limits and follow-ups
 
 - Cold Profit & Loss, statements and the first reconciliation of a data version
   remain above the targets (see the benchmark).
-- Profit & Loss fee sums count paid rows only for Amazon and Myntra, so a fee
-  reversed later stays in that total.
+- Profit & Loss and the monthly statement leave out Amazon's and Myntra's
+  "other fee" column (the order drawer lists it).
 - Myntra, Meesho and Ajio unknown charges raise no fee signal.
-- Initialising an empty database fails on a pre-existing ordering problem in
-  `initDb` (not changed here).
 - The SKU return summary returns every SKU in one response.

@@ -102,14 +102,14 @@ describe.skipIf(!url)('Order and return lists (PostgreSQL)', () => {
     const { months, data } = await get('/settlement/monthly-statement?marketplace=flipkart');
     expect(months).toEqual(['2026-08']);
     const net = name => data.find(row => row.description === name).net;
-    expect([net('Sale Amount'), net('Returns Reversal'), net('Commission'), net('NET SETTLED')]).toEqual([300, -60, -31, 185]);
+    expect([net('Sale Amount'), net('Returns Reversal'), net('Commission'), net('NET SETTLED')]).toEqual([300, -60, -27, 185]);
     expect(data[0].period).toBe('2026-08-03 — 2026-08-20');
   });
 
   it('takes a fee reversal off the monthly statement instead of charging it again', async () => {
     for (const [id, commission] of [['AZ-SALE', 40], ['AZ-SALE', -15]]) {
       await insertRow(db.client, 'unified_settlements', {
-        payment_date: '2026-07-05', marketplace: 'amazon', order_item_id: id, bank_settlement: 10, commission,
+        payment_date: '2026-07-05', marketplace: 'amazon', order_item_id: id, bank_settlement: commission < 0 ? -5 : 10, commission,
       });
     }
     const { data } = await get('/settlement/monthly-statement?marketplace=amazon');

@@ -84,6 +84,8 @@ const isFlipkart = marketplace => marketplace === 'flipkart' || marketplace === 
 /** A fee as a positive charge: Flipkart from the signed ledger (a credit stays negative), others as stored. */
 const chargeOf = (row, column) => (row?.ledger ? -num(row.ledger[column]) || 0 : Math.abs(num(row?.[column])));
 
+const isRefunded = row => num(row?.refund_amount) > 0.01;
+
 /** The Flipkart settlement reconciliation of one order (flipkartReco.js). */
 export function reconcileRow(rc, row) {
   const o = toAuditOrder(row);
@@ -298,12 +300,15 @@ export function auditOrder(rc, row) {
   }
   let over = 0;
   let under = 0;
+  const refunded = isRefunded(row);
   for (const line of FEE_LINES) {
     if (!line.compared) continue;
     const exp = expected[line.expected];
     const actual = round2(Math.abs(num(row?.[line.actual])));
     // A fee the settlement does not itemize (0) is not compared, as before.
     if (exp == null || actual === 0) continue;
+    // A returned order's total is net of the reversal: a leftover credit or a net below the card is not an undercharge.
+    if (refunded && (num(row?.[line.actual]) < 0 || exp - actual > FEE_AUDIT_TOLERANCE)) continue;
     // Diff on the rounded expected value so line, month and fee totals agree to the paisa.
     const diff = round2(actual - round2(exp));
     const compared = { key: line.key, fee: line.label, expected: round2(exp), actual, diff };
@@ -502,13 +507,15 @@ function* feeAuditSteps(rows, cards) {
       m.feeVariance += compared.diff;
     }
     // Taxes: GST from calculateFees' rule; TCS / TDS as a share of the fee base.
+    // Outside the Flipkart ledger a returned order's taxes are netted against their reversal: nothing to compare.
+    const netted = !audit.reco && isRefunded(row);
     const gst = lines.get('gst_on_fees');
-    if (audit.expected?.gstOnFees != null) {
+    if (!netted && audit.expected?.gstOnFees != null) {
       gst.expected += audit.expected.gstOnFees;
       gst.chargedCompared += chargeOf(row, 'gst_on_mp_fees');
       gst.comparedOrders += 1;
     }
-    for (const tax of TAX_LINES.filter(item => item.rate)) {
+    for (const tax of TAX_LINES.filter(item => item.rate && !netted)) {
       const line = lines.get(tax.key);
       line.expected += audit.reco ? audit.expected[tax.key] : base * tax.rate;
       line.chargedCompared += chargeOf(row, tax.actual);

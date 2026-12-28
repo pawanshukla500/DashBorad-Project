@@ -1821,7 +1821,7 @@ router.get('/settlement/monthly-statement', async (req, res) => {
             SUM(bank_settlement) AS net_orders,
             ${['commission', 'fixed_fee', 'collection_fee', 'pick_pack_fee', 'shipping_fee', 'reverse_shipping',
     'franchise_fee', 'tcs', 'tds', 'gst_on_mp_fees']
-    .map(column => `SUM(CASE WHEN bank_settlement>0 THEN ${CHARGE_SIGN_SQL} * COALESCE(${column},0) ELSE 0 END) AS ${column}`).join(', ')},
+    .map(column => `SUM(${CHARGE_SIGN_SQL} * COALESCE(${column},0)) AS ${column}`).join(', ')},
             BOOL_OR(bank_settlement>0) AS sold,
             BOOL_OR(bank_settlement<0) AS returned
           FROM unified_settlements WHERE payment_date IS NOT NULL AND marketplace IS DISTINCT FROM 'meesho' ${mpCond}

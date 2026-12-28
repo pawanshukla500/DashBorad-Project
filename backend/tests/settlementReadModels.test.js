@@ -61,12 +61,11 @@ describe('settlement reporting read models', () => {
     expect(select).toContain("MAX(CASE WHEN marketplace = 'meesho' THEN CASE WHEN sale_amount > 0 THEN quantity END ELSE CASE WHEN bank_settlement > 0 THEN quantity END END) AS settled_quantity");
   });
 
-  it('sums Meesho and Flipkart rows signed and keeps the paid-row ABS expression for everyone else', () => {
+  it('sums every fee signed over all rows, so a reversal takes off for every marketplace', () => {
     const select = ORDER_SETTLEMENT_TOTALS_SELECT.replace(/\s+/g, ' ');
-    for (const column of ['commission', 'fixed_fee', 'collection_fee', 'pick_pack_fee', 'shipping_fee', 'franchise_fee', 'tcs', 'tds', 'gst_on_mp_fees']) {
-      expect(select).toContain(`SUM(CASE WHEN marketplace = 'meesho' THEN COALESCE(${column},0) ELSE CASE WHEN marketplace = 'flipkart' THEN -COALESCE(${column},0) ELSE CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(${column},0)) ELSE 0 END END END) AS ${column}`);
+    for (const column of ['commission', 'fixed_fee', 'collection_fee', 'pick_pack_fee', 'shipping_fee', 'reverse_shipping', 'franchise_fee', 'tcs', 'tds', 'gst_on_mp_fees']) {
+      expect(select).toContain(`SUM(CASE WHEN marketplace = 'flipkart' THEN -COALESCE(${column},0) ELSE COALESCE(${column},0) END) AS ${column}`);
     }
-    expect(select).toContain("SUM(CASE WHEN marketplace = 'meesho' THEN COALESCE(reverse_shipping,0) ELSE CASE WHEN marketplace = 'flipkart' THEN -COALESCE(reverse_shipping,0) ELSE ABS(COALESCE(reverse_shipping,0)) END END) AS reverse_shipping");
     // Whatever Flipkart's Marketplace Fee holds beyond the stored columns stays in the fee total.
     expect(select).toContain("SUM(CASE WHEN marketplace = 'flipkart' THEN -COALESCE(marketplace_fee,0) + COALESCE(commission,0)");
     expect(select).toContain("SUM(CASE WHEN marketplace = 'meesho' THEN COALESCE(reverse_shipping,0) ELSE CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(reverse_shipping,0)) ELSE 0 END END) AS settled_reverse_shipping");
