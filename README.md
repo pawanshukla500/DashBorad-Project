@@ -171,6 +171,9 @@ implementations.
 For the production data-quality, freshness, security, and maintenance baseline,
 see [docs/SAAS_OPERATING_BASELINE.md](docs/SAAS_OPERATING_BASELINE.md).
 
+What became of each V3 audit finding, what every figure means and what waits for the
+owner: [docs/V3_AUDIT_2026-12-26.md](docs/V3_AUDIT_2026-12-26.md).
+
 ## Verification & Testing
 
 - **Backend Test Suite:** From `backend/`, run `npm test` (or `node ./node_modules/vitest/vitest.mjs run`).

@@ -227,8 +227,15 @@ describe('Flipkart, Myntra and SOR write paths', () => {
   });
 });
 
+// The one list of steps that both start-up paths (up-to-date database, and new or older database) run.
+const versionedSteps = source('db/initDb.js').match(/async function applyVersionedSchema\(pool, db\) \{\r?\n[\s\S]*?\n\}/)[0];
+
 describe('database layer', () => {
   const initDb = source('db/initDb.js');
+
+  it('runs the same versioned steps on both start-up paths', () => {
+    expect(initDb.match(/await applyVersionedSchema\(pool, db\);/g)).toHaveLength(2);
+  });
 
   it('drops redundant indexes once and no longer recreates them', () => {
     // One migration per table; each drop checks its replacement first.
@@ -236,7 +243,7 @@ describe('database layer', () => {
       expect(initDb).toContain(`'2026.11.${version}'`);
     }
     expect(initDb).toContain("is missing or invalid; keeping");
-    expect(initDb.match(/await ensureRedundantIndexCleanup\(pool\);/g)).toHaveLength(2);
+    expect(versionedSteps.match(/await ensureRedundantIndexCleanup\(pool\);/g)).toHaveLength(1);
     for (const create of [
       'CREATE INDEX IF NOT EXISTS IX_amzn_lines_settlement ',
       'CREATE INDEX IF NOT EXISTS IX_amzn_lines_order_id ',
@@ -257,7 +264,7 @@ describe('database layer', () => {
     expect(initDb).toContain('const builder = await pool.connect();');
     // The SOR view probe, comparison and replace run on one checked-out client.
     expect(initDb).toContain("await replaceViewIfChanged(viewClient, 'sor_outstanding', select,");
-    expect(initDb.match(/await db\.query\(AMAZON_SALE_ORDER_SHIPMENTS_DDL\);/g)).toHaveLength(2);
+    expect(versionedSteps.match(/await db\.query\(AMAZON_SALE_ORDER_SHIPMENTS_DDL\);/g)).toHaveLength(1);
   });
 
   it('fails fast on a saturated pool and wraps each client once', () => {
@@ -279,7 +286,7 @@ describe('third pass: search index, month-pl totals, Myntra repair', () => {
     expect(initDb).toContain("['ix_orders_order_id_trgm', 'orders USING gin (order_id gin_trgm_ops)']");
     expect(initDb).toContain("CREATE EXTENSION IF NOT EXISTS pg_trgm");
     // Optional index builds run in the background, off the readiness path.
-    expect(initDb.match(/scheduleBackgroundIndexBuilds\(pool\);/g)).toHaveLength(2);
+    expect(versionedSteps.match(/scheduleBackgroundIndexBuilds\(pool\);/g)).toHaveLength(1);
     expect(initDb).toContain('await ensureSearchTrigramIndexes(pool);');
   });
 
@@ -293,6 +300,6 @@ describe('third pass: search index, month-pl totals, Myntra repair', () => {
     expect(initDb).toContain("const MYNTRA_SHIPPED_SYNTHETIC_RETURNS_SCHEMA_VERSION = '2026.11.myntra-shipped-synthetic-returns-2';");
     expect(initDb).toContain('AND r.return_reason = ANY($1::text[])');
     expect(initDb).toContain("AND NULLIF(BTRIM(d.tracking_number), '') IS NOT NULL");
-    expect(initDb.match(/await ensureMyntraShippedSyntheticReturnsCleanup\(pool\);/g)).toHaveLength(2);
+    expect(versionedSteps.match(/await ensureMyntraShippedSyntheticReturnsCleanup\(pool\);/g)).toHaveLength(1);
   });
 });

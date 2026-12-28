@@ -21,6 +21,21 @@ function cookieVaultBusyError(filePath) {
   return error;
 }
 
+/** Windows answers one of these, not EEXIST, when a lock folder is created while it is still being deleted. */
+export function isLockFolderBeingDeleted(error) {
+  return process.platform === 'win32' && ['EPERM', 'EACCES', 'EBUSY'].includes(error?.code);
+}
+
+/** Returns when taking the lock may be tried again; otherwise throws the reason it cannot. */
+function assertCookieSnapshotLockRetry(error, deadline, filePath) {
+  const deleting = isLockFolderBeingDeleted(error);
+  if (error?.code !== 'ELOCKED' && !deleting) throw error;
+  if (Date.now() < deadline) return;
+  // Past the limit it is a real permission problem, so report it as such.
+  if (deleting) throw error;
+  throw new Error(`Timed out waiting for the cookie snapshot lock: ${path.basename(filePath)}`);
+}
+
 function getCookieVaultGroup(filePath) {
   const filename = path.basename(path.resolve(filePath)).toLowerCase();
   if (['cookies.json', 'cookies_flipkart.json', 'cookies_shopsy.json', 'cookies_flipkart_shopsy.json'].includes(filename)) {
@@ -62,8 +77,7 @@ function withCookieSnapshotLock(filePath, action) {
     try {
       release = properLockfile.lockSync(lockPath, COOKIE_SNAPSHOT_LOCK_OPTIONS);
     } catch (error) {
-      if (error?.code !== 'ELOCKED') throw error;
-      if (Date.now() >= deadline) throw new Error(`Timed out waiting for the cookie snapshot lock: ${path.basename(filePath)}`);
+      assertCookieSnapshotLockRetry(error, deadline, filePath);
       Atomics.wait(waitCell, 0, 0, 25);
     }
   }
@@ -96,8 +110,7 @@ async function withCookieSnapshotLockAsync(filePath, action) {
       try {
         release = await properLockfile.lock(lockPath, COOKIE_SNAPSHOT_LOCK_OPTIONS);
       } catch (error) {
-        if (error?.code !== 'ELOCKED') throw error;
-        if (Date.now() >= deadline) throw new Error(`Timed out waiting for the cookie snapshot lock: ${path.basename(filePath)}`);
+        assertCookieSnapshotLockRetry(error, deadline, filePath);
         await new Promise(resolve => setTimeout(resolve, 25));
       }
     }
