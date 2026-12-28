@@ -168,6 +168,9 @@ Order-wise expected vs actual settlement: [docs/ORDER_WISE_RECONCILIATION.md](do
 and [docs/MARKETPLACE_DEDUCTION_MAPPING.md](docs/MARKETPLACE_DEDUCTION_MAPPING.md). Performance:
 [docs/PERFORMANCE_OPTIMIZATION_REPORT.md](docs/PERFORMANCE_OPTIMIZATION_REPORT.md).
 
+Stored report totals (when a report may read them, and how they stay correct):
+[docs/STORED_TOTALS_DESIGN.md](docs/STORED_TOTALS_DESIGN.md).
+
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the route/service/data
 structure, database connection resilience, permission boundaries, and rules used to prevent duplicate report
 implementations.

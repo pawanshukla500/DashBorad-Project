@@ -23,6 +23,7 @@ import { runRateCardDimensionalMigration } from './rateCardDimensionalMigration.
 import { runRateCardIdentityKeyMigration } from './rateCardIdentityKeyMigration.js';
 import { runRateCardShopsyLegacyMigration } from './rateCardShopsyLegacyMigration.js';
 import { runShopsyChannelMigration } from './shopsyChannelMigration.js';
+import { applyReportStoreSchema, REPORT_STORE_SCHEMA_VERSION } from './reportStoreMigration.js';
 import { runRateCardMonitoringMigration } from './rateCardMonitoringMigration.js';
 import { runFeeSignalsMigration } from './feeSignalsMigration.js';
 import { runDesktopAgentMigration } from './desktopAgentMigration.js';
@@ -71,7 +72,7 @@ const MYNTRA_EJ_RATE_CARDS_SCHEMA_VERSION = '2026.09.myntra-ej-rate-cards-1';
 const MYNTRA_LOGISTICS_FEES_SCHEMA_VERSION = '2026.12.myntra-logistics-fees-1';
 const MYNTRA_LOGISTICS_ZONE_SCHEMA_VERSION = '2026.12.myntra-logistics-zone-1';
 const DB_CONNECTION_OPTIMIZATION_SCHEMA_VERSION = '2026.09.db-connection-optimization-1';
-const LOOKUP_INDEXES_SCHEMA_VERSION = '2026.12.lookup-indexes-2';
+const LOOKUP_INDEXES_SCHEMA_VERSION = '2026.12.lookup-indexes-3';
 const REVERSAL_NETTING_SCHEMA_VERSION = '2026.12.reversal-netting-1';
 const SEARCH_TRGM_SCHEMA_VERSION = '2026.11.search-trgm-1';
 const MYNTRA_SHIPPED_SYNTHETIC_RETURNS_SCHEMA_VERSION = '2026.11.myntra-shipped-synthetic-returns-2';
@@ -1121,6 +1122,8 @@ async function applyVersionedSchema(pool, db) {
   await ensureUnifiedSettlementsView(db);
   await ensureOrderSettlementTotals(pool, db);
   await ensureOrderItemsSummaryView(db);
+  // Last: it puts triggers on tables the steps above create.
+  await runVersionedMigration(pool, REPORT_STORE_SCHEMA_VERSION, applyReportStoreSchema);
 }
 
 export async function initDb() {
@@ -3427,6 +3430,8 @@ const LOOKUP_INDEXES = [
   ['ix_fko_order_id', 'fk_settlement_orders (order_id)'],
   // The returns list shows the newest first: with this it matches orders for the first page only, not for every return.
   ['ix_returns_list_sort', 'returns (return_requested_date DESC NULLS LAST)'],
+  // The statements' account-level lines (services/statementCash.js): the few that belong to no order.
+  ['ix_amz_lines_non_order_date', "amazon_settlement_lines (posted_date) WHERE (order_id ~ '^\\d{3}-\\d{7}-\\d{7}$') IS NOT TRUE"],
 ];
 
 /**

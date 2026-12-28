@@ -11,6 +11,7 @@ import {
 import { orderTotalsSql, sameOrderSql } from '../services/orderScopeSql.js';
 import { ORDER_SETTLEMENT_TOTALS_TABLE, SETTLEMENT_FEE_SUMS_SQL } from '../services/orderSettlementTotals.js';
 import { nonOrderCashLinesSql } from '../services/statementCash.js';
+import { CASH_IN_SQL, readStore, SETTLEMENT_DAYS } from '../services/reportStore.js';
 import { forEachDbBatch } from '../utils/dbBatch.js';
 import { optionalQueryText, pagination } from '../utils/requestParams.js';
 import { invalidateReportCache, reportCacheMiddleware } from '../services/reportCache.js';
@@ -1280,18 +1281,21 @@ router.get('/settlement/trend', async (req, res) => {
     if (endDate)   { conds.push(`fs.payment_date <= $${values.push(endDate)}`);   }
     const where  = conds.length ? 'AND ' + conds.join(' AND ') : '';
     const period = periodExpr(groupBy, 'fs.payment_date');
-    const { rows } = await pool.query(`
+    const trendSql = (source, rowCount) => `
       SELECT
         ${period} AS period,
         SUM(CASE WHEN fs.bank_settlement>0 THEN fs.bank_settlement ELSE 0 END)      AS received,
         SUM(CASE WHEN fs.bank_settlement<0 THEN ABS(fs.bank_settlement) ELSE 0 END) AS deducted,
         SUM(fs.bank_settlement)                                                      AS net,
-        COUNT(CASE WHEN fs.bank_settlement>0 THEN 1 END)                             AS count
-      FROM unified_settlements fs
+        ${rowCount}                                                                  AS count
+      FROM ${source} fs
       WHERE 1=1 ${where}
       GROUP BY ${period}
       ORDER BY period
-    `, values);
+    `;
+    const { rows } = await readStore(pool, SETTLEMENT_DAYS,
+      trendSql('report_settlement_days', 'COALESCE(SUM(fs.row_count) FILTER (WHERE fs.bank_settlement>0), 0)::bigint'), values,
+      () => pool.query(trendSql('unified_settlements', 'COUNT(*) FILTER (WHERE fs.bank_settlement>0)'), values));
     res.json(rows);
   } catch (err) {
     console.error(err);
@@ -1761,10 +1765,13 @@ router.get('/settlement/monthly-statement', async (req, res) => {
     // their own query below and never go through the generic paid-row / ABS statement.
     const includeMeesho = !marketplace || marketplace === 'meesho';
     const meeshoAccount = includeMeesho ? meeshoStatementAccount(req) : null;
+    // The same SQL over the stored day totals, or over the view while those are being rebuilt.
+    const settlements = (sql, values) => readStore(pool, SETTLEMENT_DAYS, sql('report_settlement_days'), values,
+      () => pool.query(sql('unified_settlements'), values));
 
     const [ordRes, spfRes, storRes, adsRes, gadsRes, meeshoRes, meeshoLinesRes] = await Promise.all([
       // Straight to months: grouping per order first (for counts the response never carried) built one group per order.
-      pool.query(`
+      settlements(source => `
         SELECT ${M} AS month,
           TO_CHAR(MIN(payment_date), 'YYYY-MM-DD') AS period_start,
           TO_CHAR(MAX(payment_date), 'YYYY-MM-DD') AS period_end,
@@ -1776,7 +1783,7 @@ router.get('/settlement/monthly-statement', async (req, res) => {
           ${['commission', 'fixed_fee', 'collection_fee', 'pick_pack_fee', 'shipping_fee', 'reverse_shipping',
     'franchise_fee', 'tcs', 'tds', 'gst_on_mp_fees']
     .map(column => `SUM(${CHARGE_SIGN_SQL} * COALESCE(${column},0)) AS ${column}`).join(', ')}
-        FROM unified_settlements WHERE payment_date IS NOT NULL AND marketplace IS DISTINCT FROM 'meesho' ${mpCond}
+        FROM ${source} WHERE payment_date IS NOT NULL AND marketplace IS DISTINCT FROM 'meesho' ${mpCond}
         GROUP BY ${M}`, mpParams),
 
       pool.query(`
@@ -1798,7 +1805,7 @@ router.get('/settlement/monthly-statement', async (req, res) => {
         SELECT ${M} AS month, SUM(settlement_value) AS google_ads_total
         FROM fk_google_ads WHERE payment_date IS NOT NULL ${includeFlipkartOnlyCharges ? '' : 'AND 1=0'} GROUP BY ${M}`),
 
-      includeMeesho ? pool.query(`
+      includeMeesho ? settlements(source => `
         SELECT ${M} AS month,
           TO_CHAR(MIN(payment_date), 'YYYY-MM-DD') AS period_start,
           TO_CHAR(MAX(payment_date), 'YYYY-MM-DD') AS period_end,
@@ -1815,7 +1822,7 @@ router.get('/settlement/monthly-statement', async (req, res) => {
           SUM(COALESCE(gst_on_mp_fees, 0))   AS gst_on_mp_fees,
           SUM(COALESCE(mp_other_fee, 0))     AS meesho_other_fee,
           SUM(COALESCE(spf_received_amount, 0)) AS meesho_claims
-        FROM unified_settlements
+        FROM ${source}
         WHERE payment_date IS NOT NULL AND marketplace = 'meesho' AND ($1::text IS NULL OR seller_account = $1::text)
         GROUP BY ${M}`, [meeshoAccount]) : Promise.resolve({ rows: [] }),
 
@@ -1944,6 +1951,39 @@ router.post('/settlement/push-report', async (req, res) => {
   }
 });
 
+// The statement's cash view by payment month, over the view or (stored) over the day totals. Distinct order items do not
+// add up across days, so the stored query takes them from the month table, keyed by the same filter.
+const cashSql = (stored, mpCond, n = 0) => `
+  SELECT TO_CHAR(s.month_sort, 'Mon-YYYY') AS payment_month, s.month_sort,
+    ${stored ? 'COALESCE(i.items, 0)' : 's.settled_count'} AS settled_count, s.cash_in, s.spf,
+    ${SETT_FEE_SQL} AS cash_out
+  FROM (
+    SELECT
+      DATE_TRUNC('month', payment_date)   AS month_sort,
+      ${stored ? 'SUM(cash_in)' : `COUNT(DISTINCT order_item_id) AS settled_count, SUM(${CASH_IN_SQL})`} AS cash_in,
+      SUM(protection_fund)                AS spf,
+      ${SETTLEMENT_FEE_SUMS_SQL}
+    FROM ${stored ? 'report_settlement_days' : 'unified_settlements'}
+    WHERE payment_date IS NOT NULL AND marketplace IS DISTINCT FROM 'meesho' ${mpCond}
+    GROUP BY DATE_TRUNC('month', payment_date)
+  ) s
+  ${stored ? `LEFT JOIN report_settlement_month_items i ON i.month = s.month_sort::date AND NOT i.meesho
+    AND i.marketplace IS NOT DISTINCT FROM $${n + 1}::text AND i.seller_account IS NOT DISTINCT FROM $${n + 2}::text` : ''}
+  ORDER BY s.month_sort`;
+
+const meeshoCashSql = stored => `
+  SELECT TO_CHAR(s.month_sort, 'Mon-YYYY') AS payment_month, s.month_sort,
+    ${stored ? 'COALESCE(i.items, 0)' : 's.settled_count'} AS settled_count, s.cash_in
+  FROM (
+    SELECT DATE_TRUNC('month', payment_date) AS month_sort,
+           ${stored ? '' : 'COUNT(DISTINCT order_item_id) AS settled_count, '}SUM(bank_settlement) AS cash_in
+    FROM ${stored ? 'report_settlement_days' : 'unified_settlements'}
+    WHERE payment_date IS NOT NULL AND marketplace = 'meesho' AND ($1::text IS NULL OR seller_account = $1::text)
+    GROUP BY DATE_TRUNC('month', payment_date)
+  ) s
+  ${stored ? `LEFT JOIN report_settlement_month_items i ON i.month = s.month_sort::date AND i.meesho
+    AND i.marketplace = 'meesho' AND i.seller_account IS NOT DISTINCT FROM $1::text` : ''}`;
+
 // ── GET /api/settlement/sale-statement ───────────────────────────────────────
 // Order-date based statement: sale → returns → FK fees (settled only) → bank received → carry forward
 router.get('/settlement/sale-statement', async (req, res) => {
@@ -1979,6 +2019,7 @@ router.get('/settlement/sale-statement', async (req, res) => {
 
     // Account-level lines paid or deducted outside any order settlement (ads, storage, claims, deductions).
     const nonOrderSql = nonOrderCashLinesSql(marketplace);
+    const cashValues = marketplace === 'meesho' ? [marketplace] : mpParams;
     // Read together: the two order queries are the slow ones and share nothing.
     const [{ rows: saleRows }, { rows: cashRows }, { rows: nonOrderRows }] = await Promise.all([
       // Per-sale-month aggregation. Fees come from order_settlement_totals_by_seller, the
@@ -2029,22 +2070,9 @@ router.get('/settlement/sale-statement', async (req, res) => {
       // Cash flow view: money received, by payment month. bank_settlement is already net of fees and includes SPF, so
       // neither is applied again; only Myntra keeps the refunded principal in it (see NET_CASH_SQL). Fees use the
       // order_settlement_totals_by_seller rule and, like SPF, are information only.
-      pool.query(`
-      SELECT TO_CHAR(s.month_sort, 'Mon-YYYY') AS payment_month, s.month_sort, s.settled_count, s.cash_in, s.spf,
-        ${SETT_FEE_SQL} AS cash_out
-      FROM (
-        SELECT
-          DATE_TRUNC('month', payment_date)   AS month_sort,
-          COUNT(DISTINCT order_item_id)       AS settled_count,
-          SUM(bank_settlement + CASE WHEN marketplace = 'myntra' THEN refund ELSE 0 END) AS cash_in,
-          SUM(protection_fund)                AS spf,
-          ${SETTLEMENT_FEE_SUMS_SQL}
-        FROM unified_settlements
-        WHERE payment_date IS NOT NULL AND marketplace IS DISTINCT FROM 'meesho' ${settlementMpCond}
-        GROUP BY DATE_TRUNC('month', payment_date)
-      ) s
-      ORDER BY s.month_sort
-    `, marketplace === 'meesho' ? [marketplace] : mpParams),
+      readStore(pool, SETTLEMENT_DAYS, cashSql(true, settlementMpCond, cashValues.length),
+        [...cashValues, ...(marketplace?.startsWith('myntra_') ? ['myntra', marketplace] : [marketplace || null, null])],
+        () => pool.query(cashSql(false, settlementMpCond), cashValues)),
       nonOrderSql ? pool.query(`
         SELECT TO_CHAR(DATE_TRUNC('month', line_date), 'Mon-YYYY') AS payment_month, DATE_TRUNC('month', line_date) AS month_sort,
                SUM(CASE WHEN kind = 'ads' THEN amount ELSE 0 END)     AS ads,
@@ -2096,12 +2124,8 @@ router.get('/settlement/sale-statement', async (req, res) => {
     const extraRows = [];
     if (includeMeesho) {
       const [postings, lines] = await Promise.all([
-        pool.query(`
-          SELECT TO_CHAR(DATE_TRUNC('month', payment_date), 'Mon-YYYY') AS payment_month, DATE_TRUNC('month', payment_date) AS month_sort,
-                 COUNT(DISTINCT order_item_id) AS settled_count, SUM(bank_settlement) AS cash_in
-          FROM unified_settlements
-          WHERE payment_date IS NOT NULL AND marketplace = 'meesho' AND ($1::text IS NULL OR seller_account = $1::text)
-          GROUP BY DATE_TRUNC('month', payment_date)`, [meeshoAccount]),
+        readStore(pool, SETTLEMENT_DAYS, meeshoCashSql(true), [meeshoAccount],
+          () => pool.query(meeshoCashSql(false), [meeshoAccount])),
         pool.query(`
           SELECT TO_CHAR(DATE_TRUNC('month', n.line_date), 'Mon-YYYY') AS payment_month, DATE_TRUNC('month', n.line_date) AS month_sort,
                  SUM(CASE WHEN n.kind = 'ads' THEN n.amount ELSE 0 END)      AS ads,

@@ -6,6 +6,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { mountApiRoutes } from './routes/index.js';
 import { startRateCardAlertSweeper } from './services/rateCardAlerts.js';
+import { startReportStoreBuilder } from './services/reportStore.js';
 import { recoverMeeshoJobs } from './services/meesho/jobs.js';
 import { getAmazonSyncEngine } from './services/amazonSpApi/index.js';
 import { startAmazonSyncScheduler } from './services/amazonSpApi/sync.js';
@@ -282,6 +283,7 @@ async function initialiseDatabaseWhenReachable() {
         .catch(error => console.error('[db] Reversal netting rebuild failed:', error.message));
       void finishMarketplaceAnalysisSchema(getPool()).catch(error => console.error('[db] Marketplace Analysis schema finish failed:', error.message));
       startRateCardAlertSweeper(getPool());
+      startReportStoreBuilder(getPool());
       // Meesho imports cut short by the previous process: marked interrupted and resumed from their stored file.
       void recoverMeeshoJobs(getPool())
         .then(r => console.log(`[meesho] import jobs: ${r.interrupted} interrupted, ${r.requeued} resumed, ${r.purgedFiles} expired files and ${r.purgedRejects} rejected-row lists purged.`))

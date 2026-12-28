@@ -52,6 +52,11 @@ export const VERSION_IGNORED_TABLES = [
   'meesho_import_jobs',
   'meesho_import_rejects',
   'rate_card_notification_log',
+  // Derived from tables that are counted (services/reportStore.js).
+  'report_settlement_days',
+  'report_settlement_month_items',
+  'report_store_dirty',
+  'report_store_state',
   'schema_version',
   'upload_skipped_rows',
   'worker_jobs',
@@ -104,6 +109,16 @@ function releaseComputeSlot() {
   else activeComputations = Math.max(0, activeComputations - 1);
 }
 
+/** Run heavy background work under the same limit as uncached reports. */
+export async function withComputeSlot(work) {
+  await acquireComputeSlot();
+  try {
+    return await work();
+  } finally {
+    releaseComputeSlot();
+  }
+}
+
 /** Current gate occupancy (for tests and diagnostics). */
 export function reportGateStats() {
   return { active: activeComputations, waiting: waitingComputations.length, limit: maxConcurrency() };
@@ -142,7 +157,7 @@ export function invalidateReportCache() {
 // instances ever stampede the same report.
 
 // A release that computes reports differently must not serve the old bodies.
-function codeFingerprint() {
+export function codeFingerprint() {
   if (!codeHash) {
     const hash = createHash('sha256');
     // Dependencies and the server entry can change a report as much as the code under these folders.
