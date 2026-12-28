@@ -78,6 +78,13 @@ describe.skipIf(!url)('initDb on an empty database (PostgreSQL)', () => {
     await start();
     expect(failed).toEqual([]);
     expect(await design()).toEqual(created);
+
+    // An attempt that stopped before the payment-date index is made good by the next start, rows or not.
+    await db.getPool().query("INSERT INTO order_settlement_totals (order_item_id, settled_row_count) VALUES ('I1', 1)");
+    await db.getPool().query('DROP INDEX ix_order_settlement_totals_payment_date');
+    await start();
+    expect(failed).toEqual([]);
+    expect(await design()).toEqual(created);
   }, 120_000);
 
   it('has the unique keys the imports and the rate card rely on', async () => {

@@ -48,8 +48,9 @@ New mutation endpoints must be placed below an appropriate access guard.
   `applyVersionedSchema()`.
 
 A new step goes into `applyVersionedSchema()` once, after everything it reads. An index in `INDEXES` may use only tables
-and columns the full pass creates. `backend/tests/freshDatabasePostgres.test.js` sets up an empty database twice and fails
-on any rejected statement, including those the code swallows with `.catch(() => {})`.
+and columns the full pass creates. `backend/tests/freshDatabasePostgres.test.js` sets up an empty database, then starts again
+and runs the full pass on the finished one. It fails on any change made by those later starts and on any rejected
+statement, including those the code swallows with `.catch(() => {})`.
 
 ## Database Resilience & Connection Layer
 

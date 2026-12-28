@@ -140,19 +140,19 @@ export async function ensureOrderSettlementTotals(pool, ddl = pool) {
     }
   }
   const { rows } = await pool.query(`
-    SELECT COUNT(*) AS count, COALESCE(SUM(settled_row_count), 0) AS settled_rows
+    SELECT COUNT(*) AS count, COALESCE(SUM(settled_row_count), 0) AS settled_rows,
+      to_regclass('ix_order_settlement_totals_payment_date') IS NULL AS date_index_missing
     FROM ${ORDER_SETTLEMENT_TOTALS_TABLE}
   `);
 
-  const isEmpty = Number(rows[0]?.count || 0) === 0;
-  // Reports filter by payment_date. Only while the table is empty: CREATE INDEX locks out writers.
-  if (isEmpty) {
+  // Reports filter by payment_date. Only when it is missing: CREATE INDEX locks out writers even if the index exists.
+  if (rows[0]?.date_index_missing) {
     await ddl.query(`CREATE INDEX IF NOT EXISTS IX_order_settlement_totals_payment_date ON ${ORDER_SETTLEMENT_TOTALS_TABLE}(payment_date DESC) WHERE payment_date IS NOT NULL`);
   }
 
   const healedCount = await healAmazonOrderItemIds(pool);
 
-  if (needsMetricBackfill || isEmpty || Number(rows[0]?.settled_rows || 0) === 0 || healedCount > 0) {
+  if (needsMetricBackfill || Number(rows[0]?.count || 0) === 0 || Number(rows[0]?.settled_rows || 0) === 0 || healedCount > 0) {
     await refreshOrderSettlementTotals(pool);
   }
 }
