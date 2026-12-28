@@ -69,6 +69,7 @@ async function stopOrphanedChromium(pid) {
  * A desktop process that died (or restarted) can leave its Chromium running on the profile.
  * That Chromium is stopped when it is provably ours; a live owner process or an unprovable
  * Chromium still blocks, so the scheduled run reports the conflict instead of stealing it.
+ * Returns the error when Windows may still be deleting the old lock folder.
  */
 async function clearStaleProfileOwnership(target, profileDir) {
   if (!fs.existsSync(`${target}.lock`)) return;
@@ -90,7 +91,14 @@ async function clearStaleProfileOwnership(target, profileDir) {
   await properLockfile.unlock(target, { realpath: false }).catch(() => {});
   // unlock no-ops when the lock dir lacks proper-lockfile metadata; the
   // pid proofs above make removing it safe.
-  if (fs.existsSync(`${target}.lock`)) fs.rmSync(`${target}.lock`, { recursive: true, force: true });
+  if (!fs.existsSync(`${target}.lock`)) return;
+  try {
+    fs.rmSync(`${target}.lock`, { recursive: true, force: true });
+  } catch (error) {
+    if (!isLockFolderBeingDeleted(error)) throw error;
+    // Never removed a second time: by then the folder can be another process's new lock.
+    return error;
+  }
 }
 
 function processIdIsAlive(pid) {
@@ -157,12 +165,13 @@ export async function acquireBrowserProfileOwnership(profileDir) {
   // app can have a stale heartbeat while the machine sleeps, so the recorded
   // PIDs are checked first and a live owner is never stolen from.
   let unlock;
+  let removalError;
   try {
-    await clearStaleProfileOwnership(target, profileDir);
+    removalError = await clearStaleProfileOwnership(target, profileDir);
     unlock = await lockProfile(target);
   } catch (error) {
     activeProfileLeases.delete(target);
-    throw error?.code === 'ELOCKED' ? createProfileInUseError() : error;
+    throw error?.code === 'ELOCKED' ? removalError ?? createProfileInUseError() : error;
   }
 
   const ownerPath = `${target}.owner.json`;

@@ -441,3 +441,47 @@ test('a profile that is in use on Windows is refused at once', async t => {
     assert.equal(attempts(), 1);
   });
 });
+
+// The owner record names this process, which holds no lease, so its lock counts as left behind by a crash.
+function leaveCrashedLock(profileDir) {
+  const target = getBrowserProfileLockTarget(profileDir);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(`${target}.owner.json`, JSON.stringify({ pid: process.pid, browserPids: [], started_at: Date.now() }), { mode: 0o600 });
+  fs.mkdirSync(`${target}.lock`);
+  return `${target}.lock`;
+}
+
+test('after a crash on Windows the old lock folder is removed once and its deletion is waited for', async t => {
+  await withFailingProfileLock(t, { platform: 'win32', code: 'EPERM', failures: 1 }, async (profileDir, attempts) => {
+    leaveCrashedLock(profileDir);
+    const realRmSync = fs.rmSync;
+    const removal = t.mock.method(fs, 'rmSync', (...args) => {
+      realRmSync(...args);
+      throw Object.assign(new Error('EPERM: simulated pending deletion'), { code: 'EPERM' });
+    });
+    try {
+      const release = await acquireBrowserProfileOwnership(profileDir);
+      await release();
+    } finally {
+      removal.mock.restore();
+    }
+    assert.equal(attempts(), 2);
+    assert.equal(removal.mock.callCount(), 1);
+  });
+});
+
+test('an old Windows lock folder that cannot be removed is left alone and reported as itself', async t => {
+  await withFailingProfileLock(t, { platform: 'win32', code: 'EPERM', failures: 0 }, async profileDir => {
+    const lockDirectory = leaveCrashedLock(profileDir);
+    const removal = t.mock.method(fs, 'rmSync', () => {
+      throw Object.assign(new Error('EBUSY: simulated open handle'), { code: 'EBUSY' });
+    });
+    try {
+      await assert.rejects(acquireBrowserProfileOwnership(profileDir), { code: 'EBUSY' });
+    } finally {
+      removal.mock.restore();
+    }
+    assert.equal(removal.mock.callCount(), 1);
+    assert.equal(fs.existsSync(lockDirectory), true);
+  });
+});
