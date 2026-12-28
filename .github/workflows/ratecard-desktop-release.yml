@@ -114,6 +114,8 @@ jobs:
         run: |
           APPIMAGE=$(find released/build -maxdepth 1 -type f -name 'ReconCentral-RateCard-Worker-*.AppImage' -print -quit)
           test -n "$APPIMAGE"
+          # An installed app downloads the file the update feed names, so the two must agree.
+          grep -qF "url: $(basename "$APPIMAGE")" released/build/latest-linux.yml
           chmod +x "$APPIMAGE"
           timeout 90s xvfb-run -a env APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGE" --appimage-extract-and-run --no-sandbox --ratecard-smoke-test="$PWD/released/build/linux-smoke.json"
           node -e "const r=require('./released/build/linux-smoke.json'); if(!r.success || r.commit!==process.env.RECON_EXPECT_COMMIT) throw Error(JSON.stringify(r));"

@@ -999,7 +999,7 @@ async function runTests() {
   await runTest('release preparation exports only the Windows setup and Linux AppImage', async () => {
     const releaseScript = fs.readFileSync(path.resolve(desktopDir, '../scripts/prepare-release.js'), 'utf8');
     assert(releaseScript.includes('ReconCentral-RateCard-Worker-Setup-') && releaseScript.includes('.exe'), 'release helper must prepare the versioned Windows setup');
-    assert(releaseScript.includes('ReconCentral-RateCard-Worker-') && releaseScript.includes('.AppImage'), 'release helper must prepare the Linux AppImage');
+    assert(releaseScript.includes("'ReconCentral-RateCard-Worker-' + version + '.AppImage'"), 'release helper must prepare the Linux AppImage under its dashed name');
     assert(!releaseScript.includes('Portable.exe') && !releaseScript.includes('.deb'), 'release helper must not prepare alternate installer packages');
   });
   // ── GitHub Releases + auto-update invariants ──────────────────────────────
