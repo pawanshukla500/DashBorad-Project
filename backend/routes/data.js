@@ -1028,7 +1028,7 @@ router.get('/orders', async (req, res) => {
         -- One return row per order: the latest one of the same seller.
         LEFT JOIN LATERAL (
           SELECT * FROM order_returns r WHERE ${sameOrderSql('r')}
-          ORDER BY r.return_requested_date DESC NULLS LAST, r.id LIMIT 1
+          ORDER BY r.return_requested_date DESC NULLS LAST, r.id DESC LIMIT 1
         ) ret ON TRUE
         ${COGS_JOINS}
         WHERE o.id = ANY($1::bigint[])

@@ -707,7 +707,7 @@ export function buildFeeAuditQuery({ marketplace, sellerAccount, startDate, endD
         SELECT DISTINCT ON (order_item_id) order_item_id, return_type, return_status, quantity
         FROM returns
         WHERE marketplace = 'flipkart' AND LOWER(COALESCE(return_status, '')) <> 'cancelled' AND ${ledgerWhere}
-        ORDER BY order_item_id, return_approval_date DESC NULLS LAST
+        ORDER BY order_item_id, return_approval_date DESC NULLS LAST, id DESC
       )` : ''}
       SELECT
         o.order_item_id, o.order_id, o.sku,

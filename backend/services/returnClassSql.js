@@ -11,6 +11,15 @@ export const RETURN_CLASS_LABELS = Object.freeze({
   unclassified: 'Type not recognised',
 });
 
+/**
+ * Which row speaks for an Amazon order item that has several (one per unit or RMA): the newest, and of rows tied on both
+ * dates the one stored last. Every "latest Amazon return" pick uses it, so they cannot disagree or change between runs.
+ */
+export const latestAmazonReturnSql = (r = '') => {
+  const p = r && `${r}.`;
+  return `${p}return_date_time DESC NULLS LAST, ${p}uploaded_at DESC, ${p}id DESC`;
+};
+
 const type = r => `LOWER(TRIM(COALESCE(${r}.return_type, '')))`;
 const preDispatch = r => `(${r}.marketplace = 'myntra' AND ${r}.return_reason IN (${MYNTRA_SYNTHESIZED_RETURN_REASONS.map(v => `'${v}'`).join(', ')}))`;
 const requestCancelled = r => `LOWER(TRIM(${r}.return_status)) IN ('cancelled', 'canceled')`;
