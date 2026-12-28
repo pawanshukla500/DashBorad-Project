@@ -296,7 +296,7 @@ Known limit: `returns_received`, `order_spf_tracking` and `fee_disputes` store n
 
 `order_settlement_totals_by_seller` is a new table. The first start of the release creates it and fills it from `unified_settlements`; nothing alters or empties the former `order_settlement_totals`, which no code reads any more.
 
-1. **Before the release**, run `node backend/scripts/settlement-scope-check.js` against production. It prints four counts from a read-only transaction. `orders_losing_their_payment` must be 0, apart from orders whose only payment belongs to another seller with the same id; any other means settlement rows are stored under another marketplace or account than their order, and has to be explained first.
+1. **Before the release** (done 2026-12-28, passed), run `node backend/scripts/settlement-scope-check.js` against production. It prints four counts from a read-only transaction. `orders_losing_their_payment` must be 0, apart from orders whose only payment belongs to another seller with the same id; any other means settlement rows are stored under another marketplace or account than their order, and has to be explained first.
 2. **After the release**, bank received, fees and unsettled counts change only for ids that several sellers share.
 3. **Rollback** needs no SQL: the previous release reads its own table again. That table stops at the payments imported before the release, and the first import (or `refreshOrderSettlementTotals`) brings it up to date.
 4. The former table can be dropped one release later.
