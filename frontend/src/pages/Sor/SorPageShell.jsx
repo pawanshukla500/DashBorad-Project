@@ -584,7 +584,7 @@ function AgingBars({ buckets }) {
         const amount = Math.max(0, Number(value) || 0);
         const width = amount > 0 && max > 0 ? Math.max(2, Math.round((amount / max) * 100)) : 0;
         return (
-          <li key={label} className="grid grid-cols-[136px_1fr_auto] items-center gap-3 text-sm">
+          <li key={label} className="grid grid-cols-[minmax(0,136px)_1fr_auto] items-center gap-3 text-sm">
             <span className="text-secondary tabular-nums">{label}</span>
             <span className="h-2 overflow-hidden rounded-full bg-surface-container-low" aria-hidden="true">
               <span className="block h-full rounded-full bg-primary" style={{ width: `${width}%` }} />
