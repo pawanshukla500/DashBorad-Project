@@ -2902,6 +2902,8 @@ export async function getAmazonRateRules(pool, sellerAccount = 'default') {
 }
 
 export async function fetchAmazonReconciliationRows(pool, query = {}) {
+  // One order is an indexed read, and the drawer passes its snapshot client: never serve it from the process cache.
+  if (query.order_id) return fetchAmazonReconciliationRowsUncached(pool, query);
   const cacheKey = JSON.stringify({
     seller_account: String(query.seller_account || 'default').trim() || 'default',
     settlement_id: query.settlement_id || null,

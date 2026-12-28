@@ -106,6 +106,16 @@ describe.skipIf(!url)('Order and return lists (PostgreSQL)', () => {
     expect(data[0].period).toBe('2026-08-03 — 2026-08-20');
   });
 
+  it('takes a fee reversal off the monthly statement instead of charging it again', async () => {
+    for (const [id, commission] of [['AZ-SALE', 40], ['AZ-SALE', -15]]) {
+      await insertRow(db.client, 'unified_settlements', {
+        payment_date: '2026-07-05', marketplace: 'amazon', order_item_id: id, bank_settlement: 10, commission,
+      });
+    }
+    const { data } = await get('/settlement/monthly-statement?marketplace=amazon');
+    expect(data.find(row => row.description === 'Commission').net).toBe(-25);
+  });
+
   it('lists every return, counts it, and keeps unmatched ones under Uncategorized', async () => {
     expect((await get('/returns')).total).toBe(3);
     const kurta = await get('/returns?category=kurta');

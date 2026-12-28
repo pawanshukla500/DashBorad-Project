@@ -1434,6 +1434,7 @@ router.get('/order/:orderItemId', async (req, res) => {
     const client = await pool.connect();
     let orderRes, retRes, settRes, auditRes;
     let meesho = null;
+    let amazonRows = null;
     try {
       await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
       orderRes = await client.query(`
@@ -1533,6 +1534,7 @@ router.get('/order/:orderItemId', async (req, res) => {
           tier, quantity,
           mp_other_fee                                      AS "mpOtherFee",
           spf_received_amount                               AS "spfReceivedAmount",
+          order_id                                          AS "orderId",
           marketplace, seller_account                       AS "sellerAccount"
         FROM unified_settlements
         WHERE order_item_id = $1 AND (marketplace IS DISTINCT FROM 'meesho' OR seller_account = $2)
@@ -1551,6 +1553,13 @@ router.get('/order/:orderItemId', async (req, res) => {
           meeshoDrawerRows(client, 'meesho_order_events', 't.event_date, t.id', id, meeshoAccount),
         ]);
         meesho = { account: meeshoAccount, postings, returnEvents, orderEvents };
+      }
+      // Amazon's engine reads its own ledger, so it runs inside the same snapshot as the rest of the drawer.
+      const [ordered, settled] = [orderRes.rows[0], settRes.rows[0]];
+      const amazonOrderId = ordered?.orderId || settled?.orderId;
+      if ((ordered?.marketplace || settled?.marketplace) === 'amazon' && amazonOrderId) {
+        const account = ordered?.sellerAccount || settled?.sellerAccount || 'default';
+        ({ rows: amazonRows } = await compareAmazonRows(client, { order_id: amazonOrderId, seller_account: account }));
       }
       await client.query('COMMIT');
     } catch (err) {
@@ -1623,13 +1632,8 @@ router.get('/order/:orderItemId', async (req, res) => {
     // ── Expected vs actual statement, from whichever engine prices this marketplace ──
     const order = orderRes.rows[0] || null;
     const marketplace = auditRow?.marketplace || order?.marketplace || settlementRows[0]?.marketplace || 'flipkart';
-    const sellerAccount = auditRow?.seller_account || order?.sellerAccount || settlementRows[0]?.sellerAccount || 'default';
-    if (!statement && marketplace === 'amazon') {
-      const orderId = order?.orderId || settlementRows[0]?.orderId;
-      if (orderId) {
-        const { rows } = await compareAmazonRows(pool, { order_id: orderId, seller_account: sellerAccount });
-        statement = amazonStatement(rows.filter(row => !order?.sku || !row.sku || row.sku === order.sku));
-      }
+    if (!statement && amazonRows) {
+      statement = amazonStatement(amazonRows.filter(row => !order?.sku || !row.sku || row.sku === order.sku));
     }
     if (!statement && marketplace !== 'amazon' && (order || settlementRows.length)) {
       statement = ledgerStatement({ marketplace, rows: settlementRows, audit, invoiceAmount: order?.finalInvoiceAmount });
@@ -1773,6 +1777,9 @@ router.get('/settlement/non-order-detail', async (req, res) => {
 });
 
 // ── GET /settlement/monthly-statement ─────────────────────────────────────────
+// Turns a stored fee into a charge: unified_settlements holds Flipkart charges negative, every other marketplace's positive.
+const CHARGE_SIGN_SQL = `(CASE WHEN COALESCE(marketplace, 'flipkart') IN ('flipkart', 'shopsy') THEN -1 ELSE 1 END)`;
+
 router.get('/settlement/monthly-statement', async (req, res) => {
   try {
     const pool = getPool();
@@ -1814,7 +1821,7 @@ router.get('/settlement/monthly-statement', async (req, res) => {
             SUM(bank_settlement) AS net_orders,
             ${['commission', 'fixed_fee', 'collection_fee', 'pick_pack_fee', 'shipping_fee', 'reverse_shipping',
     'franchise_fee', 'tcs', 'tds', 'gst_on_mp_fees']
-    .map(column => `SUM(CASE WHEN bank_settlement>0 THEN ABS(COALESCE(${column},0)) ELSE 0 END) AS ${column}`).join(', ')},
+    .map(column => `SUM(CASE WHEN bank_settlement>0 THEN ${CHARGE_SIGN_SQL} * COALESCE(${column},0) ELSE 0 END) AS ${column}`).join(', ')},
             BOOL_OR(bank_settlement>0) AS sold,
             BOOL_OR(bank_settlement<0) AS returned
           FROM unified_settlements WHERE payment_date IS NOT NULL AND marketplace IS DISTINCT FROM 'meesho' ${mpCond}

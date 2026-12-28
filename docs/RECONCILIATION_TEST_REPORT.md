@@ -4,7 +4,7 @@
 
 | Run | Result |
 |---|---|
-| Backend, `npm test`, with a loopback `RATECARD_TEST_DATABASE_URL` (PostgreSQL 17) | 196 files, 1842 tests passed |
+| Backend, `npm test`, with a loopback `RATECARD_TEST_DATABASE_URL` (PostgreSQL 17) | 196 files, 1842 tests passed before merging `master` on 2026-12-28; after it, 1628 pass and 220 PostgreSQL tests run in CI only |
 | Frontend, `npm test` | 47 files, 466 tests passed |
 | Frontend, `npm run build` (ESLint gate and Vite) | passed |
 
