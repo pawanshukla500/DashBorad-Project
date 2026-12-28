@@ -289,7 +289,9 @@ export async function submitJobResultsTo(baseUrl, session, jobId, results, worke
     if (res && res.ok) return await res.json();
     if (res) {
       errBody = await res.json().catch(() => ({}));
-      failure = Object.assign(new Error(errBody.error || `Submit results failed: HTTP ${res.status}`), {
+      // A 500's cause is only in `details`; kept short so the outbox and the Desktop Agent page can still show it.
+      const reason = res.status === 500 && typeof errBody.details === 'string' ? `: ${errBody.details.slice(0, 180)}` : '';
+      failure = Object.assign(new Error(`${errBody.error || `Submit results failed: HTTP ${res.status}`}${reason}`), {
         status: res.status, code: errBody.code, details: errBody.details
       });
     }
