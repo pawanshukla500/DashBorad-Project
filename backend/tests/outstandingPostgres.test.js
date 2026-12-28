@@ -9,7 +9,7 @@ const url = process.env.RATECARD_TEST_DATABASE_URL;
 const AMOUNTS = ['net_bank', 'refund_amount', 'commission', 'fixed_fee', 'collection_fee', 'pick_pack_fee', 'shipping_fee',
   'reverse_shipping', 'franchise_fee', 'tcs', 'tds', 'gst_on_mp_fees', 'other_fee'];
 const TABLES = [
-  `CREATE TABLE order_settlement_totals (order_item_id TEXT PRIMARY KEY, ${AMOUNTS.map(c => `${c} NUMERIC(14,2)`).join(', ')})`,
+  `CREATE TABLE order_settlement_totals_by_seller (order_item_id TEXT, order_scope TEXT, ${AMOUNTS.map(c => `${c} NUMERIC(14,2)`).join(', ')})`,
   'CREATE VIEW order_returns AS SELECT order_item_id, marketplace, seller_account, return_type, return_reason, return_status FROM returns',
   'CREATE TABLE mp_config (marketplace TEXT, is_active BOOLEAN)',
   'CREATE TABLE marketplace_accounts (marketplace TEXT, is_active BOOLEAN)',
@@ -64,7 +64,7 @@ describe.skipIf(!url)('Outstanding matrix (PostgreSQL)', () => {
 
   it('accounts for every order: the bridge and the ages both add up to the outstanding total', async () => {
     const daysAgo = n => new Date(Date.now() + 5.5 * 3_600_000 - n * 86_400_000).toISOString().slice(0, 10); // India date
-    const settle = (order_item_id, amounts) => insertRow(db.client, 'order_settlement_totals', { order_item_id, ...amounts });
+    const settle = (order_item_id, amounts) => insertRow(db.client, 'order_settlement_totals_by_seller', { order_item_id, order_scope: 'zepto', ...amounts });
     const zepto = (order_item_id, amount, days, extra = {}) => order('zepto', amount, { order_item_id, order_date: days == null ? null : daysAgo(days), ...extra });
     for (const [n, days] of [15, 16, 30, 31, 60, 61, null].entries()) await zepto(`AGE-${n}`, 10 ** n, days);
     await zepto('PAID', 1000, 40);

@@ -45,7 +45,7 @@ The ingestion architecture standardizes file parsing, validation, batch processi
                                          ▼
 ┌──────────────────────────────────────────────────────────────────────────────────┐
 │                      Post-Ingest Rollups & Notifications                         │
-│   • Refresh order_settlement_totals                                              │
+│   • Refresh order_settlement_totals_by_seller                                              │
 │   • Refresh marketplace reporting rollups (Amazon / Myntra)                      │
 │   • Invalidate dashboard aggregate cache & SKU benchmark cache                   │
 │   • Record to upload_log and save malformed rows to upload_skipped_rows          │
@@ -519,9 +519,9 @@ $$\text{Total Orders} - \text{Returns} - \text{Marketplace Fees} - \text{Payment
 | :--- | :--- | :--- |
 | **Total Orders** | `orders.final_invoice_amount` | `SUM(o.final_invoice_amount)` across all orders for this marketplace. |
 | **Orders Count** | `orders` | One per order row (unique per marketplace, seller account and item id). |
-| **Returns** | `order_settlement_totals.refund_amount` | The refund the settlement states, else the invoice value of a returned order (Meesho: stated refunds only). |
-| **Marketplace Fees** | `order_settlement_totals` | `SUM(commission + fixed_fee + collection_fee + pick_pack_fee + shipping_fee + reverse_shipping + franchise_fee + tcs + tds + gst_on_mp_fees)` |
-| **Payment Received** | `order_settlement_totals.net_bank` | `SUM(ost.net_bank)` deposited payouts from the marketplace. |
+| **Returns** | `order_settlement_totals_by_seller.refund_amount` | The refund the settlement states, else the invoice value of a returned order (Meesho: stated refunds only). |
+| **Marketplace Fees** | `order_settlement_totals_by_seller` | `SUM(commission + fixed_fee + collection_fee + pick_pack_fee + shipping_fee + reverse_shipping + franchise_fee + tcs + tds + gst_on_mp_fees)` |
+| **Payment Received** | `order_settlement_totals_by_seller.net_bank` | `SUM(ost.net_bank)` deposited payouts from the marketplace. |
 | **Outstanding** | `orders` + `mp_invoices` | Sum of `final_invoice_amount` for unsettled orders that can still be paid (`backend/services/orderStatusSql.js`; no settlement, no return) + unpaid invoices. |
 | **Not Payable Now** | `orders` | No settlement, not returned, and a status that cannot be paid now (packed, in transit, lost, cancelled). |
 | **Settlement Difference** | derived | What settlements added or withheld outside the lines above (offers, claims, part payments). |
@@ -535,7 +535,7 @@ $$\text{Total Orders} - \text{Returns} - \text{Marketplace Fees} - \text{Payment
    - Status becomes `Within 60 days` or `Over 60 days` from the order age.
    - Outstanding balance reflects gross invoice value pending settlement.
 3. **After Settlement / Return Ingestion**:
-   - `order_settlement_totals` is automatically refreshed via `refreshOrderSettlementTotals(pool)`.
+   - `order_settlement_totals_by_seller` is automatically refreshed via `refreshOrderSettlementTotals(pool)`.
    - `Returns`, `Marketplace Fees`, and `Payment Received` update in real time.
    - `Outstanding` decreases exactly as payouts and deductions are settled.
    - When all orders are settled (like Amazon), `Outstanding` becomes `₹0` with status `Settled`.
@@ -670,7 +670,7 @@ Flipkart returns now also carry the parent order ID.
 
 `POST /api/upload/settlements` is deprecated. The legacy `settlements` table
 is not connected to dashboard reporting (`unified_settlements` /
-`order_settlement_totals`). Flipkart settlements must be uploaded via the
+`order_settlement_totals_by_seller`). Flipkart settlements must be uploaded via the
 dedicated workbook uploader (`POST /api/flipkart-settlement`).
 
 ---

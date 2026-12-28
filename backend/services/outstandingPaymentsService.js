@@ -1,11 +1,11 @@
 import { ORDER_SETTLEMENT_TOTALS_TABLE } from './orderSettlementTotals.js';
-import { orderScopeSql, sameOrderSql } from './orderScopeSql.js';
+import { orderScopeSql, orderTotalsSql, sameOrderSql } from './orderScopeSql.js';
 import { meeshoNonOrderLinesSql, meeshoPaidSql } from './meeshoConsumerSql.js';
 import { IST_TODAY_SQL, payableStatusSql, RETURNED_STATUSES_SQL } from './orderStatusSql.js';
 
-// An order is unsettled while nothing has paid it. Every marketplace but Meesho reads that from order_settlement_totals (unchanged);
-// a Meesho order is paid when its own account holds a native posting (or, default account, a legacy settlement row), because
-// order_settlement_totals is keyed by the suborder number alone and cannot tell two accounts apart.
+// An order is unsettled while nothing has paid it. Every marketplace but Meesho reads that from
+// order_settlement_totals_by_seller; a Meesho order is paid when its own account holds a native posting (or, default account, a
+// legacy settlement row).
 const UNSETTLED_SQL = `CASE WHEN o.marketplace = 'meesho' THEN NOT ${meeshoPaidSql('o.seller_account', 'o.order_item_id')} ELSE ost.order_item_id IS NULL END`;
 const RECEIVABLE_SQL = `${UNSETTLED_SQL}
   AND ${payableStatusSql('o')} AND o.return_type IS NULL AND rt.order_item_id IS NULL`;
@@ -16,7 +16,7 @@ const NOT_PAYABLE_SQL = `(${UNSETTLED_SQL}) AND NOT (${RECEIVABLE_SQL}) AND (o.m
 const NO_PAYMENT_SQL = `NOT (${UNSETTLED_SQL}) AND COALESCE(ost.net_bank, 0) <= 0 AND ${payableStatusSql('o')} AND NOT ${RETURNED_SQL}`;
 
 const ORDER_SOURCES_SQL = `orders o
-    LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} ost ON ost.order_item_id = o.order_item_id
+    LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} ost ON ${orderTotalsSql('ost')}
     LEFT JOIN (
       SELECT DISTINCT ON (r.order_item_id, ${orderScopeSql('r')})
              r.order_item_id, r.marketplace, r.seller_account, r.return_type, r.return_reason

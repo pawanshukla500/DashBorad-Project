@@ -199,8 +199,8 @@ describe('order settlement totals maintenance', () => {
       return { rowCount: 0, rows: [] };
     });
     await refreshOrderSettlementTotals({ query });
-    const upsert = statements.find(text => text.startsWith('INSERT INTO order_settlement_totals'));
-    expect(upsert).toContain('LEFT JOIN order_settlement_totals existing ON existing.order_item_id = fresh.order_item_id');
+    const upsert = statements.find(text => text.startsWith('INSERT INTO order_settlement_totals_by_seller'));
+    expect(upsert).toContain('LEFT JOIN order_settlement_totals_by_seller existing ON existing.order_item_id = fresh.order_item_id');
     expect(upsert).toContain('WHERE existing.order_item_id IS NULL OR');
     expect(upsert).toContain('fresh.net_bank::NUMERIC(14,2)');
     expect(upsert).toContain('fresh.row_count::BIGINT');

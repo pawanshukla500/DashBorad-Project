@@ -24,7 +24,7 @@ const SETUP = [
   'ALTER TABLE sku_master ADD cogs NUMERIC, ADD weight_slab TEXT',
   'CREATE TABLE vb_sku_master (vb_export_sku TEXT PRIMARY KEY, category TEXT, cogs NUMERIC, weight_slab TEXT)',
   'CREATE TABLE catalog_cogs (catalog_id TEXT, marketplace TEXT, cogs NUMERIC)',
-  `CREATE TABLE order_settlement_totals (order_item_id TEXT PRIMARY KEY, payment_date DATE, settled_sale_amount NUMERIC,
+  `CREATE TABLE order_settlement_totals_by_seller (order_item_id TEXT, order_scope TEXT, payment_date DATE, settled_sale_amount NUMERIC,
      settled_quantity INT, ${FEES.map(column => `${column} NUMERIC`).join(', ')})`,
   'CREATE VIEW order_returns AS SELECT * FROM returns',
   `CREATE TABLE unified_settlements (payment_date DATE, marketplace TEXT, seller_account TEXT, order_item_id TEXT,

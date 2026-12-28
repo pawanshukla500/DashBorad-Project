@@ -5,9 +5,11 @@
 // Rules these fragments keep:
 //  - Meesho identity is (marketplace, seller_account, order_item_id); the suborder text alone is never a join key.
 //  - A Meesho order is paid when it has >= 1 native posting, or (default account only) a legacy settlement row that no
-//    native posting has superseded yet. "Any order_settlement_totals row" is not the rule: that read model is keyed by
-//    order_item_id alone, so another account's posting would mark this account's order paid.
+//    native posting has superseded yet.
 //  - Money keeps the sign it has in the export (credit negative, charge positive): never ABS() on a posting.
+import { ORDER_SETTLEMENT_TOTALS_TABLE } from './orderSettlementTotals.js';
+import { orderTotalsSql } from './orderScopeSql.js';
+
 /** Transaction-scoped advisory lock of every Meesho merge/clear/rebuild; taken before the order-settlement-totals lock (…117). */
 export const MEESHO_MERGE_LOCK_KEY = 7_140_231_121;
 
@@ -45,7 +47,7 @@ export const meeshoPaidSql = (account, suborder) => `(
  * when it is not paid by the rule above.
  */
 export const unsettledOrderSql = (o = 'o') => `NOT EXISTS (
-          SELECT 1 FROM order_settlement_totals s WHERE s.order_item_id = ${o}.order_item_id AND ${o}.marketplace IS DISTINCT FROM 'meesho'
+          SELECT 1 FROM ${ORDER_SETTLEMENT_TOTALS_TABLE} s WHERE ${orderTotalsSql('s', o)} AND ${o}.marketplace IS DISTINCT FROM 'meesho'
         )
         AND NOT (${o}.marketplace = 'meesho' AND ${meeshoPaidSql(`${o}.seller_account`, `${o}.order_item_id`)})`;
 

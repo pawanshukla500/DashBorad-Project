@@ -65,7 +65,7 @@ quickly cannot show one order's money under another's id.
   payments (see the mapping document).
 - The NEFT cycle table for Amazon reads the view, which groups by posting day:
   one day's row nets a charge against a reversal of the same fee.
-- Profit & Loss (`order_settlement_totals`) and the monthly statement net fee
+- Profit & Loss (`order_settlement_totals_by_seller`) and the monthly statement net fee
   reversals like the drawer and export, but leave out Amazon's and Myntra's
   "other fee" column.
 

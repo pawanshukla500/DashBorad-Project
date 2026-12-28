@@ -528,7 +528,7 @@ function ledgerAlias(row, ...keys) {
 }
 
 // Myntra payment rows feed `unified_settlements` (and through it the
-// `order_settlement_totals` read model every dashboard joins) and the orders
+// `order_settlement_totals_by_seller` read model every dashboard joins) and the orders
 // settlement columns. Uploads rebuild both; edits, deletes and clears did not,
 // so removed or corrected payments stayed on the dashboards until the next
 // import. The row change is already committed, so a failed rebuild is logged
