@@ -62,7 +62,8 @@ in memory; the p95 is the first computation for a data version, which is what a
 person waits for after an upload. `recoFkPage2`, status filters and export now
 reuse it.
 
-`monthlyStatement` writes more temporary blocks (the per-order grouping spills)
+`monthlyStatement` wrote more temporary blocks here (a per-order grouping spilled,
+removed by [the later query rewrite](#cold-load-query-rewrite-2026-12-28))
 and is still faster. `outstandingInvoices`, `amazonReco` and `filters` differ by
 less than the run-to-run variation seen on this machine or are unchanged code.
 
@@ -166,7 +167,8 @@ data, cold median:
 | `outstandingOrders` | 1.5 s | 1.8 s |
 | `orderFk` | 443 ms | 28 ms |
 
-So the cold dashboard summary is now **7.1 s**, not the 4.7 s in the table above.
+So the cold dashboard summary was then **7.1 s**, not the 4.7 s in the first table;
+[the query rewrite above](#cold-load-query-rewrite-2026-12-28) brought it to 3.3 s.
 The two Outstanding reports are unchanged code and differ by run-to-run
 variation. The tables above were measured before that change to `master`.
 
