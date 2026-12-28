@@ -144,6 +144,16 @@ describe('fee audit inputs', () => {
 });
 
 describe('auditOrder', () => {
+  it('does not call a returned order undercharged when its fees are net of the reversal', () => {
+    const returned = overrides => auditOrder(card, settledRow({ marketplace: 'myntra', refund_amount: 700, ...overrides }));
+    const keys = result => result.lines.map(line => line.key);
+    // Commission mostly reversed (5 left), fixed fee reversed past zero: neither is a fee to check.
+    expect(keys(returned({ commission: 5, fixed_fee: -30, collection_fee: 14 }))).not.toContain('commission');
+    expect(keys(returned({ commission: 5, fixed_fee: -30, collection_fee: 14 }))).not.toContain('fixed_fee');
+    // Still charged more than the card after the reversal: that is an overcharge.
+    expect(returned({ commission: 200 }).issues.map(issue => issue.key)).toContain('commission');
+  });
+
   it('uses the ±₹2 tolerance and the fee_disputes keys', () => {
     const ok = auditOrder(card, settledRow({ commission: -71.99 }));
     expect(ok.status).toBe('ok');

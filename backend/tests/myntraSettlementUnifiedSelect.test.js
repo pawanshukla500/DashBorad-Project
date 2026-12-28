@@ -51,13 +51,14 @@ describe('Myntra unified_settlements branch', () => {
     expect(sql).toMatch(/SUM\(CASE WHEN .* = 'reverse' THEN i\.invoice_amount ELSE 0 END\) AS refund/);
     expect(sql).toMatch(/SUM\(i\.amount_received\)/);
     expect(sql).toContain("'myntra'::text");
-    expect(sql).toContain('ABS(SUM(i.commission_amount)) AS commission');
-    expect(sql).toContain('ABS(SUM(i.tds_amount)) AS tds');
+    // A Reverse row gives the commission back: a credit, never a second charge.
+    expect(sql).toMatch(/THEN -ABS\(COALESCE\(i\.commission_amount, 0\)\) ELSE ABS\(COALESCE\(i\.commission_amount, 0\)\) END\) AS commission/);
+    expect(sql).toMatch(/ELSE ABS\(COALESCE\(i\.tds_amount, 0\)\) END\) AS tds/);
     // Itemized GST-free fee components replace the old other_deductions blob.
-    expect(sql).toContain('ABS(SUM(COALESCE(i.tcs_amount, 0))) AS tcs');
+    expect(sql).toMatch(/ELSE ABS\(COALESCE\(i\.tcs_amount, 0\)\) END\) AS tcs/);
     expect(sql).toContain('AS fixed_fee');
     expect(sql).toContain('AS reverse_shipping');
-    expect(sql).toContain('ABS(SUM(COALESCE(i.gst_on_mp_fees, 0))) AS gst_on_mp_fees');
+    expect(sql).toContain('SUM(COALESCE(i.gst_on_mp_fees, 0)) AS gst_on_mp_fees');
     expect(sql).toContain('ABS(SUM(COALESCE(i.gateway_fee_amount, 0))) AS mp_other_fee');
   });
 

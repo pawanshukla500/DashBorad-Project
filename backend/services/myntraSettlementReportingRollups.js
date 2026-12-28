@@ -21,6 +21,10 @@
 // imported before order_type existed keep their sign as the fallback signal.
 const REVERSE_PREDICATE = `COALESCE(i.order_type, CASE WHEN i.invoice_amount < 0 THEN 'reverse' ELSE 'forward' END) = 'reverse'`;
 
+// Fees are charges-positive. Myntra gives commission, TCS and TDS back on a Reverse row (a credit, negative here);
+// the stored sign differs between file layouts, so the row type decides it. GST is stored signed by the importer.
+const signedCharge = column => `SUM(CASE WHEN ${REVERSE_PREDICATE} THEN -ABS(COALESCE(${column}, 0)) ELSE ABS(COALESCE(${column}, 0)) END)`;
+
 /** The Myntra portion of unified_settlements. Orders stay a live join so order
  *  imports are visible immediately; only payment rows come from storage. */
 export function myntraInvoicesUnifiedSelect() {
@@ -43,7 +47,7 @@ SELECT
     0, 0, 0, 0, 0, 0, 0,
     SUM(CASE WHEN ${REVERSE_PREDICATE} THEN i.invoice_amount ELSE 0 END) AS refund,
     NULL, 0,
-    ABS(SUM(i.commission_amount)) AS commission,
+    ${signedCharge('i.commission_amount')} AS commission,
     ABS(SUM(COALESCE(i.fixed_fee_amount, 0))) AS fixed_fee,
     0,
     ABS(SUM(COALESCE(i.pick_pack_fee_amount, 0))) AS pick_pack_fee,
@@ -53,9 +57,9 @@ SELECT
     ABS(SUM(CASE WHEN NOT ${REVERSE_PREDICATE} THEN COALESCE(i.shipping_fee_amount, 0) ELSE 0 END)) AS shipping_fee,
     ABS(SUM(CASE WHEN ${REVERSE_PREDICATE} THEN COALESCE(i.shipping_fee_amount, 0) ELSE 0 END)) AS reverse_shipping,
     0, 0, 0, 0, 0, 0, 0, 0,
-    ABS(SUM(COALESCE(i.tcs_amount, 0))) AS tcs,
-    ABS(SUM(i.tds_amount)) AS tds,
-    ABS(SUM(COALESCE(i.gst_on_mp_fees, 0))) AS gst_on_mp_fees,
+    ${signedCharge('i.tcs_amount')} AS tcs,
+    ${signedCharge('i.tds_amount')} AS tds,
+    SUM(COALESCE(i.gst_on_mp_fees, 0)) AS gst_on_mp_fees,
     ABS(SUM(COALESCE(i.gateway_fee_amount, 0))) AS mp_other_fee,
     0, 0, 0, 0, 0, NULL, 0, NULL, 0, NULL, NULL, NULL, NULL, NULL, NULL,
     MAX(o.fulfilment_type),

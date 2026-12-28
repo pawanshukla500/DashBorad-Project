@@ -293,8 +293,7 @@ describe.skipIf(!url)('Meesho rollup and projections (PostgreSQL)', () => {
   });
 });
 
-// The frozen text of ORDER_SETTLEMENT_TOTALS_SELECT before the Meesho branch existed: every other marketplace must keep producing
-// exactly what this produces.
+// The frozen text of ORDER_SETTLEMENT_TOTALS_SELECT before fees were summed signed: kept to show what changed.
 const LEGACY_TOTALS_SELECT = `
   SELECT
     order_item_id,
@@ -463,7 +462,7 @@ describe.skipIf(!url)('Meesho unified_settlements branch and settlement totals (
     expect(dayOf(row.payment_date)).toBe('2026-08-05');
   });
 
-  it('sums Flipkart signed and leaves Myntra and Amazon exactly as before the Meesho branch', async () => {
+  it('sums Flipkart, Myntra and Amazon signed, so a reversal takes off', async () => {
     await client.query(`
       CREATE TABLE us_mixed (
         order_item_id TEXT, marketplace TEXT, bank_settlement NUMERIC, refund NUMERIC, payment_date DATE, commission NUMERIC, fixed_fee NUMERIC,
@@ -475,17 +474,18 @@ describe.skipIf(!url)('Meesho unified_settlements branch and settlement totals (
       ('OD1', 'flipkart', 800, 0,    '2026-08-01', -100, -10, -5, 0, -20, 0,   -3, -8, -2, -18, 0, 1000, 1),
       ('OD1', 'flipkart', -200, -300, '2026-08-09', 30, 0, 0, 0, 0, -45, 0, 0, 0, 0, -12, 1000, 1),
       ('OD2', 'flipkart', 0, 0,       '2026-08-02', -50, -5, 0, 0, -9, -7, 0, -2, -1, -3, 0, 500, 1),
-      ('MYN1', 'myntra', 640, 0,      '2026-08-03', -70, 0, 0, -4, -11, 0, 0, -6, -3, 0, 0, 900, 1),
-      ('MYN1', 'myntra', -150, -900,  '2026-08-20', 0, 0, 0, 0, 0, -60, 0, 0, 0, 0, 0, 900, 1),
-      ('AMZ1', 'amazon', 300, 0,      '2026-08-04', 25, 5, 0, -3, 0, 0, 0, 0, 0, 0, 0, 450, 2),
-      ('AMZ2', 'amazon', -90, -90,    '2026-08-05', 0, 0, 0, 0, 0, 14, 0, 0, 0, 0, 0, NULL, NULL)`);
+      ('MYN1', 'myntra', 640, 0,      '2026-08-03', 70, 0, 0, 4, 11, 0, 0, 6, 3, 0, 0, 900, 1),
+      ('MYN1', 'myntra', -150, -900,  '2026-08-20', -70, 0, 0, 0, 0, 60, 0, -6, -3, 0, 0, 900, 1),
+      ('AMZ1', 'amazon', 300, 0,      '2026-08-04', 25, 5, 0, 3, 0, 0, 0, 0, 0, 0, 0, 450, 2),
+      ('AMZ1', 'amazon', -90, -90,    '2026-08-05', -15, 0, 0, 0, 0, 14, 0, 0, 0, 0, 0, NULL, NULL)`);
     // Marketplace Fee is the sum of the fee columns; OD1's sale also carries a ₹2 add-on recovery that no stored column holds.
     await client.query(`UPDATE us_mixed SET marketplace_fee = commission + fixed_fee + collection_fee + pick_pack_fee + shipping_fee + reverse_shipping
       + franchise_fee - CASE WHEN order_item_id = 'OD1' AND bank_settlement > 0 THEN 2 ELSE 0 END`);
     const old = byItem(await totals('us_mixed', LEGACY_TOTALS_SELECT));
     const now = byItem(await totals('us_mixed'));
     expect(Object.keys(now)).toEqual(Object.keys(old));
-    for (const id of ['MYN1', 'AMZ1', 'AMZ2']) expect(now[id]).toEqual(old[id]);
+    expect(now.MYN1).toMatchObject({ commission: '0', tcs: '0', tds: '0', shipping_fee: '11', pick_pack_fee: '4', reverse_shipping: '60', other_fee: '0' });
+    expect(now.AMZ1).toMatchObject({ commission: '10', fixed_fee: '5', reverse_shipping: '14' });
     expect(old.OD1).toMatchObject({ commission: '100', refund_amount: '300', settled_row_count: '1', reverse_shipping: '45', settled_reverse_shipping: '0' });
     // Flipkart: the ₹30 commission reversal is a credit, not a second charge, and unpaid rows keep their fees.
     expect(now.OD1).toMatchObject({ commission: '70', reverse_shipping: '45', fixed_fee: '10', gst_on_mp_fees: '18', other_fee: '2', refund_amount: '300' });

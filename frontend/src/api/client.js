@@ -290,7 +290,7 @@ export const fetchOrders  = (f, page=1)       => api.get('/orders', { params: { 
 export const fetchReturns = (f, page=1)       => api.get('/returns', { params: { ...p(f), page } }).then(r => r.data);
 
 // Single order detail (SQL order + return + settlement rows merged)
-export const fetchOrderDetail = (orderItemId) => api.get(`/order/${orderItemId}`).then(r => r.data);
+export const fetchOrderDetail = (orderItemId) => api.get(`/order/${encodeURIComponent(orderItemId)}`).then(r => r.data);
 
 // Save reconciliation report snapshot to SQL
 export const pushSettlementReport = () => api.post('/settlement/push-report').then(r => r.data);

@@ -12,12 +12,11 @@ const meesho = (meeshoExpression, original) =>
   `CASE WHEN marketplace = 'meesho' THEN ${meeshoExpression} ELSE ${original} END`;
 const paidFee = column => `CASE WHEN bank_settlement > 0 THEN ABS(COALESCE(${column},0)) ELSE 0 END`;
 
-// Flipkart ledger rows are signed (a charge is negative, a reversal positive), so the charge is the negated sum of EVERY row.
-// ABS over paid rows counted a reversal as a second charge and dropped the GST and fees of negative (return) rows.
-const flipkart = (flipkartExpression, original) => `CASE WHEN marketplace = 'flipkart' THEN ${flipkartExpression} ELSE ${original} END`;
+// Every ledger is signed, so a fee is summed over EVERY row and a reversal takes off. Flipkart stores a charge negative,
+// the other marketplaces positive. ABS over paid rows counted a reversal as a second charge.
 const signed = column => `-COALESCE(${column},0)`;
-const feeSum = (column, alias = column) =>
-  `SUM(${meesho(`COALESCE(${column},0)`, flipkart(signed(column), paidFee(column)))}) AS ${alias}`;
+const feeSum = column =>
+  `SUM(CASE WHEN marketplace = 'flipkart' THEN ${signed(column)} ELSE COALESCE(${column},0) END) AS ${column}`;
 // What Flipkart's Marketplace Fee holds beyond the stored fee columns (add-on recovery, cancellation, any new fee).
 const OTHER_FEE = ['commission', 'fixed_fee', 'collection_fee', 'pick_pack_fee', 'shipping_fee', 'reverse_shipping', 'franchise_fee']
   .reduce((expression, column) => `${expression} + COALESCE(${column},0)`, signed('marketplace_fee'));
@@ -29,7 +28,7 @@ export const SETTLEMENT_FEE_SUMS_SQL = `
     ${feeSum('collection_fee')},
     ${feeSum('pick_pack_fee')},
     ${feeSum('shipping_fee')},
-    SUM(${meesho('COALESCE(reverse_shipping,0)', flipkart(signed('reverse_shipping'), 'ABS(COALESCE(reverse_shipping,0))'))})  AS reverse_shipping,
+    ${feeSum('reverse_shipping')},
     ${feeSum('franchise_fee')},
     ${feeSum('tcs')},
     ${feeSum('tds')},
