@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import express from 'express';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { insertRow, openMeeshoScratch } from './helpers/meeshoPgSeed.js';
+import { orderScopeSql, orderTotalsSql, sameOrderSql } from '../services/orderScopeSql.js';
 
 const url = process.env.RATECARD_TEST_DATABASE_URL;
 const mocks = vi.hoisted(() => ({ pool: null }));
@@ -20,6 +21,8 @@ const inSources = pattern => ['db', 'routes', 'services'].flatMap(dir => {
 
 it('no report joins returns or settlement totals to orders on the item id alone', () => {
   expect(inSources(/JOIN\s+(order_returns|returns|sett|\$\{ORDER_SETTLEMENT_TOTALS_TABLE\})\s+\w+\s+ON\s+\w+\.order_item_id\s*=\s*\w+\.order_item_id(?!\s+AND\s+\w+\.marketplace\b)/g)).toEqual([]);
+  // The joins above go through these helpers, so the helpers must compare the seller.
+  for (const join of [sameOrderSql('s'), orderTotalsSql('s')]) expect(join).toContain(`= ${orderScopeSql('o')}`);
 });
 
 it('nothing reads the former totals table, which no import refreshes any more', () => {
