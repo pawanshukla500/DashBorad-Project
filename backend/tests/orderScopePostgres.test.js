@@ -18,8 +18,8 @@ const inSources = pattern => ['db', 'routes', 'services'].flatMap(dir => {
     (readFileSync(new URL(name.replaceAll('\\', '/'), base), 'utf8').match(pattern) || []).map(found => `${name}: ${found}`));
 });
 
-it('no report joins returns to orders on the item id alone', () => {
-  expect(inSources(/JOIN\s+(order_returns|returns)\s+\w+\s+ON\s+\w+\.order_item_id\s*=\s*\w+\.order_item_id(?!\s+AND\s+\w+\.marketplace\b)/g)).toEqual([]);
+it('no report joins returns or settlement totals to orders on the item id alone', () => {
+  expect(inSources(/JOIN\s+(order_returns|returns|sett|\$\{ORDER_SETTLEMENT_TOTALS_TABLE\})\s+\w+\s+ON\s+\w+\.order_item_id\s*=\s*\w+\.order_item_id(?!\s+AND\s+\w+\.marketplace\b)/g)).toEqual([]);
 });
 
 it('nothing reads the former totals table, which no import refreshes any more', () => {

@@ -193,14 +193,14 @@ router.post('/fetch', async (req, res) => {
 });
 
 // Every order item has exactly one outcome, so the outcomes add up to all of them. `kept` is what a marketplace pays a sale for: its
-// unpaid part is `unsettledCount`, the rule of Outstanding Payments.
+// unpaid part is `unsettledCount`, the rule of Outstanding Payments. Read over the summary's grouped columns (alias g).
 const ORDER_OUTCOMES = ['cancelled', 'courier', 'customer', 'other_return', 'not_delivered', 'kept'];
 const ORDER_OUTCOME_SQL = `CASE
-            WHEN ret.order_item_id IS NOT NULL THEN CASE ${returnClassSql('ret')}
+            WHEN g.order_item_id IS NOT NULL THEN CASE ${returnClassSql('g')}
               WHEN 'pre_dispatch' THEN 'cancelled' WHEN 'courier' THEN 'courier' WHEN 'customer' THEN 'customer' ELSE 'other_return' END
-            WHEN o.orders_status = 'Cancelled' THEN 'cancelled'
-            WHEN o.orders_status IN ('SH', 'PK', 'Lost', 'Disposed') THEN 'not_delivered'
-            WHEN o.return_type IS NOT NULL OR NOT (${payableStatusSql('o')}) THEN 'other_return'
+            WHEN g.orders_status = 'Cancelled' THEN 'cancelled'
+            WHEN g.orders_status IN ('SH', 'PK', 'Lost', 'Disposed') THEN 'not_delivered'
+            WHEN g.order_return_type IS NOT NULL OR NOT (${payableStatusSql('g')}) THEN 'other_return'
             ELSE 'kept' END`;
 
 // A sale the marketplace still has to pay: not settled, cancelled, returned or in transit. Needs the aliases o, s and ret.
@@ -211,7 +211,8 @@ router.get('/summary', async (req, res) => {
   try {
     const pool = getPool();
     const { where, values } = buildWhere(req.query);
-    // Grouped by return class and QC state first, so each CASE runs once per return, then added up.
+    // Grouped on the raw columns first, so the text rules of class, QC state and outcome run once per group, not on every
+    // order; then by class and state, then added up.
     const { rows } = await pool.query(`
       ${SETT_CTE}
       SELECT
@@ -242,24 +243,34 @@ router.get('/summary', async (req, res) => {
           'amount', COALESCE(SUM(revenue) FILTER (WHERE outcome = '${key}'), 0)) AS "outcome_${key}"`).join(',\n        ')}
       FROM (
         SELECT
-          CASE WHEN ret.order_item_id IS NOT NULL THEN ${returnClassSql('ret')} END AS return_class,
-          CASE WHEN ret.order_item_id IS NOT NULL THEN ${returnQcSql('ret')} END    AS qc_state,
+          CASE WHEN g.order_item_id IS NOT NULL THEN ${returnClassSql('g')} END AS return_class,
+          CASE WHEN g.order_item_id IS NOT NULL THEN ${returnQcSql('g')} END    AS qc_state,
           ${ORDER_OUTCOME_SQL} AS outcome,
-          COUNT(*)                    AS orders,
-          SUM(o.final_invoice_amount) AS revenue,
-          SUM(s.net_bank)             AS net_bank,
-          SUM(s.refund_amount)        AS refunds,
-          SUM(s.commission)           AS commission,
-          SUM(COALESCE(s.fixed_fee,0)+COALESCE(s.collection_fee,0)+
-              COALESCE(s.pick_pack_fee,0)+COALESCE(s.shipping_fee,0)+
-              COALESCE(s.reverse_shipping,0)+COALESCE(s.franchise_fee,0)+
-              COALESCE(s.tcs,0)+COALESCE(s.tds,0)+COALESCE(s.gst_on_mp_fees,0)+COALESCE(s.other_fee,0)) AS fees,
-          COUNT(*) FILTER (WHERE ${UNPAID_SALE_SQL}) AS unsettled_count,
-          SUM(o.final_invoice_amount) FILTER (WHERE ${UNPAID_SALE_SQL}) AS unsettled_amount
-        FROM orders o
-        LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
-        LEFT JOIN sett s ON ${orderTotalsSql('s')}
-        WHERE 1=1 ${where}
+          SUM(orders) AS orders, SUM(revenue) AS revenue, SUM(net_bank) AS net_bank, SUM(refunds) AS refunds,
+          SUM(commission) AS commission, SUM(fees) AS fees,
+          SUM(unsettled_count) AS unsettled_count, SUM(unsettled_amount) AS unsettled_amount
+        FROM (
+          SELECT
+            CASE WHEN ret.order_item_id IS NOT NULL THEN TRUE END AS order_item_id,
+            ret.marketplace, ret.return_type, ret.return_status, ret.return_reason, ret.final_condition, ret.primary_pv_output,
+            o.orders_status, o.return_type AS order_return_type,
+            COUNT(*)                    AS orders,
+            SUM(o.final_invoice_amount) AS revenue,
+            SUM(s.net_bank)             AS net_bank,
+            SUM(s.refund_amount)        AS refunds,
+            SUM(s.commission)           AS commission,
+            SUM(COALESCE(s.fixed_fee,0)+COALESCE(s.collection_fee,0)+
+                COALESCE(s.pick_pack_fee,0)+COALESCE(s.shipping_fee,0)+
+                COALESCE(s.reverse_shipping,0)+COALESCE(s.franchise_fee,0)+
+                COALESCE(s.tcs,0)+COALESCE(s.tds,0)+COALESCE(s.gst_on_mp_fees,0)+COALESCE(s.other_fee,0)) AS fees,
+            COUNT(*) FILTER (WHERE ${UNPAID_SALE_SQL}) AS unsettled_count,
+            SUM(o.final_invoice_amount) FILTER (WHERE ${UNPAID_SALE_SQL}) AS unsettled_amount
+          FROM orders o
+          LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
+          LEFT JOIN sett s ON ${orderTotalsSql('s')}
+          WHERE 1=1 ${where}
+          GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9
+        ) g
         GROUP BY 1, 2, 3
       ) part
     `, values);
@@ -329,22 +340,27 @@ router.get('/sales-trend', async (req, res) => {
     const pool = getPool();
     const { groupBy = 'month', ...q } = req.query;
     const { where, values } = buildWhere(q);
-    const period = periodExpr(groupBy, 'o.order_date');
+    const period = periodExpr(groupBy, 'd.order_date');
+    // Added up by day first: the period label is formatted once a day, not once an order.
     const { rows } = await pool.query(`
       ${SETT_CTE}
       SELECT
         ${period}                                  AS period,
-        COALESCE(SUM(o.final_invoice_amount), 0)   AS revenue,
-        COALESCE(SUM(COALESCE(s.net_bank, 0)), 0)  AS "myShare",
-        COUNT(*)                                   AS orders,
-        COUNT(ret.order_item_id)                   AS returns,
-        TO_CHAR(MAX(o.order_date), 'YYYY-MM-DD')   AS "lastDay"
-      FROM orders o
-      LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
-      LEFT JOIN sett s ON ${orderTotalsSql('s')}
-      WHERE 1=1 ${where}
+        COALESCE(SUM(d.revenue), 0)                AS revenue,
+        COALESCE(SUM(d.net_bank), 0)               AS "myShare",
+        SUM(d.orders)                              AS orders,
+        SUM(d.returns)                             AS returns,
+        TO_CHAR(MAX(d.order_date), 'YYYY-MM-DD')   AS "lastDay"
+      FROM (
+        SELECT o.order_date, SUM(o.final_invoice_amount) AS revenue, SUM(COALESCE(s.net_bank, 0)) AS net_bank,
+          COUNT(*) AS orders, COUNT(ret.order_item_id) AS returns
+        FROM orders o
+        LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
+        LEFT JOIN sett s ON ${orderTotalsSql('s')}
+        WHERE 1=1 ${where}
+        GROUP BY o.order_date
+      ) d
       GROUP BY ${period}
-      HAVING COUNT(*) >= 1
       ORDER BY period
     `, values);
     const newest = rows.findLast(row => row.lastDay);
@@ -362,23 +378,30 @@ router.get('/return-trend', async (req, res) => {
     const pool = getPool();
     const { groupBy = 'month', ...q } = req.query;
     const { where, values } = buildWhere(q);
-    const period = periodExpr(groupBy, 'o.order_date');
+    const period = periodExpr(groupBy, 'g.order_date');
+    // Grouped by day and raw return columns first, so the text rules run once per group.
     const { rows } = await pool.query(`
       SELECT
         ${period}                                                                AS period,
-        COUNT(*)                                                                 AS orders,
-        COUNT(ret.order_item_id)                                                AS returns,
-        COUNT(*) FILTER (WHERE ret.return_class = 'customer')                    AS "customerReturns",
-        COUNT(*) FILTER (WHERE ret.return_class = 'courier')                     AS "courierReturns",
-        COUNT(*) FILTER (WHERE ret.return_class NOT IN ('customer', 'courier'))  AS "otherReturns",
-        CASE WHEN COUNT(*) > 0
-          THEN ROUND((COUNT(ret.order_item_id)::numeric / COUNT(*) * 100), 1)
-          ELSE 0 END                                                            AS "returnRate"
-      FROM orders o
-      LEFT JOIN (SELECT r.order_item_id, r.marketplace, r.seller_account, ${returnClassSql('r')} AS return_class FROM order_returns r) ret ON ${sameOrderSql('ret')}
-      WHERE 1=1 ${where}
+        SUM(orders)                                                              AS orders,
+        SUM(returns)                                                             AS returns,
+        COALESCE(SUM(returns) FILTER (WHERE return_class = 'customer'), 0)       AS "customerReturns",
+        COALESCE(SUM(returns) FILTER (WHERE return_class = 'courier'), 0)        AS "courierReturns",
+        COALESCE(SUM(returns) FILTER (WHERE return_class NOT IN ('customer', 'courier')), 0) AS "otherReturns",
+        ROUND((SUM(returns)::numeric / SUM(orders) * 100), 1)                    AS "returnRate"
+      FROM (
+        SELECT g.order_date, g.orders, g.returns, CASE WHEN g.returns > 0 THEN ${returnClassSql('g')} END AS return_class
+        FROM (
+          SELECT o.order_date, ret.marketplace, ret.return_type, ret.return_status, ret.return_reason,
+            COUNT(*) AS orders, COUNT(ret.order_item_id) AS returns
+          FROM orders o
+          LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
+          WHERE 1=1 ${where}
+          GROUP BY 1, 2, 3, 4, 5
+        ) g
+      ) g
       GROUP BY ${period}
-      HAVING COUNT(*) >= 5
+      HAVING SUM(orders) >= 5
       ORDER BY period
     `, values);
     res.json(rows);
@@ -502,6 +525,108 @@ router.get('/fee-breakdown', async (req, res) => {
 // Gross Profit = Net Bank − COGS, fees = SETT_FEE_SQL (11 components).
 // Groups: summary, trend, category, top listing SKUs, VB EXPORT SKUs,
 // seller account, zone; summary.chargesAdjustment applies charges_config.
+// The money of one group of orders: how it adds up from order rows. Groupings then add up these columns.
+const PNL_SUMS = {
+  orders: 'COUNT(*)',
+  units: 'SUM(COALESCE(o.qty,1))',
+  revenue: 'SUM(o.final_invoice_amount)',
+  bankReceived: 'SUM(COALESCE(s.net_bank,0))',
+  refunds: 'SUM(COALESCE(s.refund_amount,0))',
+  netBank: `SUM(${NET_CASH_SQL})`,
+  cogs: `SUM(${COGS_TOTAL_SQL})`,
+  fkTotalFees: `SUM(${SETT_FEE_SQL})`,
+  // FK-actual fees from settlement
+  franchiseFee: 'SUM(COALESCE(s.franchise_fee,0))',
+  commission: 'SUM(COALESCE(s.commission,0))',
+  fixedFee: 'SUM(COALESCE(s.fixed_fee,0))',
+  collectionFee: 'SUM(COALESCE(s.collection_fee,0))',
+  pickPack: 'SUM(COALESCE(s.pick_pack_fee,0))',
+  shipping: 'SUM(COALESCE(s.shipping_fee,0))',
+  reverseShipping: 'SUM(COALESCE(s.reverse_shipping,0))',
+  tcs: 'SUM(COALESCE(s.tcs,0))',
+  tds: 'SUM(COALESCE(s.tds,0))',
+  gstOnFees: 'SUM(COALESCE(s.gst_on_mp_fees,0))',
+  otherFee: 'SUM(COALESCE(s.other_fee,0))',
+  returns: 'COUNT(ret.order_item_id)',
+};
+const PNL_ROLLUP = Object.keys(PNL_SUMS).map(key => `COALESCE(SUM("${key}"),0) AS "${key}"`).join(', ');
+
+/** The orders added up once, at the grain of `keys` (the first `keyCount` of them group). */
+const profitGrainSql = (keys, keyCount, where) => `
+      SELECT ${keys},
+        ${Object.entries(PNL_SUMS).map(([key, sql]) => `${sql} AS "${key}"`).join(',\n        ')}
+      FROM orders o
+      LEFT JOIN sett s ON ${orderTotalsSql('s')}
+      LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
+      ${COGS_JOINS}
+      WHERE 1=1 ${where}
+      GROUP BY ${Array.from({ length: keyCount }, (_, n) => n + 1).join(', ')}`;
+
+// GROUPING(selected, period, category, zone, account): a set bit is a column the row is not grouped by.
+const PNL_SET = { summary: 15, trend: 7, category: 11, zone: 13, account: 30 };
+const PNL_COLUMNS = (() => {
+  const money = ['orders', 'revenue', 'bankReceived', 'refunds', 'netBank', 'cogs', 'fkTotalFees'];
+  return {
+    trend: ['period', ...money],
+    category: ['category', ...money, 'commission', 'fixedFee', 'collectionFee', 'returns'],
+    account: ['sellerAccount', ...money, 'returns'],
+    zone: ['shippingZone', ...money, 'returns'],
+    sku: ['sku', 'masterSku', 'category', ...money, 'units', 'returns'],
+    vbSku: ['vbExportSku', 'category', 'weightSlab', ...money, 'units', 'returns', 'listingCount', 'listingSkus'],
+  };
+})();
+
+/**
+ * Summary, trend, category, zone and account from one pass over the orders. `selected` marks the chosen seller account:
+ * the account breakdown lists them all, every other grouping reads the selected rows only.
+ */
+const profitTotalsSql = (period, where, selected) => `
+    ${SETT_CTE.replace(/;\s*$/, '')}, grain AS (${profitGrainSql(`${selected} AS selected, ${period} AS period,
+        ${CANONICAL_CATEGORY_SQL} AS category, COALESCE(o.shipping_zone,'Unknown') AS "shippingZone",
+        COALESCE(o.seller_account,'default') AS "sellerAccount"`, 5, where)}
+    )
+    SELECT GROUPING(selected, period, category, "shippingZone", "sellerAccount") AS set_id,
+      period, category, "shippingZone", "sellerAccount", ${PNL_ROLLUP}
+    FROM grain
+    GROUP BY GROUPING SETS ((selected), (selected, period), (selected, category), (selected, "shippingZone"), ("sellerAccount"))
+    HAVING BOOL_OR(selected) OR GROUPING("sellerAccount") = 0
+    ORDER BY set_id, period, revenue DESC, category, "shippingZone", "sellerAccount"`;
+
+/** The top listing SKUs and VB EXPORT SKUs from one pass grouped by both. */
+const profitSkuSql = where => `
+    ${SETT_CTE.replace(/;\s*$/, '')}, grain AS (${profitGrainSql(`${MASTER_SKU_SQL} AS "masterSku", o.sku,
+        MAX(${CANONICAL_CATEGORY_SQL}) AS category,
+        MAX(COALESCE(vsm.weight_slab, sm_all.weight_slab, sm_mp.weight_slab)) AS "weightSlab"`, 2, where)}
+    )
+    (SELECT 'sku' AS kind, "masterSku", "masterSku" AS "vbExportSku", sku, category, "weightSlab",
+      ${Object.keys(PNL_SUMS).map(key => `COALESCE("${key}",0) AS "${key}"`).join(', ')},
+      NULL::bigint AS "listingCount", NULL::text[] AS "listingSkus"
+    FROM grain ORDER BY revenue DESC, "masterSku", sku LIMIT 30)
+    UNION ALL
+    -- One row per VB EXPORT SKU (the table keys rows by it), so its category and slab are a pick, not a grouping.
+    (SELECT 'vbSku', "masterSku", "masterSku", NULL, MAX(category), MAX("weightSlab"), ${PNL_ROLLUP},
+      COUNT(sku), ARRAY_AGG(sku ORDER BY sku) FILTER (WHERE sku IS NOT NULL)
+    FROM grain GROUP BY "masterSku" ORDER BY revenue DESC, "masterSku" LIMIT 100)`;
+
+// Both group on expressions whose group counts PostgreSQL overestimates, so it would sort every order first. The real
+// groups are few; the hash tables get a higher ceiling and still spill to disk if they outgrow it.
+async function queryWithoutSort(pool, sql, values) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN READ ONLY');
+    await client.query('SET LOCAL enable_sort = off');
+    await client.query('SET LOCAL hash_mem_multiplier = 4');
+    const result = await client.query(sql, values);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 router.get('/profit-analysis', async (req, res) => {
   try {
     const pool = getPool();
@@ -511,187 +636,15 @@ router.get('/profit-analysis', async (req, res) => {
 
     // Extra filter for seller_account (Myntra brand analysis)
     let acctWhere = '';
+    let selected = '(o.id IS NOT NULL)';
     if (sellerAccount && sellerAccount !== 'all') {
-      acctWhere = ` AND COALESCE(o.seller_account,'default') = $${values.push(sellerAccount)}`;
+      selected = `(COALESCE(o.seller_account,'default') = $${values.push(sellerAccount)})`;
+      acctWhere = ` AND ${selected}`;
     }
 
-    const [sumRes, trendRes, catRes, skuRes, accountRes, zoneRes, vbSkuRes, unmergedRes, chargesRes] = await Promise.all([
-
-      // ── Overall summary ──────────────────────────────────────────────────────
-      pool.query(`
-        ${SETT_CTE}
-        SELECT
-          COUNT(*)                                                AS "totalOrders",
-          COALESCE(SUM(o.final_invoice_amount),0)                AS "grossRevenue",
-          COALESCE(SUM(COALESCE(s.net_bank,0)),0)                AS "bankReceived",
-          COALESCE(SUM(COALESCE(s.refund_amount,0)),0)           AS "totalRefunds",
-          COALESCE(SUM(${NET_CASH_SQL}),0)                       AS "netBank",
-          COALESCE(SUM(${COGS_TOTAL_SQL}), 0) AS "totalCogs",
-          COALESCE(SUM(${SETT_FEE_SQL}),0)                       AS "fkTotalFees",
-          COALESCE(SUM(COALESCE(s.franchise_fee,0)),0)           AS "fkFranchiseFee",
-          -- FK-actual fees from settlement
-          COALESCE(SUM(COALESCE(s.commission,0)),0)              AS "fkCommission",
-          COALESCE(SUM(COALESCE(s.fixed_fee,0)),0)               AS "fkFixedFee",
-          COALESCE(SUM(COALESCE(s.collection_fee,0)),0)          AS "fkCollectionFee",
-          COALESCE(SUM(COALESCE(s.pick_pack_fee,0)),0)           AS "fkPickPack",
-          COALESCE(SUM(COALESCE(s.shipping_fee,0)),0)            AS "fkShipping",
-          COALESCE(SUM(COALESCE(s.reverse_shipping,0)),0)        AS "fkReverseShipping",
-          COALESCE(SUM(COALESCE(s.tcs,0)),0)                     AS "fkTcs",
-          COALESCE(SUM(COALESCE(s.tds,0)),0)                     AS "fkTds",
-          COALESCE(SUM(COALESCE(s.gst_on_mp_fees,0)),0)          AS "fkGstOnFees",
-          COALESCE(SUM(COALESCE(s.other_fee,0)),0)               AS "fkOtherFee",
-          COUNT(ret.order_item_id)                               AS "returnCount",
-          COUNT(DISTINCT COALESCE(o.seller_account,'default'))   AS "accountCount"
-        FROM orders o
-        LEFT JOIN sett s ON ${orderTotalsSql('s')}
-        LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
-        ${COGS_JOINS}
-        WHERE 1=1 ${where}${acctWhere}
-      `, values),
-
-      // ── Trend by period ──────────────────────────────────────────────────────
-      pool.query(`
-        ${SETT_CTE}
-        SELECT
-          ${period}                                              AS period,
-          COUNT(*)                                               AS orders,
-          COALESCE(SUM(o.final_invoice_amount),0)               AS revenue,
-          COALESCE(SUM(COALESCE(s.net_bank,0)),0)               AS "bankReceived",
-          COALESCE(SUM(COALESCE(s.refund_amount,0)),0)          AS refunds,
-          COALESCE(SUM(${NET_CASH_SQL}),0)                      AS "netBank",
-          COALESCE(SUM(${COGS_TOTAL_SQL}), 0) AS cogs,
-          COALESCE(SUM(${SETT_FEE_SQL}),0)                      AS "fkTotalFees"
-        FROM orders o
-        LEFT JOIN sett s ON ${orderTotalsSql('s')}
-        ${COGS_JOINS}
-        WHERE 1=1 ${where}${acctWhere}
-        GROUP BY ${period}
-        ORDER BY period
-      `, values),
-
-      // ── By category ──────────────────────────────────────────────────────────
-      pool.query(`
-        ${SETT_CTE}
-        SELECT
-          ${CANONICAL_CATEGORY_SQL} AS category,
-          COUNT(*)                                              AS orders,
-          COALESCE(SUM(o.final_invoice_amount),0)              AS revenue,
-          COALESCE(SUM(COALESCE(s.net_bank,0)),0)              AS "bankReceived",
-          COALESCE(SUM(COALESCE(s.refund_amount,0)),0)         AS refunds,
-          COALESCE(SUM(${NET_CASH_SQL}),0)                     AS "netBank",
-          COALESCE(SUM(${COGS_TOTAL_SQL}), 0) AS cogs,
-          COALESCE(SUM(COALESCE(s.commission,0)),0)            AS commission,
-          COALESCE(SUM(COALESCE(s.fixed_fee,0)),0)             AS "fixedFee",
-          COALESCE(SUM(COALESCE(s.collection_fee,0)),0)        AS "collectionFee",
-          COALESCE(SUM(${SETT_FEE_SQL}),0)                     AS "fkTotalFees",
-          COUNT(ret.order_item_id)                             AS returns
-        FROM orders o
-        LEFT JOIN sett s ON ${orderTotalsSql('s')}
-        LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
-        ${COGS_JOINS}
-        WHERE 1=1 ${where}${acctWhere}
-        GROUP BY ${CANONICAL_CATEGORY_SQL}
-        ORDER BY revenue DESC
-      `, values),
-
-      // ── Top SKUs by revenue ───────────────────────────────────────────────────
-      pool.query(`
-        ${SETT_CTE}
-        SELECT
-          o.sku,
-          ${MASTER_SKU_SQL} AS "masterSku",
-          MAX(${CANONICAL_CATEGORY_SQL}) AS category,
-          COUNT(*)                                              AS orders,
-          SUM(COALESCE(o.qty,1))                               AS units,
-          COALESCE(SUM(o.final_invoice_amount),0)              AS revenue,
-          COALESCE(SUM(COALESCE(s.net_bank,0)),0)              AS "bankReceived",
-          COALESCE(SUM(COALESCE(s.refund_amount,0)),0)         AS refunds,
-          COALESCE(SUM(${NET_CASH_SQL}),0)                     AS "netBank",
-          COALESCE(SUM(${COGS_TOTAL_SQL}), 0) AS cogs,
-          COALESCE(SUM(${SETT_FEE_SQL}),0)                     AS "fkTotalFees",
-          COUNT(ret.order_item_id)                              AS returns
-        FROM orders o
-        LEFT JOIN sett s ON ${orderTotalsSql('s')}
-        LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
-        ${COGS_JOINS}
-        WHERE 1=1 ${where}${acctWhere}
-        GROUP BY o.sku, ${MASTER_SKU_SQL}
-        ORDER BY revenue DESC
-        LIMIT 30
-      `, values),
-
-      // ── By seller account (Myntra brand breakdown) ────────────────────────────
-      pool.query(`
-        ${SETT_CTE}
-        SELECT
-          COALESCE(o.seller_account,'default')                  AS "sellerAccount",
-          COUNT(*)                                              AS orders,
-          COALESCE(SUM(o.final_invoice_amount),0)              AS revenue,
-          COALESCE(SUM(COALESCE(s.net_bank,0)),0)              AS "bankReceived",
-          COALESCE(SUM(COALESCE(s.refund_amount,0)),0)         AS refunds,
-          COALESCE(SUM(${NET_CASH_SQL}),0)                     AS "netBank",
-          COALESCE(SUM(${COGS_TOTAL_SQL}), 0) AS cogs,
-          COALESCE(SUM(${SETT_FEE_SQL}),0)                     AS "fkTotalFees",
-          COUNT(ret.order_item_id)                             AS returns
-        FROM orders o
-        LEFT JOIN sett s ON ${orderTotalsSql('s')}
-        LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
-        ${COGS_JOINS}
-        WHERE 1=1 ${where}
-        GROUP BY COALESCE(o.seller_account,'default')
-        ORDER BY revenue DESC
-      `, values.filter((_, i) => i < values.length - (sellerAccount && sellerAccount !== 'all' ? 1 : 0))),
-
-      // ── By shipping zone ──────────────────────────────────────────────────────
-      pool.query(`
-        ${SETT_CTE}
-        SELECT
-          COALESCE(o.shipping_zone,'Unknown')                   AS "shippingZone",
-          COUNT(*)                                              AS orders,
-          COALESCE(SUM(o.final_invoice_amount),0)              AS revenue,
-          COALESCE(SUM(COALESCE(s.net_bank,0)),0)              AS "bankReceived",
-          COALESCE(SUM(COALESCE(s.refund_amount,0)),0)         AS refunds,
-          COALESCE(SUM(${NET_CASH_SQL}),0)                     AS "netBank",
-          COALESCE(SUM(${COGS_TOTAL_SQL}), 0) AS cogs,
-          COALESCE(SUM(${SETT_FEE_SQL}),0)                     AS "fkTotalFees",
-          COUNT(ret.order_item_id)                             AS returns
-        FROM orders o
-        LEFT JOIN sett s ON ${orderTotalsSql('s')}
-        LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
-        ${COGS_JOINS}
-        WHERE 1=1 ${where}${acctWhere}
-        GROUP BY COALESCE(o.shipping_zone,'Unknown')
-        ORDER BY revenue DESC
-      `, values),
-      // ── By VB EXPORT SKU (Consolidated Product Profitability) ────────────────
-      pool.query(`
-        ${SETT_CTE}
-        SELECT
-          ${MASTER_SKU_SQL} AS "vbExportSku",
-          MAX(${CANONICAL_CATEGORY_SQL}) AS category,
-          MAX(COALESCE(vsm.weight_slab, sm_all.weight_slab, sm_mp.weight_slab)) AS "weightSlab",
-          COUNT(*)                                              AS orders,
-          SUM(COALESCE(o.qty,1))                                AS units,
-          COALESCE(SUM(o.final_invoice_amount),0)               AS revenue,
-          COALESCE(SUM(COALESCE(s.net_bank,0)),0)               AS "bankReceived",
-          COALESCE(SUM(COALESCE(s.refund_amount,0)),0)          AS refunds,
-          COALESCE(SUM(${NET_CASH_SQL}),0)                      AS "netBank",
-          COALESCE(SUM(${COGS_TOTAL_SQL}), 0)                   AS cogs,
-          COALESCE(SUM(${SETT_FEE_SQL}),0)                      AS "fkTotalFees",
-          COUNT(ret.order_item_id)                              AS returns,
-          COUNT(DISTINCT o.sku)                                 AS "listingCount",
-          ARRAY_AGG(DISTINCT o.sku) FILTER (WHERE o.sku IS NOT NULL) AS "listingSkus"
-        FROM orders o
-        LEFT JOIN sett s ON ${orderTotalsSql('s')}
-        LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
-        ${COGS_JOINS}
-        WHERE 1=1 ${where}${acctWhere}
-        -- One row per VB EXPORT SKU (the table keys rows by it). Grouping by a
-        -- unit COGS or slab split a SKU whose listings differ into duplicate rows.
-        GROUP BY ${MASTER_SKU_SQL}
-        ORDER BY revenue DESC
-        LIMIT 100
-      `, values),
+    const [totalsRes, skuRes, unmergedRes, chargesRes] = await Promise.all([
+      queryWithoutSort(pool, profitTotalsSql(period, where, selected), values),
+      queryWithoutSort(pool, profitSkuSql(where + acctWhere), values),
 
       // ── Unmerged marketplace listings check (Trigger Alert) ─────────────────
       pool.query(`
@@ -730,24 +683,25 @@ router.get('/profit-analysis', async (req, res) => {
       };
     };
 
-    // Build summary
-    const d = sumRes.rows[0];
+    const inSet = name => (PNL_SET[name] == null
+      ? skuRes.rows.filter(r => r.kind === name)
+      : totalsRes.rows.filter(r => Number(r.set_id) === PNL_SET[name]))
+      .map(r => (PNL_COLUMNS[name] ? Object.fromEntries(PNL_COLUMNS[name].map(key => [key, r[key]])) : r));
+
+    // Build summary (no row when no order matches the filters)
+    const d = inSet('summary')[0] || {};
     const bankReceived   = asNum(d.bankReceived);
-    const totalRefunds   = asNum(d.totalRefunds);
-    const totalCogs      = asNum(d.totalCogs);
+    const totalRefunds   = asNum(d.refunds);
+    const totalCogs      = asNum(d.cogs);
     const fkTotalFees    = round2(d.fkTotalFees);
     const netBank        = round2(d.netBank);
     const grossProfit    = round2(netBank - totalCogs);
-    const grossRevenue   = asNum(d.grossRevenue);
-    const totalOrders    = asNum(d.totalOrders);
+    const grossRevenue   = asNum(d.revenue);
+    const totalOrders    = asNum(d.orders);
+    const returnCount    = asNum(d.returns);
     const profitMarginPct= pct(grossProfit, grossRevenue);
-    const fees = {
-      commission:  +d.fkCommission, fixedFee:   +d.fkFixedFee,
-      collectionFee: +d.fkCollectionFee, pickPack: +d.fkPickPack,
-      shipping: +d.fkShipping, reverseShipping: +d.fkReverseShipping,
-      franchiseFee: +d.fkFranchiseFee,
-      tcs: +d.fkTcs, tds: +d.fkTds, gstOnFees: +d.fkGstOnFees, otherFee: +d.fkOtherFee || 0,
-    };
+    const fees = Object.fromEntries(['commission', 'fixedFee', 'collectionFee', 'pickPack', 'shipping', 'reverseShipping',
+      'franchiseFee', 'tcs', 'tds', 'gstOnFees', 'otherFee'].map(key => [key, asNum(d[key])]));
 
     const chargeRows = chargesRes.rows;
     if (!chargeRows) {
@@ -759,12 +713,12 @@ router.get('/profit-analysis', async (req, res) => {
       ? applyChargesConfig({ totalOrders, grossRevenue, netBank, totalCogs, fkTotalFees, fees }, chargeRows)
       : { applied: false, available: false };
 
-    const trend = trendRes.rows.map(withProfit);
-    const byCategory = catRes.rows.map(withProfit);
-    const byAccount = accountRes.rows.map(withProfit);
-    const byZone = zoneRes.rows.map(withProfit);
+    const trend = inSet('trend').map(withProfit);
+    const byCategory = inSet('category').map(withProfit);
+    const byAccount = inSet('account').map(withProfit);
+    const byZone = inSet('zone').map(withProfit);
 
-    const bySkuTop = skuRes.rows.map(r => {
+    const bySkuTop = inSet('sku').map(r => {
       const row = withProfit(r);
       return {
         ...row,
@@ -774,7 +728,7 @@ router.get('/profit-analysis', async (req, res) => {
       };
     });
 
-    const byVbSkuTop = (vbSkuRes?.rows || []).map(r => {
+    const byVbSkuTop = inSet('vbSku').map(r => {
       const row = withProfit(r);
       return {
         ...row,
@@ -810,8 +764,8 @@ router.get('/profit-analysis', async (req, res) => {
         netMarginPct: pct(netBank, grossRevenue),
         totalCogs, fkTotalFees,
         grossProfit, profitMarginPct,
-        returnCount: +d.returnCount,
-        returnRate: totalOrders > 0 ? +((+d.returnCount / totalOrders)*100).toFixed(1) : 0,
+        returnCount,
+        returnRate: totalOrders > 0 ? +((returnCount / totalOrders)*100).toFixed(1) : 0,
         cogsConfigured,
         fees,
         chargesAdjustment,
@@ -944,37 +898,46 @@ router.get('/sku-return-summary', async (req, res) => {
 router.get('/filters', async (req, res) => {
   try {
     const pool = getPool();
+    // One scan of orders for every list; it was one DISTINCT scan each.
     const { rows } = await pool.query(`
-      SELECT DISTINCT category AS val, 'category' AS type FROM (
+      WITH seen AS (
+        SELECT GROUPING(category, vb_export_category, delivery_state, orders_status, selling_channel, fulfilment_type, brand_name, marketplace) AS list,
+          category, vb_export_category, delivery_state, orders_status, selling_channel, fulfilment_type, brand_name, marketplace,
+          COUNT(*) AS c
+        FROM orders
+        GROUP BY GROUPING SETS ((category), (vb_export_category), (delivery_state), (orders_status), (selling_channel),
+          (fulfilment_type), (brand_name), (marketplace))
+      )
+      SELECT category AS val, 'category' AS type FROM (
         SELECT category FROM vb_sku_master WHERE category IS NOT NULL AND category <> ''
         UNION
         SELECT category FROM sku_master WHERE category IS NOT NULL AND category <> ''
         UNION
-        SELECT vb_export_category FROM orders WHERE vb_export_category IS NOT NULL AND vb_export_category <> ''
+        SELECT vb_export_category FROM seen WHERE list = 191 AND vb_export_category IS NOT NULL AND vb_export_category <> ''
         UNION
-        SELECT category FROM orders WHERE category IS NOT NULL AND category <> ''
+        SELECT category FROM seen WHERE list = 127 AND category IS NOT NULL AND category <> ''
       ) cats
       UNION ALL
-      SELECT DISTINCT delivery_state  AS val,'region'         AS type FROM orders WHERE delivery_state  IS NOT NULL
+      SELECT delivery_state,  'region'         FROM seen WHERE list = 223 AND delivery_state  IS NOT NULL
       UNION ALL
-      SELECT DISTINCT orders_status   AS val,'status'         AS type FROM orders WHERE orders_status   IS NOT NULL
+      SELECT orders_status,   'status'         FROM seen WHERE list = 239 AND orders_status   IS NOT NULL
       UNION ALL
-      SELECT DISTINCT selling_channel AS val,'sellingChannel' AS type FROM orders WHERE selling_channel IS NOT NULL
+      SELECT selling_channel, 'sellingChannel' FROM seen WHERE list = 247 AND selling_channel IS NOT NULL
       UNION ALL
-      SELECT DISTINCT fulfilment_type AS val,'fulfilmentType' AS type FROM orders WHERE fulfilment_type IS NOT NULL
+      SELECT fulfilment_type, 'fulfilmentType' FROM seen WHERE list = 251 AND fulfilment_type IS NOT NULL
       UNION ALL
-      SELECT raw_brand AS val,'brand' AS type FROM (
+      SELECT raw_brand, 'brand' FROM (
         SELECT DISTINCT ON (brand_key) raw_brand
         FROM (
-          SELECT ${brandKeySql('o')} AS brand_key, ${brandRawSql('o')} AS raw_brand, COUNT(*) AS c
-          FROM orders o
-          WHERE o.brand_name IS NOT NULL AND BTRIM(o.brand_name) <> ''
+          SELECT ${brandKeySql('o')} AS brand_key, ${brandRawSql('o')} AS raw_brand, SUM(o.c) AS c
+          FROM seen o
+          WHERE o.list = 253 AND o.brand_name IS NOT NULL AND BTRIM(o.brand_name) <> ''
           GROUP BY brand_key, raw_brand
         ) brand_counts
         ORDER BY brand_key, c DESC, raw_brand COLLATE "C"
       ) brands
       UNION ALL
-      SELECT DISTINCT marketplace     AS val,'marketplace'    AS type FROM orders WHERE marketplace     IS NOT NULL
+      SELECT marketplace,     'marketplace'    FROM seen WHERE list = 254 AND marketplace     IS NOT NULL
     `);
     const g = (t) => rows.filter(r => r.type === t).map(r => r.val).sort();
     res.json({
@@ -1800,34 +1763,21 @@ router.get('/settlement/monthly-statement', async (req, res) => {
     const meeshoAccount = includeMeesho ? meeshoStatementAccount(req) : null;
 
     const [ordRes, spfRes, storRes, adsRes, gadsRes, meeshoRes, meeshoLinesRes] = await Promise.all([
-      // Grouped per order first: COUNT(DISTINCT) over every settlement row forced a sort of the whole view on disk.
+      // Straight to months: grouping per order first (for counts the response never carried) built one group per order.
       pool.query(`
-        SELECT month,
-          TO_CHAR(MIN(period_start), 'YYYY-MM-DD') AS period_start,
-          TO_CHAR(MAX(period_end), 'YYYY-MM-DD') AS period_end,
-          ${['gross_sales', 'offer_amount', 'my_share', 'returns_reversal', 'net_orders', 'commission', 'fixed_fee',
-    'collection_fee', 'pick_pack_fee', 'shipping_fee', 'reverse_shipping', 'franchise_fee', 'tcs', 'tds', 'gst_on_mp_fees']
-    .map(column => `SUM(${column}) AS ${column}`).join(', ')},
-          COUNT(*) FILTER (WHERE sold AND order_item_id IS NOT NULL) AS sale_count,
-          COUNT(*) FILTER (WHERE returned AND order_item_id IS NOT NULL) AS return_count
-        FROM (
-          SELECT ${M} AS month, order_item_id,
-            MIN(payment_date) AS period_start,
-            MAX(payment_date) AS period_end,
-            SUM(CASE WHEN bank_settlement>0 THEN COALESCE(sale_amount,0)        ELSE 0 END) AS gross_sales,
-            SUM(CASE WHEN bank_settlement>0 THEN COALESCE(total_offer_amount,0) ELSE 0 END) AS offer_amount,
-            SUM(CASE WHEN bank_settlement>0 THEN COALESCE(my_share,0)           ELSE 0 END) AS my_share,
-            SUM(CASE WHEN bank_settlement<0 THEN ABS(COALESCE(sale_amount,0))   ELSE 0 END) AS returns_reversal,
-            SUM(bank_settlement) AS net_orders,
-            ${['commission', 'fixed_fee', 'collection_fee', 'pick_pack_fee', 'shipping_fee', 'reverse_shipping',
+        SELECT ${M} AS month,
+          TO_CHAR(MIN(payment_date), 'YYYY-MM-DD') AS period_start,
+          TO_CHAR(MAX(payment_date), 'YYYY-MM-DD') AS period_end,
+          SUM(CASE WHEN bank_settlement>0 THEN COALESCE(sale_amount,0)        ELSE 0 END) AS gross_sales,
+          SUM(CASE WHEN bank_settlement>0 THEN COALESCE(total_offer_amount,0) ELSE 0 END) AS offer_amount,
+          SUM(CASE WHEN bank_settlement>0 THEN COALESCE(my_share,0)           ELSE 0 END) AS my_share,
+          SUM(CASE WHEN bank_settlement<0 THEN ABS(COALESCE(sale_amount,0))   ELSE 0 END) AS returns_reversal,
+          SUM(bank_settlement) AS net_orders,
+          ${['commission', 'fixed_fee', 'collection_fee', 'pick_pack_fee', 'shipping_fee', 'reverse_shipping',
     'franchise_fee', 'tcs', 'tds', 'gst_on_mp_fees']
-    .map(column => `SUM(${CHARGE_SIGN_SQL} * COALESCE(${column},0)) AS ${column}`).join(', ')},
-            BOOL_OR(bank_settlement>0) AS sold,
-            BOOL_OR(bank_settlement<0) AS returned
-          FROM unified_settlements WHERE payment_date IS NOT NULL AND marketplace IS DISTINCT FROM 'meesho' ${mpCond}
-          GROUP BY 1, 2
-        ) per_order
-        GROUP BY month`, mpParams),
+    .map(column => `SUM(${CHARGE_SIGN_SQL} * COALESCE(${column},0)) AS ${column}`).join(', ')}
+        FROM unified_settlements WHERE payment_date IS NOT NULL AND marketplace IS DISTINCT FROM 'meesho' ${mpCond}
+        GROUP BY ${M}`, mpParams),
 
       pool.query(`
         SELECT ${M} AS month, SUM(settlement_value) AS spf_total
@@ -1864,9 +1814,7 @@ router.get('/settlement/monthly-statement', async (req, res) => {
           SUM(COALESCE(tds, 0))              AS tds,
           SUM(COALESCE(gst_on_mp_fees, 0))   AS gst_on_mp_fees,
           SUM(COALESCE(mp_other_fee, 0))     AS meesho_other_fee,
-          SUM(COALESCE(spf_received_amount, 0)) AS meesho_claims,
-          COUNT(DISTINCT CASE WHEN COALESCE(sale_amount, 0) > 0 THEN order_item_id END) AS sale_count,
-          COUNT(DISTINCT CASE WHEN COALESCE(refund, 0) < 0 THEN order_item_id END)      AS return_count
+          SUM(COALESCE(spf_received_amount, 0)) AS meesho_claims
         FROM unified_settlements
         WHERE payment_date IS NOT NULL AND marketplace = 'meesho' AND ($1::text IS NULL OR seller_account = $1::text)
         GROUP BY ${M}`, [meeshoAccount]) : Promise.resolve({ rows: [] }),
@@ -2029,10 +1977,14 @@ router.get('/settlement/sale-statement', async (req, res) => {
       mpCond += ` AND o.seller_account = $${mpParams.length}`;
     }
 
-    // Per-sale-month aggregation. Fees come from order_settlement_totals_by_seller, the
-    // same rule as every other tab: Flipkart is the signed sum of all rows
-    // (a reversal is a credit), other marketplaces their paid-row columns.
-    const { rows: saleRows } = await pool.query(`
+    // Account-level lines paid or deducted outside any order settlement (ads, storage, claims, deductions).
+    const nonOrderSql = nonOrderCashLinesSql(marketplace);
+    // Read together: the two order queries are the slow ones and share nothing.
+    const [{ rows: saleRows }, { rows: cashRows }, { rows: nonOrderRows }] = await Promise.all([
+      // Per-sale-month aggregation. Fees come from order_settlement_totals_by_seller, the
+      // same rule as every other tab: Flipkart is the signed sum of all rows
+      // (a reversal is a credit), other marketplaces their paid-row columns.
+      pool.query(`
       SELECT
         TO_CHAR(DATE_TRUNC('month', o.order_date), 'Mon-YYYY')            AS sale_month,
         TO_CHAR(DATE_TRUNC('month', o.order_date), 'YYYY-MM')             AS month_key,
@@ -2073,7 +2025,35 @@ router.get('/settlement/sale-statement', async (req, res) => {
       WHERE o.order_date IS NOT NULL ${mpCond}
       GROUP BY DATE_TRUNC('month', o.order_date)
       ORDER BY DATE_TRUNC('month', o.order_date)
-    `, mpParams);
+    `, mpParams),
+      // Cash flow view: money received, by payment month. bank_settlement is already net of fees and includes SPF, so
+      // neither is applied again; only Myntra keeps the refunded principal in it (see NET_CASH_SQL). Fees use the
+      // order_settlement_totals_by_seller rule and, like SPF, are information only.
+      pool.query(`
+      SELECT TO_CHAR(s.month_sort, 'Mon-YYYY') AS payment_month, s.month_sort, s.settled_count, s.cash_in, s.spf,
+        ${SETT_FEE_SQL} AS cash_out
+      FROM (
+        SELECT
+          DATE_TRUNC('month', payment_date)   AS month_sort,
+          COUNT(DISTINCT order_item_id)       AS settled_count,
+          SUM(bank_settlement + CASE WHEN marketplace = 'myntra' THEN refund ELSE 0 END) AS cash_in,
+          SUM(protection_fund)                AS spf,
+          ${SETTLEMENT_FEE_SUMS_SQL}
+        FROM unified_settlements
+        WHERE payment_date IS NOT NULL AND marketplace IS DISTINCT FROM 'meesho' ${settlementMpCond}
+        GROUP BY DATE_TRUNC('month', payment_date)
+      ) s
+      ORDER BY s.month_sort
+    `, marketplace === 'meesho' ? [marketplace] : mpParams),
+      nonOrderSql ? pool.query(`
+        SELECT TO_CHAR(DATE_TRUNC('month', line_date), 'Mon-YYYY') AS payment_month, DATE_TRUNC('month', line_date) AS month_sort,
+               SUM(CASE WHEN kind = 'ads' THEN amount ELSE 0 END)     AS ads,
+               SUM(CASE WHEN kind = 'storage' THEN amount ELSE 0 END) AS storage,
+               SUM(CASE WHEN kind = 'other' THEN amount ELSE 0 END)   AS other
+        FROM (${nonOrderSql}) n
+        WHERE line_date IS NOT NULL
+        GROUP BY DATE_TRUNC('month', line_date)`) : { rows: [] },
+    ]);
 
     const saleData = saleRows.map(r => {
       const grossSale      = +r.gross_sale      || 0;
@@ -2112,26 +2092,6 @@ router.get('/settlement/sale-statement', async (req, res) => {
       };
     });
 
-    // Cash flow view: money received, by payment month. bank_settlement is already net of fees and includes SPF, so
-    // neither is applied again; only Myntra keeps the refunded principal in it (see NET_CASH_SQL). Fees use the
-    // order_settlement_totals_by_seller rule and, like SPF, are information only.
-    const { rows: cashRows } = await pool.query(`
-      SELECT TO_CHAR(s.month_sort, 'Mon-YYYY') AS payment_month, s.month_sort, s.settled_count, s.cash_in, s.spf,
-        ${SETT_FEE_SQL} AS cash_out
-      FROM (
-        SELECT
-          DATE_TRUNC('month', payment_date)   AS month_sort,
-          COUNT(DISTINCT order_item_id)       AS settled_count,
-          SUM(bank_settlement + CASE WHEN marketplace = 'myntra' THEN refund ELSE 0 END) AS cash_in,
-          SUM(protection_fund)                AS spf,
-          ${SETTLEMENT_FEE_SUMS_SQL}
-        FROM unified_settlements
-        WHERE payment_date IS NOT NULL AND marketplace IS DISTINCT FROM 'meesho' ${settlementMpCond}
-        GROUP BY DATE_TRUNC('month', payment_date)
-      ) s
-      ORDER BY s.month_sort
-    `, marketplace === 'meesho' ? [marketplace] : mpParams);
-
     // Meesho cash by payment month: the settled amount of every posting (already net of every fee, claims and compensation).
     const extraRows = [];
     if (includeMeesho) {
@@ -2153,19 +2113,7 @@ router.get('/settlement/sale-statement', async (req, res) => {
       ]);
       extraRows.push(...postings.rows, ...lines.rows);
     }
-    // Account-level lines paid or deducted outside any order settlement (ads, storage, claims, deductions).
-    const nonOrderSql = nonOrderCashLinesSql(marketplace);
-    if (nonOrderSql) {
-      const { rows } = await pool.query(`
-        SELECT TO_CHAR(DATE_TRUNC('month', line_date), 'Mon-YYYY') AS payment_month, DATE_TRUNC('month', line_date) AS month_sort,
-               SUM(CASE WHEN kind = 'ads' THEN amount ELSE 0 END)     AS ads,
-               SUM(CASE WHEN kind = 'storage' THEN amount ELSE 0 END) AS storage,
-               SUM(CASE WHEN kind = 'other' THEN amount ELSE 0 END)   AS other
-        FROM (${nonOrderSql}) n
-        WHERE line_date IS NOT NULL
-        GROUP BY DATE_TRUNC('month', line_date)`);
-      extraRows.push(...rows);
-    }
+    extraRows.push(...nonOrderRows);
     const byMonth = new Map(cashRows.map(r => [String(+r.month_sort), r]));
     for (const r of extraRows) {
       const key = String(+r.month_sort);
@@ -2299,83 +2247,52 @@ router.get('/brand-sales', async (req, res) => {
     const pool = getPool();
     const { where, values } = buildWhere(req.query);
 
-    const [combinedRes, byMpRes] = await Promise.all([
-      pool.query(`
-        ${SETT_CTE.replace(/;\s*$/, '')}, raw AS (
-          SELECT
-            ${brandKeySql('o')}                                             AS brand_key,
-            ${brandRawSql('o')}                                             AS raw_brand,
-            COUNT(*)                                                             AS orders,
-            COALESCE(SUM(o.final_invoice_amount), 0)                            AS revenue,
-            COALESCE(SUM(COALESCE(s.net_bank,0)), 0)                            AS "myShare",
-            COALESCE(SUM(
-              COALESCE(s.commission,0) + COALESCE(s.fixed_fee,0) +
-              COALESCE(s.collection_fee,0) + COALESCE(s.pick_pack_fee,0)
-            ), 0)                                                               AS fees,
-            COUNT(ret.order_item_id)                                            AS returns
-          FROM orders o
-          LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
-          LEFT JOIN sett s ON ${orderTotalsSql('s')}
-          WHERE 1=1 ${where}
-          GROUP BY brand_key, raw_brand
-        ), mode AS (
-          SELECT brand_key, ${brandDisplaySql('raw_brand', 'orders')} AS brand
-          FROM raw
-          GROUP BY brand_key
-        )
+    // One scan for both views: grouped by stored spelling and marketplace first, so the brand key runs once per group, then
+    // rolled up to the brand (combined) and to brand × marketplace.
+    const { rows } = await pool.query(`
+      ${SETT_CTE.replace(/;\s*$/, '')}, sold AS (
         SELECT
-          mode.brand                                                              AS brand,
-          SUM(raw.orders)                                                         AS orders,
-          SUM(raw.revenue)                                                        AS revenue,
-          SUM(raw."myShare")                                                      AS "myShare",
-          SUM(raw.fees)                                                           AS fees,
-          SUM(raw.returns)                                                        AS returns
-        FROM raw JOIN mode USING (brand_key)
-        GROUP BY brand_key, mode.brand
-        ORDER BY revenue DESC NULLS LAST
-      `, values),
-      pool.query(`
-        ${SETT_CTE.replace(/;\s*$/, '')}, raw AS (
-          SELECT
-            ${brandKeySql('o')}                                             AS brand_key,
-            ${brandRawSql('o')}                                             AS raw_brand,
-            COALESCE(o.marketplace, 'Unknown')                                  AS marketplace,
-            COUNT(*)                                                             AS orders,
-            COALESCE(SUM(o.final_invoice_amount), 0)                            AS revenue,
-            COALESCE(SUM(COALESCE(s.net_bank,0)), 0)                            AS "myShare",
-            COUNT(ret.order_item_id)                                            AS returns
-          FROM orders o
-          LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
-          LEFT JOIN sett s ON ${orderTotalsSql('s')}
-          WHERE 1=1 ${where}
-          GROUP BY brand_key, raw_brand, COALESCE(o.marketplace, 'Unknown')
-        ), totals AS (
-          SELECT brand_key, raw_brand, SUM(orders) AS c
-          FROM raw
-          GROUP BY brand_key, raw_brand
-        ), mode AS (
-          SELECT brand_key, ${brandDisplaySql('raw_brand', 'c')} AS brand
-          FROM totals
-          GROUP BY brand_key
-        )
-        SELECT
-          mode.brand                                                              AS brand,
-          raw.marketplace                                                         AS marketplace,
-          SUM(raw.orders)                                                         AS orders,
-          SUM(raw.revenue)                                                        AS revenue,
-          SUM(raw."myShare")                                                      AS "myShare",
-          SUM(raw.returns)                                                        AS returns
-        FROM raw JOIN mode USING (brand_key)
-        GROUP BY brand_key, mode.brand, raw.marketplace
-        ORDER BY marketplace, revenue DESC NULLS LAST
-      `, values),
-    ]);
+          o.brand_name,
+          COALESCE(o.marketplace, 'Unknown')                                  AS marketplace,
+          COUNT(*)                                                            AS orders,
+          COALESCE(SUM(o.final_invoice_amount), 0)                            AS revenue,
+          COALESCE(SUM(COALESCE(s.net_bank,0)), 0)                            AS "myShare",
+          COALESCE(SUM(
+            COALESCE(s.commission,0) + COALESCE(s.fixed_fee,0) +
+            COALESCE(s.collection_fee,0) + COALESCE(s.pick_pack_fee,0)
+          ), 0)                                                               AS fees,
+          COUNT(ret.order_item_id)                                            AS returns
+        FROM orders o
+        LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
+        LEFT JOIN sett s ON ${orderTotalsSql('s')}
+        WHERE 1=1 ${where}
+        GROUP BY o.brand_name, COALESCE(o.marketplace, 'Unknown')
+      ), raw AS (
+        SELECT ${brandKeySql('sold')} AS brand_key, ${brandRawSql('sold')} AS raw_brand, sold.* FROM sold
+      ), mode AS (
+        SELECT brand_key, ${brandDisplaySql('raw_brand', 'c')} AS brand
+        FROM (SELECT brand_key, raw_brand, SUM(orders) AS c FROM raw GROUP BY brand_key, raw_brand) totals
+        GROUP BY brand_key
+      )
+      SELECT
+        GROUPING(raw.marketplace)  AS combined,
+        mode.brand                 AS brand,
+        raw.marketplace            AS marketplace,
+        SUM(raw.orders)            AS orders,
+        SUM(raw.revenue)           AS revenue,
+        SUM(raw."myShare")         AS "myShare",
+        SUM(raw.fees)              AS fees,
+        SUM(raw.returns)           AS returns
+      FROM raw JOIN mode USING (brand_key)
+      GROUP BY GROUPING SETS ((brand_key, mode.brand), (brand_key, mode.brand, raw.marketplace))
+      ORDER BY combined, marketplace, revenue DESC NULLS LAST
+    `, values);
 
     const toRr = r => +r.orders > 0 ? +((+r.returns / +r.orders) * 100).toFixed(1) : 0;
 
     res.json({
-      combined:      combinedRes.rows.map(r => ({ ...r, returnRate: toRr(r) })),
-      byMarketplace: byMpRes.rows.map(r => ({ ...r, returnRate: toRr(r) })),
+      combined:      rows.filter(r => r.combined).map(({ combined, marketplace, ...r }) => ({ ...r, returnRate: toRr(r) })),
+      byMarketplace: rows.filter(r => !r.combined).map(({ combined, fees, ...r }) => ({ ...r, returnRate: toRr(r) })),
     });
   } catch (err) {
     console.error(err);
@@ -2393,12 +2310,12 @@ router.get('/brand-top-skus', async (req, res) => {
 
     const { rows } = await pool.query(`
       ${SETT_CTE.replace(/;\s*$/, '')},
-      raw_agg AS (
+      sold AS (
         SELECT
-          ${brandKeySql('o')}                                             AS brand_key,
-          ${brandRawSql('o')}                                             AS raw_brand,
-          COALESCE(o.sku, 'Unknown')                                          AS sku,
-          COALESCE(MAX(COALESCE(sm_mp.product_name, sm_all.product_name)), MAX(ret.product_title), COALESCE(o.sku, 'Unknown')) AS title,
+          o.brand_name,
+          o.sku,
+          o.marketplace,
+          MAX(ret.product_title)                                              AS product_title,
           COUNT(*)                                                             AS orders,
           COALESCE(SUM(o.final_invoice_amount), 0)                            AS revenue,
           COALESCE(SUM(COALESCE(s.net_bank,0)), 0)                            AS "myShare",
@@ -2406,13 +2323,26 @@ router.get('/brand-top-skus', async (req, res) => {
         FROM orders o
         LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
         LEFT JOIN sett s ON ${orderTotalsSql('s')}
+        WHERE 1=1 ${where}
+        GROUP BY o.brand_name, o.sku, o.marketplace
+      ),
+      raw_agg AS (
+        SELECT
+          ${brandKeySql('o')}                                             AS brand_key,
+          ${brandRawSql('o')}                                             AS raw_brand,
+          COALESCE(o.sku, 'Unknown')                                          AS sku,
+          COALESCE(MAX(COALESCE(sm_mp.product_name, sm_all.product_name)), MAX(o.product_title), COALESCE(o.sku, 'Unknown')) AS title,
+          SUM(o.orders)                                                       AS orders,
+          SUM(o.revenue)                                                      AS revenue,
+          SUM(o."myShare")                                                    AS "myShare",
+          SUM(o."returnCount")                                                AS "returnCount"
+        FROM sold o
         -- One row each from the marketplace and 'all' mappings: an OR-join
         -- matched both and doubled orders, revenue and returns.
         LEFT JOIN sku_master sm_mp
           ON sm_mp.listing_sku = o.sku AND sm_mp.marketplace = COALESCE(o.marketplace, 'flipkart')
         LEFT JOIN sku_master sm_all
           ON sm_all.listing_sku = o.sku AND sm_all.marketplace = 'all'
-        WHERE 1=1 ${where}
         GROUP BY brand_key, raw_brand, COALESCE(o.sku, 'Unknown')
       ),
       totals AS (

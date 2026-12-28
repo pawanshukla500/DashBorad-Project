@@ -543,8 +543,10 @@ router.get('/outstanding/orders', async (req, res) => {
     const dataVals = [...vals, pageSize, offset];
 
     const [data, cnt] = await Promise.all([
+      // OFFSET 0 keeps the sort and LIMIT outside: with them inside, the planner expected to stop early and looped the
+      // whole returns view once per order.
       pool.query(`
-        SELECT
+        SELECT * FROM (SELECT
           o.order_item_id, o.order_id,
           TO_CHAR(o.order_date, 'YYYY-MM-DD') AS order_date,
           COALESCE(${IST_TODAY_SQL} - o.order_date::date, 999) AS days_outstanding,
@@ -563,7 +565,8 @@ router.get('/outstanding/orders', async (req, res) => {
         FROM orders o
         LEFT JOIN order_returns rt ON ${sameOrderSql('rt')}
         WHERE ${unsettledOrderSql('o')} ${filterSql}
-        ORDER BY o.order_date DESC NULLS LAST, o.order_item_id
+        OFFSET 0) unpaid
+        ORDER BY order_date DESC NULLS LAST, order_item_id
         LIMIT $${vals.length + 1} OFFSET $${vals.length + 2}
       `, dataVals),
       pool.query(`
