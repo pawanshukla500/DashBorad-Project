@@ -152,8 +152,9 @@ Amazon and Myntra summed paid rows until 2026-12-28. That also left out the
 charges on rows that paid nothing, above all the retained fees of fully returned
 orders, so **Amazon's fee totals are higher than before**, not lower, and the
 Outstanding Payments settlement difference falls by the same amount. Net bank
-receipt and gross profit do not change. The owner signs off the before/after
-comparison (kept out of this public repository) before the deploy.
+receipt and gross profit do not change. The owner
+accepted the new totals on 2026-12-28, from a before/after comparison kept out of
+this public repository.
 The stored totals are
 recomputed once by `2026.12.reversal-netting-1`, which runs after the API is
 ready (it reads the whole ledger); until it finishes, the old figures show. A

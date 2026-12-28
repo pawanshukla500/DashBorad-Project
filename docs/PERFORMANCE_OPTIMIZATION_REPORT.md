@@ -82,8 +82,8 @@ starts it again. With more than one API instance each computes its own.
 ## Migration and rollback
 
 Nothing destructive, and no source data changes; the only recalculation is the
-derived settlement totals (below), which has not been rehearsed on a restored
-copy of production. The deploy still takes its usual backup.
+derived settlement totals (below), rehearsed on a throwaway copy of production's
+source tables. The deploy still takes its usual backup.
 
 | To undo | Do |
 |---|---|
@@ -93,10 +93,27 @@ copy of production. The deploy still takes its usual backup.
 
 `2026.12.reversal-netting-1` recomputes `order_settlement_totals` once, after
 the API is ready, so that Amazon and Myntra fee reversals are netted. It reads
-the whole ledger (over a minute at production size) in one transaction; readers
-keep the old totals until it commits, and imports wait on the rebuild lock. It
-writes only that derived table. Rolling the code back needs no step: the next
-import rebuilds the totals with the older expression.
+the settlement rollups and summaries (not the raw Amazon ledger) in one
+transaction; readers keep the old totals until it commits, and imports wait on
+the rebuild lock. It writes only that derived table. Rolling the code back needs
+no step: the next import rebuilds the totals with the older expression.
+
+### Rehearsal (2026-12-28)
+
+The columns the totals are built from were copied, read-only, into a temporary
+local PostgreSQL 17 database, which was deleted afterwards.
+
+| Check | Result |
+|---|---|
+| `master`'s expression over the copy | reproduces the stored production totals exactly, so a rollback restores them |
+| the recalculation (`finishReversalNettingRebuild`) | 23 s, recorded in `schema_version`; a second start does nothing |
+| a read while it ran | under 1 s, old totals |
+| an import refresh started while it ran | waited for the lock, finished 43 s after it started |
+| after it | net bank receipt and refunds unchanged on every row, Flipkart and Meesho rows unchanged, source tables unchanged |
+
+Not covered: a restore of the deploy's backup dump, the API serving traffic
+beside it, and production hardware. The local run had `fsync` off and a faster
+disk, so expect it to take longer on the server.
 
 ## Limits and follow-ups
 
