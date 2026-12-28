@@ -13,8 +13,8 @@ const assets = [
     name: 'ReconCentral-RateCard-Worker-Setup-' + version + '.exe'
   },
   {
-    source: path.join(buildDir, 'ReconCentral RateCard Worker-' + version + '.AppImage'),
-    name: 'ReconCentral RateCard Worker-' + version + '.AppImage'
+    source: path.join(buildDir, 'ReconCentral-RateCard-Worker-' + version + '.AppImage'),
+    name: 'ReconCentral-RateCard-Worker-' + version + '.AppImage'
   }
 ];
 
@@ -37,7 +37,7 @@ const guide = [
   '| Platform | Installer |',
   '| --- | --- |',
   '| Windows | ReconCentral-RateCard-Worker-Setup-' + version + '.exe |',
-  '| Linux | ReconCentral RateCard Worker-' + version + '.AppImage |',
+  '| Linux | ReconCentral-RateCard-Worker-' + version + '.AppImage |',
   '',
   'The setup executable installs the Windows desktop app. The AppImage is the Linux desktop app; make it executable in file properties if your desktop does not prompt to run it.',
   '',
@@ -45,7 +45,7 @@ const guide = [
   '',
   'Rate-card extraction is staged locally. Review each marketplace separately against PostgreSQL; publication is enabled only for complete, changed rates after an authorized admin review.',
   '',
-  'Windows installs receive automatic updates through GitHub Releases. The latest.yml and blockmap files are update metadata and are not installers.',
+  'Windows installs and the Linux AppImage check GitHub Releases for updates. The latest.yml, latest-linux.yml and blockmap files are update metadata and are not installers.',
   '',
   '© ReconCentral Enterprise Reconciliation • VB Exports'
 ].join('\n');
