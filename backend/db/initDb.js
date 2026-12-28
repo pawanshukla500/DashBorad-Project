@@ -17,6 +17,7 @@ import { COGS_JOINS, COGS_TOTAL_SQL, COGS_UNIT_SQL, NET_CASH_SQL } from '../serv
 import { AMAZON_SALE_ORDER_SHIPMENTS_DDL } from '../services/amazonSaleOrderShipments.js';
 import { MYNTRA_SYNTHESIZED_RETURN_REASONS } from '../services/myntraSettlementReportingRollups.js';
 import { featureUnavailable, setFeatureReadiness } from '../services/featureReadiness.js';
+import { latestAmazonReturnSql } from '../services/returnClassSql.js';
 import { rebuildAjioSorLedger } from '../services/sorMirror.js';
 import { reencryptMarketplaceCredentials } from '../utils/credentialCrypto.js';
 import { runRateCardDimensionalMigration } from './rateCardDimensionalMigration.js';
@@ -1119,6 +1120,7 @@ async function applyVersionedSchema(pool, db) {
   // Per-shipment Amazon Sale Order ledger (CREATE TABLE IF NOT EXISTS).
   await db.query(AMAZON_SALE_ORDER_SHIPMENTS_DDL);
   await ensureAmazonSettlementReportingRollups(pool, db);
+  await ensureOrderReturnsView(db);
   await ensureUnifiedSettlementsView(db);
   await ensureOrderSettlementTotals(pool, db);
   await ensureOrderItemsSummaryView(db);
@@ -4091,18 +4093,19 @@ async function ensureOrderReturnsView(pool) {
         FROM returns r
         JOIN orders o ON o.order_id = r.order_id AND o.sku = r.sku AND o.marketplace = 'amazon'
         WHERE r.marketplace = 'amazon'
-        ORDER BY o.order_item_id, r.return_date_time DESC NULLS LAST, r.uploaded_at DESC
+        ORDER BY o.order_item_id, ${latestAmazonReturnSql('r')}
       ) amazon_returns`;
-  // order_items_summary selects from order_returns, so a plain DROP of
-  // order_returns fails once it exists and the whole batch (including the
-  // CREATE) is silently skipped. Every caller recreates order_items_summary
-  // immediately afterwards via ensureOrderItemsSummaryView.
-  const sql = `
-DROP VIEW IF EXISTS order_items_summary;
-DROP VIEW IF EXISTS order_returns;
-CREATE OR REPLACE VIEW order_returns AS${select};`;
+  // Replaced in place when only the query changed. When the columns did, both views are dropped first
+  // (order_items_summary selects from this one and is recreated at the end of applyVersionedSchema).
+  const create = `CREATE OR REPLACE VIEW order_returns AS${select};`;
   try {
-    const replaced = await replaceViewIfChanged(pool, 'order_returns', select, sql);
+    const replaced = await replaceViewIfChanged(pool, 'order_returns', select, create)
+      .catch(error => {
+        // 42P16: the columns differ. Anything else (a lock timeout) keeps the current view and is retried next start.
+        if (error.code !== '42P16') throw error;
+        return replaceViewIfChanged(pool, 'order_returns', select,
+          `DROP VIEW IF EXISTS order_items_summary; DROP VIEW IF EXISTS order_returns; ${create}`);
+      });
     console.log(replaced ? '[db] order_returns view ensured' : '[db] order_returns view unchanged');
   } catch (e) {
     console.warn('[db] order_returns view:', e.message);
