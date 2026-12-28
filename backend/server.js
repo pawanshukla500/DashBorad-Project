@@ -9,7 +9,7 @@ import { startRateCardAlertSweeper } from './services/rateCardAlerts.js';
 import { recoverMeeshoJobs } from './services/meesho/jobs.js';
 import { getAmazonSyncEngine } from './services/amazonSpApi/index.js';
 import { startAmazonSyncScheduler } from './services/amazonSpApi/sync.js';
-import { initDb, finishSorSchema, finishMarketplaceAnalysisSchema, finishAmazonRefundFeeBackfill, schemaMigrationsEnabled } from './db/initDb.js';
+import { initDb, finishSorSchema, finishMarketplaceAnalysisSchema, finishAmazonRefundFeeBackfill, finishReversalNettingRebuild, schemaMigrationsEnabled } from './db/initDb.js';
 import {
   getDatabaseStatus,
   getPool,
@@ -276,7 +276,10 @@ async function initialiseDatabaseWhenReachable() {
     // schema migrations, so a development backend never writes it.
     if (schemaMigrationsEnabled()) {
       void finishSorSchema(getPool()).catch(error => console.error('[db] SOR schema finish failed:', error.message));
-      void finishAmazonRefundFeeBackfill(getPool()).catch(error => console.error('[db] Amazon refund fee backfill failed:', error.message));
+      void finishAmazonRefundFeeBackfill(getPool())
+        .catch(error => console.error('[db] Amazon refund fee backfill failed:', error.message))
+        .then(() => finishReversalNettingRebuild(getPool()))
+        .catch(error => console.error('[db] Reversal netting rebuild failed:', error.message));
       void finishMarketplaceAnalysisSchema(getPool()).catch(error => console.error('[db] Marketplace Analysis schema finish failed:', error.message));
       startRateCardAlertSweeper(getPool());
       // Meesho imports cut short by the previous process: marked interrupted and resumed from their stored file.

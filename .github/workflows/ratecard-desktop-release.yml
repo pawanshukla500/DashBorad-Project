@@ -43,7 +43,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --prefix backend
-      - run: npm test --prefix backend -- tests/rateCardPostgresIntegration.test.js tests/marketplaceAnalysisPostgres.test.js tests/rateCardShopsyLegacyMigration.test.js tests/brandCanonicalPostgres.test.js tests/rateCardLoaderColumnsPostgres.test.js tests/amazonRebuildPostgres.test.js tests/amazonFirstFetchPostgres.test.js tests/amazonFeeWaiversPostgres.test.js tests/myntraLogisticsSchemaPostgres.test.js tests/meeshoSchemaPostgres.test.js tests/meeshoRollupPostgres.test.js tests/meeshoReportsPostgres.test.js tests/meeshoIngestPostgres.test.js tests/outstandingPostgres.test.js tests/desktopAgentPostgres.test.js tests/returnClassPostgres.test.js tests/orderLinkupPostgres.test.js tests/exceptionsPostgres.test.js tests/salesPostgres.test.js tests/orderScopePostgres.test.js tests/orderTotalsPostgres.test.js tests/freshDatabasePostgres.test.js
+      - run: npm test --prefix backend -- tests/rateCardPostgresIntegration.test.js tests/marketplaceAnalysisPostgres.test.js tests/rateCardShopsyLegacyMigration.test.js tests/brandCanonicalPostgres.test.js tests/rateCardLoaderColumnsPostgres.test.js tests/freshDatabasePostgres.test.js tests/amazonRebuildPostgres.test.js tests/amazonFirstFetchPostgres.test.js tests/amazonFeeWaiversPostgres.test.js tests/myntraLogisticsSchemaPostgres.test.js tests/meeshoSchemaPostgres.test.js tests/meeshoRollupPostgres.test.js tests/meeshoReportsPostgres.test.js tests/meeshoIngestPostgres.test.js tests/outstandingPostgres.test.js tests/desktopAgentPostgres.test.js tests/returnClassPostgres.test.js tests/orderLinkupPostgres.test.js tests/exceptionsPostgres.test.js tests/salesPostgres.test.js tests/orderScopePostgres.test.js tests/orderTotalsPostgres.test.js tests/listPagingPostgres.test.js
         env:
           RATECARD_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/ratecard_fixture
   package:
@@ -112,8 +112,10 @@ jobs:
         env:
           RECON_EXPECT_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          APPIMAGE=$(find released/build -maxdepth 1 -type f -name 'ReconCentral RateCard Worker-*.AppImage' -print -quit)
+          APPIMAGE=$(find released/build -maxdepth 1 -type f -name 'ReconCentral-RateCard-Worker-*.AppImage' -print -quit)
           test -n "$APPIMAGE"
+          # An installed app downloads the file the update feed names, so the two must agree.
+          grep -qF "url: $(basename "$APPIMAGE")" released/build/latest-linux.yml
           chmod +x "$APPIMAGE"
           timeout 90s xvfb-run -a env APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGE" --appimage-extract-and-run --no-sandbox --ratecard-smoke-test="$PWD/released/build/linux-smoke.json"
           node -e "const r=require('./released/build/linux-smoke.json'); if(!r.success || r.commit!==process.env.RECON_EXPECT_COMMIT) throw Error(JSON.stringify(r));"
@@ -126,7 +128,8 @@ jobs:
             released/build/ReconCentral-RateCard-Worker-Setup-*.exe
             released/build/ReconCentral-RateCard-Worker-Setup-*.exe.blockmap
             released/build/latest.yml
-            released/build/ReconCentral RateCard Worker-*.AppImage
+            released/build/latest-linux.yml
+            released/build/ReconCentral-RateCard-Worker-*.AppImage
             released/build/*-smoke.json
             released/build/*-smoke.json.png
           if-no-files-found: warn
@@ -178,11 +181,12 @@ jobs:
             ## Installers
 
             - Windows: versioned ReconCentral-RateCard-Worker-Setup EXE
-            - Linux: versioned ReconCentral RateCard Worker AppImage
+            - Linux: versioned ReconCentral-RateCard-Worker AppImage
 
-            latest.yml and its matching blockmap are required Windows auto-update metadata, not installers. GitHub also generates source-code archives automatically; those are not installers.
+            latest.yml with its blockmap (Windows) and latest-linux.yml (Linux) are auto-update metadata, not installers. GitHub also generates source-code archives automatically; those are not installers.
           files: |
             artifacts/ReconCentral-RateCard-Worker-Setup-*.exe
             artifacts/ReconCentral-RateCard-Worker-Setup-*.exe.blockmap
             artifacts/latest.yml
-            artifacts/ReconCentral RateCard Worker-*.AppImage
+            artifacts/latest-linux.yml
+            artifacts/ReconCentral-RateCard-Worker-*.AppImage

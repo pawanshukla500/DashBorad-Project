@@ -31,3 +31,15 @@ export function masterCategoryScalarSql(alias = 'o') {
     + `(SELECT sm.category ${listing(`${alias}.marketplace`)}), `
     + `NULLIF(${alias}.vb_export_category, ''), NULLIF(${alias}.category, ''), 'Uncategorized')`;
 }
+
+/**
+ * WHERE condition "this order's master category is `param`". One hashed pass over orders; the scalar form
+ * probes four tables per order (8 s on 800k orders). `nullable` keeps rows with no order at all (unmatched
+ * returns) under 'Uncategorized', as the scalar form did.
+ */
+export function masterCategoryFilterSql(alias, param, { nullable = false } = {}) {
+  const ids = `SELECT o.id FROM orders o ${MASTER_CATEGORY_JOINS} WHERE ${MASTER_CATEGORY_SQL} = ${param}`;
+  return nullable
+    ? `COALESCE(${alias}.id, 0) IN (${ids} UNION ALL SELECT 0 WHERE ${param} = 'Uncategorized')`
+    : `${alias}.id IN (${ids})`;
+}

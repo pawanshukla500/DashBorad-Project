@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -204,5 +204,47 @@ describe('Order drawer', () => {
     });
     renderPage(<OrderDetailDrawer orderItemId="OI-TEST-2" onClose={() => {}} />);
     expect(await screen.findByText('Rate card not configured')).toBeTruthy();
+  });
+});
+
+describe('Order drawer: switching and signs', () => {
+  const detail = (id, extra = {}) => ({
+    order: { orderItemId: id, orderId: `ORDER-${id}`, category: 'Kurta', qty: 1, marketplace: 'myntra' },
+    returnInfo: null, settlementRows: [], bankReceived: 0, refundAmount: 0, settlementStatus: 'Unsettled', rcAudit: null,
+    ...extra,
+  });
+
+  it('never shows the answer of an order that is no longer open', async () => {
+    const answers = {};
+    api.fetchOrderDetail.mockImplementation(id => new Promise(resolve => { answers[id] = () => resolve(detail(id)); }));
+    const drawer = id => <MemoryRouter useTransitions={false}><OrderDetailDrawer orderItemId={id} onClose={() => {}} /></MemoryRouter>;
+    const view = render(drawer('A'));
+    view.rerender(drawer('B'));
+    await act(async () => answers.B());
+    await act(async () => answers.A());
+    expect(screen.getByText('ORDER-B')).toBeTruthy();
+    expect(screen.queryByText('ORDER-A')).toBeNull();
+  });
+
+  it('colours and signs the statement and the cycle table the same way on every marketplace', async () => {
+    const commission = { key: 'commission', label: 'Commission fee', expected: -100, actual: -130, difference: -30, unverified: false };
+    const tcs = { key: 'tcs', label: 'TCS', expected: -5, actual: -5, difference: 0, unverified: true };
+    const pair = { expected: 0, actual: 0 };
+    api.fetchOrderDetail.mockResolvedValue(detail('C', {
+      settlementRows: [{ neftId: 'N-1', paymentDate: '01-Nov-2026', saleAmount: 1000, commission: 130, bankSettlement: 870 }],
+      statement: {
+        status: 'overcharged', statusLabel: 'Overcharged', lines: [commission, tcs],
+        summary: { grossSales: pair, salesReturns: pair, netSales: pair, adjustments: 0, deductions: pair, credits: pair, net: pair, variance: -30, outstanding: 30, excess: 0 },
+      },
+    }));
+    renderPage(<OrderDetailDrawer orderItemId="C" onClose={() => {}} />);
+    const [statementRow, cycleRow] = [(await screen.findByText('Commission fee', { selector: 'th' })).closest('tr'), screen.getByText('Commission').closest('tr')];
+    const cells = row => Array.from(row.querySelectorAll('td span'));
+    expect(cells(statementRow).map(span => span.textContent)).toEqual(['−₹100.00', '−₹130.00', '−₹30.00']);
+    expect(cells(statementRow).every(span => span.className.includes('text-rose-700'))).toBe(true);
+    expect(cells(cycleRow).at(-1).textContent).toBe('−₹130.00');
+    // A line no rule checked is amber and shows no difference.
+    const tcsRow = screen.getByText('Not verified', { selector: 'span' }).closest('tr');
+    expect(cells(tcsRow)[0].className).toContain('text-amber-800');
   });
 });

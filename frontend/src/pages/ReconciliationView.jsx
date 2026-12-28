@@ -2,11 +2,13 @@ import { Fragment, useState } from 'react';
 import useFetch from '../hooks/useFetch';
 import useResettingPage from '../hooks/useResettingPage';
 import { fetchRateCardReconcile } from '../api/client';
-import { currencyFull, num } from '../utils/format';
+import { num } from '../utils/format';
 import ExportButton from '../components/ExportButton';
 import ReportRegion from '../components/ReportRegion';
 import { SkeletonTable } from '../components/Skeleton';
 import { OrderIdCell } from '../components/OrderDetailDrawer';
+// One sign and colour rule with the order drawer: money in +, deductions −.
+import { moneyTone, signedMoney } from '../components/OrderStatement';
 
 // Flipkart expected vs actual settlement (backend/services/flipkartReco.js).
 // The summary and the order rows come from one response, so they always agree.
@@ -41,9 +43,6 @@ export function lastMonth(today = new Date()) {
   };
 }
 
-// Accounting signs: money in is positive, deductions are negative.
-const money = value => `${value < 0 ? '−' : ''}${currencyFull(Math.abs(value || 0), 2)}`;
-const tone = difference => (difference < -0.005 ? 'text-rose-700' : difference > 0.005 ? 'text-amber-800' : 'text-secondary');
 const TOTAL_ROWS = new Set(['net_sales', 'net_settlement']);
 
 function ParticularsTable({ rows, caption }) {
@@ -61,9 +60,9 @@ function ParticularsTable({ rows, caption }) {
         {rows.map(row => (
           <tr key={row.key} className={TOTAL_ROWS.has(row.key) ? 'bg-surface-container-low/60 font-semibold' : ''}>
             <th scope="row" className={`px-4 py-2 text-left text-ink ${TOTAL_ROWS.has(row.key) ? 'font-semibold' : 'font-medium'}`}>{row.label}</th>
-            <td className="whitespace-nowrap px-4 py-2 text-right text-ink">{money(row.expected)}</td>
-            <td className="whitespace-nowrap px-4 py-2 text-right text-ink">{money(row.actual)}</td>
-            <td className={`whitespace-nowrap px-4 py-2 text-right ${tone(row.difference)}`}>{money(row.difference)}</td>
+            <td className={`whitespace-nowrap px-4 py-2 text-right ${moneyTone(row.expected)}`}>{signedMoney(row.expected)}</td>
+            <td className={`whitespace-nowrap px-4 py-2 text-right ${moneyTone(row.actual)}`}>{signedMoney(row.actual)}</td>
+            <td className={`whitespace-nowrap px-4 py-2 text-right ${moneyTone(row.difference)}`}>{signedMoney(row.difference)}</td>
           </tr>
         ))}
       </tbody>
@@ -240,12 +239,12 @@ export default function ReconciliationView({ scope, fileLabel, canExport, onOpen
                             </td>
                             <td className="px-3 py-2 text-ink">{order.sku || '—'}</td>
                             <td className="whitespace-nowrap px-3 py-2 text-ink">{order.orderStatus}</td>
-                            <td className="whitespace-nowrap px-3 py-2 text-right text-ink">{money(order.lines.gross_sales.actual || order.lines.gross_sales.expected)}</td>
-                            <td className="whitespace-nowrap px-3 py-2 text-right text-ink">{money(order.lines.sales_returns.actual)}</td>
-                            <td className="whitespace-nowrap px-3 py-2 text-right text-ink">{money(feesOf(order, 'actual'))}</td>
-                            <td className="whitespace-nowrap px-3 py-2 text-right text-ink">{money(order.expectedNet)}</td>
-                            <td className="whitespace-nowrap px-3 py-2 text-right text-ink">{money(order.actualNet)}</td>
-                            <td className={`whitespace-nowrap px-3 py-2 text-right font-semibold ${tone(order.difference)}`}>{money(order.difference)}</td>
+                            <td className={`whitespace-nowrap px-3 py-2 text-right ${moneyTone(order.lines.gross_sales.actual || order.lines.gross_sales.expected)}`}>{signedMoney(order.lines.gross_sales.actual || order.lines.gross_sales.expected)}</td>
+                            <td className={`whitespace-nowrap px-3 py-2 text-right ${moneyTone(order.lines.sales_returns.actual)}`}>{signedMoney(order.lines.sales_returns.actual)}</td>
+                            <td className={`whitespace-nowrap px-3 py-2 text-right ${moneyTone(feesOf(order, 'actual'))}`}>{signedMoney(feesOf(order, 'actual'))}</td>
+                            <td className={`whitespace-nowrap px-3 py-2 text-right ${moneyTone(order.expectedNet)}`}>{signedMoney(order.expectedNet)}</td>
+                            <td className={`whitespace-nowrap px-3 py-2 text-right ${moneyTone(order.actualNet)}`}>{signedMoney(order.actualNet)}</td>
+                            <td className={`whitespace-nowrap px-3 py-2 text-right font-semibold ${moneyTone(order.difference)}`}>{signedMoney(order.difference)}</td>
                             <td className="px-3 py-2"><span className={`whitespace-nowrap rounded-full border px-2 py-0.5 text-2xs font-medium ${style}`}>{label}</span></td>
                             <td className="min-w-64 px-3 py-2 text-secondary">{order.reason || '—'}</td>
                           </tr>

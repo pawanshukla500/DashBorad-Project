@@ -696,11 +696,13 @@ function getPendingUpdateInfo() {
 }
 
 /**
- * Loads and initializes electron-updater for packaged Windows production environments.
+ * Loads and initializes electron-updater for the packaged Windows app and the Linux AppImage.
  * @returns {object|null} The electron-updater instance or null if unavailable.
  */
 function loadAutoUpdater() {
-  if (!app.isPackaged || process.platform !== 'win32') return null;
+  // Linux can only replace an AppImage file, which the runtime names in APPIMAGE.
+  const updatable = process.platform === 'win32' || (process.platform === 'linux' && Boolean(process.env.APPIMAGE));
+  if (!app.isPackaged || !updatable) return null;
   try {
     const updater = require('electron-updater').autoUpdater;
     updater.logger = getUpdaterLogger();
@@ -772,7 +774,14 @@ function setupAutoUpdate() {
 
   autoUpdater.on('checking-for-update', () => broadcastUpdateStatus({ status: 'checking', currentVersion: app.getVersion() }));
   autoUpdater.on('update-available', (info) => {
-    pendingUpdateVersion = info?.version || '';
+    const version = info?.version || '';
+    // The app usually sits hidden in the tray, so the banner alone is never seen. Once per version.
+    if (version !== pendingUpdateVersion && Notification.isSupported()) {
+      const notice = new Notification({ title: 'ReconCentral RateCard Worker — update available', body: 'Version ' + version + ' is available. Open the app and choose Update Now.' });
+      notice.on('click', showMainWindow);
+      notice.show();
+    }
+    pendingUpdateVersion = version;
     broadcastUpdateStatus({ status: 'available', version: pendingUpdateVersion, currentVersion: app.getVersion() });
   });
   autoUpdater.on('update-not-available', () => broadcastUpdateStatus({ status: 'not-available', manual: isLastCheckManual, version: app.getVersion(), currentVersion: app.getVersion() }));

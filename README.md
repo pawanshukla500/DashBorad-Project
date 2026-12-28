@@ -164,6 +164,10 @@ section 0.4). Full guide: [docs/AGENT_TOOLING.md](docs/AGENT_TOOLING.md).
 
 ## Architecture and Development
 
+Order-wise expected vs actual settlement: [docs/ORDER_WISE_RECONCILIATION.md](docs/ORDER_WISE_RECONCILIATION.md)
+and [docs/MARKETPLACE_DEDUCTION_MAPPING.md](docs/MARKETPLACE_DEDUCTION_MAPPING.md). Performance:
+[docs/PERFORMANCE_OPTIMIZATION_REPORT.md](docs/PERFORMANCE_OPTIMIZATION_REPORT.md).
+
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the route/service/data
 structure, database connection resilience, permission boundaries, and rules used to prevent duplicate report
 implementations.
