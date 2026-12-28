@@ -12,8 +12,6 @@ const IV_LENGTH = 12; // 96 bits recommended for GCM
 const AUTH_TAG_LENGTH = 16; // 128 bits authentication tag
 const COOKIE_SNAPSHOT_LOCK_OPTIONS = { realpath: false, stale: 5000, update: 2500 };
 const COOKIE_SNAPSHOT_LOCK_WAIT_MS = 6500;
-// Windows answers one of these, not EEXIST, while another process is still deleting the lock folder.
-const WINDOWS_LOCK_DELETING_CODES = ['EPERM', 'EACCES', 'EBUSY'];
 const activeAsyncCookieSnapshotLocks = new Map();
 const asyncCookieSnapshotQueues = new Map();
 
@@ -23,9 +21,14 @@ function cookieVaultBusyError(filePath) {
   return error;
 }
 
+/** Windows answers one of these, not EEXIST, when a lock folder is created while it is still being deleted. */
+export function isLockFolderBeingDeleted(error) {
+  return process.platform === 'win32' && ['EPERM', 'EACCES', 'EBUSY'].includes(error?.code);
+}
+
 /** Returns when taking the lock may be tried again; otherwise throws the reason it cannot. */
 function assertCookieSnapshotLockRetry(error, deadline, filePath) {
-  const deleting = process.platform === 'win32' && WINDOWS_LOCK_DELETING_CODES.includes(error?.code);
+  const deleting = isLockFolderBeingDeleted(error);
   if (error?.code !== 'ELOCKED' && !deleting) throw error;
   if (Date.now() < deadline) return;
   // Past the limit it is a real permission problem, so report it as such.

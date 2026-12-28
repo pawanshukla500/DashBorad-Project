@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import properLockfile from 'proper-lockfile';
 import { acquireBrowserProfileOwnership, getBrowserProfileLockTarget, registerBrowserProfileProcess, withBrowserProfileOwnership } from '../browserProfileOwnership.js';
 import { closeOwnedBrowserProcess } from '../browserProcessLifecycle.js';
 import { createExternalBrowserSession } from '../externalBrowserSession.js';
@@ -382,4 +383,61 @@ test('a fresh lock with a live owner still blocks and is never stolen', { skip: 
     }
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+// Fails the first `failures` attempts to take the profile lock with `code`, as seen on `platform`.
+async function withFailingProfileLock(t, { platform, code, failures }, run) {
+  const { root, profileDir } = makeTempProfile();
+  const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
+  const realLock = properLockfile.lock;
+  let attempts = 0;
+  const mocked = t.mock.method(properLockfile, 'lock', async (...args) => {
+    attempts += 1;
+    if (attempts <= failures) throw Object.assign(new Error(`${code}: simulated lock failure`), { code });
+    return realLock(...args);
+  });
+  try {
+    Object.defineProperty(process, 'platform', { ...realPlatform, value: platform });
+    await run(profileDir, () => attempts);
+  } finally {
+    Object.defineProperty(process, 'platform', realPlatform);
+    mocked.mock.restore();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test('a Windows profile lock folder that is still being deleted is waited for', async t => {
+  for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+    await withFailingProfileLock(t, { platform: 'win32', code, failures: 1 }, async (profileDir, attempts) => {
+      const release = await acquireBrowserProfileOwnership(profileDir);
+      await release();
+      assert.equal(attempts(), 2, code);
+    });
+  }
+});
+
+test('a lasting permission error on the profile lock is reported as itself and frees the profile', async t => {
+  await withFailingProfileLock(t, { platform: 'win32', code: 'EPERM', failures: 2 }, async (profileDir, attempts) => {
+    let now = Date.now();
+    const clock = t.mock.method(Date, 'now', () => (now += 1000)); // reach the wait limit without waiting for it
+    try {
+      await assert.rejects(acquireBrowserProfileOwnership(profileDir), { code: 'EPERM' });
+    } finally {
+      clock.mock.restore();
+    }
+    assert.equal(attempts(), 2, 'must retry before giving up');
+    await (await acquireBrowserProfileOwnership(profileDir))();
+  });
+  await withFailingProfileLock(t, { platform: 'linux', code: 'EPERM', failures: 1 }, async (profileDir, attempts) => {
+    await assert.rejects(acquireBrowserProfileOwnership(profileDir), { code: 'EPERM' });
+    assert.equal(attempts(), 1, 'only Windows waits');
+    await (await acquireBrowserProfileOwnership(profileDir))();
+  });
+});
+
+test('a profile that is in use on Windows is refused at once', async t => {
+  await withFailingProfileLock(t, { platform: 'win32', code: 'ELOCKED', failures: 1 }, async (profileDir, attempts) => {
+    await assert.rejects(acquireBrowserProfileOwnership(profileDir), { code: 'BROWSER_PROFILE_IN_USE' });
+    assert.equal(attempts(), 1);
+  });
 });

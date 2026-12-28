@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import properLockfile from 'proper-lockfile';
+import { isLockFolderBeingDeleted } from './cookieVault.js';
 
 const PROFILE_LOCK_OPTIONS = {
   realpath: false,
@@ -9,6 +10,7 @@ const PROFILE_LOCK_OPTIONS = {
   update: 30000,
   retries: 0
 };
+const PROFILE_LOCK_DELETE_WAIT_MS = 2000;
 
 function createProfileInUseError() {
   const error = new Error('Seller Hub browser profile is already open in another ReconCentral process. Close that browser before continuing.');
@@ -102,6 +104,19 @@ function processIdIsAlive(pid) {
   }
 }
 
+/** Waits only for a lock folder that is being deleted; a profile that is in use is refused at once. */
+async function lockProfile(target) {
+  const deadline = Date.now() + PROFILE_LOCK_DELETE_WAIT_MS;
+  while (true) {
+    try {
+      return await properLockfile.lock(target, PROFILE_LOCK_OPTIONS);
+    } catch (error) {
+      if (!isLockFolderBeingDeleted(error) || Date.now() >= deadline) throw error;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+  }
+}
+
 function writeOwnerMetadata(ownerPath, metadata) {
   const tempPath = `${ownerPath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
   try {
@@ -144,7 +159,7 @@ export async function acquireBrowserProfileOwnership(profileDir) {
   let unlock;
   try {
     await clearStaleProfileOwnership(target, profileDir);
-    unlock = await properLockfile.lock(target, PROFILE_LOCK_OPTIONS);
+    unlock = await lockProfile(target);
   } catch (error) {
     activeProfileLeases.delete(target);
     throw error?.code === 'ELOCKED' ? createProfileInUseError() : error;
