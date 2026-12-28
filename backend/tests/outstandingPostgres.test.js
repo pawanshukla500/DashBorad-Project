@@ -10,7 +10,7 @@ const AMOUNTS = ['net_bank', 'refund_amount', 'commission', 'fixed_fee', 'collec
   'reverse_shipping', 'franchise_fee', 'tcs', 'tds', 'gst_on_mp_fees', 'other_fee'];
 const TABLES = [
   `CREATE TABLE order_settlement_totals (order_item_id TEXT PRIMARY KEY, ${AMOUNTS.map(c => `${c} NUMERIC(14,2)`).join(', ')})`,
-  'CREATE VIEW order_returns AS SELECT order_item_id, marketplace, seller_account, return_type, return_reason, return_status FROM returns',
+  'CREATE VIEW order_returns AS SELECT id, order_item_id, marketplace, seller_account, return_requested_date, return_type, return_reason, return_status FROM returns',
   'CREATE TABLE mp_config (marketplace TEXT, is_active BOOLEAN)',
   'CREATE TABLE marketplace_accounts (marketplace TEXT, is_active BOOLEAN)',
   `CREATE TABLE mp_invoices (marketplace TEXT, seller_account TEXT, invoice_date DATE,

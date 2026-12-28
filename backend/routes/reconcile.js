@@ -71,7 +71,7 @@ router.get('/unified-linkup', async (req, res) => {
         FROM orders o
         JOIN order_returns rt ON ${sameOrderSql('rt')}
         WHERE o.id = ANY($1) AND rt.order_item_id = ANY($2)
-        ORDER BY o.id, rt.return_requested_date DESC NULLS LAST
+        ORDER BY o.id, rt.return_requested_date DESC NULLS LAST, rt.id DESC
       `, [orderIds, itemIds]),
       // The ids and marketplaces are repeated on the view so PostgreSQL reads only the branches and rows this page needs.
       pool.query(`

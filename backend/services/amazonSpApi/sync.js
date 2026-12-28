@@ -1,6 +1,7 @@
 import { forEachDbBatch } from '../../utils/dbBatch.js';
 import { raiseSyncAlerts } from './alerts.js';
 import { featureUnavailable } from '../featureReadiness.js';
+import { latestAmazonReturnSql } from '../returnClassSql.js';
 import { collectPages } from './client.js';
 import { applyShipmentCentres, parseShipmentCentres } from './shipments.js';
 import { buildSettlementRows, mergeEventPages, toV2Tsv } from './financesToV2.js';
@@ -97,7 +98,7 @@ export const ORDER_RETURN_FLAGS_SQL = `
         WHEN o.orders_status IS NULL OR o.orders_status IN ('Delivered', 'Shipped', 'Complete', '') THEN 'Returned'
         ELSE o.orders_status END
   FROM (SELECT DISTINCT ON (order_id, sku) order_id, sku, return_type FROM returns WHERE marketplace = 'amazon'
-         ORDER BY order_id, sku, return_date_time DESC NULLS LAST, uploaded_at DESC) r
+         ORDER BY order_id, sku, ${latestAmazonReturnSql()}) r
   WHERE o.order_id = r.order_id AND o.sku = r.sku AND o.marketplace = 'amazon'
     AND (o.return_type IS DISTINCT FROM r.return_type OR o.orders_status IN ('Delivered', 'Shipped', 'Complete', ''))`;
 

@@ -21,6 +21,7 @@ const ORDER_SOURCES_SQL = `orders o
       SELECT DISTINCT ON (r.order_item_id, ${orderScopeSql('r')})
              r.order_item_id, r.marketplace, r.seller_account, r.return_type, r.return_reason
       FROM order_returns r
+      ORDER BY r.order_item_id, ${orderScopeSql('r')}, r.return_requested_date DESC NULLS LAST, r.id DESC
     ) rt ON ${sameOrderSql('rt')}`;
 
 // Shopsy is a selling framework inside Flipkart, never a channel of its own; older rows may still carry its key.

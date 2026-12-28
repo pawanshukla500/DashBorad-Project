@@ -45,6 +45,7 @@ import multer  from 'multer';
 import { createRequire } from 'module';
 import { getPool, isDbConfigured } from '../db/index.js';
 import { AMAZON_BRAND, refreshAmazonSettlementRollups } from '../services/amazonSettlementRollups.js';
+import { ORDER_RETURN_FLAGS_SQL } from '../services/amazonSpApi/sync.js';
 import { clearSkuSettlementBenchmarkCache } from '../services/skuSettlementBenchmark.js';
 import { notifySkuSettlementBenchmarkAfterImport } from '../services/skuSettlementNotifications.js';
 import {
@@ -1605,26 +1606,7 @@ export async function amazonFbaReturnsHandler(req, res) {
     updated  = r.updated;
 
     // Sync return_type and orders_status into orders table for matching Amazon orders
-    await pool.query(`
-      UPDATE orders o
-      SET 
-        return_type = r.return_type,
-        orders_status = CASE 
-          WHEN r.return_type = 'RTO' THEN 'RTO'
-          WHEN o.orders_status IS NULL OR o.orders_status IN ('Delivered', 'Shipped', 'Complete', '') THEN 'Returned'
-          ELSE o.orders_status 
-        END
-      FROM (
-        SELECT DISTINCT ON (order_id, sku) order_id, sku, return_type
-        FROM returns
-        WHERE marketplace = 'amazon'
-        ORDER BY order_id, sku, return_date_time DESC NULLS LAST, uploaded_at DESC
-      ) r
-      WHERE o.order_id = r.order_id
-        AND o.sku = r.sku
-        AND o.marketplace = 'amazon'
-        AND (o.return_type IS DISTINCT FROM r.return_type OR o.orders_status IN ('Delivered', 'Shipped', 'Complete', '', NULL))
-    `);
+    await pool.query(ORDER_RETURN_FLAGS_SQL);
 
     const logId = await logUpload(pool, 'amazon_fba_returns', req.file.originalname, marketplace,
                                   inserted, updated, skipped, 'ok');
@@ -1715,26 +1697,7 @@ router.post('/amazon-flex-returns', upload.single('file'), async (req, res) => {
     const receivedMarked = await markFlexReturnsReceived(pool, rows);
 
     // Sync return_type and orders_status into orders table for matching Amazon orders
-    await pool.query(`
-      UPDATE orders o
-      SET 
-        return_type = r.return_type,
-        orders_status = CASE 
-          WHEN r.return_type = 'RTO' THEN 'RTO'
-          WHEN o.orders_status IS NULL OR o.orders_status IN ('Delivered', 'Shipped', 'Complete', '') THEN 'Returned'
-          ELSE o.orders_status 
-        END
-      FROM (
-        SELECT DISTINCT ON (order_id, sku) order_id, sku, return_type
-        FROM returns
-        WHERE marketplace = 'amazon'
-        ORDER BY order_id, sku, return_date_time DESC NULLS LAST, uploaded_at DESC
-      ) r
-      WHERE o.order_id = r.order_id
-        AND o.sku = r.sku
-        AND o.marketplace = 'amazon'
-        AND (o.return_type IS DISTINCT FROM r.return_type OR o.orders_status IN ('Delivered', 'Shipped', 'Complete', '', NULL))
-    `);
+    await pool.query(ORDER_RETURN_FLAGS_SQL);
 
     const logId = await logUpload(pool, 'amazon_flex_returns', req.file.originalname, marketplace,
                                   inserted, updated, skipped, 'ok');
