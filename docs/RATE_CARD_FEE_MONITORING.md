@@ -158,6 +158,7 @@ The Windows/Linux app runs the extraction every day without anyone opening it:
   desktop process is stopped only when its command line proves it runs on this profile and the recorded owner is
   gone (or is this process with no active lease). A live owner, or a process that is not Chromium for this profile,
   still blocks the run with `BROWSER_PROFILE_IN_USE` and is never stopped (`desktop/browserProfileOwnership.js`).
+  On Windows, a lock folder that is still being deleted (`EPERM`, `EACCES` or `EBUSY`) is waited for up to 2 s.
   Known limit: the lock itself is freed when its heartbeat goes stale (two minutes), so a run started within two
   minutes of a crash is refused once, and the scheduler's 30-minute retry runs it. Freeing it at once needs an atomic
   takeover, because a live process can take the lock between the owner check and its removal.
