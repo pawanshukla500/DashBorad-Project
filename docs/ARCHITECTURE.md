@@ -97,7 +97,9 @@ Analytics → **Profit & Loss** (`/profit-analysis`, `frontend/src/pages/ProfitA
 
 The same definitions apply to every grouping: summary, trend, By category (master category from `backend/services/categorySql.js`), top listing SKUs, VB EXPORT SKUs, By account and By zone. Bank recv. − Refunds equals Net bank only for Myntra rows, so the Refunds columns in the tables are for reference and carry the same note as the KPI. `summary` also returns `netMarginPct` (Net Bank / revenue), `fkTotalFees` and `fees.franchiseFee`.
 
-**Charges adjustment.** The report reads `charges_config` as its ninth query. The pure `applyChargesConfig(totals, rows)` returns `summary.chargesAdjustment`:
+**Two passes for every grouping.** Each pass joins the orders once and adds up the money (`PNL_SUMS` in `routes/data.js`) at a coarse grain; the groupings then add up those few rows. `profitTotalsSql` gives summary, trend, category, zone and account; `profitSkuSql` gives the top listing SKUs and VB EXPORT SKUs. They run in parallel, each in a read-only transaction with `enable_sort = off` and a higher `hash_mem_multiplier`: PostgreSQL overestimates the group counts and would otherwise sort every order before adding up. Revenue ties are broken by name or SKU, so the same data always lists the same rows.
+
+**Charges adjustment.** The report reads `charges_config` alongside it. The pure `applyChargesConfig(totals, rows)` returns `summary.chargesAdjustment`:
 
 - A seeded fee row with `enabled = false` and a non-zero amount is hidden, and its amount is added back to net bank.
 - A custom row counts only when `source = 'custom'`, `enabled = true` and `custom_value > 0`. `per_order` is value × orders, `pct_revenue` is value % of revenue, and `fixed_monthly` or a NULL or unknown type is a flat value applied once. That is a known shortcut: a fixed monthly charge is applied once per report whatever the date range or seller account.

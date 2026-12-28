@@ -58,8 +58,8 @@ describe('data.js brand reports', () => {
   });
 
   it('groups and filters every brand breakdown by the canonical key', () => {
-    // brand filter, combined, by-marketplace, top-skus, filter list.
-    expect(dataSource.match(/brandKeySql\(/g)?.length).toBeGreaterThanOrEqual(5);
+    // brand filter, brand breakdown (combined and by marketplace), top-skus, filter list.
+    expect(dataSource.match(/brandKeySql\(/g)?.length).toBeGreaterThanOrEqual(4);
     expect(dataSource).toContain("brandKeySql('o')");
   });
 });
