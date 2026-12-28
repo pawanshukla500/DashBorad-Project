@@ -12,6 +12,8 @@ import {
   updateOutstandingConfig,
 } from '../services/outstandingPaymentsService.js';
 import { reportCacheMiddleware } from '../services/reportCache.js';
+import { LIVE_ORDERS, STORED_ORDERS } from '../services/orderFacts.js';
+import { ORDER_FACTS, readStore } from '../services/reportStore.js';
 import { MASTER_CATEGORY_SQL, MASTER_CATEGORY_JOINS, masterCategoryScalarSql } from '../services/categorySql.js';
 import {
   meeshoAccountFrom, meeshoLegacyUnsupersededSql, meeshoNonOrderLinesSql, unsettledOrderSql,
@@ -541,11 +543,16 @@ router.get('/outstanding/orders', async (req, res) => {
     }
 
     const dataVals = [...vals, pageSize, offset];
+    // The stored per-order rows answer unless the list is searched: search uses the trigram indexes of orders.
+    const listed = (sql, values) => {
+      const live = () => pool.query(sql(LIVE_ORDERS), values);
+      return search ? live() : readStore(pool, ORDER_FACTS, client => client.query(sql(STORED_ORDERS), values), live);
+    };
 
     const [data, cnt] = await Promise.all([
       // OFFSET 0 keeps the sort and LIMIT outside: with them inside, the planner expected to stop early and looped the
       // whole returns view once per order.
-      pool.query(`
+      listed(source => `
         SELECT * FROM (SELECT
           o.order_item_id, o.order_id,
           TO_CHAR(o.order_date, 'YYYY-MM-DD') AS order_date,
@@ -562,20 +569,18 @@ router.get('/outstanding/orders', async (req, res) => {
           rt.return_status,
           COALESCE(rt.return_type, o.return_type) AS ret_type,
           rt.return_reason
-        FROM orders o
-        LEFT JOIN order_returns rt ON ${sameOrderSql('rt')}
-        WHERE ${unsettledOrderSql('o')} ${filterSql}
+        ${source.from('rt')}
+        WHERE ${source.unsettled} ${filterSql}
         OFFSET 0) unpaid
         ORDER BY order_date DESC NULLS LAST, order_item_id
         LIMIT $${vals.length + 1} OFFSET $${vals.length + 2}
       `, dataVals),
-      pool.query(`
+      listed(source => `
         SELECT
           COUNT(*) AS total,
           ROUND(COALESCE(SUM(o.final_invoice_amount), 0), 2) AS total_amount
-        FROM orders o
-        LEFT JOIN order_returns rt ON ${sameOrderSql('rt')}
-        WHERE ${unsettledOrderSql('o')} ${filterSql}
+        ${source.from('rt')}
+        WHERE ${source.unsettled} ${filterSql}
       `, vals),
     ]);
 

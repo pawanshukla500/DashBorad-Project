@@ -23,7 +23,7 @@ import { runRateCardDimensionalMigration } from './rateCardDimensionalMigration.
 import { runRateCardIdentityKeyMigration } from './rateCardIdentityKeyMigration.js';
 import { runRateCardShopsyLegacyMigration } from './rateCardShopsyLegacyMigration.js';
 import { runShopsyChannelMigration } from './shopsyChannelMigration.js';
-import { applyReportStoreSchema, REPORT_STORE_SCHEMA_VERSION } from './reportStoreMigration.js';
+import { applyReportOrderFactsSchema, applyReportStoreSchema, REPORT_ORDER_FACTS_SCHEMA_VERSION, REPORT_STORE_SCHEMA_VERSION } from './reportStoreMigration.js';
 import { runRateCardMonitoringMigration } from './rateCardMonitoringMigration.js';
 import { runFeeSignalsMigration } from './feeSignalsMigration.js';
 import { runDesktopAgentMigration } from './desktopAgentMigration.js';
@@ -1124,6 +1124,7 @@ async function applyVersionedSchema(pool, db) {
   await ensureOrderItemsSummaryView(db);
   // Last: it puts triggers on tables the steps above create.
   await runVersionedMigration(pool, REPORT_STORE_SCHEMA_VERSION, applyReportStoreSchema);
+  await runVersionedMigration(pool, REPORT_ORDER_FACTS_SCHEMA_VERSION, applyReportOrderFactsSchema);
 }
 
 export async function initDb() {

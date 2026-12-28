@@ -1,10 +1,10 @@
 # Stored report totals: design
 
-Status: **phase 1 built** (settlement day totals: `backend/services/reportStore.js`,
-`backend/db/reportStoreMigration.js`, migration `2026.12.report-store-1`), phase 2 approved and
-not built, phase 3 not approved. Follows the "Cold-load query rewrite" section of
+Status: **phases 1 and 2 built** (`backend/services/reportStore.js`,
+`backend/services/orderFacts.js`, `backend/db/reportStoreMigration.js`, migrations
+`2026.12.report-store-1` and `2026.12.report-store-2-<row digest>`), phase 3 not approved. Follows the "Cold-load query rewrite" section of
 [`PERFORMANCE_BENCHMARK_RESULTS.md`](PERFORMANCE_BENCHMARK_RESULTS.md); the times below are trials
-against `master` at `7995bd7`, and the measured phase 1 results are in that file.
+against `master` at `7995bd7`, and the measured results of the built phases are in that file.
 
 **Built on PR 218** (settlement totals per seller). It replaces
 `order_settlement_totals` with `order_settlement_totals_by_seller`, keyed
@@ -103,11 +103,21 @@ in under 30 s. It is rewritten whole, being that small.
 
 ### 2. `report_order_facts`
 
-One row per order: the filter columns under the same names as `orders` (so `buildWhere` is
-unchanged), master category, master SKU, weight slab, units, revenue, COGS, the settlement
-totals, and the flags settled, returned and paid. Trial: **176 MB** at 800,000 orders,
-8 s to build. Sources: `orders`, `returns`, `order_settlement_totals_by_seller`, `sku_master`,
-`vb_sku_master`, `catalog_cogs`, the Meesho payment tables.
+One row per order (two when an order has two returns, as the live join has): the columns the
+reports read from `orders` under the same names (so `buildWhere` is unchanged), the settlement
+totals and return fields prefixed `s_` and `ret_`, and the looked-up master category, master
+SKU, weight slab, COGS, unmerged and unsettled flags. At 800,000 synthetic orders it takes
+about 300 MB with its two indexes and 26 s to build. Sources: `orders`, `returns`,
+`order_settlement_totals_by_seller`, `sku_master`, `vb_sku_master`, `catalog_cogs`, the Meesho
+payment tables.
+
+- A report writes its SQL once: `LIVE_ORDERS` and `STORED_ORDERS` (`orderFacts.js`) give it the
+  `FROM` clause over the aliases `o`, `s` and `ret`.
+- A rebuild compares a digest per row and rewrites only the rows that changed.
+- The row's definition is part of the migration version, so a change to it drops and recreates
+  the table and the builder fills it again.
+- Read by: dashboard summary, sales trend, top products, brand sales, top SKUs by brand, Profit
+  & Loss, the sales half of the sale statement, Outstanding orders (not when searched).
 
 One wide table rather than one total per report: every filter combination keeps working,
 and Profit & Loss by SKU cannot be pre-grouped by date without being nearly as large.
@@ -148,12 +158,24 @@ joined at read time. Searching one order id stays live.
   and lock times; delete the copy.
 - Rollback: revert the PR. The triggers then only add a mark row per write transaction. To
   remove them, drop the triggers, their function and the `report_*` tables; no source data
-  is touched.
+  is touched. For phase 2 alone:
+
+  ```sql
+  DO $$ DECLARE t record; BEGIN
+    FOR t IN SELECT tgrelid::regclass AS source FROM pg_trigger WHERE tgname = 'report_mark_order_facts'
+    LOOP EXECUTE format('DROP TRIGGER report_mark_order_facts ON %s', t.source); END LOOP;
+  END $$;
+  DROP TABLE report_order_facts;
+  DELETE FROM report_store_state WHERE store = 'order_facts';
+  DELETE FROM report_store_dirty WHERE store = 'order_facts';
+  DELETE FROM schema_version WHERE version LIKE '2026.12.report-store-2-%';
+  ```
 
 ## Tests
 
 Real-PostgreSQL tests per store: stored equals live for each filter; insert, update, delete
 and truncate mark it and the report falls back; a write during a rebuild leaves it dirty; a
-different code version or a disabled trigger is ignored. A drift test walks the view's
-dependencies and fails if a table under it has no trigger
+different code version or a disabled trigger is ignored. A drift test walks the
+dependencies of the view and of the order row's query and fails if a table under them has no
+trigger; a report that reads a column the order table lacks fails the test too
 (`backend/tests/reportStorePostgres.test.js`).

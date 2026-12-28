@@ -236,3 +236,29 @@ Cold API request (report cache skipped), median of 3, the same database before a
 - Building the store takes 25 to 28 s in the background; until then, and after any write to a
   source, the reports take the "before" time.
 
+## Stored order rows (2026-12-28, phase 2)
+
+Same data and machine as phase 1 (load 2.7 to 3.9). Cold API request, median of 3; "before" is
+phase 1. Both sides were run one after the other with their stores built.
+
+| Report | Before | After | Target |
+|---|---|---|---|
+| Dashboard summary | 3.9 s | 1.3 s | 3 s |
+| Dashboard summary, Flipkart | 2.2 s | 0.46 s | 3 s |
+| Sales trend | 2.2 s | 0.26 s | 1 s |
+| Top products | 2.5 s | 0.72 s | 1 s |
+| Brand sales | 2.5 s | 0.29 s | 1 s |
+| Top SKUs by brand | 3.0 s | 1.3 s | 3 s |
+| Profit & Loss | 7.5 s | 3.6 s | 3 s, **not met** |
+| Outstanding orders, a page and its count | 1.25 s | 0.18 s | 1 s |
+| Sale statement | 5.5 s | 0.51 s | 3 s |
+
+- 144 requests (12 reports under 12 filters) and the 25 statement requests of phase 1 answered
+  byte for byte as the queries before, on the irregular synthetic copy with the stores read;
+  changing the stored rows on purpose made 128 of the 144 differ. Top products and top SKUs by
+  brand now break revenue ties by SKU, on both sides of that comparison.
+- The order table takes about 300 MB and 26 s to build; until then, and after any write to a
+  source, the reports take the "before" time.
+- Profit & Loss is still over target: its two grouped queries read all 800,000 rows and share
+  the processor. Pre-grouped monthly totals by SKU would be the next step.
+

@@ -16,6 +16,13 @@ const PATHS = [
     `/settlement/monthly-statement?marketplace=${mp}`,
     `/settlement/sale-statement?marketplace=${mp}`,
   ]),
+  // The order reports, read from report_order_facts.
+  ...['', '?marketplace=flipkart', '?marketplace=amazon', '?marketplace=myntra_vb', '?marketplace=meesho', '?category=Kurtas',
+    '?brand=brand%20a', '?startDate=2026-07-01&endDate=2026-08-31'].flatMap(filter => [
+    `/summary${filter}`, `/sales-trend${filter}`, `/top-products${filter}`, `/brand-sales${filter}`, `/brand-top-skus${filter}`,
+    `/profit-analysis${filter}`, `/reconcile/outstanding/orders${filter}`,
+  ]),
+  '/reconcile/outstanding/orders?type=returns', '/profit-analysis?sellerAccount=myntra_ej',
 ];
 
 describe.skipIf(!url)('Stored report totals (PostgreSQL)', () => {
@@ -35,7 +42,17 @@ describe.skipIf(!url)('Stored report totals (PostgreSQL)', () => {
     return out;
   };
   const dirty = async () => (await query('SELECT COUNT(*)::int AS marks FROM report_store_dirty')).rows[0].marks;
-  const build = async () => expect(await store.buildStore(pool, store.SETTLEMENT_DAYS)).toBe(true);
+  const build = async () => {
+    for (const each of Object.keys(store.REPORT_STORES)) expect(await store.buildStore(pool, each)).toBe(true);
+  };
+  const revenue = async () => +(await get('/summary')).totalRevenue;
+  const factsReadTheStore = async () => {
+    const before = await revenue();
+    await query('UPDATE report_order_facts SET final_invoice_amount = final_invoice_amount + 1000');
+    const reads = (await revenue()) !== before;
+    await query('UPDATE report_order_facts SET final_invoice_amount = final_invoice_amount - 1000');
+    return reads;
+  };
   const flipkart = (item, date, bank, sale, commission) => query(
     `INSERT INTO fk_settlement_orders (order_item_id, order_id, payment_date, bank_settlement, sale_amount, commission, marketplace_fee, refund)
      VALUES ($1, $1, $2, $3, $4, $5, $5, 0)`, [item, date, bank, sale, commission]);
@@ -89,9 +106,24 @@ describe.skipIf(!url)('Stored report totals (PostgreSQL)', () => {
       VALUES ('default', 'T1', 'ME-1', '2026-08-07', 60, 'f1')`);
     await query(`INSERT INTO orders (order_item_id, order_id, marketplace, seller_account, order_date, final_invoice_amount, orders_status)
       VALUES ('FK-1', 'FK-1', 'flipkart', 'default', '2026-07-01', 100, 'DELIVERED'), ('FK-3', 'FK-3', 'flipkart', 'default', '2026-08-01', 300, 'DELIVERED')`);
+    // Returns on two Flipkart orders, an Amazon return matched by order id and SKU, both Myntra accounts, a paid and an unpaid
+    // Meesho suborder, and a master catalogue row that sets category, weight slab and COGS.
+    await query(`INSERT INTO orders (order_item_id, order_id, marketplace, seller_account, order_date, final_invoice_amount, orders_status, sku, brand_name, qty)
+      VALUES ('AZ-1', '403-1234567-1234567', 'amazon', 'default', '2026-08-02', 250, 'Shipped', 'SKU-A', 'Brand A', 1),
+        ('M-1', 'M-1', 'myntra', 'myntra_vb', '2026-07-02', 100, 'Delivered', 'SKU-A', 'brand  a', 2),
+        ('M-2', 'M-2', 'myntra', 'myntra_ej', '2026-07-03', 80, 'RTO', 'SKU-B', NULL, 1),
+        ('ME-1', 'ME-1', 'meesho', 'default', '2026-08-03', 90, 'Delivered', 'SKU-B', 'Brand B', 1),
+        ('ME-2', 'ME-2', 'meesho', 'default', '2026-08-04', 70, 'Delivered', 'SKU-C', 'Brand B', 1)`);
+    await query(`INSERT INTO returns (return_id, order_item_id, order_id, sku, marketplace, return_type, return_status, product_title)
+      VALUES ('R1', 'FK-3', 'FK-3', NULL, 'flipkart', 'customer_return', 'completed', 'Title one'),
+        ('R2', 'FK-1', 'FK-1', NULL, 'flipkart', 'courier_return', 'completed', 'Title two'),
+        ('R3', 'LPN-1', '403-1234567-1234567', 'SKU-A', 'amazon', 'Customer Return', 'completed', 'Title three')`);
+    await query("INSERT INTO vb_sku_master (vb_export_sku, category, weight_slab, cogs) VALUES ('VB-A', 'Kurtas', '0.5', 40)");
+    await query("INSERT INTO sku_master (listing_sku, marketplace, master_sku) VALUES ('SKU-A', 'all', 'VB-A')");
 
     const app = express();
     app.use((await import('../routes/data.js')).default);
+    app.use('/reconcile', (await import('../routes/reconcile.js')).default);
     server = app.listen(0, '127.0.0.1');
     await new Promise(done => { server.once('listening', done); });
     base = `http://127.0.0.1:${server.address().port}`;
@@ -105,30 +137,42 @@ describe.skipIf(!url)('Stored report totals (PostgreSQL)', () => {
     await admin?.end();
   });
 
-  it('marks the store from every table the view reads', async () => {
-    const { rows } = await query(`
+  it('marks a store from every table it is built from', async () => {
+    const { ORDER_FACTS_SELECT } = await import('../services/orderFacts.js');
+    await query(`CREATE VIEW order_facts_probe AS ${ORDER_FACTS_SELECT}`);
+    for (const [each, root] of [[store.SETTLEMENT_DAYS, 'unified_settlements'], [store.ORDER_FACTS, 'order_facts_probe']]) {
+      const { rows } = await query(`
       WITH RECURSIVE used AS (
-        SELECT 'unified_settlements'::regclass::oid AS oid
+        SELECT '${root}'::regclass::oid AS oid
         UNION
         SELECT d.refobjid FROM used
           JOIN pg_rewrite r ON r.ev_class = used.oid
           JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = r.oid AND d.refclassid = 'pg_class'::regclass
       )
       SELECT c.relname FROM used JOIN pg_class c ON c.oid = used.oid WHERE c.relkind IN ('r', 'p') ORDER BY 1`);
-    const sources = store.REPORT_STORES[store.SETTLEMENT_DAYS].sources;
-    expect(rows.length).toBeGreaterThan(3);
-    expect(sources).toEqual(expect.arrayContaining(rows.map(row => row.relname)));
-    const { rows: triggers } = await query("SELECT COUNT(*)::int AS n FROM pg_trigger WHERE tgname = 'report_mark_settlement_days'");
-    expect(triggers[0].n).toBe(sources.length);
+      const sources = store.REPORT_STORES[each].sources;
+      expect(rows.length).toBeGreaterThan(3);
+      expect(sources).toEqual(expect.arrayContaining(rows.map(row => row.relname)));
+      const { rows: triggers } = await query('SELECT COUNT(*)::int AS n FROM pg_trigger WHERE tgname = $1', [`report_mark_${each}`]);
+      expect(triggers[0].n).toBe(sources.length);
+    }
+    await query('DROP VIEW order_facts_probe');
   });
 
   it('answers the same from the store as from the live queries', async () => {
     expect(await reportsReadTheStore()).toBe(false);
+    expect(await factsReadTheStore()).toBe(false);
     const live = await answers();
     await build();
     expect(await dirty()).toBe(0);
+    // A stored table that lacks a column a report reads would answer live, only slower, and say so here.
+    const warn = vi.spyOn(console, 'warn');
     expect(await reportsReadTheStore()).toBe(true);
+    expect(await factsReadTheStore()).toBe(true);
     expect(await answers()).toEqual(live);
+    expect(warn.mock.calls.flat().filter(line => String(line).includes('[report store]'))).toEqual([]);
+    warn.mockRestore();
+    expect(+live['/summary'].totalOrders).toBeGreaterThan(0);
     // The month counts are distinct order items, not payments.
     expect(live['/settlement/sale-statement?marketplace=flipkart'].cashFlow.map(row => row.settledCount)).toEqual([1, 1]);
   });
@@ -151,6 +195,35 @@ describe.skipIf(!url)('Stored report totals (PostgreSQL)', () => {
     expect(await net('flipkart')).toBe(0);
   });
 
+  it('goes back to the live query after a write to what an order row is built from', async () => {
+    const writes = [
+      "UPDATE orders SET final_invoice_amount = final_invoice_amount + 1 WHERE order_item_id = 'FK-1'",
+      "DELETE FROM returns WHERE return_id = 'R2'",
+      "UPDATE vb_sku_master SET cogs = 55 WHERE vb_export_sku = 'VB-A'",
+      "UPDATE sku_master SET master_sku = 'VB-Z' WHERE listing_sku = 'SKU-A'",
+      "INSERT INTO meesho_settlement_items (order_item_id) VALUES ('ME-2')",
+    ];
+    for (const write of writes) {
+      await build();
+      await query(write);
+      const changed = await answers();
+      await build();
+      expect(await factsReadTheStore(), write).toBe(true);
+      expect(await answers(), write).toEqual(changed);
+    }
+  }, 60_000);
+
+  it('rewrites only the order rows that changed', async () => {
+    await build();
+    const versions = async () => Object.fromEntries((await query('SELECT order_item_id, MIN(xmin::text) AS x FROM report_order_facts GROUP BY 1'))
+      .rows.map(row => [row.order_item_id, row.x]));
+    const before = await versions();
+    await query("UPDATE orders SET orders_status = 'Lost' WHERE order_item_id = 'ME-2'");
+    await build();
+    const after = await versions();
+    expect(Object.keys(after).filter(item => after[item] !== before[item])).toEqual(['ME-2']);
+  });
+
   it('stays dirty when a write commits while the store is being built', async () => {
     const writer = await pool.connect();
     try {
@@ -163,6 +236,7 @@ describe.skipIf(!url)('Stored report totals (PostgreSQL)', () => {
     }
     expect(await dirty()).toBe(1);
     expect(await net('flipkart')).toBe(500);
+    await build();
   });
 
   it('ignores a store built by other code, or with a trigger switched off', async () => {
