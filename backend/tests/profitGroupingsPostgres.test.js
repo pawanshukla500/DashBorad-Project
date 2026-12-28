@@ -24,18 +24,19 @@ describe.skipIf(!url)('Profit & Loss groupings (PostgreSQL)', () => {
       CREATE TABLE vb_sku_master (vb_export_sku TEXT PRIMARY KEY, category TEXT, cogs NUMERIC, weight_slab TEXT);
       CREATE TABLE catalog_cogs (catalog_id TEXT, marketplace TEXT, cogs NUMERIC);
       CREATE VIEW order_returns AS SELECT DISTINCT ON (marketplace, seller_account, order_item_id) * FROM returns;
-      CREATE TABLE order_settlement_totals (order_item_id TEXT PRIMARY KEY, net_bank NUMERIC, refund_amount NUMERIC, ${FEES.map(fee => `${fee} NUMERIC`).join(', ')});
+      CREATE TABLE order_settlement_totals_by_seller (order_item_id TEXT, order_scope TEXT, net_bank NUMERIC, refund_amount NUMERIC, ${FEES.map(fee => `${fee} NUMERIC`).join(', ')});
       CREATE TABLE charges_config (id SERIAL, key TEXT, label TEXT, source TEXT, enabled BOOLEAN, custom_type TEXT, custom_value NUMERIC, sort_order INT)`);
     // Two listings of one VB SKU, one order without a SKU; a Myntra refund comes off Net Bank, a Flipkart one is already netted.
+    // Both Myntra accounts sold an item with id C: each order keeps its own payment and return.
     const orders = [
       ['A', 'flipkart', 'default', 'L1', '2026-05-01', 'local', 100.10, 80.05, 10, 5.5],
       ['B', 'flipkart', 'default', 'L2', '2026-05-02', 'zonal', 200.20, 150.15, 0, 7.25],
       ['C', 'myntra', 'myntra_vb', 'L1', '2026-06-03', null, 300.30, 250.25, 40, 9],
-      ['D', 'myntra', 'myntra_ej', null, '2026-06-04', 'local', 400.40, 300.35, 0, 0],
+      ['C', 'myntra', 'myntra_ej', null, '2026-06-04', 'local', 400.40, 300.35, 0, 0],
     ];
     for (const [id, marketplace, account, sku, date, zone, invoice, bank, refund, commission] of orders) {
       await insertRow(db.client, 'orders', { order_item_id: id, marketplace, seller_account: account, sku, order_date: date, shipping_zone: zone, final_invoice_amount: invoice, category: 'Kurtas' });
-      await insertRow(db.client, 'order_settlement_totals', { order_item_id: id, net_bank: bank, refund_amount: refund, commission });
+      await insertRow(db.client, 'order_settlement_totals_by_seller', { order_item_id: id, order_scope: marketplace === 'myntra' ? account : marketplace, net_bank: bank, refund_amount: refund, commission });
     }
     await insertRow(db.client, 'returns', { order_item_id: 'C', marketplace: 'myntra', seller_account: 'myntra_vb' });
     await insertRow(db.client, 'sku_master', { master_sku: 'VB-1', listing_sku: 'L1', marketplace: 'all', cogs: 30 });

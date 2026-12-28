@@ -16,3 +16,7 @@ export const orderScopeSql = a => `CASE
  */
 export const sameOrderSql = (x, o = 'o') =>
   `${x}.order_item_id = ${o}.order_item_id AND CASE WHEN ${orderScopeSql(x)} = ${orderScopeSql(o)} THEN TRUE END`;
+
+/** Join condition: the settlement totals row `s` (or a CTE over that table) is the one of order `o`. */
+export const orderTotalsSql = (s = 's', o = 'o') =>
+  `${s}.order_item_id = ${o}.order_item_id AND CASE WHEN ${s}.order_scope = ${orderScopeSql(o)} THEN TRUE END`;

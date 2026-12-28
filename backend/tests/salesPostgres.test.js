@@ -18,7 +18,7 @@ describe.skipIf(!url)('Sales Analysis (PostgreSQL)', () => {
       const id = `S-${n += 1}`;
       await insertRow(db.client, 'orders', { order_item_id: id, marketplace: 'flipkart', order_date: '2026-05-10', final_invoice_amount: 100, ...extra });
       if (ret) await insertRow(db.client, 'returns', { order_item_id: id, marketplace: extra.marketplace || 'flipkart', return_type: 'Customer Return', ...ret });
-      if (paid) await insertRow(db.client, 'order_settlement_totals', { order_item_id: id, net_bank: 80 });
+      if (paid) await insertRow(db.client, 'order_settlement_totals_by_seller', { order_item_id: id, order_scope: extra.marketplace || 'flipkart', net_bank: 80 });
     }
   };
   const get = async path => { const res = await fetch(`${base}${path}`); const body = await res.json(); expect(res.status, body.error).toBe(200); return body; };
@@ -30,7 +30,7 @@ describe.skipIf(!url)('Sales Analysis (PostgreSQL)', () => {
       ALTER TABLE returns ADD COLUMN final_condition TEXT, ADD COLUMN primary_pv_output TEXT;
       ALTER TABLE orders ${FEES.slice(0, 5).map(fee => `ADD COLUMN IF NOT EXISTS ${fee} NUMERIC DEFAULT 2`).join(', ')};
       CREATE VIEW order_returns AS SELECT DISTINCT ON (marketplace, seller_account, order_item_id) * FROM returns;
-      CREATE TABLE order_settlement_totals (order_item_id TEXT PRIMARY KEY, net_bank NUMERIC, refund_amount NUMERIC, ${FEES.map(fee => `${fee} NUMERIC`).join(', ')});
+      CREATE TABLE order_settlement_totals_by_seller (order_item_id TEXT, order_scope TEXT, net_bank NUMERIC, refund_amount NUMERIC, ${FEES.map(fee => `${fee} NUMERIC`).join(', ')});
       -- Read by the cash half of Statements, which these tests leave empty.
       CREATE VIEW unified_settlements AS ${meeshoSettlementUnifiedSelect()};
       ${['fk_ads', 'fk_google_ads', 'fk_storage_recall', 'fk_spf_claims'].map(table => `CREATE TABLE ${table} (payment_date DATE, settlement_value NUMERIC);`).join(' ')}

@@ -29,7 +29,7 @@ describe.skipIf(!url)('Exception Inbox (PostgreSQL)', () => {
     await db.client.query(`
       ALTER TABLE returns ADD COLUMN return_completion_date DATE;
       CREATE VIEW order_returns AS SELECT DISTINCT ON (marketplace, seller_account, order_item_id) * FROM returns;
-      CREATE TABLE order_settlement_totals (order_item_id TEXT PRIMARY KEY, net_bank NUMERIC(14,2));
+      CREATE TABLE order_settlement_totals_by_seller (order_item_id TEXT, order_scope TEXT, net_bank NUMERIC(14,2));
       CREATE TABLE exception_resolutions (exception_key TEXT PRIMARY KEY, status TEXT, note TEXT, resolved_at TIMESTAMPTZ);
       CREATE TABLE upload_log (id SERIAL PRIMARY KEY, data_type TEXT, filename TEXT, marketplace TEXT, error_msg TEXT, status TEXT, uploaded_at TIMESTAMPTZ)`);
     mocks.pool = db.scoped;
@@ -48,7 +48,7 @@ describe.skipIf(!url)('Exception Inbox (PostgreSQL)', () => {
     await order('myntra', 70, { seller_account: 'myntra_vb', orders_status: 'SH' }); // in transit: not payable
     await order('myntra', 40, { seller_account: 'myntra_ej', orders_status: 'C' });
     await order('amazon', 90, { order_item_id: 'PAID' });
-    await insertRow(db.client, 'order_settlement_totals', { order_item_id: 'PAID', net_bank: 80 });
+    await insertRow(db.client, 'order_settlement_totals_by_seller', { order_item_id: 'PAID', order_scope: 'amazon', net_bank: 80 });
 
     const items = (await inbox()).items.filter(item => item.type === 'unsettled_orders');
     expect(items.map(item => [item.key, item.severity, item.count])).toEqual([

@@ -9,6 +9,7 @@ import {
 import { sendSkuSettlementBenchmarkNotification } from '../services/skuSettlementNotifications.js';
 import { ACCOUNT_SQL } from '../services/feeAudit.js';
 import { orderMarketplaceFilterSql } from '../services/orderRateChannel.js';
+import { sameOrderSql } from '../services/orderScopeSql.js';
 import { MASTER_CATEGORY_SQL, MASTER_CATEGORY_JOINS } from '../services/categorySql.js';
 
 const router = express.Router();
@@ -93,7 +94,7 @@ export function buildMonthlyDetailedSql({ marketplace, sellerAccount, startDate,
         WHERE ${filters.join(' AND ')}
       ),
       sett AS (
-        SELECT s.order_item_id,
+        SELECT o.id,
           SUM(s.bank_settlement) as bank_settlement,
           SUM(s.commission) as commission,
           SUM(s.fixed_fee) as fixed_fee,
@@ -102,8 +103,8 @@ export function buildMonthlyDetailedSql({ marketplace, sellerAccount, startDate,
           SUM(s.shipping_fee) as shipping_fee,
           SUM(s.reverse_shipping) as reverse_shipping
         FROM unified_settlements s
-        JOIN scoped_orders o ON o.order_item_id = s.order_item_id
-        GROUP BY s.order_item_id
+        JOIN scoped_orders o ON ${sameOrderSql('s')}
+        GROUP BY o.id
       )
       SELECT
         o.order_item_id,
@@ -123,7 +124,7 @@ export function buildMonthlyDetailedSql({ marketplace, sellerAccount, startDate,
         fd_fixed.dispute_status as fixed_dispute
       FROM scoped_orders o
       ${MASTER_CATEGORY_JOINS}
-      LEFT JOIN sett s ON s.order_item_id = o.order_item_id
+      LEFT JOIN sett s ON s.id = o.id
       LEFT JOIN fee_disputes fd_comm ON fd_comm.order_item_id = o.order_item_id AND fd_comm.fee_type = 'commission'
       LEFT JOIN fee_disputes fd_fixed ON fd_fixed.order_item_id = o.order_item_id AND fd_fixed.fee_type = 'fixed_fee'
       ORDER BY o.order_date DESC, o.order_item_id

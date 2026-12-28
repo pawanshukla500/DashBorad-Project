@@ -19,7 +19,7 @@ import {
 import { refreshAmazonSettlementReportingRollups } from '../services/amazonSettlementReportingRollups.js';
 import { MYNTRA_SYNTHESIZED_RETURN_REASONS, resetOrdersWithoutMyntraPayment } from '../services/myntraSettlementReportingRollups.js';
 import { ORDER_SETTLEMENT_TOTALS_TABLE, refreshOrderSettlementTotals } from '../services/orderSettlementTotals.js';
-import { sameOrderSql } from '../services/orderScopeSql.js';
+import { orderTotalsSql, sameOrderSql } from '../services/orderScopeSql.js';
 import { parseSpreadsheet } from '../services/spreadsheetWorker.js';
 import { spreadsheetFileFilter } from '../utils/uploadSecurity.js';
 import { syncVbExportCatalog } from '../scripts/sync-vb-export-catalog.js';
@@ -1692,7 +1692,7 @@ router.post('/returns', upload.single('file'), async (req, res) => {
 // DEPRECATED: The legacy `settlements` table is not queried by any dashboard
 // route. Flipkart settlements should be uploaded via the dedicated workbook
 // uploader (POST /api/flipkart-settlement) which writes to fk_settlement_orders
-// and feeds unified_settlements / order_settlement_totals. This endpoint is
+// and feeds unified_settlements / order_settlement_totals_by_seller. This endpoint is
 // kept for backward compatibility but rejects new uploads with a clear message.
 router.post('/settlements', upload.single('file'), async (req, res) => {
   res.status(400).json({
@@ -2846,7 +2846,7 @@ router.get('/unsettled-orders', async (req, res) => {
         COALESCE(s.negative_bank_amount, 0)   AS refund_debited,
         TO_CHAR(s.payment_date,'YYYY-MM-DD')  AS first_payment_date
       FROM orders o
-      LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} s ON s.order_item_id = o.order_item_id
+      LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} s ON ${orderTotalsSql('s')}
       LEFT JOIN order_returns r ON ${sameOrderSql('r')}
       WHERE (s.order_item_id IS NULL OR COALESCE(s.net_bank, 0) <= 0) ${mpWhere}
       ORDER BY

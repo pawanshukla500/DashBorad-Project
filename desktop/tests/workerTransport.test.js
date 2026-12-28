@@ -244,6 +244,29 @@ test('a rejected submission is final: no retry and no status probe', async () =>
   }
 });
 
+test('a 500 keeps the server\'s reason in the message, cut short so the outbox can still show it', async () => {
+  const { server, url } = await startServer((req, res) => {
+    if (req.method === 'POST') {
+      req.resume();
+      req.on('end', () => json(res, 500, { error: 'Failed to process job results', code: 'RESULTS_PROCESSING_FAILED', details: `Duplicate active rc_commission rows. ${'x'.repeat(400)}` }));
+      return;
+    }
+    json(res, 200, { success: true, job: { status: 'running' } });
+  });
+  try {
+    await assert.rejects(
+      submitJobResultsTo(url, { idToken: 'token' }, 12, [{ category: 'kurta' }], null, () => true, { sleep: noSleep, maxAttempts: 2 }),
+      error => {
+        assert.match(error.message, /^Failed to process job results: Duplicate active rc_commission rows\. x+ \(after 2 attempts, HTTP 500/);
+        assert.ok(error.message.length < 300);
+        return true;
+      }
+    );
+  } finally {
+    await stop(server);
+  }
+});
+
 test('when every attempt is lost, the failure reports the attempts, the transport error and the payload size', async () => {
   let posts = 0;
   const { server, url } = await startServer((req, res) => {

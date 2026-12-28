@@ -8,7 +8,7 @@ import { compareAmazonRows } from './amazonUpload.js';
 import {
   COGS_JOINS, COGS_TOTAL_SQL, COGS_UNIT_SQL, NET_CASH_SQL, SETT_CTE as SHARED_SETT_CTE, SETT_FEE_SQL, applyChargesConfig,
 } from '../services/settlementSql.js';
-import { sameOrderSql } from '../services/orderScopeSql.js';
+import { orderTotalsSql, sameOrderSql } from '../services/orderScopeSql.js';
 import { ORDER_SETTLEMENT_TOTALS_TABLE, SETTLEMENT_FEE_SUMS_SQL } from '../services/orderSettlementTotals.js';
 import { nonOrderCashLinesSql } from '../services/statementCash.js';
 import { forEachDbBatch } from '../utils/dbBatch.js';
@@ -267,7 +267,7 @@ router.get('/summary', async (req, res) => {
             SUM(o.final_invoice_amount) FILTER (WHERE ${UNPAID_SALE_SQL}) AS unsettled_amount
           FROM orders o
           LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
-          LEFT JOIN sett s ON s.order_item_id = o.order_item_id
+          LEFT JOIN sett s ON ${orderTotalsSql('s')}
           WHERE 1=1 ${where}
           GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9
         ) g
@@ -356,7 +356,7 @@ router.get('/sales-trend', async (req, res) => {
           COUNT(*) AS orders, COUNT(ret.order_item_id) AS returns
         FROM orders o
         LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
-        LEFT JOIN sett s ON s.order_item_id = o.order_item_id
+        LEFT JOIN sett s ON ${orderTotalsSql('s')}
         WHERE 1=1 ${where}
         GROUP BY o.order_date
       ) d
@@ -476,7 +476,7 @@ router.get('/top-products', async (req, res) => {
           ELSE 0 END                             AS "returnRate"
       FROM orders o
       LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
-      LEFT JOIN sett s ON s.order_item_id = o.order_item_id
+      LEFT JOIN sett s ON ${orderTotalsSql('s')}
       WHERE 1=1 ${where}
       GROUP BY o.sku, o.fsn, o.category
       ORDER BY revenue DESC
@@ -509,7 +509,7 @@ router.get('/fee-breakdown', async (req, res) => {
         COALESCE(SUM(COALESCE(s.gst_on_mp_fees,0)), 0)    AS "gstOnMp",
         COALESCE(SUM(COALESCE(s.other_fee,0)), 0)         AS "otherFee"
       FROM orders o
-      LEFT JOIN sett s ON s.order_item_id = o.order_item_id
+      LEFT JOIN sett s ON ${orderTotalsSql('s')}
       WHERE 1=1 ${where}
     `, values);
     res.json(rows[0]);
@@ -556,7 +556,7 @@ const profitGrainSql = (keys, keyCount, where) => `
       SELECT ${keys},
         ${Object.entries(PNL_SUMS).map(([key, sql]) => `${sql} AS "${key}"`).join(',\n        ')}
       FROM orders o
-      LEFT JOIN sett s        ON s.order_item_id  = o.order_item_id
+      LEFT JOIN sett s ON ${orderTotalsSql('s')}
       LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
       ${COGS_JOINS}
       WHERE 1=1 ${where}
@@ -1023,7 +1023,7 @@ router.get('/orders', async (req, res) => {
           ${COGS_UNIT_SQL} AS cogs,
           ${MASTER_SKU_SQL} AS "masterSku"
         FROM orders o
-        LEFT JOIN order_settlement_totals ost ON ost.order_item_id = o.order_item_id
+        LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} ost ON ${orderTotalsSql('ost')}
         -- One return row per order: the latest one of the same seller.
         LEFT JOIN LATERAL (
           SELECT * FROM order_returns r WHERE ${sameOrderSql('r')}
@@ -1080,7 +1080,7 @@ router.get('/sku-orders', async (req, res) => {
           ret.return_completion_type                             AS "returnCompletionType",
           TO_CHAR(ret.return_requested_date, 'DD-Mon-YYYY')     AS "returnDate"
         FROM orders o
-        LEFT JOIN order_settlement_totals ost ON ost.order_item_id = o.order_item_id
+        LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} ost ON ${orderTotalsSql('ost')}
         LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
         ${skuFilter.join}
         WHERE ${skuFilter.match}
@@ -1258,7 +1258,7 @@ router.get('/settlement/summary', async (req, res) => {
           THEN SUM(CASE WHEN s.order_item_id IS NOT NULL THEN 1 ELSE 0 END)::float/COUNT(*)*100
           ELSE 0 END AS "settlementRate"
       FROM orders o
-      LEFT JOIN sett s ON s.order_item_id = o.order_item_id
+      LEFT JOIN sett s ON ${orderTotalsSql('s')}
       LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
       WHERE 1=1 ${where}
     `, values);
@@ -1313,7 +1313,7 @@ router.get('/settlement/unsettled-summary', async (req, res) => {
           COALESCE(SUM(o.final_invoice_amount),0) AS "orderAmount"
         FROM orders o
         ${COGS_JOINS}
-        WHERE NOT EXISTS (SELECT 1 FROM ${ORDER_SETTLEMENT_TOTALS_TABLE} fs WHERE fs.order_item_id=o.order_item_id)
+        WHERE NOT EXISTS (SELECT 1 FROM ${ORDER_SETTLEMENT_TOTALS_TABLE} fs WHERE ${orderTotalsSql('fs')})
         AND ${payableStatusSql('o')}
         AND o.return_type IS NULL
         AND NOT EXISTS (SELECT 1 FROM returns r WHERE ${sameOrderSql('r')})
@@ -1325,7 +1325,7 @@ router.get('/settlement/unsettled-summary', async (req, res) => {
         SELECT COUNT(*) AS total, COALESCE(SUM(o.final_invoice_amount),0) AS "totalAmount"
         FROM orders o
         ${COGS_JOINS}
-        WHERE NOT EXISTS (SELECT 1 FROM ${ORDER_SETTLEMENT_TOTALS_TABLE} fs WHERE fs.order_item_id=o.order_item_id)
+        WHERE NOT EXISTS (SELECT 1 FROM ${ORDER_SETTLEMENT_TOTALS_TABLE} fs WHERE ${orderTotalsSql('fs')})
         AND ${payableStatusSql('o')}
         AND o.return_type IS NULL
         AND NOT EXISTS (SELECT 1 FROM returns r WHERE ${sameOrderSql('r')})
@@ -1392,7 +1392,7 @@ router.get('/order/:orderItemId', async (req, res) => {
     const meeshoAccount = meeshoAccountFrom(String(req.query.account || req.query.seller_account || '').trim());
     const auditQuery = buildFeeAuditQuery({ orderItemId: id });
     // One REPEATABLE READ snapshot for the whole drawer: the settlement
-    // lines (unified_settlements) and the fee audit (order_settlement_totals)
+    // lines (unified_settlements) and the fee audit (order_settlement_totals_by_seller)
     // must agree within one response, even if an import commits mid-read.
     const client = await pool.connect();
     let orderRes, retRes, settRes, auditRes;
@@ -1433,7 +1433,7 @@ router.get('/order/:orderItemId', async (req, res) => {
           TO_CHAR(COALESCE(o.order_date, ost.payment_date), 'YYYY-MM-DD') AS "rawDate",
           COALESCE(NULLIF(o.brand, ''), o.brand_name)  AS "brandName"
         FROM orders o
-        LEFT JOIN order_settlement_totals ost ON ost.order_item_id = o.order_item_id
+        LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} ost ON ${orderTotalsSql('ost')}
         ${CATEGORY_JOINS}
         WHERE o.order_item_id = $1 AND (o.marketplace IS DISTINCT FROM 'meesho' OR o.seller_account = $2)
       `, [id, meeshoAccount]);
@@ -1922,7 +1922,7 @@ export const PUSH_REPORT_SQL = `
         ret.return_type,
         ${STATUS_EXPR}                         AS settlement_status
       FROM orders o
-      LEFT JOIN sett s      ON s.order_item_id = o.order_item_id
+      LEFT JOIN sett s ON ${orderTotalsSql('s')}
       LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
     `;
 
@@ -1981,7 +1981,7 @@ router.get('/settlement/sale-statement', async (req, res) => {
     const nonOrderSql = nonOrderCashLinesSql(marketplace);
     // Read together: the two order queries are the slow ones and share nothing.
     const [{ rows: saleRows }, { rows: cashRows }, { rows: nonOrderRows }] = await Promise.all([
-      // Per-sale-month aggregation. Fees come from order_settlement_totals, the
+      // Per-sale-month aggregation. Fees come from order_settlement_totals_by_seller, the
       // same rule as every other tab: Flipkart is the signed sum of all rows
       // (a reversal is a credit), other marketplaces their paid-row columns.
       pool.query(`
@@ -2007,7 +2007,7 @@ router.get('/settlement/sale-statement', async (req, res) => {
           ABS(COALESCE(o.collection_fee,0)) + ABS(COALESCE(o.pick_pack_fee,0)) +
           ABS(COALESCE(o.shipping_fee,0))
         ) FILTER (WHERE ${UNPAID_SALE_SQL}), 0)                            AS pending_vb_fees,
-        -- Marketplace fees (settled orders only, from order_settlement_totals)
+        -- Marketplace fees (settled orders only, from order_settlement_totals_by_seller)
         COALESCE(SUM(s.commission), 0)       AS mp_commission,
         COALESCE(SUM(s.fixed_fee), 0)        AS mp_fixed_fee,
         COALESCE(SUM(s.collection_fee), 0)   AS mp_collection_fee,
@@ -2020,7 +2020,7 @@ router.get('/settlement/sale-statement', async (req, res) => {
         COALESCE(SUM(s.gst_on_mp_fees), 0)   AS mp_gst,
         COALESCE(SUM(s.other_fee), 0)        AS mp_other
       FROM orders o
-      LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} s ON s.order_item_id = o.order_item_id
+      LEFT JOIN ${ORDER_SETTLEMENT_TOTALS_TABLE} s ON ${orderTotalsSql('s')}
       LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
       WHERE o.order_date IS NOT NULL ${mpCond}
       GROUP BY DATE_TRUNC('month', o.order_date)
@@ -2028,7 +2028,7 @@ router.get('/settlement/sale-statement', async (req, res) => {
     `, mpParams),
       // Cash flow view: money received, by payment month. bank_settlement is already net of fees and includes SPF, so
       // neither is applied again; only Myntra keeps the refunded principal in it (see NET_CASH_SQL). Fees use the
-      // order_settlement_totals rule and, like SPF, are information only.
+      // order_settlement_totals_by_seller rule and, like SPF, are information only.
       pool.query(`
       SELECT TO_CHAR(s.month_sort, 'Mon-YYYY') AS payment_month, s.month_sort, s.settled_count, s.cash_in, s.spf,
         ${SETT_FEE_SQL} AS cash_out
@@ -2264,7 +2264,7 @@ router.get('/brand-sales', async (req, res) => {
           COUNT(ret.order_item_id)                                            AS returns
         FROM orders o
         LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
-        LEFT JOIN sett s ON s.order_item_id = o.order_item_id
+        LEFT JOIN sett s ON ${orderTotalsSql('s')}
         WHERE 1=1 ${where}
         GROUP BY o.brand_name, COALESCE(o.marketplace, 'Unknown')
       ), raw AS (
@@ -2322,7 +2322,7 @@ router.get('/brand-top-skus', async (req, res) => {
           COUNT(ret.order_item_id)                                            AS "returnCount"
         FROM orders o
         LEFT JOIN order_returns ret ON ${sameOrderSql('ret')}
-        LEFT JOIN sett s ON s.order_item_id = o.order_item_id
+        LEFT JOIN sett s ON ${orderTotalsSql('s')}
         WHERE 1=1 ${where}
         GROUP BY o.brand_name, o.sku, o.marketplace
       ),

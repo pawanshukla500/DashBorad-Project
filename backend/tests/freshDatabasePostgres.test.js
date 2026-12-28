@@ -80,8 +80,8 @@ describe.skipIf(!url)('initDb on an empty database (PostgreSQL)', () => {
     expect(await design()).toEqual(created);
 
     // An attempt that stopped before the payment-date index is made good by the next start, rows or not.
-    await db.getPool().query("INSERT INTO order_settlement_totals (order_item_id, settled_row_count) VALUES ('I1', 1)");
-    await db.getPool().query('DROP INDEX ix_order_settlement_totals_payment_date');
+    await db.getPool().query("INSERT INTO order_settlement_totals_by_seller (order_item_id, order_scope, settled_row_count) VALUES ('I1', 'myntra', 1)");
+    await db.getPool().query('DROP INDEX ix_order_totals_by_seller_payment_date');
     await start();
     expect(failed).toEqual([]);
     expect(await design()).toEqual(created);

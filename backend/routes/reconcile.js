@@ -1,7 +1,7 @@
 import express from 'express';
 import { getPool, isDbConfigured } from '../db/index.js';
 import { ORDER_SETTLEMENT_TOTALS_TABLE } from '../services/orderSettlementTotals.js';
-import { sameOrderSql } from '../services/orderScopeSql.js';
+import { orderScopeSql, orderTotalsSql, sameOrderSql } from '../services/orderScopeSql.js';
 import { pagination } from '../utils/requestParams.js';
 import { classifyMyntraNod, summarizeMyntraNod } from '../services/myntraNodClassification.js';
 import {
@@ -287,11 +287,11 @@ router.get('/summary', async (req, res) => {
         FROM unified_settlements fko
         LEFT JOIN order_returns r ON ${sameOrderSql('r', 'fko')}
         LEFT JOIN (
-          SELECT order_item_id, COUNT(*) AS cnt
-          FROM   unified_settlements
-          WHERE  marketplace IS DISTINCT FROM 'meesho'
-          GROUP BY order_item_id
-        ) sc ON sc.order_item_id = fko.order_item_id
+          SELECT u.order_item_id, ${orderScopeSql('u')} AS order_scope, COUNT(*) AS cnt
+          FROM   unified_settlements u
+          WHERE  u.marketplace IS DISTINCT FROM 'meesho'
+          GROUP BY u.order_item_id, order_scope
+        ) sc ON ${orderTotalsSql('sc', 'fko')}
         WHERE 1=1 ${where}
       `, values),
       pool.query(`
