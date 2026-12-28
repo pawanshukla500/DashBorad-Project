@@ -38,7 +38,7 @@ import { ensureOrdersAccountIdentityOn } from '../services/meesho/rollup.js';
 // pass (dozens of ALTER TABLE orders/returns statements) on the next boot. The
 // SOR migrations below are self-versioned and also run on the already-current
 // path, so they deliberately do NOT bump it.
-const CURRENT_SCHEMA_VERSION = '2026.10.sor-invoice-1';
+export const CURRENT_SCHEMA_VERSION = '2026.10.sor-invoice-1';
 // sor-invoice-2: same Phase 0 steps as sor-invoice-1, now transactional. A
 // distinct string from CURRENT_SCHEMA_VERSION, so a failed SOR step on a fresh
 // install can never be marked done by the full pass's final version insert.
@@ -841,10 +841,6 @@ const INDEXES = [
   // a full scan without an index on fsn. Many marketplaces share the same
   // catalog id (fsn), so a partial index on non-empty values keeps it tight.
   `CREATE INDEX IF NOT EXISTS IX_orders_fsn ON orders(fsn) WHERE fsn IS NOT NULL AND fsn <> ''`,
-  // /api/profit-analysis and /api/cash-flow repeatedly join
-  // order_settlement_totals on order_item_id (the primary key) but also group /
-  // filter by payment_date. Add it so aggregates can range-scan without sorting.
-  `CREATE INDEX IF NOT EXISTS IX_order_settlement_totals_payment_date ON order_settlement_totals(payment_date DESC) WHERE payment_date IS NOT NULL`,
   // Myntra-specific seller_account queries can dominate when running with both
   // vb and ej accounts; the existing ix_orders_myntra_account_date is partial
   // on marketplace='myntra' but the brand-level filter still needs a fallback.
@@ -1082,6 +1078,49 @@ async function releaseSchemaInitClient(client) {
   }
 }
 
+/**
+ * Every self-versioned step, view and read model, in dependency order. An up-to-date database runs only this list; a new
+ * or older one runs it after the full pass in initDb has created the tables, columns and indexes it needs.
+ */
+async function applyVersionedSchema(pool, db) {
+  await ensureMyntraUploadSchema(db);
+  await ensureMyntraSellerIdSchema(db);
+  await ensureUploadAuditRetentionSchema(db);
+  await ensureNormalizedRateCardSchema(db);
+  await ensureRateCardLoaderColumns(db);
+  await ensureMpInvoiceIdempotencySchema(db);
+  await ensureMpLedgerIdempotencySchema(db);
+  await ensureMyntraPaymentLinkageSchema(db);
+  await ensureMyntraOrderTypeSchema(db);
+  await ensureMyntraItemizedFeesSchema(db);
+  await ensureMyntraRtoReturnDateFix(db);
+  await ensureMyntraPartnerWarehouseSchema(db);
+  await ensureMyntraBlankTrackingRtoFix(db);
+  await ensureMyntraBlankTrackingCancelledFix(db);
+  await ensureMyntraShippedSyntheticReturnsCleanup(pool);
+  await ensureMyntraEjRateCardsSeed(db);
+  await ensureSorSchema(pool);
+  await ensureMarketplaceAnalysisSchema(pool);
+  await ensureMyntraLogisticsSchema(pool);
+  await ensureMyntraLogisticsZoneSchema(pool);
+  await ensureMeeshoSchema(pool);
+  await ensureOrdersAccountIdentity(pool, db);
+  await ensureDbConnectionOptimization(db);
+  await ensureRedundantIndexCleanup(pool);
+  scheduleBackgroundIndexBuilds(pool);
+  await ensureMarketplaceCredentialsSchema(db);
+  recordRateCardWorkerReadiness(await ensureRateCardWorkerSchema(pool));
+  await ensureAmazonSpApiSchema(pool);
+  // A read-model migration changes the view definition as well as the
+  // backing table, so it must run on already-current installations too.
+  // Per-shipment Amazon Sale Order ledger (CREATE TABLE IF NOT EXISTS).
+  await db.query(AMAZON_SALE_ORDER_SHIPMENTS_DDL);
+  await ensureAmazonSettlementReportingRollups(pool, db);
+  await ensureUnifiedSettlementsView(db);
+  await ensureOrderSettlementTotals(pool, db);
+  await ensureOrderItemsSummaryView(db);
+}
+
 export async function initDb() {
   if (!(await isDbConfigured())) {
     console.log('[db] PostgreSQL not configured — skipping schema init');
@@ -1118,42 +1157,7 @@ export async function initDb() {
       [CURRENT_SCHEMA_VERSION],
     );
     if (alreadyCurrent) {
-      await ensureMyntraUploadSchema(db);
-      await ensureMyntraSellerIdSchema(db);
-      await ensureUploadAuditRetentionSchema(db);
-      await ensureNormalizedRateCardSchema(db);
-      await ensureRateCardLoaderColumns(db);
-      await ensureMpInvoiceIdempotencySchema(db);
-      await ensureMpLedgerIdempotencySchema(db);
-      await ensureMyntraPaymentLinkageSchema(db);
-      await ensureMyntraOrderTypeSchema(db);
-      await ensureMyntraItemizedFeesSchema(db);
-      await ensureMyntraRtoReturnDateFix(db);
-      await ensureMyntraPartnerWarehouseSchema(db);
-      await ensureMyntraBlankTrackingRtoFix(db);
-      await ensureMyntraBlankTrackingCancelledFix(db);
-      await ensureMyntraShippedSyntheticReturnsCleanup(pool);
-      await ensureMyntraEjRateCardsSeed(db);
-      await ensureSorSchema(pool);
-      await ensureMarketplaceAnalysisSchema(pool);
-      await ensureMyntraLogisticsSchema(pool);
-      await ensureMyntraLogisticsZoneSchema(pool);
-      await ensureMeeshoSchema(pool);
-      await ensureOrdersAccountIdentity(pool, db);
-      await ensureDbConnectionOptimization(db);
-      await ensureRedundantIndexCleanup(pool);
-      scheduleBackgroundIndexBuilds(pool);
-      await ensureMarketplaceCredentialsSchema(db);
-      recordRateCardWorkerReadiness(await ensureRateCardWorkerSchema(pool));
-      await ensureAmazonSpApiSchema(pool);
-      // A read-model migration changes the view definition as well as the
-      // backing table, so it must run on already-current installations too.
-      // Per-shipment Amazon Sale Order ledger (CREATE TABLE IF NOT EXISTS).
-      await db.query(AMAZON_SALE_ORDER_SHIPMENTS_DDL);
-      await ensureAmazonSettlementReportingRollups(pool, db);
-      await ensureUnifiedSettlementsView(db);
-      await ensureOrderSettlementTotals(pool, db);
-      await ensureOrderItemsSummaryView(db);
+      await applyVersionedSchema(pool, db);
       // A view replacement that timed out (and was logged) would otherwise
       // leave the previous definition in place until the next restart.
       db.throwIfInterrupted();
@@ -1162,8 +1166,7 @@ export async function initDb() {
     }
 
     for (const ddl of TABLES)   { await db.query(ddl); }
-    for (const ddl of INDEXES)  { await db.query(ddl); }
-    
+
     // Column migrations – safe to run on existing tables
     await db.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS brand TEXT`);
     await db.query(`ALTER TABLE returns ADD COLUMN IF NOT EXISTS return_cancellation_reason TEXT`);
@@ -1178,20 +1181,10 @@ export async function initDb() {
     await db.query(`ALTER TABLE returns ADD COLUMN IF NOT EXISTS return_cancellation_date DATE`);
 
     await db.query(`ALTER TABLE upload_skipped_rows ADD COLUMN IF NOT EXISTS skip_reason TEXT`).catch(() => {});
-    // Key migration: returns now keyed by order_item_id, not return_id
+    // returns are keyed by marketplace + seller account + order_item_id (applyVersionedSchema), not by return_id
     await db.query(`ALTER TABLE returns ALTER COLUMN return_id DROP NOT NULL`).catch(() => {});
     await db.query(`ALTER TABLE returns DROP CONSTRAINT IF EXISTS uq_return_id`).catch(() => {});
     await db.query(`ALTER TABLE returns DROP CONSTRAINT IF EXISTS "UQ_return_id"`).catch(() => {});
-    await db.query(`
-      DO $$ BEGIN
-        IF NOT EXISTS (
-          SELECT 1 FROM pg_constraint
-          WHERE conname = 'uq_return_order_item' AND conrelid = 'returns'::regclass
-        ) THEN
-          ALTER TABLE returns ADD CONSTRAINT uq_return_order_item UNIQUE (order_item_id);
-        END IF;
-      END $$
-    `).catch(e => console.warn('[db] returns constraint migration:', e.message));
 
     // RC table migrations — add marketplace column so rates are scoped per marketplace
     for (const t of ['rc_commission','rc_fixed_fee','rc_collection_fee','rc_pick_pack','rc_reverse_shipping']) {
@@ -1215,6 +1208,7 @@ export async function initDb() {
     await db.query(`UPDATE users SET role = 'operator' WHERE role = 'user'`).catch(() => {});
     // seller_account on orders — identifies which brand/account an order belongs to (Myntra brand etc.)
     await db.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS seller_account TEXT NOT NULL DEFAULT 'default'`).catch(() => {});
+    await db.query(`ALTER TABLE returns ADD COLUMN IF NOT EXISTS seller_account TEXT NOT NULL DEFAULT 'default'`).catch(() => {});
     await db.query(`CREATE INDEX IF NOT EXISTS IX_orders_market_account_date ON orders(marketplace, seller_account, order_date DESC)`).catch(() => {});
     // marketplace_accounts — stores named accounts/brands per marketplace
     await db.query(`
@@ -1305,71 +1299,6 @@ export async function initDb() {
     // RC commission — brand-specific rates: brand_name NULL = applies to all brands (fallback)
     await db.query(`ALTER TABLE rc_commission ADD COLUMN IF NOT EXISTS brand_name TEXT DEFAULT NULL`).catch(() => {});
 
-    // ── Rate Card schema hardening ────────────────────────────────────────────
-    // Add CHECK constraints, UNIQUE constraints, and covering indexes for the
-    // six rc_* rate tables. These were missing historically:
-    //   * no CHECK on (end_date >= start_date)
-    //   * no UNIQUE constraint (double-saves could insert duplicates)
-    //   * only the PK index (every "active rule for today" lookup was a seq scan)
-    //
-    // All migrations are idempotent (`IF NOT EXISTS`) and degrade gracefully
-    // (`.catch(() => {})`) so older Postgres versions or partial state can't
-    // block startup.
-    const RC_TABLES = ['rc_commission', 'rc_fixed_fee', 'rc_collection_fee', 'rc_pick_pack', 'rc_reverse_shipping'];
-    for (const tbl of RC_TABLES) {
-      // Date-range sanity
-      await db.query(
-        `DO $$ BEGIN
-          ALTER TABLE ${tbl}
-            ADD CONSTRAINT ${tbl}_dates_ok
-            CHECK (start_date IS NULL OR end_date IS NULL OR end_date >= start_date);
-        EXCEPTION WHEN duplicate_object THEN NULL;
-        END $$;`
-      ).catch(() => {});
-      // Prevent accidental duplicate rules per marketplace+account+category+brand+date+price-band
-      await db.query(
-        `CREATE UNIQUE INDEX IF NOT EXISTS ${tbl}_uniq_period
-         ON ${tbl} (marketplace, seller_account, category, COALESCE(brand_name, ''),
-                    start_date, end_date, price_min, price_max)`
-      ).catch(() => {});
-      // Covering index for the dominant query shape: active rules per
-      // marketplace + account + category, sorted by recency.
-      await db.query(
-        `CREATE INDEX IF NOT EXISTS ${tbl}_match
-         ON ${tbl} (marketplace, seller_account, category, start_date DESC NULLS LAST, end_date DESC NULLS LAST)`
-      ).catch(() => {});
-      // Partial index for the "currently active" subset (end_date IS NULL).
-      await db.query(
-        `CREATE INDEX IF NOT EXISTS ${tbl}_active_null_end
-         ON ${tbl} (marketplace, seller_account, category)
-         WHERE end_date IS NULL`
-      ).catch(() => {});
-    }
-    // franchise fee has the same shape (not in RC_TABLES because of different
-    // declaration order, but identical hot-path query)
-    await db.query(
-      `DO $$ BEGIN
-        ALTER TABLE rc_franchise_fee
-          ADD CONSTRAINT rc_franchise_fee_dates_ok
-          CHECK (start_date IS NULL OR end_date IS NULL OR end_date >= start_date);
-      EXCEPTION WHEN duplicate_object THEN NULL;
-      END $$;`
-    ).catch(() => {});
-    await db.query(
-      `CREATE UNIQUE INDEX IF NOT EXISTS rc_franchise_fee_uniq_period
-       ON rc_franchise_fee (marketplace, seller_account, category, COALESCE(brand_name, ''),
-                            start_date, end_date, price_min, price_max)`
-    ).catch(() => {});
-    await db.query(
-      `CREATE INDEX IF NOT EXISTS rc_franchise_fee_match
-       ON rc_franchise_fee (marketplace, seller_account, category, start_date DESC NULLS LAST, end_date DESC NULLS LAST)`
-    ).catch(() => {});
-    await db.query(
-      `CREATE INDEX IF NOT EXISTS rc_franchise_fee_active_null_end
-       ON rc_franchise_fee (marketplace, seller_account, category)
-       WHERE end_date IS NULL`
-    ).catch(() => {});
-
     // Franchise fee rate card table (FK charges flat ₹/order for certain brands/categories)
     await db.query(`
       CREATE TABLE IF NOT EXISTS rc_franchise_fee (
@@ -1387,6 +1316,47 @@ export async function initDb() {
       )
     `).catch(() => {});
 
+    // ── Rate Card schema hardening ────────────────────────────────────────────
+    // Add CHECK constraints, UNIQUE constraints, and covering indexes for the
+    // six rc_* rate tables. These were missing historically:
+    //   * no CHECK on (end_date >= start_date)
+    //   * no UNIQUE constraint (double-saves could insert duplicates)
+    //   * only the PK index (every "active rule for today" lookup was a seq scan)
+    //
+    // All migrations are idempotent (`IF NOT EXISTS`) and degrade gracefully
+    // (`.catch(() => {})`) so older Postgres versions or partial state can't
+    // block startup.
+    const RC_TABLES = ['rc_commission', 'rc_fixed_fee', 'rc_collection_fee', 'rc_pick_pack', 'rc_reverse_shipping', 'rc_franchise_fee'];
+    for (const tbl of RC_TABLES) {
+      // Date-range sanity
+      await db.query(
+        `DO $$ BEGIN
+          ALTER TABLE ${tbl}
+            ADD CONSTRAINT ${tbl}_dates_ok
+            CHECK (start_date IS NULL OR end_date IS NULL OR end_date >= start_date);
+        EXCEPTION WHEN duplicate_object THEN NULL;
+        END $$;`
+      ).catch(() => {});
+      // Prevent accidental duplicate rules per marketplace+account+category+brand+date+price-band.
+      // Only these two have a brand; ensureRateCardWorkerSchema keys the others by fulfilment or weight slab.
+      if (['rc_commission', 'rc_franchise_fee'].includes(tbl)) await db.query(
+        `CREATE UNIQUE INDEX IF NOT EXISTS ${tbl}_uniq_period
+         ON ${tbl} (marketplace, seller_account, category, COALESCE(brand_name, ''),
+                    start_date, end_date, price_min, price_max)`
+      ).catch(() => {});
+      // Covering index for the dominant query shape: active rules per
+      // marketplace + account + category, sorted by recency.
+      await db.query(
+        `CREATE INDEX IF NOT EXISTS ${tbl}_match
+         ON ${tbl} (marketplace, seller_account, category, start_date DESC NULLS LAST, end_date DESC NULLS LAST)`
+      ).catch(() => {});
+      // Partial index for the "currently active" subset (end_date IS NULL).
+      await db.query(
+        `CREATE INDEX IF NOT EXISTS ${tbl}_active_null_end
+         ON ${tbl} (marketplace, seller_account, category)
+         WHERE end_date IS NULL`
+      ).catch(() => {});
+    }
     // Migration: add SPF received tracking columns
     await db.query(`ALTER TABLE fk_settlement_orders ADD COLUMN IF NOT EXISTS spf_received BOOLEAN DEFAULT FALSE`).catch(() => {});
     await db.query(`ALTER TABLE fk_settlement_orders ADD COLUMN IF NOT EXISTS spf_received_date DATE`).catch(() => {});
@@ -1821,46 +1791,12 @@ export async function initDb() {
       )
     `).catch(() => {});
 
+    for (const ddl of INDEXES) { await db.query(ddl); }
+
     // ── order_returns view (deduplicates returns per order item) ─────────────
     await ensureOrderReturnsView(db);
 
-    // ── unified_settlements view (owned by app boot — not ad-hoc scripts) ─────
-    await ensureUnifiedSettlementsView(db);
-    await ensureOrderSettlementTotals(pool, db);
-    // Per-shipment Amazon Sale Order ledger (CREATE TABLE IF NOT EXISTS).
-    await db.query(AMAZON_SALE_ORDER_SHIPMENTS_DDL);
-
-    // ── order_items_summary view (unified order lifecycle: order + return + settlement + COGS) ──
-    await ensureOrderItemsSummaryView(db);
-
-    await ensureMyntraUploadSchema(db);
-    await ensureMyntraSellerIdSchema(db);
-    await ensureUploadAuditRetentionSchema(db);
-    await ensureNormalizedRateCardSchema(db);
-    await ensureRateCardLoaderColumns(db);
-    await ensureMpInvoiceIdempotencySchema(db);
-    await ensureMpLedgerIdempotencySchema(db);
-    await ensureMyntraPaymentLinkageSchema(db);
-    await ensureMyntraOrderTypeSchema(db);
-    await ensureMyntraItemizedFeesSchema(db);
-    await ensureMyntraRtoReturnDateFix(db);
-    await ensureMyntraPartnerWarehouseSchema(db);
-    await ensureMyntraBlankTrackingRtoFix(db);
-    await ensureMyntraBlankTrackingCancelledFix(db);
-    await ensureMyntraShippedSyntheticReturnsCleanup(pool);
-    await ensureMyntraEjRateCardsSeed(db);
-    await ensureSorSchema(pool);
-    await ensureMarketplaceAnalysisSchema(pool);
-    await ensureMyntraLogisticsSchema(pool);
-    await ensureMyntraLogisticsZoneSchema(pool);
-    await ensureMeeshoSchema(pool);
-    await ensureOrdersAccountIdentity(pool, db);
-    await ensureDbConnectionOptimization(db);
-    await ensureRedundantIndexCleanup(pool);
-    scheduleBackgroundIndexBuilds(pool);
-    await ensureMarketplaceCredentialsSchema(db);
-    recordRateCardWorkerReadiness(await ensureRateCardWorkerSchema(pool));
-    await ensureAmazonSpApiSchema(pool);
+    await applyVersionedSchema(pool, db);
 
     db.throwIfInterrupted();
     await db.query(
@@ -3048,8 +2984,8 @@ async function ensureMyntraUploadSchema(pool) {
 
   // Rebuild once after the returns account column is available. The view is
   // consumed by the dashboard and must carry the account with each return.
+  // order_items_summary, which it drops, comes back at the end of applyVersionedSchema.
   await ensureOrderReturnsView(pool);
-  await ensureOrderItemsSummaryView(pool);
   await pool.query(
     `INSERT INTO schema_version (version) VALUES ($1) ON CONFLICT (version) DO NOTHING`,
     [MYNTRA_UPLOAD_SCHEMA_VERSION],

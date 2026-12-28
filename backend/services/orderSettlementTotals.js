@@ -144,9 +144,15 @@ export async function ensureOrderSettlementTotals(pool, ddl = pool) {
     FROM ${ORDER_SETTLEMENT_TOTALS_TABLE}
   `);
 
+  const isEmpty = Number(rows[0]?.count || 0) === 0;
+  // Reports filter by payment_date. Only while the table is empty: CREATE INDEX locks out writers.
+  if (isEmpty) {
+    await ddl.query(`CREATE INDEX IF NOT EXISTS IX_order_settlement_totals_payment_date ON ${ORDER_SETTLEMENT_TOTALS_TABLE}(payment_date DESC) WHERE payment_date IS NOT NULL`);
+  }
+
   const healedCount = await healAmazonOrderItemIds(pool);
 
-  if (needsMetricBackfill || Number(rows[0]?.count || 0) === 0 || Number(rows[0]?.settled_rows || 0) === 0 || healedCount > 0) {
+  if (needsMetricBackfill || isEmpty || Number(rows[0]?.settled_rows || 0) === 0 || healedCount > 0) {
     await refreshOrderSettlementTotals(pool);
   }
 }

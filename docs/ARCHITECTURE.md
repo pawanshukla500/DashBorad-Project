@@ -38,6 +38,19 @@ meaning is not reimplemented by multiple endpoints.
 All API route mounting and write permissions live in `backend/routes/index.js`.
 New mutation endpoints must be placed below an appropriate access guard.
 
+### Schema set-up at startup
+
+`initDb()` (`backend/db/initDb.js`) has two paths and one list of steps:
+
+- An up-to-date database (its `CURRENT_SCHEMA_VERSION` is recorded; production) runs only `applyVersionedSchema()`:
+  the self-versioned migrations, then the views and read models, in dependency order.
+- A new or older database first runs the full pass (`TABLES`, added columns, `INDEXES`), then the same
+  `applyVersionedSchema()`.
+
+A new step goes into `applyVersionedSchema()` once, after everything it reads. An index in `INDEXES` may use only tables
+and columns the full pass creates. `backend/tests/freshDatabasePostgres.test.js` sets up an empty database twice and fails
+on any rejected statement, including those the code swallows with `.catch(() => {})`.
+
 ## Database Resilience & Connection Layer
 
 1. **Multi-Path Cascade `.env` Resolution**:
