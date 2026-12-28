@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import express from 'express';
+import XLSX from 'xlsx';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -13,15 +14,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 let statements;
 let respond;
 
-vi.mock('../db/index.js', () => ({
-  getPool: () => ({
-    query: vi.fn(async (text, params) => {
-      const sql = String(text).replace(/\s+/g, ' ').trim();
-      statements.push({ sql, params });
-      return respond(sql, params);
-    }),
-  }),
-}));
+vi.mock('../db/index.js', () => {
+  const query = vi.fn(async (text, params) => {
+    const sql = String(text).replace(/\s+/g, ' ').trim();
+    statements.push({ sql, params });
+    return respond(sql, params);
+  });
+  return { getPool: () => ({ query, connect: async () => ({ query, release: () => {} }) }) };
+});
 
 const { default: sorRouter } = await import('../routes/sor.js');
 const initDbSource = fs.readFileSync(new URL('../db/initDb.js', import.meta.url), 'utf8');
@@ -130,6 +130,24 @@ describe('SOR routes — outstanding ledger', () => {
       expect(kpi.sql).toContain(`"${bucket}"`);
     }
     expect(statements.some(s => s.sql.includes('FROM sor_upload_log'))).toBe(true);
+  });
+
+  it('counts undated invoices as old in the download too, as the 90+ bucket of the page does', async () => {
+    const invoice = (invoice_no, outstanding, age_days, ledger_status = 'open') => ({ invoice_no, outstanding, age_days, ledger_status });
+    respond = sql => {
+      if (sql.includes('AS opening_balance')) return { rows: [{ opening_balance: 0, debits: 0, credits: 0, entries: 0 }] };
+      if (!sql.includes('FROM sor_outstanding WHERE')) return { rows: [] };
+      return { rows: [invoice('A', '100.00', 60), invoice('B', '20.00', 61), invoice('C', '3.00', null), invoice('D', '500.00', 90, 'settled')] };
+    };
+    const response = await get('/zepto/ledger-report');
+    expect(response.status).toBe(200);
+    const book = XLSX.read(Buffer.from(await response.arrayBuffer()));
+    const summary = Object.fromEntries(XLSX.utils.sheet_to_json(book.Sheets.Summary, { header: 1 }).filter(row => row.length > 1));
+    expect(summary['Outstanding on those invoices']).toBe(123);
+    expect(summary['Over 60 days old or without a date']).toBe(23);
+
+    await get('/zepto/outstanding');
+    expect(statements.find(s => s.sql.includes('"aging90plus"')).sql).toContain("(age_days > 90 OR age_days IS NULL)), 0) AS \"aging90plus\"");
   });
 
   it('does not leak database error text to the client', async () => {
