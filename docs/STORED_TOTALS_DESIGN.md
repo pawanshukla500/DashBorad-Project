@@ -152,13 +152,29 @@ joined at read time. Searching one order id stays live.
   and (phase 1) one index. Creating a trigger blocks writes to that table for a moment,
   under `lock_timeout`. Tables fill after the API is ready; until then reports run live.
 - Old code ignores the new objects, so it is backward compatible both ways.
-- Before merge: take a backup and **restore it** into an isolated local database (this has
-  never been tested here); run the migration there; compare old and stored results field
-  by field for every filter combination, plus the irregular synthetic copy; record build
-  and lock times; delete the copy.
+- **Rehearsed 2026-12-28** (phases 1 and 2) on a restored production backup in an isolated
+  local database, deleted afterwards. The archive restored without errors. Both migrations
+  applied and left the source tables unchanged row for row. The previous release answered
+  every report request identically before and after them; the new code answered the same, with
+  the stores read, apart from the order of top SKUs with equal revenue (identical once the
+  previous code has the same tie-break). Both rollbacks below ran and left nothing behind.
 - Rollback: revert the PR. The triggers then only add a mark row per write transaction. To
-  remove them, drop the triggers, their function and the `report_*` tables; no source data
-  is touched. For phase 2 alone:
+  remove everything (no source data is touched; the phase 1 index may stay):
+
+  ```sql
+  BEGIN;
+  DO $$ DECLARE t record; BEGIN
+    FOR t IN SELECT tgrelid::regclass AS source, tgname FROM pg_trigger WHERE tgname LIKE 'report\_mark\_%'
+    LOOP EXECUTE format('DROP TRIGGER %I ON %s', t.tgname, t.source); END LOOP;
+  END $$;
+  DROP FUNCTION report_store_mark();
+  DROP TABLE IF EXISTS report_order_facts, report_settlement_days, report_settlement_month_items,
+    report_store_state, report_store_dirty;
+  DELETE FROM schema_version WHERE version LIKE '2026.12.report-store-%';
+  COMMIT;
+  ```
+
+  For phase 2 alone, with phase 1 left in place:
 
   ```sql
   DO $$ DECLARE t record; BEGIN
