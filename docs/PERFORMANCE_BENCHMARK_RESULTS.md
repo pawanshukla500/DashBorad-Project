@@ -72,13 +72,13 @@ less than the run-to-run variation seen on this machine or are unchanged code.
 |---|---|
 | Order detail API < 800 ms | met: 20 to 83 ms |
 | Exact order search < 500 ms | met: 13 to 68 ms |
-| Pagination < 1 s | met for orders (under 130 ms), returns (0.84 s) and reconciliation (0.1 s). Missed for Outstanding orders (1.3 s): two passes over every order with its settlement totals |
+| Pagination < 1 s | met for orders (under 130 ms), returns (0.84 s) and reconciliation (0.1 s). Missed for Outstanding orders (1.3 to 1.8 s, see [the later query rewrite](#cold-load-query-rewrite-2026-12-28)) |
 | Cached dashboard API < 500 ms | met: under 5 ms |
 | Cached reconciliation report < 500 ms | met: under 15 ms |
-| Dashboard initial load < 3 s | **missed cold: 7.1 s** for `/api/summary` on current `master` (see below); 2 ms once cached |
-| Filter change < 1 s | **missed cold** for sales charts (2 to 4 s); met when cached and for lists |
+| Dashboard initial load < 3 s | **missed cold by 0.3 s** (3.3 s) after [the query rewrite](#cold-load-query-rewrite-2026-12-28); 2 ms once cached |
+| Filter change < 1 s | **missed cold** for sales charts (1.4 to 2.7 s); met when cached and for lists |
 
-Still slow when cold, with the reason:
+Still slow when cold before the query rewrite, with the reason:
 
 | Report | Cold | Reason |
 |---|---|---|
@@ -91,6 +91,64 @@ Still slow when cold, with the reason:
 These are cached per data version, so one person waits after each upload. Going
 further needs stored per-order rollups or a single-scan rewrite of each report;
 neither is in this change.
+
+## Cold-load query rewrite (2026-12-28)
+
+Same machine and data, both runs back to back with statement logging off: `master`
+at `e02fb8c` against this change. Cold median of 3 runs.
+
+| Report | Before | After | Target | Result |
+|---|---|---|---|---|
+| Dashboard `summary` | 5.9 s | 3.3 s | 3 s | missed by 0.3 s |
+| `summary`, Flipkart / one month | 2.4 s / 1.4 s | 1.9 s / 1.1 s | 3 s | met |
+| `salesTrend` | 2.4 s | 1.8 s | 1 s | missed |
+| `topProducts` (unchanged) | 2.2 s | 2.1 s | 1 s | missed |
+| `brandSales` | 3.8 s | 2.2 s | 1 s | missed |
+| `brandTopSkus` | 4.1 s | 2.7 s | 1 s | missed |
+| `returnTrend` | 3.0 s | 1.4 s | 1 s | missed |
+| `filters` | 1.8 s | 1.0 s | 1 s | missed by 13 ms |
+| Profit & Loss | 21.6 s | 7.7 s | 3 s | missed |
+| Monthly statement | 17.8 s | 11.3 s | 3 s | missed |
+| Sale statement | 21.0 s | 16.4 s | 3 s | missed |
+| Outstanding orders, page 1 | 2.6 s | 1.8 s | 1 s | missed |
+| Outstanding orders, returns tab | 5.7 s | 1.5 s | 1 s | missed |
+| Outstanding orders, Flipkart | 1.2 s | 1.3 s | 1 s | missed, no change |
+| Reconciliation, first computation (unchanged) | 25 s | 26 s | 3 s | missed |
+
+The brief set no target for Profit & Loss, the statements or the first
+reconciliation; the 3 s dashboard target is used for them, and the 1 s filter
+change target for the sales charts.
+
+**Money is unchanged.** The old and new code ran side by side on the synthetic
+data and on a smaller copy of it made irregular (mixed return types and QC
+states, brand spellings, missing
+SKUs and dates, negative fees, SKU mappings), and their responses were compared
+field by field for up to 20 filter combinations per report. All were identical;
+top-SKU lists needed the same tie-break added to the old copy, because it picked
+between equal revenues at random.
+
+| What was slow | Change |
+|---|---|
+| Text rules for return class, QC state and outcome ran on every order | group on the raw columns first, apply the rules to the groups |
+| Brand and period labels were built for every order; brand breakdown scanned twice | group first; one scan |
+| Profit & Loss joined every order seven times | two passes, each adding up once before grouping (see [ARCHITECTURE](ARCHITECTURE.md#profit--loss)) |
+| Monthly statement built one group per order for two counts it never returned | group straight to months |
+| Sale statement ran its two large queries one after the other | run them together |
+| Outstanding orders page: the planner looped 344,000 return rows per order, expecting `LIMIT 50` to stop early | `OFFSET 0` keeps the sort outside the join |
+| `filters` scanned orders once per list | one scan |
+
+Why the rest still misses:
+
+- **Profit & Loss, sales charts, Outstanding orders:** each report must join
+  800,000 orders to their settlements and returns, which alone takes 1.2 to 4 s
+  here.
+- **Statements:** `unified_settlements` adds up Amazon and Myntra lines every
+  time it is read (about 7 s of the monthly statement).
+- **Reconciliation:** about 12 s of SQL and the rest pricing 280,000 orders in
+  Node. No single function dominates.
+
+Going further needs stored per-order or per-month totals, which is a schema
+change and not part of this one.
 
 ## Against `master` after its seller-scoping fix
 

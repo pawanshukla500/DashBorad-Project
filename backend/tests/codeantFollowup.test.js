@@ -76,23 +76,14 @@ describe('data.js SKU queries group by SKU only, not by category', () => {
   const dataPath = path.resolve('routes/data.js');
   const source = fs.readFileSync(dataPath, 'utf-8');
 
-  it('top-SKU query uses MAX for category and groups by sku + master only', () => {
-    // Extract the top-SKU query block (between "Top SKUs" comment and LIMIT 30)
-    const skuBlock = source.match(/Top SKUs[\s\S]*?LIMIT 30/);
-    expect(skuBlock).toBeTruthy();
-    expect(skuBlock[0]).toContain('MAX(${CANONICAL_CATEGORY_SQL}) AS category');
-    expect(skuBlock[0]).toContain('GROUP BY o.sku, ${MASTER_SKU_SQL}');
-    expect(skuBlock[0]).not.toMatch(/GROUP BY o\.sku.*CANONICAL_CATEGORY_SQL.*\n.*ORDER BY/);
-  });
-
-  it('VB EXPORT SKU query uses MAX for category and does not group by category', () => {
-    const vbBlock = source.match(/VB EXPORT SKU[\s\S]*?LIMIT 100/);
-    expect(vbBlock).toBeTruthy();
-    expect(vbBlock[0]).toContain('MAX(${CANONICAL_CATEGORY_SQL}) AS category');
-    // GROUP BY should not include CANONICAL_CATEGORY_SQL
-    const groupByMatch = vbBlock[0].match(/GROUP BY([\s\S]*?)(ORDER BY|LIMIT)/);
-    expect(groupByMatch).toBeTruthy();
-    expect(groupByMatch[1]).not.toContain('CANONICAL_CATEGORY_SQL');
+  it('top-SKU and VB EXPORT SKU rows use MAX for category and group by sku + master only', () => {
+    const block = source.match(/const profitSkuSql[\s\S]*?LIMIT 100\)`/);
+    expect(block).toBeTruthy();
+    expect(block[0]).toContain('MAX(${CANONICAL_CATEGORY_SQL}) AS category');
+    // The first two columns group: master SKU and listing SKU, never category.
+    expect(block[0]).toContain('${MASTER_SKU_SQL} AS "masterSku", o.sku,');
+    expect(block[0]).toContain('AS "weightSlab"`, 2, where)');
+    expect(block[0]).toContain('FROM grain GROUP BY "masterSku" ORDER BY');
   });
 
   it('unmerged-skus query uses MAX for category and groups by sku + marketplace only', () => {

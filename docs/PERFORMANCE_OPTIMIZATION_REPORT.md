@@ -18,7 +18,10 @@ Each was reproduced on synthetic data before it was changed.
 | Category filter ran four lookups per order | one set-based lookup | `services/categorySql.js`, `routes/data.js` |
 | Every reconciliation page, filter and export priced the whole history again (36 s for page 2 on 280,000 orders) | summary and sort order kept per data version; a page reads only its own orders | `services/feeAudit.js` |
 | Fee audit re-parsed stored ISO dates millions of times | skip the parse for ISO dates | `utils/dateNormalizer.js` |
-| Monthly statement's `COUNT(DISTINCT)` sorted the settlement view on disk | group by order, then by month | `routes/data.js` |
+| Monthly statement built one group per order to count sales and returns it never returned | group straight to months | `routes/data.js` |
+| Dashboard, sales and return charts ran text rules and labels on every order | group on raw columns, then apply them to the groups | `routes/data.js` |
+| Profit & Loss ran seven full joins | two passes (totals, SKUs), added up once before grouping | `routes/data.js` |
+| Outstanding orders page looped the returns view once per order | keep the sort and `LIMIT` outside the join | `routes/reconcile.js` |
 | Aggregates spilled to temporary files at `work_mem` 16MB | `PG_WORK_MEM` 64MB for API sessions | `docker-compose.production.yml` |
 
 Already in place from upstream and kept: the Outstanding orders count, the
@@ -117,7 +120,8 @@ disk, so expect it to take longer on the server.
 
 ## Limits and follow-ups
 
-- Cold Profit & Loss, statements and the first reconciliation of a data version
+- Cold Profit & Loss, statements, sales charts, Outstanding orders and the first
+  reconciliation of a data version
   remain above the targets (see the benchmark).
 - Profit & Loss and the monthly statement leave out Amazon's and Myntra's
   "other fee" column (the order drawer lists it).

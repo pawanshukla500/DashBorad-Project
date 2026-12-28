@@ -12,7 +12,10 @@ const mocks = vi.hoisted(() => ({ sql: [], order: null, charges: [], chargesErro
 vi.mock('../db/index.js', async (importOriginal) => ({
   ...(await importOriginal()),
   isDbConfigured: async () => true,
-  getPool: () => ({ query: async (sql) => mocks.answer(sql) }),
+  getPool: () => {
+    const query = async (sql) => mocks.answer(sql);
+    return { query, connect: async () => ({ query, release: () => {} }) };
+  },
 }));
 
 const { default: dataRouter, PUSH_REPORT_SQL } = await import('../routes/data.js');
@@ -20,14 +23,16 @@ const { CHARGE_FEE_KEYS, COGS_JOINS, COGS_TOTAL_SQL, NET_CASH_SQL, applyChargesC
 const { invalidateReportCache } = await import('../services/reportCache.js');
 
 const MONEY_ALIASES = [
-  'bankReceived', 'totalRefunds', 'refunds', 'netBank', 'fkTotalFees', 'fkFranchiseFee',
-  'fkCommission', 'fkFixedFee', 'fkCollectionFee', 'fkPickPack', 'fkShipping',
-  'fkReverseShipping', 'fkTcs', 'fkTds', 'fkGstOnFees', 'totalCommission', 'totalFees',
+  'bankReceived', 'refunds', 'netBank', 'fkTotalFees', 'franchiseFee', 'commission', 'fixedFee', 'collectionFee',
+  'pickPack', 'shipping', 'reverseShipping', 'tcs', 'tds', 'gstOnFees',
 ];
+// GROUPING() numbers of the totals query: summary, trend, category, zone, account. The SKU query names its rows by kind.
+const PNL_SETS = [15, 7, 11, 13, 30];
 
-// The SELECT-list expression a query aliases AS <alias> (SQL comments removed).
-function selectedExpression(sql, alias) {
-  const match = new RegExp(`\\bAS\\s+"?${alias}"?(?=[\\s,]|$)`).exec(sql);
+// The SELECT-list expression a query aliases AS <alias> (SQL comments removed); `last` takes the innermost one.
+function selectedExpression(sql, alias, last = false) {
+  const matches = [...sql.matchAll(new RegExp(`\\bAS\\s+"?${alias}"?(?=[\\s,]|$)`, 'g'))];
+  const match = last ? matches.at(-1) : matches[0];
   if (!match) return null;
   let depth = 0;
   for (let i = match.index - 1; i >= 0; i -= 1) {
@@ -57,9 +62,9 @@ function staticColumns(order) {
   const revenue = String(order.o.final_invoice_amount);
   const cogs = String(order.cogs);
   return {
-    totalOrders: '1', orders: '1', units: '1', returnCount: '0', returns: '0', accountCount: '1',
+    totalOrders: '1', orders: '1', units: '1', returns: '0',
     grossRevenue: revenue, revenue, totalRevenue: revenue, totalSaleAmount: revenue,
-    totalCogs: cogs, cogs, cogsPerUnit: cogs,
+    cogs, cogsPerUnit: cogs,
     period: '2026-11', category: 'Kurtas', sku: 'SKU-1', masterSku: 'VB-1', vbExportSku: 'VB-1',
     sellerAccount: 'default', shippingZone: 'local', weightSlab: '0.5', listingCount: '1', listingSkus: ['SKU-1'],
     commission: '0', fixedFee: '0', collectionFee: '0',
@@ -77,11 +82,16 @@ mocks.answer = async (rawSql) => {
     return { rows: mocks.charges };
   }
   const row = staticColumns(mocks.order);
-  for (const alias of MONEY_ALIASES) {
-    // /summary adds up a grouped subquery: read the money expression that subquery selects.
+  if (/grain AS \(/.test(sql)) {
+    // The money expressions are the ones the grain (the first select) adds up from order rows.
+    for (const alias of MONEY_ALIASES) row[alias] = String(evaluate(selectedExpression(sql, alias), mocks.order));
+    return { rows: /AS set_id/.test(sql) ? PNL_SETS.map(set_id => ({ ...row, set_id })) : ['sku', 'vbSku'].map(kind => ({ ...row, kind })) };
+  }
+  // /summary adds up grouped subqueries: read the money expression the innermost one selects.
+  for (const alias of ['totalCommission', 'totalFees', 'bankReceived', 'totalRefunds']) {
     const outer = selectedExpression(sql, alias);
     const inner = /^\s*COALESCE\(SUM\((\w+)\), 0\)\s*$/.exec(outer || '');
-    const expr = inner ? selectedExpression(sql, inner[1]) : outer;
+    const expr = inner ? selectedExpression(sql, inner[1], true) : outer;
     if (expr != null) row[alias] = String(evaluate(expr, mocks.order));
   }
   return { rows: [row] };
@@ -165,7 +175,7 @@ describe('GET /profit-analysis money', () => {
       expect(+body[group][0].fkTotalFees, group).toBe(FEE_TOTAL);
     }
     const feeQueries = mocks.sql.filter(sql => /AS "fkTotalFees"/.test(sql));
-    expect(feeQueries).toHaveLength(7);
+    expect(feeQueries).toHaveLength(2);
     for (const sql of feeQueries) expect(selectedExpression(sql, 'fkTotalFees')).toContain('franchise_fee');
 
     const data = fs.readFileSync(path.resolve('routes/data.js'), 'utf8');
@@ -191,7 +201,7 @@ describe('GET /profit-analysis money', () => {
     expect(body.byVbSku[0]).toMatchObject({ units: 1, gpPerUnit: 500, cogsPerUnit: 300, listingCount: 1, listingSkus: ['SKU-1'] });
     expect(body.bySkuTop[0]).toMatchObject({ gpPerUnit: 500, cogsPerUnit: 300, hasCogs: true });
     const netBankQueries = mocks.sql.filter(sql => /AS "netBank"/.test(sql));
-    expect(netBankQueries).toHaveLength(7);
+    expect(netBankQueries).toHaveLength(2);
     for (const sql of netBankQueries) expect(sql).toContain(`SUM(${NET_CASH_SQL})`);
   });
 
@@ -200,7 +210,7 @@ describe('GET /profit-analysis money', () => {
     mocks.answer = async (sql) => {
       const res = await answer(sql);
       // Two units of one VB SKU; a stale per-row unit COGS must not be used.
-      if (/AS "vbExportSku"/.test(sql)) res.rows = [{ ...res.rows[0], units: '2', cogsPerUnit: '999' }];
+      if (/AS "vbExportSku"/.test(sql)) res.rows = res.rows.map(row => ({ ...row, units: '2', cogsPerUnit: '999' }));
       return res;
     };
     try {
@@ -209,8 +219,8 @@ describe('GET /profit-analysis money', () => {
       expect(body.byVbSku[0]).toMatchObject({ units: 2, cogs: 300, cogsPerUnit: 150 });
       const vbSql = mocks.sql.find(sql => /AS "vbExportSku"/.test(sql));
       expect(vbSql).not.toMatch(/AS "cogsPerUnit"/);
-      const groupBy = vbSql.slice(vbSql.indexOf('GROUP BY') + 'GROUP BY'.length, vbSql.indexOf('ORDER BY'));
-      expect(groupBy).not.toMatch(/cogs|weight_slab/);
+      const groupBys = vbSql.match(/GROUP BY .*/g);
+      expect(groupBys).toEqual(['GROUP BY 1, 2', expect.stringMatching(/^GROUP BY "masterSku" ORDER BY/)]);
     } finally {
       mocks.answer = answer;
     }
@@ -219,8 +229,8 @@ describe('GET /profit-analysis money', () => {
   it('resolves COGS with the shared COGS_TOTAL_SQL in every grouping, as order_items_summary does', async () => {
     await report();
     // order_items_summary.net_profit uses the same constants (schemaInitLocking.test.js), so the two cannot drift.
-    const cogsQueries = mocks.sql.filter(sql => /AS "?(?:totalCogs|cogs)"?[\s,]/.test(sql));
-    expect(cogsQueries).toHaveLength(7);
+    const cogsQueries = mocks.sql.filter(sql => /AS "?cogs"?[\s,]/.test(sql));
+    expect(cogsQueries).toHaveLength(2);
     for (const sql of cogsQueries) {
       expect(sql).toContain(`SUM(${COGS_TOTAL_SQL})`);
       expect(sql).toContain(COGS_JOINS);
