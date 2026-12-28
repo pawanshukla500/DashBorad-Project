@@ -90,3 +90,10 @@ The installed app only changes when a release is published (tag `v<desktop/packa
 or the workflow's `publish_release` input) or a locally built AppImage is installed
 (`cd desktop && npm run build:linux`, output in `released/build/`). Merging to `master` deploys the
 server and web app only.
+
+A release is picked up by the Windows app and by the Linux AppImage: each checks GitHub Releases
+3 seconds after start and every 30 minutes, shows a notification once per version, downloads only on
+**Update Now** and installs only on **Restart to Update**. The release must carry `latest.yml`
+(Windows) and `latest-linux.yml` (Linux), and asset names must have no spaces (GitHub renames them,
+and the feed then points at a missing file). The AppImage replaces itself only when it runs as an
+AppImage (`APPIMAGE` set). A Linux app older than 1.8.32 cannot update itself: swap the file once.

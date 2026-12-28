@@ -999,7 +999,7 @@ async function runTests() {
   await runTest('release preparation exports only the Windows setup and Linux AppImage', async () => {
     const releaseScript = fs.readFileSync(path.resolve(desktopDir, '../scripts/prepare-release.js'), 'utf8');
     assert(releaseScript.includes('ReconCentral-RateCard-Worker-Setup-') && releaseScript.includes('.exe'), 'release helper must prepare the versioned Windows setup');
-    assert(releaseScript.includes('ReconCentral RateCard Worker-') && releaseScript.includes('.AppImage'), 'release helper must prepare the Linux AppImage');
+    assert(releaseScript.includes("'ReconCentral-RateCard-Worker-' + version + '.AppImage'"), 'release helper must prepare the Linux AppImage under its dashed name');
     assert(!releaseScript.includes('Portable.exe') && !releaseScript.includes('.deb'), 'release helper must not prepare alternate installer packages');
   });
   // ── GitHub Releases + auto-update invariants ──────────────────────────────
@@ -1016,6 +1016,12 @@ async function runTests() {
     assert(winTargets.length === 1 && winTargets.includes('nsis'), 'the versioned NSIS setup must be the only Windows installer');
     const linuxTargets = pkg.build?.linux?.target || [];
     assert(linuxTargets.length === 1 && linuxTargets.includes('AppImage'), 'the Linux AppImage must be the only Linux installer');
+    // GitHub turns spaces in an asset name into dots, but latest-linux.yml names it with dashes: the update would 404.
+    assert(!pkg.build.linux.artifactName.includes(' '), 'the AppImage name must have no spaces');
+    const workflow = fs.readFileSync(path.resolve(desktopDir, '../.github/workflows/ratecard-desktop-release.yml'), 'utf8');
+    for (const file of ['released/build/latest-linux.yml', 'artifacts/latest-linux.yml']) {
+      assert(workflow.includes(file), `the release must ship the Linux update feed (${file})`);
+    }
   });
 
   await runTest('main.js wires auto-update safely (static invariant)', async () => {
@@ -1026,11 +1032,12 @@ async function runTests() {
     const loadEndIdx = mainSource.indexOf('\n}', loadIdx);
     assert(loadEndIdx !== -1, 'end of loadAutoUpdater not found');
     const loadWindow = mainSource.slice(loadIdx, loadEndIdx + 2);
-    assert(loadWindow.includes('if (!app.isPackaged || process.platform !== \'win32\') return null;'), 'dev runs must never attempt auto-updates, and packaged Linux GUI builds must not check a feed the release workflow never publishes');
+    assert(loadWindow.includes("process.platform === 'win32' || (process.platform === 'linux' && Boolean(process.env.APPIMAGE))"), 'only the Windows app and a Linux AppImage can replace themselves');
+    assert(loadWindow.includes('if (!app.isPackaged || !updatable) return null;'), 'dev runs must never attempt auto-updates');
     assert(loadWindow.includes("require('electron-updater')"), 'packaged updater must load electron-updater');
     const setupIdx = mainSource.indexOf('function setupAutoUpdate()');
     assert(setupIdx !== -1, 'setupAutoUpdate not found');
-    const setupWindow = mainSource.slice(setupIdx, setupIdx + 2200);
+    const setupWindow = mainSource.slice(setupIdx, mainSource.indexOf('\n}', setupIdx) + 2);
     assert(setupWindow.includes('autoUpdater.autoDownload = false'), 'updates must wait for explicit Update Now consent before downloading');
     assert(setupWindow.includes('autoUpdater.autoInstallOnAppQuit = false'), 'a postponed update must never apply itself on quit; install requires the explicit Restart control');
     for (const event of ['checking-for-update', 'update-available', 'update-not-available', 'download-progress', 'update-downloaded', 'error']) {
