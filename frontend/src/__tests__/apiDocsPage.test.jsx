@@ -37,5 +37,6 @@ describe('API documentation page', () => {
     const find = (method, path) => operationsOf(openApiDocument).find(op => op.method === method && op.path === path);
     expect(curlFor(find('GET', '/api/summary'), 'https://x.test')).toMatch(/^curl "https:\/\/x\.test\/api\/summary\?startDate=2026-04-01&endDate=2026-04-30[^"]*" \\\n {2}-H "Authorization: Bearer \$RECONCENTRAL_API_KEY"$/);
     expect(curlFor(find('GET', '/api/health'), 'https://x.test')).toBe('curl "https://x.test/api/health"');
+    expect(curlFor(find('GET', '/api/amazon-sync/order/{orderId}'), 'https://x.test')).toContain('"https://x.test/api/amazon-sync/order/<orderId>"');
   });
 });

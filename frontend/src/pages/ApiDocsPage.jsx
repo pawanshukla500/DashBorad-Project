@@ -29,7 +29,7 @@ function accessText({ role, apiKey }) {
 export function curlFor(op, origin) {
   const query = op.parameters.filter(p => p.in === 'query' && (p.required || p.example))
     .map(p => `${p.name}=${p.example || `<${p.name}>`}`).join('&');
-  const lines = [`curl ${op.method === 'GET' ? '' : `-X ${op.method} `}"${origin}${op.path}${query ? `?${query}` : ''}"`];
+  const lines = [`curl ${op.method === 'GET' ? '' : `-X ${op.method} `}"${origin}${op.path.replace(/\{(\w+)\}/g, '<$1>')}${query ? `?${query}` : ''}"`];
   if (op.role) lines.push('-H "Authorization: Bearer $RECONCENTRAL_API_KEY"');
   const [type, media] = Object.entries(op.requestBody?.content || {})[0] || [];
   const required = media?.schema.required || [];

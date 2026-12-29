@@ -253,12 +253,11 @@ function appendRows(target, chunk) {
   }
 }
 
-function workerError({ name, message, code, stack }) {
+function workerError({ name, message, code, status, stack }) {
   const error = new Error(message);
   if (name && name !== 'Error') error.name = name;
   if (code !== undefined) error.code = code;
-  // A file SheetJS cannot read (password-protected, truncated) is the sender's to fix, and the message says how.
-  error.status = 400;
+  if (status !== undefined) error.status = status;
   // Where SheetJS failed is more useful than this message handler's stack.
   if (stack) error.stack = stack;
   return error;

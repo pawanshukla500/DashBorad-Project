@@ -313,6 +313,11 @@ describe('spreadsheet worker: failures', () => {
   it('rejects with the error XLSX.read throws and keeps working', async () => {
     const corrupt = Buffer.from('PK not really a zip archive');
     await expect(parseSpreadsheet(corrupt)).rejects.toThrow(inThreadError(corrupt));
+    await expect(parseSpreadsheet(corrupt)).rejects.toMatchObject({ status: 400 });
+    // A failure after the file was read is ours, so it carries no status and is answered as a plain 500.
+    const internal = await parseSpreadsheet(sampleFile('xlsx'), { json: { range: { s: null } } }).catch(error => error);
+    expect(internal).toBeInstanceOf(Error);
+    expect(internal.status).toBeUndefined();
     await expect(parseSpreadsheet(sampleFile('xlsx'), { sheets: 2 })).resolves.toMatchObject({
       Sheets: { 'Sale Orders': [{ id: 'A', qty: 1 }, { id: 'B', qty: 2 }] },
     });
