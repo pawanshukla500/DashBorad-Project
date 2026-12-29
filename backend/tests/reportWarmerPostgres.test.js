@@ -64,4 +64,17 @@ describe.skipIf(!url)('report warmer (PostgreSQL)', () => {
     expect((await response.json()).summary.totalOrders).toBe(1);
     log.mockRestore();
   }, 60_000);
+
+  it('does not run the slow live report when the stored rows cannot be trusted', async () => {
+    const { invalidateReportCache } = await import('../services/reportCache.js');
+    await db.getPool().query('ALTER TABLE orders DISABLE TRIGGER report_mark_order_facts');
+    invalidateReportCache();
+    const log = vi.spyOn(console, 'log');
+    for (let look = 0; look < 3; look += 1) {
+      await new Promise(resolve => setTimeout(resolve, 1_600));
+      await warmer.tick();
+    }
+    expect(log.mock.calls.some(([line]) => String(line).startsWith('[report warm]'))).toBe(false);
+    log.mockRestore();
+  }, 60_000);
 });

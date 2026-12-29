@@ -23,7 +23,7 @@ router.get('/profit-analysis', (req, res, next) => {
   if (partial) res.locals.reportCacheSkip = true;
   res.status(status).json({ groupBy: req.query.groupBy, computed });
 });
-const pool = { query: async () => ({ rows: storeCurrent ? [{}] : [] }) };
+const pool = { query: async () => ({ rows: [{ fresh: storeCurrent }] }) };
 
 let server, warmer;
 // What the browser sends with no filter set, through a real HTTP server mounted like the API's.

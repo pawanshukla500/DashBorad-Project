@@ -2,8 +2,8 @@
 // It runs the data router in-process: the same middleware, key and compute limit as a visitor's request, and no listener
 // that would answer without a sign-in.
 import { EventEmitter } from 'node:events';
-import { codeFingerprint, currentDataVersion, reportCacheEnabled } from './reportCache.js';
-import { ORDER_FACTS } from './reportStore.js';
+import { currentDataVersion, reportCacheEnabled } from './reportCache.js';
+import { isFresh, ORDER_FACTS } from './reportStore.js';
 
 // What the page asks for with no filter set (FilterContext's groupBy default).
 export const WARMED_REPORTS = [{ path: '/profit-analysis', query: { groupBy: 'month' } }];
@@ -52,9 +52,7 @@ export function startReportWarmer(pool, router, { intervalMs = 20_000 } = {}) {
       const quiet = version !== null && version === lastVersion;
       lastVersion = version;
       if (!quiet || retryAt > Date.now()) return;
-      const { rows } = await pool.query(`SELECT 1 FROM report_store_state WHERE store = $1 AND code_version = $2
-        AND NOT EXISTS (SELECT 1 FROM report_store_dirty WHERE store = $1)`, [ORDER_FACTS, codeFingerprint()]);
-      if (!rows.length) return;
+      if (!(await isFresh(pool, ORDER_FACTS))) return;
       for (const report of WARMED_REPORTS) {
         const started = Date.now();
         const { statusCode, cache, partial } = await readReport(router, report);
