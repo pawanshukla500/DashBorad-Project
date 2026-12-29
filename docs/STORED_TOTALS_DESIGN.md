@@ -189,9 +189,10 @@ joined at read time. Searching one order id stays live.
 
 ## Tests
 
-Real-PostgreSQL tests per store: stored equals live for each filter; insert, update, delete
-and truncate mark it and the report falls back; a write during a rebuild leaves it dirty; a
-different code version or a disabled trigger is ignored. A drift test walks the
+Real-PostgreSQL tests: stored equals live for each filter; a write marks the store and the
+report falls back (insert, update and delete for both stores, truncate for the day totals only);
+a write during a rebuild leaves it dirty; a different code version or a disabled trigger is
+ignored. A drift test walks the
 dependencies of the view and of the order row's query and fails if a table under them has no
 trigger; a report that reads a column the order table lacks fails the test too
 (`backend/tests/reportStorePostgres.test.js`).

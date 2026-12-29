@@ -63,8 +63,8 @@ is never stale. The API process rebuilds it in the background after writes stop.
 
 The order reports (dashboard summary, sales trend, top products, brands, Profit & Loss, the sale
 statement's sales, Outstanding orders) work the same way from `report_order_facts`, one row per
-order with its settlement totals, return and master catalogue values
-(`backend/services/orderFacts.js`). Each writes its SQL once over the aliases `o`, `s` and `ret`
+order (two when an order has two matching returns, as the live join does) with its settlement
+totals, return and master catalogue values (`backend/services/orderFacts.js`). Each writes its SQL once over the aliases `o`, `s` and `ret`
 and takes the `FROM` clause from `LIVE_ORDERS` or `STORED_ORDERS`.
 
 A new table in the view or in the order row's query needs a new migration that adds it to
