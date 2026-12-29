@@ -65,7 +65,7 @@ export const REPORT_STORES = {
 export const markTriggerName = store => `report_mark_${store}`;
 
 /** Fresh = built by this code, no mark since, and every source still has its trigger enabled. */
-async function isFresh(client, store) {
+export async function isFresh(client, store) {
   const { rows } = await client.query(`
     SELECT NOT EXISTS (SELECT 1 FROM report_store_dirty WHERE store = $1)
       AND EXISTS (SELECT 1 FROM report_store_state WHERE store = $1 AND code_version = $2)
