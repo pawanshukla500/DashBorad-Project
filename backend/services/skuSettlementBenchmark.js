@@ -4,6 +4,8 @@
 // copying every Excel row into another table.  Raw files remain the audit
 // evidence; this service returns a small, cacheable report for the UI.
 
+import { currentDataVersion } from './reportCache.js';
+
 const REPORT_CACHE_TTL_MS = 5 * 60 * 1000;
 const cache = new Map();
 
@@ -266,7 +268,9 @@ export async function getSkuSettlementBenchmark(pool, { marketplace, month }) {
 
   const cacheKey = `order-month-v2:${normalized}:${selectedMonth}`;
   const cached = cache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  // The shared report cache must never store a copy an earlier write made outdated.
+  const version = await currentDataVersion().catch(() => null);
+  if (cached && cached.version === version && cached.expiresAt > Date.now()) return cached.value;
 
   const previousMonth = shiftMonth(selectedMonth, -1);
   const startDate = monthStart(previousMonth);
@@ -406,7 +410,7 @@ export async function getSkuSettlementBenchmark(pool, { marketplace, month }) {
       alerts: rows.filter(row => row.has_change_alert).length,
     },
   };
-  cache.set(cacheKey, { value, expiresAt: Date.now() + REPORT_CACHE_TTL_MS });
+  cache.set(cacheKey, { value, version, expiresAt: Date.now() + REPORT_CACHE_TTL_MS });
   return value;
 }
 
