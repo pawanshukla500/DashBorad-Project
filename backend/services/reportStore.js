@@ -2,9 +2,11 @@
 // from has changed. Statement triggers on every source table leave a mark in report_store_dirty, in the writer's own
 // transaction, so uploads, deletes, scripts and manual SQL are all seen. A marked or missing store means the report runs
 // its live query: a stored figure is never stale.
+import { buildOrderFacts } from './orderFacts.js';
 import { codeFingerprint, withComputeSlot } from './reportCache.js';
 
 export const SETTLEMENT_DAYS = 'settlement_days';
+export const ORDER_FACTS = 'order_facts';
 
 const BUILD_LOCK_KEY = 7_140_231_118;
 const RETRY_AFTER_FAILURE_MS = 5 * 60_000;
@@ -51,6 +53,13 @@ export const REPORT_STORES = {
     tables: ['report_settlement_days', 'report_settlement_month_items'],
     build: buildSettlementDays,
   },
+  [ORDER_FACTS]: {
+    // Every table ORDER_FACTS_SELECT reads, order_returns (a view over returns and orders) included.
+    sources: ['orders', 'returns', 'order_settlement_totals_by_seller', 'sku_master', 'vb_sku_master', 'catalog_cogs',
+      'meesho_payment_postings', 'meesho_settlement_items'],
+    tables: ['report_order_facts'],
+    build: buildOrderFacts,
+  },
 };
 
 export const markTriggerName = store => `report_mark_${store}`;
@@ -70,16 +79,16 @@ async function isFresh(client, store) {
 const warned = new Set();
 
 /**
- * Run one query against a store, in one snapshot with the freshness check; when the store cannot be trusted (or read),
+ * `read(client)` queries a store, in one snapshot with the freshness check; when the store cannot be trusted (or read),
  * the answer is `live()`.
  */
-export async function readStore(pool, store, sql, values, live) {
+export async function readStore(pool, store, read, live) {
   let client;
   try {
     client = await pool.connect();
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     if (await isFresh(client, store)) {
-      const result = await client.query(sql, values);
+      const result = await read(client);
       await client.query('COMMIT');
       return result;
     }

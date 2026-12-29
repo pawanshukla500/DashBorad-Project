@@ -53,6 +53,7 @@ export const VERSION_IGNORED_TABLES = [
   'meesho_import_rejects',
   'rate_card_notification_log',
   // Derived from tables that are counted (services/reportStore.js).
+  'report_order_facts',
   'report_settlement_days',
   'report_settlement_month_items',
   'report_store_dirty',

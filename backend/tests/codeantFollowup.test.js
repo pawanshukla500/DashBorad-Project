@@ -79,10 +79,10 @@ describe('data.js SKU queries group by SKU only, not by category', () => {
   it('top-SKU and VB EXPORT SKU rows use MAX for category and group by sku + master only', () => {
     const block = source.match(/const profitSkuSql[\s\S]*?LIMIT 100\)`/);
     expect(block).toBeTruthy();
-    expect(block[0]).toContain('MAX(${CANONICAL_CATEGORY_SQL}) AS category');
+    expect(block[0]).toContain('MAX(${source.category}) AS category');
     // The first two columns group: master SKU and listing SKU, never category.
-    expect(block[0]).toContain('${MASTER_SKU_SQL} AS "masterSku", o.sku,');
-    expect(block[0]).toContain('AS "weightSlab"`, 2, where)');
+    expect(block[0]).toContain('${source.masterSku} AS "masterSku", o.sku,');
+    expect(block[0]).toContain('AS "weightSlab"`, 2, where, source)');
     expect(block[0]).toContain('FROM grain GROUP BY "masterSku" ORDER BY');
   });
 

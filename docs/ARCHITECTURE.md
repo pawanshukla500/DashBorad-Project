@@ -59,9 +59,16 @@ The statements and the settlement trend add up `unified_settlements` on every re
 (`backend/services/reportStore.js`), **only while nothing those are built from has changed**:
 a statement trigger on each source table marks the store in the writer's own transaction, and a
 marked, missing or other-release store means the report runs its live query, so a stored figure
-is never stale. The API process rebuilds it in the background after writes stop. A new table in
-the view needs a new migration that adds it to `REPORT_STORES` with its trigger
-(`reportStorePostgres.test.js` fails until then). A restore or bulk load that skips triggers
+is never stale. The API process rebuilds it in the background after writes stop.
+
+The order reports (dashboard summary, sales trend, top products, brands, Profit & Loss, the sale
+statement's sales, Outstanding orders) work the same way from `report_order_facts`, one row per
+order (two when an order has two matching returns, as the live join does) with its settlement
+totals, return and master catalogue values (`backend/services/orderFacts.js`). Each writes its SQL once over the aliases `o`, `s` and `ret`
+and takes the `FROM` clause from `LIVE_ORDERS` or `STORED_ORDERS`.
+
+A new table in the view or in the order row's query needs a new migration that adds it to
+`REPORT_STORES` with its trigger (`reportStorePostgres.test.js` fails until then). A restore or bulk load that skips triggers
 (`session_replication_role = replica`, `pg_restore --disable-triggers`) must be followed by
 `DELETE FROM report_store_state;`. Design: [STORED_TOTALS_DESIGN.md](STORED_TOTALS_DESIGN.md).
 
