@@ -672,16 +672,13 @@ router.get('/profit-analysis', async (req, res) => {
     const statements = fresh => (fresh[ORDER_FACTS] ? stored : live);
     const grouped = key => (client, fresh) => withoutSort(client, statements(fresh)[key], statements(fresh).values);
 
-    const [[totalsRes, skuRes, unmergedRes], chargesRes] = await Promise.all([
-      // One snapshot: the headline, the tables and the alert of a response always add up to the same orders.
-      readTogether(pool, [ORDER_FACTS], [
-        grouped('totals'),
-        grouped('sku'),
-        (client, fresh) => client.query(statements(fresh).unmerged, statements(fresh).values),
-      ]),
-
-      // ── Admin charges settings (a failed read never fails the report) ────────
-      pool.query('SELECT key, label, source, enabled, custom_type, custom_value FROM charges_config ORDER BY sort_order, id')
+    // One snapshot: the headline, the tables, the alert and the charge settings of a response belong together.
+    const [totalsRes, skuRes, unmergedRes, chargesRes] = await readTogether(pool, [ORDER_FACTS], [
+      grouped('totals'),
+      grouped('sku'),
+      (client, fresh) => client.query(statements(fresh).unmerged, statements(fresh).values),
+      // Admin charges settings; a failed read never fails the report. Keep it last: a failure aborts its transaction.
+      client => client.query('SELECT key, label, source, enabled, custom_type, custom_value FROM charges_config ORDER BY sort_order, id')
         .catch(err => ({ rows: null, error: err })),
     ]);
 

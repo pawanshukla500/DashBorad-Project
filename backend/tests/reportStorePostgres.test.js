@@ -320,6 +320,8 @@ describe.skipIf(!url)('Stored report totals (PostgreSQL)', () => {
       await writer.query(`INSERT INTO fk_settlement_orders (order_item_id, order_id, payment_date, bank_settlement, sale_amount, commission, marketplace_fee, refund)
         VALUES ($1, $1, '2026-07-25', 700, 800, -10, -10, 0)`, [`PAID${id}`]);
       await writer.query("INSERT INTO fk_ads (payment_date, settlement_value) VALUES ('2026-07-25', -30)");
+      await writer.query(`INSERT INTO charges_config (key, label, source, enabled, custom_type, custom_value)
+        VALUES ($1, $1, 'custom', true, 'flat', 50)`, [id]);
     });
     expect(during).toEqual(before);
     expect(await get(path)).not.toEqual(before);
