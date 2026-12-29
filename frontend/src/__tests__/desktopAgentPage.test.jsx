@@ -66,6 +66,17 @@ describe('Desktop Agent page', () => {
     expect(api.createWorkerJob.mock.calls[1][0].idempotency_key).toBe(`${api.createWorkerJob.mock.calls[0][0].idempotency_key}:after-9`);
   });
 
+  it('tucks away failures a later sync recovered from, and keeps newer ones in view', async () => {
+    const failed = (id, completed_at, error_message) => ({ id, marketplace: 'flipkart', seller_account: 'default', completed_at, error_message });
+    api.fetchAgentStatus.mockResolvedValue({ ...status, jobs: { pending: [], failed: [
+      failed(1, '2026-12-17T08:00:00.000Z', 'old sign-in error'), failed(2, '2026-12-19T08:00:00.000Z', 'new timeout')] } });
+    renderPage();
+    expect(await screen.findByText('new timeout')).toBeTruthy();
+    expect(screen.queryByText('old sign-in error')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show 1 earlier failure already recovered' }));
+    expect(screen.getByText('old sign-in error')).toBeTruthy();
+  });
+
   it('shows a failed load as an error, never as an empty agent', async () => {
     api.fetchAgentStatus.mockRejectedValue(Object.assign(new Error('boom'), { response: { status: 500, data: { error: 'Agent status failed' } } }));
     renderPage();

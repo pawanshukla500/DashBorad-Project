@@ -16,7 +16,7 @@ function recorder(text, params) {
     return { rows: [{ marketplace: 'flipkart', category: 'salwar suit', brand: 'Youthnic', sample_fsn: 'ABCDEFGHIJKLMNOP', sample_sku: 'SKU-EJ', order_count: 4 }], rowCount: 1 };
   }
   if (/SELECT DISTINCT TO_CHAR\(start_date/i.test(sql)) {
-    return { rows: [{ start_date: '2026-04-01' }], rowCount: 1 };
+    return { rows: [{ start_date: '2026-04-01', scope: '' }], rowCount: 1 };
   }
   if (/^UPDATE/i.test(sql)) return { rows: updateRows, rowCount: updateRows.length };
   return { rows: [], rowCount: 0 };
@@ -136,9 +136,11 @@ describe('save-period — auto-close the current active rate', () => {
 
     expect(response.status).toBe(200);
     const close = statements.find(s => s.sql.startsWith('UPDATE rc_commission'));
-    expect(close.sql).toContain('start_date = $4::date');
-    expect(close.sql).toContain('(end_date IS NULL OR end_date >= $5::date)');
-    expect(close.params).toEqual(['kurta', 'flipkart', 'default', '2026-04-01', '2026-09-30', 'kurta']);
+    expect(close.sql).toContain('(end_date IS NULL OR end_date >= $4::date)');
+    // Only rows the new ones replace are closed (rateCardScopePostgres.test.js proves it on PostgreSQL).
+    expect(close.sql).toContain('jsonb_populate_recordset(NULL::rc_commission, $7::jsonb)');
+    expect(close.params.slice(0, 6)).toEqual(['kurta', 'flipkart', 'default', '2026-10-01', '2026-09-30', 'kurta']);
+    expect(JSON.parse(close.params[6])).toMatchObject([{ brand_name: '', price_min: 0, price_max: 500 }]);
     const order = statements.map(s => s.sql.split(' ')[0]);
     expect(order.indexOf('UPDATE')).toBeGreaterThan(order.indexOf('BEGIN'));
     expect(order.indexOf('UPDATE')).toBeLessThan(order.indexOf('INSERT'));
@@ -232,16 +234,16 @@ describe('rate-card mutation serialization', () => {
     }
   });
 
-  it('locks before reading periods for auto-close-superseded', async () => {
+  it('locks before auto-close-superseded writes', async () => {
     const response = await post('/config/fixed_fee/auto-close-superseded', {
       marketplace: 'flipkart', seller_account: 'default',
     });
     expect(response.status).toBe(200);
     const lockIndex = statements.findIndex(s => s.sql.includes("hashtext('rate_card_publish_lock')"));
-    const readIndex = statements.findIndex(s => s.sql.startsWith('SELECT category, TO_CHAR'));
+    const closeIndex = statements.findIndex(s => s.sql.startsWith('UPDATE rc_fixed_fee'));
     expect(statements[0].sql).toBe('BEGIN');
     expect(lockIndex).toBeGreaterThan(0);
-    expect(lockIndex).toBeLessThan(readIndex);
+    expect(lockIndex).toBeLessThan(closeIndex);
     expect(statements.at(-1).sql).toBe('COMMIT');
   });
 

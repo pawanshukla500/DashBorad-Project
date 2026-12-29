@@ -59,7 +59,8 @@ Saved portal cookies stay encrypted on the PC. Signing out of ReconCentral keeps
 
 Operators and admins see agents online or offline, account sign-ins, queued results, backfill
 progress, last successful sync and missing dates per marketplace, pending and failed jobs, the error
-log, rate card versions and captured documents. **Sync now** / **Retry** create a
+log, rate card versions and captured documents. A failed job or error older than the last successful
+sync of its marketplace is folded behind "Show N earlier failures already recovered". **Sync now** / **Retry** create a
 `RATE_CARD_SCRAPE` job that a signed-in desktop claims; **Cancel** withdraws one. Admins can
 download documents and see the Seller Hub session panel.
 

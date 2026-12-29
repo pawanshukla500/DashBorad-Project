@@ -45,6 +45,24 @@ function Table({ head, rows, empty }) {
   );
 }
 
+// Failures a later successful sync overtook need no action; they stay one click away.
+function FailureTable({ head, items, recovered, renderRow, empty }) {
+  const [showAll, setShowAll] = useState(false);
+  const current = items.filter(item => !recovered(item));
+  const older = items.length - current.length;
+  return (
+    <>
+      <Table head={head} empty={empty} rows={(showAll ? items : current).map(renderRow)} />
+      {older > 0 && (
+        <button type="button" aria-expanded={showAll} onClick={() => setShowAll(open => !open)}
+          className="w-full px-5 py-3 text-left text-xs font-medium text-primary hover:underline">
+          {showAll ? 'Hide recovered failures' : `Show ${older} earlier failure${older === 1 ? '' : 's'} already recovered`}
+        </button>
+      )}
+    </>
+  );
+}
+
 const Cell = ({ children, className = '' }) => <td className={`px-5 py-2 align-top text-ink ${className}`}>{children}</td>;
 // `context` names the row for screen readers, where every row's button would otherwise read the same.
 const Action = ({ children, context, ...props }) => (
@@ -165,6 +183,7 @@ function Status({ data, busy, sync, cancel, isAdmin, download }) {
   const same = (a, b) => targetOf(a) === targetOf(b) && a.seller_account === b.seller_account;
   const targets = [...MARKETPLACE_TARGETS, ...streams.filter(stream => !MARKETPLACE_TARGETS.some(target => same(target, stream)))];
   const waiting = target => jobs.pending.some(job => same(job, target));
+  const recovered = (item, at) => streams.some(stream => same(item, stream) && new Date(stream.last_success_at) > new Date(at));
   const errors = [
     ...runs.filter(run => BAD.has(run.status)).map(run => ({
       key: `run-${run.id}`, at: run.created_at, source: run, detail: run.message || run.error_code || run.status })),
@@ -213,25 +232,27 @@ function Status({ data, busy, sync, cancel, isAdmin, download }) {
       </Panel>
 
       <Panel title="Failed jobs">
-        <Table head={['Job', 'Marketplace', 'Error', 'Failed', '']} empty="No failed jobs." rows={jobs.failed.map(job => (
-          <tr key={job.id} className="border-t border-border/60">
-            <Cell className="font-mono">{job.id}</Cell>
-            <Cell>{targetLabel(job)}</Cell>
-            <Cell className="break-words">{job.error_message || job.error_code || '—'}</Cell>
-            <Cell>{clock(job.completed_at || job.created_at)}</Cell>
-            <Cell className="text-right"><Action context={`${targetLabel(job)}, job ${job.id}`} onClick={() => sync(job)} disabled={busy != null || waiting(job)}>{waiting(job) ? 'Queued' : 'Retry'}</Action></Cell>
-          </tr>
-        ))} />
+        <FailureTable head={['Job', 'Marketplace', 'Error', 'Failed', '']} empty="No failed jobs to act on." items={jobs.failed}
+          recovered={job => recovered(job, job.completed_at || job.created_at)} renderRow={job => (
+            <tr key={job.id} className="border-t border-border/60">
+              <Cell className="font-mono">{job.id}</Cell>
+              <Cell>{targetLabel(job)}</Cell>
+              <Cell className="break-words">{job.error_message || job.error_code || '—'}</Cell>
+              <Cell>{clock(job.completed_at || job.created_at)}</Cell>
+              <Cell className="text-right"><Action context={`${targetLabel(job)}, job ${job.id}`} onClick={() => sync(job)} disabled={busy != null || waiting(job)}>{waiting(job) ? 'Queued' : 'Retry'}</Action></Cell>
+            </tr>
+          )} />
       </Panel>
 
       <Panel title="Error log">
-        <Table head={['When', 'Marketplace', 'What happened']} empty="No errors recorded." rows={errors.map(error => (
-          <tr key={error.key} className="border-t border-border/60">
-            <Cell className="whitespace-nowrap">{clock(error.at)}</Cell>
-            <Cell>{targetLabel(error.source)}</Cell>
-            <Cell className="break-words">{error.detail}</Cell>
-          </tr>
-        ))} />
+        <FailureTable head={['When', 'Marketplace', 'What happened']} empty="No current errors." items={errors}
+          recovered={error => recovered(error.source, error.at)} renderRow={error => (
+            <tr key={error.key} className="border-t border-border/60">
+              <Cell className="whitespace-nowrap">{clock(error.at)}</Cell>
+              <Cell>{targetLabel(error.source)}</Cell>
+              <Cell className="break-words">{error.detail}</Cell>
+            </tr>
+          )} />
       </Panel>
 
       <Panel title="Rate card versions">

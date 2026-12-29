@@ -87,6 +87,26 @@ beforeEach(async () => {
   card = await loadRateCard('flipkart', 'default');
 });
 
+describe('the applicable fixed fee', () => {
+  const slab = (fulfilmentType, rate, sellerAccount = 'default') =>
+    ({ category: 'kurta', fulfilmentType, sellerAccount, rate, priceMin: 0, priceMax: 1500, startDate: '2026-01-01', endDate: null });
+  const fee = (fixedFee, fulfilmentType = 'NON_FBF') => calculateFees({ ...card, fixedFee },
+    { category: 'Kurta', price: 700, fulfilmentType, orderDate: '2026-10-05' }).fixedFee;
+
+  it("takes the order's own fulfilment row, else the Gold tier, else All, never another tier", () => {
+    const tiers = [slab('All', 12), slab('Bronze', 20), slab('Gold', 5)];
+    expect(fee(tiers)).toBe(5);
+    expect(fee(tiers, 'FBF')).toBe(5);
+    expect(fee([...tiers, slab('NON_FBF', 0)])).toBe(0);
+    expect(fee([slab('All', 12), slab('Bronze', 20)])).toBe(12);
+    expect(fee([slab('Bronze', 20)])).toBeNull();
+  });
+
+  it("keeps the seller account's row ahead of a better tier on the default card", () => {
+    expect(fee([slab('All', 7, 'vb'), slab('NON_FBF', 3)])).toBe(7);
+  });
+});
+
 describe('calculateFees quantity', () => {
   it('looks up bands on the unit price, takes percentages on the line and flat fees per unit', () => {
     const fees = calculateFees(card, { category: 'Kurta', price: 2109, quantity: 3, orderDate: '2026-10-05' });

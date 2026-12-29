@@ -107,6 +107,14 @@ describe('Rate Card tabs', () => {
     expect(await screen.findByText('Ethnic Junction')).toBeTruthy();
   });
 
+  it('lists a category as missing commission only when no row covers it', async () => {
+    renderPage();
+    await screen.findByText('14%');
+    // gown has no row at all; kurta is covered.
+    expect(await screen.findByText(/^1 category missing Commission/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Close/ })).toBeNull();
+  });
+
   it('keeps a typed multi-brand as a chip instead of dropping it', async () => {
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'Add rate period' }));

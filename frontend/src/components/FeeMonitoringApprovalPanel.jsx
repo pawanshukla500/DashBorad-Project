@@ -35,23 +35,26 @@ function ValidationIssues({ validation }) {
  * Admin queue for fee-monitoring runs that need a decision: an anomaly, a future date, or an effective
  * date the marketplace never documented (the admin must then enter the verified date to approve).
  */
-export default function FeeMonitoringApprovalPanel({ onApproved, onQueueChanged }) {
+export default function FeeMonitoringApprovalPanel({ onApproved, onQueueChanged, hideWhenEmpty = false }) {
   const [runs, setRuns] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
   const [dates, setDates] = useState({});
   const [message, setMessage] = useState('');
+  // Separate from `message`, so a later successful load clears it without clearing a decision.
+  const [loadError, setLoadError] = useState('');
 
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
       const data = await fetchFeeMonitoringRuns('anomalies_detected', QUEUE_LIMIT);
       setRuns(Array.isArray(data?.runs) ? data.runs : []);
+      setLoadError('');
       // Lets the page header badge recount after rejects and manual refreshes,
       // not only after approvals (which also bump the rates version).
       onQueueChanged?.();
     } catch (error) {
-      setMessage(errorText(error));
+      setLoadError(errorText(error));
     } finally {
       setLoading(false);
     }
@@ -84,6 +87,9 @@ export default function FeeMonitoringApprovalPanel({ onApproved, onQueueChanged 
   const needsDate = run => run.effective_date_source !== 'documented';
   const dateValid = run => /^\d{4}-\d{2}-\d{2}$/.test(dates[run.id] || '');
 
+  // A load error or a just-made decision is never hidden.
+  if (hideWhenEmpty && runs.length === 0 && !message && !loadError) return null;
+
   return (
     <section className="bg-surface rounded-xl border border-border/80 shadow-sm overflow-hidden" aria-labelledby="fee-approval-title">
       <div className="px-5 py-4 border-b border-border flex items-center justify-between gap-3">
@@ -97,8 +103,9 @@ export default function FeeMonitoringApprovalPanel({ onApproved, onQueueChanged 
         </button>
       </div>
       {message && <p role="status" className="px-5 py-2 text-xs text-secondary bg-surface-container-low/70">{message}</p>}
+      {loadError && <p role="alert" className="px-5 py-2 text-xs text-error bg-surface-container-low/70">{loadError}</p>}
       {runs.length >= QUEUE_LIMIT && <p role="status" className="px-5 py-2 text-xs text-amber-800">Showing the newest {QUEUE_LIMIT} runs; decide these, then refresh to see older ones.</p>}
-      {!loading && runs.length === 0 && <p className="px-5 py-4 text-xs text-secondary">No fee changes are waiting for a decision.</p>}
+      {!loading && !loadError && runs.length === 0 && <p className="px-5 py-4 text-xs text-secondary">No fee changes are waiting for a decision.</p>}
       <ul className="divide-y divide-border">
         {runs.map(run => {
           // analysis.items[i] estimates changes[i]: both come from the same comparison plan.
