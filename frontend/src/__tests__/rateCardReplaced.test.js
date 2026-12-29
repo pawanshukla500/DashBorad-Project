@@ -24,6 +24,12 @@ describe('which rate rows a later one replaced', () => {
     expect(replacedRows('reverse_shipping', slabs).get(slabs[0])).toBe('2026-02-01');
   });
 
+  it('lets a later pick and pack row with no weight band replace every band, but not the reverse', () => {
+    const banded = [row('2026-01-01', { weight_min: 1, weight_max: 50000 }), row('2026-02-01')];
+    expect(replacedRows('pick_pack', banded).get(banded[0])).toBe('2026-02-01');
+    expect(replacedRows('pick_pack', [row('2026-01-01'), row('2026-02-01', { weight_min: 0, weight_max: 1 })]).size).toBe(0);
+  });
+
   it('does not offer to close a row that outlives its replacement', () => {
     const rows = [row('2026-01-01'), row('2026-02-01', { end_date: '2026-02-28' })];
     expect(replacedRows('commission', rows).size).toBe(0);

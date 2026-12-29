@@ -80,8 +80,10 @@ Saving a period with auto-close, "Close older rows" and `close-period` (with
 `ids`) end only replaced rows, on the day before the replacement starts, so other
 brands, fulfilments and slabs keep running. The page shows every row that is
 running today, whatever date it was saved on. A hand-entered pick & pack fee is
-written to the three zone columns too (the matcher reads those first), and
-editing or copying a row keeps the weight-band columns the form has no field for.
+written to the three zone columns too (the matcher reads those first), unless the
+row carries its own zone fees. Editing or copying a row keeps those and the
+weight-band columns the form has no field for; retyping the fee applies it to
+every zone.
 
 ## Approval and audit
 

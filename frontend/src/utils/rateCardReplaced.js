@@ -1,4 +1,4 @@
-// Mirrors the server's rule (backend/routes/rateCard.js, RATE_SCOPE_SQL and samePricesSql): a later row
+// Mirrors the server's rule (backend/routes/rateCard.js, replacesSql): a later row
 // replaces an earlier one only when both price the same orders and it runs at least as long.
 // Dates are the API's YYYY-MM-DD strings.
 
@@ -23,6 +23,11 @@ function samePrices(scope, a, b) {
     && (aMin === bMin || (aMin < num(b.price_max, 999999) && bMin < num(a.price_max, 999999)));
 }
 
+// A later pick & pack row with no weight band prices every weight.
+const replaces = (type, next, row) => samePrices(SCOPE[type], row, next)
+  || (type === 'pick_pack' && num(next.weight_min, 0) === 0 && num(next.weight_max, 999999) >= 999999
+    && samePrices(fulfilment, row, next));
+
 /** Map of replaced row → the date its replacement starts, for one category's rows that are running today. */
 export function replacedRows(type, rows) {
   const replaced = new Map();
@@ -30,7 +35,7 @@ export function replacedRows(type, rows) {
     const later = rows.filter(next => next.start_date && next.start_date > (row.start_date || '')
       && (!row.end_date || row.end_date >= next.start_date)
       && (!next.end_date || (row.end_date && next.end_date >= row.end_date))
-      && samePrices(SCOPE[type], row, next));
+      && replaces(type, next, row));
     if (later.length) replaced.set(row, later.map(next => next.start_date).sort()[0]);
   }
   return replaced;

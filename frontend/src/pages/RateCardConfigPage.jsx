@@ -302,7 +302,8 @@ const REQUIRED_FEE_TYPES = ['commission', 'fixed_fee', 'collection_fee', 'pick_p
 
 // Stored columns the form has no field for; editing or copying a row must not drop them.
 const CARRIED_COLUMNS = ['weight_min', 'weight_max', 'base_weight', 'increment_weight',
-  'local_additional_fee', 'zonal_additional_fee', 'national_additional_fee', 'price_scope'];
+  'local_additional_fee', 'zonal_additional_fee', 'national_additional_fee', 'price_scope',
+  'local_fee', 'zonal_fee', 'national_fee'];
 
 /* ─── Status badge ────────────────────────────────────────────── */
 function StatusBadge({ status }) {
@@ -1370,6 +1371,8 @@ function RatePeriodDrawer({
       // A retyped slab or price band must not keep the old hidden band.
       if (k === 'weight_slab') { delete next.weight_min; delete next.weight_max; }
       if (k === 'price_min' || k === 'price_max') delete next.price_scope;
+      // A retyped pick & pack fee applies to every zone; the server fills the zones from it.
+      if (k === 'rate') { delete next.local_fee; delete next.zonal_fee; delete next.national_fee; }
       return next;
     }));
     setSlabChecks(c => c.map((check, j) => (j === i ? null : check)));

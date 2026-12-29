@@ -114,19 +114,22 @@ const samePricesSql = (type, a, b, scope = RATE_SCOPE_SQL[type]) =>
      OR (COALESCE(${a}price_min, 0) < COALESCE(${b}price_max, 999999) AND COALESCE(${b}price_min, 0) < COALESCE(${a}price_max, 999999)))`;
 const sameCardSql = (a, b) => `LOWER(TRIM(${a}category)) = LOWER(TRIM(${b}category)) AND ${a}marketplace = ${b}marketplace
   AND COALESCE(NULLIF(TRIM(${a}seller_account), ''), 'default') = COALESCE(NULLIF(TRIM(${b}seller_account), ''), 'default')`;
-// Stored rows that the rows being saved replace. A pick & pack row with no weight band prices every weight.
-const replacedBySql = (type, table, param) => {
-  const stored = `${table}.`;
-  const everyWeight = type === 'pick_pack'
-    ? ` OR (COALESCE(n.weight_min, 0) = 0 AND COALESCE(n.weight_max, 999999) >= 999999 AND ${samePricesSql(type, 'n.', stored, fulfilmentScope)})`
-    : '';
-  return `EXISTS (SELECT 1 FROM jsonb_populate_recordset(NULL::${table}, ${param}::jsonb) n
-    WHERE (${samePricesSql(type, 'n.', stored)})${everyWeight})`;
+// Whether the `later` row replaces the `earlier` one. A pick & pack row with no weight band prices every weight.
+const replacesSql = (type, later, earlier) => {
+  const sameScope = `(${samePricesSql(type, later, earlier)})`;
+  if (type !== 'pick_pack') return sameScope;
+  return `(${sameScope} OR (COALESCE(${later}weight_min, 0) = 0 AND COALESCE(${later}weight_max, 999999) >= 999999
+    AND ${samePricesSql(type, later, earlier, fulfilmentScope)}))`;
 };
+// Stored rows that the rows being saved replace.
+const replacedBySql = (type, table, param) => `EXISTS (SELECT 1 FROM jsonb_populate_recordset(NULL::${table}, ${param}::jsonb) n
+    WHERE ${replacesSql(type, 'n.', `${table}.`)})`;
 
 // The matcher prefers the per-zone fee columns, whose column default is 0; the form has one pick & pack fee.
+// Zone fees that came with the row (published, or carried through an edit) are kept.
 function withZoneFees(type, row) {
   if (type !== 'pick_pack' || row.rate === undefined) return row;
+  if ([row.local_fee, row.zonal_fee, row.national_fee].some(fee => Number(fee) > 0)) return row;
   return { ...row, local_fee: row.rate, zonal_fee: row.rate, national_fee: row.rate };
 }
 
@@ -798,7 +801,7 @@ router.post('/config/:type/save-period', async (req, res) => {
         const { rows: ended } = await client.query(
           `UPDATE ${table}
               SET end_date = LEAST($5::date, (SELECT MIN(later.start_date) - 1 FROM ${table} later
-                    WHERE ${sameCardSql('later.', `${table}.`)} AND ${samePricesSql(type, 'later.', `${table}.`)}
+                    WHERE ${sameCardSql('later.', `${table}.`)} AND ${replacesSql(type, 'later.', `${table}.`)}
                       AND later.start_date > COALESCE(${table}.start_date, '-infinity'::date) AND later.start_date < $4::date
                       AND (later.end_date IS NULL OR later.end_date >= $4::date))),
                   updated_at = NOW()
@@ -888,7 +891,7 @@ router.post('/config/:type/auto-close-superseded', async (req, res) => {
             SET end_date = superseded.day, updated_at = NOW()
            FROM (SELECT a.id, MIN(b.start_date) - 1 AS day
                    FROM ${table} a
-                   JOIN ${table} b ON ${sameCardSql('a.', 'b.')} AND ${samePricesSql(req.params.type, 'a.', 'b.')}
+                   JOIN ${table} b ON ${sameCardSql('a.', 'b.')} AND ${replacesSql(req.params.type, 'b.', 'a.')}
                     AND b.start_date > COALESCE(a.start_date, '-infinity'::date)
                     AND (a.end_date IS NULL OR a.end_date >= b.start_date)
                     AND (b.end_date IS NULL OR b.end_date >= a.end_date)

@@ -154,6 +154,24 @@ describe.skipIf(!url)('rate periods are replaced per brand, fulfilment and weigh
     expect(rows).toEqual([{ wmin: 0, wmax: 1, rate: 20, local: 20 }, { wmin: 1, wmax: 50000, rate: 20, local: 20 }]);
   });
 
+  it('auto-close ends banded pick and pack rows that a later row with no band replaces', async () => {
+    const band = { fulfilment_type: 'FBF', rate: 15 };
+    await insert('rc_pick_pack', { ...band, start_date: '2026-12-09', weight_min: 0, weight_max: 1 });
+    await insert('rc_pick_pack', { ...band, start_date: '2026-12-09', weight_min: 1, weight_max: 50000 });
+    await insert('rc_pick_pack', { ...band, start_date: '2026-12-16' });
+
+    expect((await post('/pick_pack/auto-close-superseded', {})).closedRows).toBe(2);
+    expect(await state('rc_pick_pack', 'fulfilment_type')).toEqual(['FBF 12-09..12-15', 'FBF 12-09..12-15', 'FBF 12-16..']);
+  });
+
+  it('saving a pick and pack row that carries its own zone fees keeps them', async () => {
+    await post('/pick_pack/save-period', {
+      start_date: '2026-12-09', rows: [{ fulfilment_type: 'FBF', rate: 15, local_fee: 12, zonal_fee: 15, national_fee: 20 }],
+    });
+    const { rows } = await db.pool.query('SELECT local_fee::float8 AS l, zonal_fee::float8 AS z, national_fee::float8 AS n FROM rc_pick_pack');
+    expect(rows).toEqual([{ l: 12, z: 15, n: 20 }]);
+  });
+
   it('a reverse shipping slab replaces the same slab however it is spelled, and no other', async () => {
     await insert('rc_reverse_shipping', { weight_slab: '0kg-0.5kg', start_date: '2026-12-09', weight_min: 0, weight_max: 0.5 });
     await insert('rc_reverse_shipping', { weight_slab: '0.5kg-1kg', start_date: '2026-12-09', weight_min: 0.5, weight_max: 1 });
