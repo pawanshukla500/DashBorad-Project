@@ -224,6 +224,33 @@ describe.skipIf(!url)('Stored report totals (PostgreSQL)', () => {
     expect(Object.keys(after).filter(item => after[item] !== before[item])).toEqual(['ME-2']);
   });
 
+  // ANALYZE on the still-empty table makes the planner expect one row. An insert that reads the table it fills then loops
+  // over everything already inserted, for every new row: the first build of a large order table ran for hours.
+  it('builds an analyzed empty order table without reading it back for each row', async () => {
+    const { buildOrderFacts } = await import('../services/orderFacts.js');
+    await query('TRUNCATE report_order_facts');
+    await query('ANALYZE report_order_facts');
+    const client = await pool.connect();
+    let plan;
+    try {
+      await client.query('BEGIN');
+      await buildOrderFacts({
+        query: async sql => {
+          if (sql.startsWith('INSERT INTO report_order_facts')) {
+            plan = (await client.query(`EXPLAIN ${sql}`)).rows.map(row => row['QUERY PLAN']).join('\n');
+          }
+          return client.query(sql);
+        },
+      });
+      await client.query('COMMIT');
+    } finally {
+      client.release();
+    }
+    expect(plan).not.toMatch(/Scan (using \S+ )?on report_order_facts/);
+    const { rows } = await query('SELECT COUNT(*)::int AS n FROM report_order_facts');
+    expect(rows[0].n).toBeGreaterThan(0);
+  });
+
   it('stays dirty when a write commits while the store is being built', async () => {
     const writer = await pool.connect();
     try {

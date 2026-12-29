@@ -89,6 +89,6 @@ export async function buildOrderFacts(client) {
   await client.query('ANALYZE report_new_facts');
   await client.query(`DELETE FROM report_order_facts f WHERE NOT EXISTS (
     SELECT 1 FROM report_new_facts n WHERE n.id = f.id AND n.ret_id = f.ret_id AND n.row_hash = f.row_hash)`);
-  await client.query(`INSERT INTO report_order_facts SELECT n.* FROM report_new_facts n WHERE NOT EXISTS (
-    SELECT 1 FROM report_order_facts f WHERE f.id = n.id AND f.ret_id = n.ret_id)`);
+  // ON CONFLICT, not NOT EXISTS: on an analyzed empty table that anti join rescanned the rows it was inserting.
+  await client.query('INSERT INTO report_order_facts SELECT * FROM report_new_facts ON CONFLICT (id, ret_id) DO NOTHING');
 }
