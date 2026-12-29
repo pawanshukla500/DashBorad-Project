@@ -479,7 +479,7 @@ function CategoryCard({ type, category, allRows, config, onEdit, onEditPeriod, o
                   <button
                     type="button"
                     onClick={() => onClosePeriod(category, rows, closeOn)}
-                    className="rounded-lg border border-amber-300 bg-surface px-2.5 py-1 font-medium text-amber-900 tabular-nums hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                    className="rounded-lg border border-amber-300 bg-surface px-2.5 py-1 font-medium text-amber-900 tabular-nums hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
                     Close on {fmtDate(closeOn)}
                   </button>

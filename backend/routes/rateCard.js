@@ -743,7 +743,7 @@ router.post('/config/:type/save-period', async (req, res) => {
     let idList = null;
     if (Array.isArray(replaceIds)) {
       idList = replaceIds.map(id => String(id ?? '').trim());
-      if (idList.some(id => !/^[1-9]\d{0,18}$/.test(id))) {
+      if (idList.some(id => !/^[1-9]\d{0,17}$/.test(id))) {
         return res.status(400).json({ error: 'replaceIds must contain rate-card row ids' });
       }
     }
@@ -941,7 +941,7 @@ router.post('/config/:type/close-period', async (req, res) => {
     if (!closeOn) return res.status(400).json({ error: 'close_on is required' });
     // Only these rows of the period, when a later period replaced some of its brands or slabs.
     const ids = Array.isArray(req.body.ids) ? req.body.ids.map(id => String(id ?? '').trim()) : null;
-    if (ids && (!ids.length || ids.some(id => !/^[1-9]\d{0,18}$/.test(id)))) {
+    if (ids && (!ids.length || ids.some(id => !/^[1-9]\d{0,17}$/.test(id)))) {
       return res.status(400).json({ error: 'ids must contain rate-card row ids' });
     }
     if (startDate && closeOn < startDate) {
