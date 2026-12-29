@@ -187,7 +187,7 @@ Add these repository secrets:
 | `SP_API_REFRESH_TOKEN` | Amazon SP-API refresh token |
 | `FIREBASE_SERVICE_ACCOUNT_JSON` | Service account JSON of the existing Firebase project |
 | `FIREBASE_STORAGE` | Bare bucket name of that project, `payment-reco-dashbord.firebasestorage.app` |
-| `REDIS_DATABASE_URL` | Optional. `redis://` or `rediss://` URL of the shared report cache |
+| `REDIS_DATABASE_URL` | Optional. `redis://` or `rediss://` URL of the shared report cache and upload progress |
 
 and, only for a Redis server with a self-signed certificate, the repository **variable** `REDIS_TLS_CA`
 (its CA certificate in PEM form; a certificate is public).
@@ -202,6 +202,10 @@ To check the same three connections from a developer machine (read-only; prints 
 ```bash
 npm run connections:check --prefix backend
 ```
+
+On a running server, `/api/health` shows `"redis": "connected"`, `"unavailable"` or `"off"`, and the
+container log has one `[redis]` line from start-up. `unavailable` is not an outage: reports and uploads
+work from PostgreSQL and process memory.
 
 The deploy writes the three Amazon secrets into the VPS `.env` and refuses to continue if any is empty. After the
 container is healthy it checks that the process has all three and logs only that they are present. Repository

@@ -458,7 +458,8 @@ failed until a user opened the page). Each rule closes a whole class of bug.
    aggregates that time each other out on the shared 2-vCPU server. A result
    computed while the data version is unreadable (DB down / reconnecting) is
    never stored. New aggregate endpoints must opt in; paginated row lists stay
-   uncached. The Redis copy of these entries is only served while the data
+   uncached (a paged report whose totals need the whole ledger, the Amazon
+   reconciliation, is cached per page). The Redis copy of these entries is only served while the data
    version (with the IST date) and the shared generation still match; a
    response must never depend on the user or role, because entries are shared
    ([`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)).
@@ -791,6 +792,16 @@ bullet here.
   (`backend/services/redisClient.js`): off, invalid or unreachable means "no
   cache", never an error or a localhost fallback. A self-signed server is
   trusted by pinning `REDIS_TLS_CA`, never by switching verification off.
+- In Redis: the report cache (every report behind `reportCacheMiddleware`) and
+  the progress of the Flipkart and Amazon settlement uploads
+  (`backend/services/jobState.js`, `runTrackedJob` / `sharedJob`). Job records,
+  queues and locks stay in PostgreSQL (`worker_jobs`, `meesho_import_jobs`,
+  `amazon_sync_runs`, `report_store_dirty`, advisory locks), and sign-in
+  revocation state, rate-card tables and statement previews stay in process
+  memory. The server connects and pings at start-up (`verifyRedis`), and
+  `/health` reports `redis` as `connected`, `unavailable` or `off`.
+- A route that joins the report cache must not keep its own process copy that
+  ignores the data version, or an outdated result is stored for every process.
 - Files use the existing Firebase Storage bucket through `getStorageBucket()`
   (`backend/utils/firebaseAdmin.js`); `FIREBASE_STORAGE` is the bare name
   `payment-reco-dashbord.firebasestorage.app` (spelled `dashbord`) and must
@@ -931,7 +942,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging deploys**: a push to `master` runs CI and, when that passes, deploys production on Hostinger through `.github/workflows/deploy-hostinger.yml`. A pull request never deploys. `workflow_dispatch` remains available for a rollback drill or a redeploy.
 - **paymentapp backups**: `scripts/deploy/hostinger-deploy.sh` dumps `paymentapp` before every deploy (`/opt/backups/reconcentral-predeploy/`, newest 5) and `reconcentral-paymentapp-backup.timer` runs `scripts/deploy/paymentapp-nightly-backup.sh` at 03:00 IST (`/opt/backups/reconcentral-nightly/`, newest 7). Both log in as `DATABASE_URL`'s user, with its password only in `psql`/`pg_dump`'s environment (`docker exec -e PGPASSWORD`), never on argv or in logs; the shared helpers must stay identical (`test-hostinger-deploy.sh` 17d). Do not dispatch with `skip_predeploy_backup` except to unblock an urgent fix. Details: [`docs/HOSTINGER_DEPLOY.md`](docs/HOSTINGER_DEPLOY.md).
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-28 with the Amazon return tie-break and the stored settlement day totals and order rows: 202 files, 1868 tests, of which 26 files / 238 tests are skipped locally without `RATECARD_TEST_DATABASE_URL` (176 files / 1630 tests pass); they run with the loopback fixture URL (`backend/vitest.config.js` runs the files one at a time when that variable is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 47 files, 466 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-29 with upload progress in Redis: 203 files, 1872 tests, of which 26 files / 238 tests are skipped locally without `RATECARD_TEST_DATABASE_URL` (177 files / 1634 tests pass); they run with the loopback fixture URL (`backend/vitest.config.js` runs the files one at a time when that variable is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 47 files, 466 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 
