@@ -78,9 +78,10 @@ describe.skipIf(!url)('rate periods are replaced per brand, fulfilment and weigh
     );
     return rows[0].id;
   };
+  // Sorted here: the database's collation orders punctuation differently from machine to machine.
   const state = async (table, extra) => (await db.pool.query(
-    `SELECT ${extra} AS k, TO_CHAR(start_date, 'MM-DD') AS s, TO_CHAR(end_date, 'MM-DD') AS e FROM ${table} ORDER BY k, start_date`,
-  )).rows.map(r => `${r.k} ${r.s}..${r.e || ''}`);
+    `SELECT ${extra} AS k, TO_CHAR(start_date, 'MM-DD') AS s, TO_CHAR(end_date, 'MM-DD') AS e FROM ${table}`,
+  )).rows.map(r => `${r.k} ${r.s}..${r.e || ''}`).sort();
 
   it('a later period for one brand leaves every other brand running', async () => {
     await insert('rc_commission', { brand_name: 'Youthnic', start_date: '2026-12-09', rate: 0.1 });
@@ -161,6 +162,6 @@ describe.skipIf(!url)('rate periods are replaced per brand, fulfilment and weigh
       start_date: '2026-12-16', auto_close: true, rows: [{ weight_slab: '0–0.5 kg', local_fee: 60, zonal_fee: 70, national_fee: 80 }],
     });
     expect(await state('rc_reverse_shipping', `REPLACE(REPLACE(weight_slab, 'kg', ''), ' ', '')`))
-      .toEqual(['0.5-1 12-09..', '0-0.5 12-09..12-15', '0–0.5 12-16..']);
+      .toEqual(['0-0.5 12-09..12-15', '0.5-1 12-09..', '0–0.5 12-16..']);
   });
 });
