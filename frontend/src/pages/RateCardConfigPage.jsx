@@ -474,7 +474,7 @@ function CategoryCard({ type, category, allRows, config, onEdit, onEditPeriod, o
               return (
                 <li key={key} className="flex flex-wrap items-center justify-between gap-2">
                   <span className="tabular-nums">
-                    {start ? fmtDate(start) : 'No start date'} → {fmtDate(toDateStr(rows[0].end_date))} · {[...new Set(rows.map(r => config.renderRow(r)[0]))].join(', ')}
+                    {start ? fmtDate(start) : 'No start date'} → {fmtDate(toDateStr(rows[0].end_date))} · {[...new Set(rows.map(r => config.renderRow(r).slice(0, 2).join(' ')))].join(', ')}
                   </span>
                   <button
                     type="button"

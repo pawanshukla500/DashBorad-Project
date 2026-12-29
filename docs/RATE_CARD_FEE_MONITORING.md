@@ -63,11 +63,12 @@ answers 409 instead of reporting success.
 
 ### Which row replaces which (hand-entered periods and the Rate Cards page)
 
-A later row replaces an earlier one only when both price the same orders
-(`RATE_SCOPE_SQL` / `samePricesSql` in `backend/routes/rateCard.js`, mirrored by
+A later period replaces an earlier row only when it prices all the same orders
+(`sameScopeSql` / `coversSql` in `backend/routes/rateCard.js`, mirrored by
 `frontend/src/utils/rateCardReplaced.js`): same category, marketplace and seller
-account, the same scope, and overlapping order-value bands (bands that only touch
-do not overlap).
+account, the same scope, and order-value bands that together cover the earlier
+row's whole band (999999 and above is no upper limit). A part-covered row stays
+open: the matcher takes the latest rate per price, so the other prices keep theirs.
 
 | Fee | Scope |
 |---|---|

@@ -1,5 +1,5 @@
-// Mirrors the server's rule (backend/routes/rateCard.js, replacesSql): a later row
-// replaces an earlier one only when both price the same orders and it runs at least as long.
+// Mirrors the server's rule (backend/routes/rateCard.js, sameScopeSql and coversSql): a later period
+// replaces an earlier row only when it prices all the same orders and runs at least as long.
 // Dates are the API's YYYY-MM-DD strings.
 
 const text = value => String(value ?? '').trim();
@@ -16,17 +16,25 @@ const SCOPE = {
   reverse_shipping: row => String(row.weight_slab ?? '').toLowerCase().replace(/ /g, '').replace(/kg/g, '').replace(/–/g, '-'),
 };
 
-// Price bands that only touch (0-500 and 500-1000) do not overlap.
-function samePrices(scope, a, b) {
-  const [aMin, bMin] = [num(a.price_min, 0), num(b.price_min, 0)];
-  return scope(a) === scope(b)
-    && (aMin === bMin || (aMin < num(b.price_max, 999999) && bMin < num(a.price_max, 999999)));
-}
-
 // A later pick & pack row with no weight band prices every weight.
-const replaces = (type, next, row) => samePrices(SCOPE[type], row, next)
+const sameOrders = (type, next, row) => SCOPE[type](next) === SCOPE[type](row)
   || (type === 'pick_pack' && num(next.weight_min, 0) === 0 && num(next.weight_max, 999999) >= 999999
-    && samePrices(fulfilment, row, next));
+    && fulfilment(next) === fulfilment(row));
+
+// Together the later rows cover the row's whole price band. 999999 and above is no upper limit; a rupee
+// below each floor joins 0-500 to 501-1000.
+function covers(later, row) {
+  const cap = value => Math.min(value, 999999);
+  const bands = later
+    .map(next => [cap(num(next.price_min, 0)) - 1, cap(num(next.price_max, 999999))])
+    .sort((a, b) => a[0] - b[0]);
+  let reach = cap(num(row.price_min, 0));
+  for (const [from, to] of bands) {
+    if (from > reach) break;
+    reach = Math.max(reach, to);
+  }
+  return reach >= cap(num(row.price_max, 999999));
+}
 
 /** Map of replaced row → the date its replacement starts, for one category's rows that are running today. */
 export function replacedRows(type, rows) {
@@ -35,8 +43,10 @@ export function replacedRows(type, rows) {
     const later = rows.filter(next => next.start_date && next.start_date > (row.start_date || '')
       && (!row.end_date || row.end_date >= next.start_date)
       && (!next.end_date || (row.end_date && next.end_date >= row.end_date))
-      && replaces(type, next, row));
-    if (later.length) replaced.set(row, later.map(next => next.start_date).sort()[0]);
+      && sameOrders(type, next, row));
+    const day = [...new Set(later.map(next => next.start_date))].sort()
+      .find(start => covers(later.filter(next => next.start_date === start), row));
+    if (day) replaced.set(row, day);
   }
   return replaced;
 }

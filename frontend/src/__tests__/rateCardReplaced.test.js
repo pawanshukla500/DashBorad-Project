@@ -10,9 +10,18 @@ describe('which rate rows a later one replaced', () => {
     expect([...replacedRows('commission', rows)]).toEqual([[rows[0], '2026-12-16']]);
   });
 
-  it('keeps a price band the newer row does not overlap', () => {
-    const rows = [row('2026-12-09', { brand_name: 'SZN', price_min: 10000 }), row('2026-12-16', { brand_name: 'SZN', price_min: 1, price_max: 9999 })];
-    expect(replacedRows('commission', rows).size).toBe(0);
+  it('keeps a row the newer period only partly covers, or does not touch', () => {
+    const partly = [row('2026-12-09'), row('2026-12-16', { price_max: 500 })];
+    expect(replacedRows('commission', partly).size).toBe(0);
+    const apart = [row('2026-12-09', { price_min: 10000 }), row('2026-12-16', { price_min: 1, price_max: 9999 })];
+    expect(replacedRows('commission', apart).size).toBe(0);
+  });
+
+  it('replaces a row that one later period covers between its bands', () => {
+    const rows = [row('2026-12-09'), row('2026-12-16', { price_max: 500 }), row('2026-12-16', { price_min: 501 })];
+    expect([...replacedRows('commission', rows)]).toEqual([[rows[0], '2026-12-16']]);
+    const split = [row('2026-12-09'), row('2026-12-16', { price_max: 500 }), row('2026-12-20', { price_min: 501 })];
+    expect(replacedRows('commission', split).size).toBe(0);
   });
 
   it('matches fulfilment, weight band and weight slab spelling like the server', () => {

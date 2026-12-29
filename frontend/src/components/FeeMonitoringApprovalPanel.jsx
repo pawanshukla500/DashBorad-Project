@@ -88,8 +88,7 @@ export default function FeeMonitoringApprovalPanel({ onApproved, onQueueChanged,
   const dateValid = run => /^\d{4}-\d{2}-\d{2}$/.test(dates[run.id] || '');
 
   // A load error or a just-made decision is never hidden.
-  const notice = loadError || message;
-  if (hideWhenEmpty && runs.length === 0 && !notice) return null;
+  if (hideWhenEmpty && runs.length === 0 && !message && !loadError) return null;
 
   return (
     <section className="bg-surface rounded-xl border border-border/80 shadow-sm overflow-hidden" aria-labelledby="fee-approval-title">
@@ -103,7 +102,8 @@ export default function FeeMonitoringApprovalPanel({ onApproved, onQueueChanged,
           {loading ? 'Loading…' : 'Refresh'}
         </button>
       </div>
-      {notice && <p role="status" className="px-5 py-2 text-xs text-secondary bg-surface-container-low/70">{notice}</p>}
+      {message && <p role="status" className="px-5 py-2 text-xs text-secondary bg-surface-container-low/70">{message}</p>}
+      {loadError && <p role="alert" className="px-5 py-2 text-xs text-error bg-surface-container-low/70">{loadError}</p>}
       {runs.length >= QUEUE_LIMIT && <p role="status" className="px-5 py-2 text-xs text-amber-800">Showing the newest {QUEUE_LIMIT} runs; decide these, then refresh to see older ones.</p>}
       {!loading && !loadError && runs.length === 0 && <p className="px-5 py-4 text-xs text-secondary">No fee changes are waiting for a decision.</p>}
       <ul className="divide-y divide-border">

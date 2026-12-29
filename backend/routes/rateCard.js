@@ -108,22 +108,24 @@ const RATE_SCOPE_SQL = {
   pick_pack: a => `CONCAT_WS('|', ${fulfilmentScope(a)}, COALESCE(${a}weight_min, 0)::float8, COALESCE(${a}weight_max, 999999)::float8)`,
   reverse_shipping: a => `REPLACE(REPLACE(REPLACE(LOWER(COALESCE(${a}weight_slab, '')), ' ', ''), 'kg', ''), '–', '-')`,
 };
-// Price bands that only touch (0-500 and 500-1000) do not overlap.
-const samePricesSql = (type, a, b, scope = RATE_SCOPE_SQL[type]) =>
-  `${scope(a)} = ${scope(b)} AND (COALESCE(${a}price_min, 0) = COALESCE(${b}price_min, 0)
-     OR (COALESCE(${a}price_min, 0) < COALESCE(${b}price_max, 999999) AND COALESCE(${b}price_min, 0) < COALESCE(${a}price_max, 999999)))`;
 const sameCardSql = (a, b) => `LOWER(TRIM(${a}category)) = LOWER(TRIM(${b}category)) AND ${a}marketplace = ${b}marketplace
   AND COALESCE(NULLIF(TRIM(${a}seller_account), ''), 'default') = COALESCE(NULLIF(TRIM(${b}seller_account), ''), 'default')`;
-// Whether the `later` row replaces the `earlier` one. A pick & pack row with no weight band prices every weight.
-const replacesSql = (type, later, earlier) => {
-  const sameScope = `(${samePricesSql(type, later, earlier)})`;
-  if (type !== 'pick_pack') return sameScope;
-  return `(${sameScope} OR (COALESCE(${later}weight_min, 0) = 0 AND COALESCE(${later}weight_max, 999999) >= 999999
-    AND ${samePricesSql(type, later, earlier, fulfilmentScope)}))`;
+// Whether both rows price the same orders. A pick & pack row with no weight band prices every weight.
+const sameScopeSql = (type, later, earlier) => {
+  const same = `${RATE_SCOPE_SQL[type](later)} = ${RATE_SCOPE_SQL[type](earlier)}`;
+  if (type !== 'pick_pack') return same;
+  return `(${same} OR (COALESCE(${later}weight_min, 0) = 0 AND COALESCE(${later}weight_max, 999999) >= 999999
+    AND ${fulfilmentScope(later)} = ${fulfilmentScope(earlier)}))`;
 };
+// Price bands, capped at the open ceiling of 999999. `below` joins 0-500 to 501-1000 when bands are combined.
+const bandSql = (a, below = 0) => `numrange(LEAST(COALESCE(${a}price_min, 0), COALESCE(${a}price_max, 999999), 999999)::numeric - ${below},
+  LEAST(COALESCE(${a}price_max, 999999), 999999)::numeric, '[]')`;
+// For a group of later rows: together they cover the earlier row's whole price band. A part-covered row stays
+// open, so the prices the new rows leave out keep their rate (the matcher takes the latest rate per price).
+const coversSql = (later, earlier) => `range_agg(${bandSql(later, 1)}) @> ${bandSql(earlier)}`;
 // Stored rows that the rows being saved replace.
-const replacedBySql = (type, table, param) => `EXISTS (SELECT 1 FROM jsonb_populate_recordset(NULL::${table}, ${param}::jsonb) n
-    WHERE ${replacesSql(type, 'n.', `${table}.`)})`;
+const replacedBySql = (type, table, param) => `(SELECT ${coversSql('n.', `${table}.`)}
+    FROM jsonb_populate_recordset(NULL::${table}, ${param}::jsonb) n WHERE ${sameScopeSql(type, 'n.', `${table}.`)})`;
 
 // The matcher prefers the per-zone fee columns, whose column default is 0; the form has one pick & pack fee.
 // Zone fees that came with the row (published, or carried through an edit) are kept.
@@ -796,14 +798,15 @@ router.post('/config/:type/save-period', async (req, res) => {
       if (autoClose) {
         const closeOn = dayBefore(start_date);
 
-        // End the earlier rows the new ones replace, the day before. A row with a later overlapping row
-        // already running ends the day before that one, so no new overlap is left behind.
+        // End the earlier rows the new ones replace, the day before. A row already replaced by a later
+        // period ends the day before that one, so no new overlap is left behind.
         const { rows: ended } = await client.query(
           `UPDATE ${table}
-              SET end_date = LEAST($5::date, (SELECT MIN(later.start_date) - 1 FROM ${table} later
-                    WHERE ${sameCardSql('later.', `${table}.`)} AND ${replacesSql(type, 'later.', `${table}.`)}
+              SET end_date = LEAST($5::date, (SELECT MIN(day) - 1 FROM (SELECT later.start_date AS day FROM ${table} later
+                    WHERE ${sameCardSql('later.', `${table}.`)} AND ${sameScopeSql(type, 'later.', `${table}.`)}
                       AND later.start_date > COALESCE(${table}.start_date, '-infinity'::date) AND later.start_date < $4::date
-                      AND (later.end_date IS NULL OR later.end_date >= $4::date))),
+                      AND (later.end_date IS NULL OR later.end_date >= $4::date)
+                    GROUP BY later.start_date HAVING ${coversSql('later.', `${table}.`)}) periods)),
                   updated_at = NOW()
             WHERE (category = $1 OR LOWER(TRIM(category)) = LOWER(TRIM($1)) OR category = $6 OR LOWER(TRIM(category)) = LOWER(TRIM($6)))
               AND marketplace = $2
@@ -884,20 +887,23 @@ router.post('/config/:type/auto-close-superseded', async (req, res) => {
       // otherwise a concurrent insert could be absent from this closure pass.
       await client.query(RATE_CARD_PUBLISH_LOCK_SQL);
 
-      // A row is superseded when a later row prices the same orders and runs at least as long, so ending
-      // it the day before leaves no gap.
+      // A row is superseded when the rows of one later period price all its orders and run at least as long,
+      // so ending it the day before leaves no gap.
       const { rows: ended } = await client.query(
         `UPDATE ${table}
             SET end_date = superseded.day, updated_at = NOW()
-           FROM (SELECT a.id, MIN(b.start_date) - 1 AS day
-                   FROM ${table} a
-                   JOIN ${table} b ON ${sameCardSql('a.', 'b.')} AND ${replacesSql(req.params.type, 'b.', 'a.')}
-                    AND b.start_date > COALESCE(a.start_date, '-infinity'::date)
-                    AND (a.end_date IS NULL OR a.end_date >= b.start_date)
-                    AND (b.end_date IS NULL OR b.end_date >= a.end_date)
-                  WHERE a.marketplace = $1
-                    AND (a.seller_account = $2 OR ($2 = 'default' AND (a.seller_account IS NULL OR a.seller_account = '')))
-                  GROUP BY a.id) superseded
+           FROM (SELECT id, MIN(day) - 1 AS day
+                   FROM (SELECT a.id, b.start_date AS day
+                           FROM ${table} a
+                           JOIN ${table} b ON ${sameCardSql('a.', 'b.')} AND ${sameScopeSql(req.params.type, 'b.', 'a.')}
+                            AND b.start_date > COALESCE(a.start_date, '-infinity'::date)
+                            AND (a.end_date IS NULL OR a.end_date >= b.start_date)
+                            AND (b.end_date IS NULL OR b.end_date >= a.end_date)
+                          WHERE a.marketplace = $1
+                            AND (a.seller_account = $2 OR ($2 = 'default' AND (a.seller_account IS NULL OR a.seller_account = '')))
+                          GROUP BY a.id, a.price_min, a.price_max, b.start_date
+                         HAVING ${coversSql('b.', 'a.')}) periods
+                  GROUP BY id) superseded
           WHERE ${table}.id = superseded.id
           RETURNING ${table}.category, TO_CHAR(${table}.start_date, 'YYYY-MM-DD') AS "from",
                     TO_CHAR(${table}.end_date, 'YYYY-MM-DD') AS closed_on`,

@@ -88,7 +88,7 @@ describe.skipIf(!url)('rate periods are replaced per brand, fulfilment and weigh
     await insert('rc_commission', { brand_name: 'SZN', start_date: '2026-12-09', rate: 0.11 });
 
     const saved = await post('/commission/save-period', {
-      start_date: '2026-12-16', auto_close: true, rows: [{ brand_name: 'SZN', price_min: 1, price_max: 9999, rate: 0.1289 }],
+      start_date: '2026-12-16', auto_close: true, rows: [{ brand_name: 'SZN', rate: 0.1289 }],
     });
     expect(saved.closed.rows).toBe(1);
     const after = ['SZN 12-09..12-15', 'SZN 12-16..', 'Youthnic 12-09..'];
@@ -113,6 +113,24 @@ describe.skipIf(!url)('rate periods are replaced per brand, fulfilment and weigh
     });
     expect(saved.closed).toMatchObject({ rows: 1, period_starts: ['2026-12-16'] });
     expect(await state('rc_commission', 'price_min::int')).toEqual(['1 12-16..12-19', '1 12-20..', '10000 12-09..']);
+  });
+
+  it('keeps a row a new period only partly covers, and ends it when the bands together cover it', async () => {
+    await insert('rc_commission', { brand_name: 'SZN', start_date: '2026-12-09', rate: 0.1 });
+
+    const partly = await post('/commission/save-period', {
+      start_date: '2026-12-16', auto_close: true, rows: [{ brand_name: 'SZN', price_min: 0, price_max: 500, rate: 0.12 }],
+    });
+    expect(partly.closed.rows).toBe(0);
+    expect((await post('/commission/auto-close-superseded', {})).closedRows).toBe(0);
+
+    await post('/commission/save-period', {
+      start_date: '2026-12-20', rows: [{ brand_name: 'SZN', price_max: 500, rate: 0.13 }, { brand_name: 'SZN', price_min: 501, rate: 0.14 }],
+    });
+    // The 0-500 row of 16 December and the all-price row of 9 December are both covered from the 20th.
+    expect((await post('/commission/auto-close-superseded', {})).closedRows).toBe(2);
+    expect(await state('rc_commission', 'price_max::int'))
+      .toEqual(['500 12-16..12-19', '500 12-20..', '999999 12-09..12-19', '999999 12-20..']);
   });
 
   it('saving one brand with the same dates keeps the other brands rows, and close-period closes only given ids', async () => {
