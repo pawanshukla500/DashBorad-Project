@@ -13,7 +13,7 @@ import {
 } from '../services/outstandingPaymentsService.js';
 import { reportCacheMiddleware } from '../services/reportCache.js';
 import { LIVE_ORDERS, STORED_ORDERS } from '../services/orderFacts.js';
-import { ORDER_FACTS, readStore } from '../services/reportStore.js';
+import { ORDER_FACTS, readTogether } from '../services/reportStore.js';
 import { MASTER_CATEGORY_SQL, MASTER_CATEGORY_JOINS, masterCategoryScalarSql } from '../services/categorySql.js';
 import {
   meeshoAccountFrom, meeshoLegacyUnsupersededSql, meeshoNonOrderLinesSql, unsettledOrderSql,
@@ -544,12 +544,10 @@ router.get('/outstanding/orders', async (req, res) => {
 
     const dataVals = [...vals, pageSize, offset];
     // The stored per-order rows answer unless the list is searched: search uses the trigram indexes of orders.
-    const listed = (sql, values) => {
-      const live = () => pool.query(sql(LIVE_ORDERS), values);
-      return search ? live() : readStore(pool, ORDER_FACTS, client => client.query(sql(STORED_ORDERS), values), live);
-    };
+    const listed = (sql, values) => (client, fresh) => client.query(sql(fresh[ORDER_FACTS] ? STORED_ORDERS : LIVE_ORDERS), values);
 
-    const [data, cnt] = await Promise.all([
+    // One snapshot: the page of rows and the total above it count the same orders.
+    const [data, cnt] = await readTogether(pool, search ? [] : [ORDER_FACTS], [
       // OFFSET 0 keeps the sort and LIMIT outside: with them inside, the planner expected to stop early and looped the
       // whole returns view once per order.
       listed(source => `
