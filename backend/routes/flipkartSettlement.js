@@ -4,12 +4,12 @@ import { getPool, isDbConfigured } from '../db/index.js';
 import { buildDateFormatMap, normalizeSqlDate, summarizeDateFormats } from '../utils/dateNormalizer.js';
 import { logUpload } from '../services/uploadLog.js';
 import { forEachDbBatch, UPLOAD_BATCH_SIZE } from '../utils/dbBatch.js';
-import { runInBackground } from '../utils/backgroundJobs.js';
 import { optionalNumber as num, optionalString as str } from '../utils/valueParsers.js';
 import { clearSkuSettlementBenchmarkCache } from '../services/skuSettlementBenchmark.js';
 import { notifySkuSettlementBenchmarkAfterImport } from '../services/skuSettlementNotifications.js';
 import { refreshOrderSettlementTotals } from '../services/orderSettlementTotals.js';
 import { invalidateReportCache } from '../services/reportCache.js';
+import { runTrackedJob, sharedJob } from '../services/jobState.js';
 import { parseSpreadsheet } from '../services/spreadsheetWorker.js';
 import { recordFeeSignals } from '../services/feeSignals.js';
 import { spreadsheetFileFilter } from '../utils/uploadSecurity.js';
@@ -659,8 +659,8 @@ router.post('/', upload.single('file'), async (req, res) => {
 
   // Everything below runs after the response is already delivered; tracked
   // so graceful shutdown waits for it before closing the pool.
-  runInBackground('fk-settlement', async () => {
-    const job = jobs.get(jobId);
+  const job = jobs.get(jobId);
+  runTrackedJob('fk-settlement', jobId, job, async () => {
     try {
       const pool = getPool();
       job.sheet = 'Reading workbook…';
@@ -688,8 +688,8 @@ router.post('/', upload.single('file'), async (req, res) => {
 });
 
 // ── GET /progress/:jobId — frontend polls this every 2s ──────────────────────
-router.get('/progress/:jobId', (req, res) => {
-  const job = jobs.get(req.params.jobId);
+router.get('/progress/:jobId', async (req, res) => {
+  const job = jobs.get(req.params.jobId) || await sharedJob(req.params.jobId);
   if (!job) return res.status(404).json({ error: 'Job not found or expired' });
   res.json(job);
 });
