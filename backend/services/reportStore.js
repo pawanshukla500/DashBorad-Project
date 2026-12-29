@@ -78,6 +78,12 @@ export async function isFresh(client, store) {
 
 const warned = new Set();
 
+// Not an error for the report: before the migration has run (a development backend) the tables do not exist.
+function warnNotRead(store, error) {
+  if (!warned.has(store)) console.warn(`[report store] ${store} not read, reports run live: ${error.message}`);
+  warned.add(store);
+}
+
 /**
  * `read(client)` queries a store, in one snapshot with the freshness check; when the store cannot be trusted (or read),
  * the answer is `live()`.
@@ -95,13 +101,96 @@ export async function readStore(pool, store, read, live) {
     await client.query('ROLLBACK');
   } catch (error) {
     await client?.query('ROLLBACK').catch(() => {});
-    // Not an error for the report: before the migration has run (a development backend) the tables do not exist.
-    if (!warned.has(store)) console.warn(`[report store] ${store} not read, reports run live: ${error.message}`);
-    warned.add(store);
+    warnNotRead(store, error);
   } finally {
     client?.release();
   }
   return live();
+}
+
+// Connections one response reads on at a time; further reads queue on them.
+const SNAPSHOT_CONNECTIONS = 4;
+let taking = Promise.resolve();
+
+// One response takes its connections at a time, so responses cannot each hold some of a small pool and wait for the rest.
+function takeClients(pool, count) {
+  const turn = taking.then(async () => {
+    const clients = [];
+    try {
+      while (clients.length < count) clients.push(await pool.connect());
+      return clients;
+    } catch (error) {
+      for (const client of clients) client.release();
+      throw error;
+    }
+  });
+  taking = turn.catch(() => {});
+  return turn;
+}
+
+async function readInSnapshot(pool, stores, reads) {
+  // Never more than the pool can hand out (PG_POOL_MAX), or the response would wait for itself.
+  const clients = await takeClients(pool, Math.min(reads.length, SNAPSHOT_CONNECTIONS, pool._realPool?.options?.max || SNAPSHOT_CONNECTIONS));
+  try {
+    const [first, ...others] = clients;
+    await first.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    // A checked-out client has no statement timeout; a report read keeps the pool's.
+    await first.query('SET LOCAL statement_timeout TO DEFAULT');
+    const fresh = {};
+    for (const store of stores) {
+      await first.query('SAVEPOINT freshness');
+      try {
+        fresh[store] = await isFresh(first, store);
+      } catch (error) {
+        await first.query('ROLLBACK TO SAVEPOINT freshness');
+        warnNotRead(store, error);
+        fresh[store] = false;
+      }
+      await first.query('RELEASE SAVEPOINT freshness');
+    }
+    if (others.length) {
+      const { rows } = await first.query('SELECT pg_export_snapshot() AS id');
+      for (const client of others) {
+        await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+        // Must be the first statement of the transaction; the id comes from PostgreSQL.
+        await client.query(`SET TRANSACTION SNAPSHOT '${rows[0].id}'`);
+        await client.query('SET LOCAL statement_timeout TO DEFAULT');
+      }
+    }
+    const results = [];
+    let next = 0;
+    // Every read settles before the connections go back, so none is released with a query still running on it.
+    const outcomes = await Promise.allSettled(clients.map(async client => {
+      while (next < reads.length) {
+        const index = next++;
+        results[index] = await reads[index](client, fresh);
+      }
+    }));
+    const failed = outcomes.find(outcome => outcome.status === 'rejected');
+    if (failed) {
+      failed.reason.storeRead = Object.values(fresh).some(Boolean);
+      throw failed.reason;
+    }
+    return results;
+  } finally {
+    await Promise.all(clients.map(client => client.query('ROLLBACK').catch(() => {})));
+    for (const client of clients) client.release();
+  }
+}
+
+/**
+ * Every read of one response from one snapshot, so a write committing meanwhile is in all of its figures or in none.
+ * `reads` are `(client, fresh) => result`; `fresh[store]` says whether that store may be read, and is the same for all.
+ * A failed store read, or a dropped connection, is tried once more on the live queries.
+ */
+export async function readTogether(pool, stores, reads) {
+  try {
+    return await readInSnapshot(pool, stores, reads);
+  } catch (error) {
+    if (!error.storeRead && error.code !== 'DB_UNAVAILABLE') throw error;
+    for (const store of stores) warnNotRead(store, error);
+    return readInSnapshot(pool, [], reads);
+  }
 }
 
 /**

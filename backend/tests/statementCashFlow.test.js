@@ -8,17 +8,20 @@ const month = (name, fields) => ({ payment_month: name, month_sort: new Date(`1 
 vi.mock('../db/index.js', async (importOriginal) => ({
   ...(await importOriginal()),
   isDbConfigured: async () => true,
-  getPool: () => ({
-    query: async (sql) => {
+  getPool: () => {
+    const query = async (sql) => {
       mocks.sql.push(String(sql));
       if (/pg_stat_user_tables/.test(sql)) return { rows: [{ version: '1' }] };
+      if (/pg_export_snapshot/.test(sql)) return { rows: [{ id: '00000001-1' }] };
       if (/AS cash_out/.test(sql)) return { rows: [month('Apr-2026', { settled_count: '3', cash_in: '1000', cash_out: '200', spf: '50' })] };
       if (/AS kind|\) n\s+WHERE line_date/.test(sql)) {
         return { rows: [month('Apr-2026', { ads: '-30', storage: '-20', other: '5' }), month('May-2026', { ads: '-7', storage: '0', other: '0' })] };
       }
       return { rows: [] };
-    },
-  }),
+    };
+    // The statements read on checked-out clients; they answer like the pool.
+    return { query, connect: async () => ({ query, release: () => {} }) };
+  },
 }));
 
 const { default: dataRouter } = await import('../routes/data.js');
