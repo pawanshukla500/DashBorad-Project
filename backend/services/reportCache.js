@@ -86,6 +86,11 @@ function ttlMs() {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_TTL_MS;
 }
 
+/** False when REPORT_CACHE_TTL_MS=0: nothing is stored. */
+export function reportCacheEnabled() {
+  return ttlMs() > 0;
+}
+
 function maxConcurrency() {
   const parsed = Number.parseInt(process.env.REPORT_MAX_CONCURRENCY, 10);
   return Number.isFinite(parsed) && parsed >= 1 ? parsed : DEFAULT_MAX_CONCURRENCY;
@@ -325,7 +330,8 @@ export function reportCacheMiddleware(shouldCache) {
       const statusCode = res.statusCode;
       const stillCurrent = generation === startedGeneration && keyGenerations.get(key) === keyGeneration;
       if (statusCode >= 200 && statusCode < 300 && stillCurrent) {
-        const ttl = ttlMs();
+        // services/reportWarmer.js keeps its answers longer; the version check still retires them on any write.
+        const ttl = ttlMs() && (res.locals?.reportCacheTtlMs || ttlMs());
         // A route marks a partial result (res.locals.reportCacheSkip) so it is
         // not stored and served again until the TTL expires. A result computed
         // while the data version was unreadable (database down or still
