@@ -196,7 +196,8 @@ joined at read time. Searching one order id stays live.
 Real-PostgreSQL tests: stored equals live for each filter; a write marks the store and the
 report falls back (insert, update and delete for both stores, truncate for the day totals only);
 a write during a rebuild leaves it dirty; a write
-between two queries of one response shows in neither (each multi-query report); a different code version or a disabled trigger is
+between two queries of one response shows in neither (each multi-query report); an analyzed, empty
+order table builds without reading itself back; a different code version or a disabled trigger is
 ignored. A drift test walks the
 dependencies of the view and of the order row's query and fails if a table under them has no
 trigger; a report that reads a column the order table lacks fails the test too
