@@ -110,6 +110,7 @@ A new table in the view or in the order row's query needs a new migration that a
 
      The server connects and pings at start-up and logs `[redis] connected`, `[redis] unavailable` or `[redis] off`; `GET /api/health` reports the live state in `redis` (`connected`, `unavailable` or `off`), which can differ from the start-up line if Redis dropped or recovered since.
    - Cache misses run under a concurrency gate (`REPORT_MAX_CONCURRENCY`, default 3). On 2026-12-01 a page that started ~10 aggregates at once on the shared 2-vCPU server produced a burst of 45 s statement timeouts while each query takes ~2 s alone; queued misses now finish instead of starving each other.
+   - The default Profit & Loss report (`?groupBy=month`, no filter) is computed ahead of the first visit (`backend/services/reportWarmer.js`, started with the report store builder, so only where schema migrations run). Every 20 s it looks at the data version; once it has not moved since the last look and the stored order rows are current, it runs the data router in-process through the same middleware and compute gate, with no HTTP listener. What it computes is kept for 24 h instead of the TTL, and a write or the IST date still retires it; an answer a visitor computed first keeps the TTL, and the warmer computes it once more when that ends. Filtered views are computed on request, as before; `REPORT_CACHE_TTL_MS=0` turns both off. A failed or partial report is retried after 5 minutes. Log line: `[report warm] /profit-analysis computed in N ms`.
 
 ## Marketplace Analysis
 
