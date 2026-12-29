@@ -36,6 +36,7 @@ import { reportCacheMiddleware } from '../services/reportCache.js';
 import { computeFeeAudit, computeReconciliation, filterIssueRows, ISSUE_FILTERS, parseFeeAuditQuery } from '../services/feeAudit.js';
 import { RECO_FILTERS } from '../services/flipkartReco.js';
 import { requireRole } from '../utils/authMiddleware.js';
+import { sendApiError } from '../utils/apiError.js';
 
 const router = express.Router();
 
@@ -365,7 +366,7 @@ router.get('/config/template', async (req, res) => {
     res.send(buffer);
   } catch (err) {
     console.error('[rate-card/template]', err);
-    res.status(err.status || 500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -472,7 +473,7 @@ router.get('/config/categories', async (req, res) => {
     res.json({ categories });
   } catch (e) {
     console.error('[rate-card/categories]', e);
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -501,7 +502,7 @@ router.get('/config-status', async (req, res) => {
     });
   } catch (e) {
     console.error('[rate-card/config-status]', e);
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -516,7 +517,7 @@ router.post('/config/seed', async (req, res) => {
     res.json({ ok: true, ...result });
   } catch (e) {
     console.error('[rate-card/seed]', e);
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -533,7 +534,7 @@ router.post('/myntra-logistics/seed', async (req, res) => {
     res.json({ ok: true, ...result });
   } catch (e) {
     console.error('[rate-card/myntra-logistics-seed]', e);
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -552,7 +553,7 @@ router.post('/myntra-logistics/seed-text', async (req, res) => {
     res.json({ ok: true, ...result });
   } catch (e) {
     console.error('[rate-card/myntra-logistics-seed-text]', e);
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -591,7 +592,7 @@ router.get('/config/:type', async (req, res) => {
     res.json({ rows: rows.map(row => ({ ...row, category: normalizeMarketplaceCategory(row.category, marketplace) })) });
   } catch (e) {
     console.error('[rate-card/config]', e);
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -632,7 +633,7 @@ router.post('/config/:type', async (req, res) => {
     res.json({ ok: true, row: rows[0], warnings });
   } catch (e) {
     console.error('[rate-card/config POST]', e);
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -674,7 +675,7 @@ router.put('/config/:type/:id', async (req, res) => {
     res.json({ ok: true, row: rows[0] || null, warnings });
   } catch (e) {
     console.error('[rate-card/config PUT]', e);
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -689,7 +690,7 @@ router.delete('/config/:type/:id', async (req, res) => {
     res.json({ ok: true });
   } catch (e) {
     console.error('[rate-card/config DELETE]', e);
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -872,7 +873,7 @@ router.post('/config/:type/save-period', async (req, res) => {
     }
   } catch (e) {
     console.error('[rate-card/save-period]', e);
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -923,7 +924,7 @@ router.post('/config/:type/auto-close-superseded', async (req, res) => {
     }
   } catch (e) {
     console.error('[rate-card/auto-close-superseded]', e);
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -994,7 +995,7 @@ router.get('/versions', async (req, res) => {
     res.json({ versions: rows });
   } catch (e) {
     console.error('[rate-card/versions]', e);
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -1025,7 +1026,7 @@ router.post('/versions', async (req, res) => {
     res.json({ ok: true, version: rows[0] });
   } catch (e) {
     console.error('[rate-card/versions POST]', e);
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -1064,7 +1065,7 @@ router.post('/versions/:id/publish', async (req, res) => {
     }
   } catch (e) {
     console.error('[rate-card/publish]', e);
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -1147,7 +1148,7 @@ router.post('/versions/:id/rollback', async (req, res) => {
   } catch (e) {
     if (e.status && e.code) return res.status(e.status).json({ error: e.message, code: e.code });
     console.error('[rate-card/rollback]', e);
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -1213,7 +1214,7 @@ router.get('/commissions', async (req, res) => {
       [marketplace, sellerAccount],
     );
     res.json(rows);
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) { sendApiError(res, e); }
 });
 
 router.get('/fixed', async (req, res) => {
@@ -1227,7 +1228,7 @@ router.get('/fixed', async (req, res) => {
       [marketplace, sellerAccount],
     );
     res.json(rows);
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) { sendApiError(res, e); }
 });
 
 router.get('/collection', async (req, res) => {
@@ -1241,7 +1242,7 @@ router.get('/collection', async (req, res) => {
       [marketplace, sellerAccount],
     );
     res.json(rows);
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) { sendApiError(res, e); }
 });
 
 router.get('/shipping', async (req, res) => {
@@ -1255,7 +1256,7 @@ router.get('/shipping', async (req, res) => {
       [marketplace, sellerAccount],
     );
     res.json(rows);
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) { sendApiError(res, e); }
 });
 
 
@@ -1288,7 +1289,7 @@ router.get('/accounts', async (req, res) => {
     }
     res.json({ accounts: rows });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -1348,7 +1349,7 @@ router.get('/reconcile', async (req, res) => {
     });
   } catch (err) {
     if (!err.status) console.error('[rate-card/reconcile]', err);
-    res.status(err.status || 500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -1361,7 +1362,7 @@ router.get('/categories', async (req, res) => {
     const rc = await getRateCard('flipkart', 'default');
     res.json({ categories: rc.allCategories || [] });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -1370,7 +1371,7 @@ router.post('/calculate', async (req, res) => {
     const { getRateCard, calculateFees } = await import('../services/rateCard.js');
     const rc = await getRateCard(req.body.marketplace || 'flipkart', req.body.seller_account || 'default');
     res.json(calculateFees(rc, req.body));
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { sendApiError(res, err); }
 });
 
 // POST /api/rate-card/compare
@@ -1384,7 +1385,7 @@ router.post('/compare', async (req, res) => {
     const flipkart = calculateFees(rc, { ...body, category: cat });
     const shopsy = calculateFees(shopsyRc, { ...body, category: shopsyCat });
     res.json({ flipkart, shopsy });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { sendApiError(res, err); }
 });
 
 router.post('/refresh', (req, res) => res.json({ ok: true }));
@@ -1492,13 +1493,15 @@ Rules:
           lastErr = err;
           continue;
         }
-        throw err;
+        // The provider's own error carries an HTTP status and its request details; neither is ours to pass on.
+        console.error('[rate-card/parse-image]', err.message);
+        throw Object.assign(new Error('The AI service could not read this screenshot. Try again, or enter the slabs by hand.'), { status: 502 });
       }
     }
-    throw new Error(`All Gemini models unavailable. Last error: ${lastErr?.message}`);
+    console.error('[rate-card/parse-image] no model available:', lastErr?.message);
+    throw Object.assign(new Error('No AI model is available to read screenshots right now. Enter the slabs by hand.'), { status: 503 });
   } catch (err) {
-    console.error('[rate-card/parse-image]', err.message);
-    res.status(err.status || 500).json({ error: err.message, slabs: [], count: 0 });
+    sendApiError(res, err, { slabs: [], count: 0 });
   }
 });
 
@@ -1523,7 +1526,7 @@ router.get('/verticals', async (req, res) => {
       samples: sampleFsns.rows
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -1551,7 +1554,7 @@ router.get('/sync-status', async (req, res) => {
       sellerAccount: 'default'
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -1579,7 +1582,7 @@ router.post('/sync-flipkart', async (req, res) => {
     });
   } catch (err) {
     console.error('[sync-flipkart] Error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    sendApiError(res, err, { success: false });
   }
 });
 
@@ -1628,7 +1631,7 @@ router.get('/unconfigured-categories', async (req, res) => {
       categories: result.rows
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -1677,7 +1680,7 @@ router.post('/check-category', async (req, res) => {
     });
   } catch (err) {
     console.error('[check-category] Error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    sendApiError(res, err, { success: false });
   }
 });
 
@@ -1707,7 +1710,7 @@ router.get('/brand-fsn-catalog', async (req, res) => {
       catalog: canonicalCatalog
     });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    sendApiError(res, err, { success: false });
   }
 });
 
@@ -1734,7 +1737,7 @@ router.get('/export-brandwise-excel', async (req, res) => {
     const excelResult = await generateBrandwiseRateCardExcel(DEFAULT_EXCEL_PATH, pool);
     res.download(excelResult.filePath, 'Flipkart_Shopsy_Brandwise_RateCard.xlsx');
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    sendApiError(res, err, { success: false });
   }
 });
 
@@ -1751,7 +1754,7 @@ router.get('/daily-validation/last', async (req, res) => {
     const extraction = await getLastValidatedExtraction(pool, { marketplace, sellerAccount, beforeDate });
     res.json({ success: true, extraction });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    sendApiError(res, err, { success: false });
   }
 });
 
@@ -1836,7 +1839,7 @@ router.post('/daily-validation/evaluate', async (req, res) => {
 
     res.json({ success: true, report });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    sendApiError(res, err, { success: false });
   }
 });
 
@@ -1863,7 +1866,7 @@ router.post('/daily-validation/save', async (req, res) => {
     const saved = await saveRateCardExtraction(pool, record);
     res.json({ success: true, saved });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    sendApiError(res, err, { success: false });
   }
 });
 

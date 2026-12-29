@@ -13,10 +13,11 @@ import {
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { ConfirmDialog } from '../components/Modal';
+import ApiKeysPanel from './ApiKeysPanel';
 import { uploadHref } from '../utils/uploadLinks';
 import { RATE_CARD_MARKETPLACES, rateCardConfigHref } from '../utils/rateCardLinks';
 
-const ADMIN_TABS = ['user', 'marketplace', 'org', 'security'];
+const ADMIN_TABS = ['user', 'marketplace', 'api', 'org', 'security'];
 const MYNTRA_ACCOUNT_IDS = ['myntra_vb', 'myntra_ej'];
 // Names the Add form refuses on any marketplace, so no new account looks protected.
 const RESERVED_ACCOUNT_IDS = ['default', ...MYNTRA_ACCOUNT_IDS];
@@ -141,9 +142,6 @@ export default function AdminCenterPage() {
   const tabParam = searchParams.get('tab');
   const activeTab = ADMIN_TABS.includes(tabParam) ? tabParam : 'marketplace';
   const [showInviteModal, setShowInviteModal] = useState(false);
-  const [emailNotifs, setEmailNotifs] = useState(true);
-  const [twoFactor, setTwoFactor] = useState(true);
-  const [weeklyReports, setWeeklyReports] = useState(false);
 
   // Marketplace accounts & credentials state
   const [marketplaceAccounts, setMarketplaceAccounts] = useState([]);
@@ -507,13 +505,14 @@ export default function AdminCenterPage() {
       {/* Page Header */}
       <div>
         <h1 className="font-display text-headline-lg font-semibold text-ink mb-1">Admin Settings</h1>
-        <p className="font-sans text-body-md text-secondary">Manage users, organization profiles, and marketplace connections.</p>
+        <p className="font-sans text-body-md text-secondary">Manage users, marketplace accounts and API keys.</p>
       </div>
 
       {/* Tabs */}
       <div className="flex border-b border-border mb-8 gap-8 overflow-x-auto hide-scrollbar">
         <TabButton id="user" label="User management" />
         <TabButton id="marketplace" label="Marketplace accounts" />
+        <TabButton id="api" label="API keys" />
         <TabButton id="org" label="Organization profile" />
         <TabButton id="security" label="Security & audit" />
       </div>
@@ -932,6 +931,8 @@ export default function AdminCenterPage() {
         </section>
       )}
 
+      {activeTab === 'api' && <ApiKeysPanel />}
+
       {/* TAB: ORGANIZATION PROFILE */}
       {activeTab === 'org' && (
         <section className="mb-8 max-w-2xl">
@@ -955,49 +956,7 @@ export default function AdminCenterPage() {
 
       {/* TAB: SECURITY & AUDIT */}
       {activeTab === 'security' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-          <section>
-            <h2 className="font-display text-headline-md text-ink mb-4">System settings</h2>
-            <div className="bg-surface border border-border rounded-xl shadow-sm divide-y divide-border">
-              <div className="p-6 flex items-center justify-between">
-                <div>
-                  <h3 className="font-semibold text-ink text-sm">Email notifications</h3>
-                  <p className="text-secondary text-xs mt-1">Receive daily digests and critical alerts via email.</p>
-                </div>
-                <button 
-                  onClick={() => setEmailNotifs(!emailNotifs)}
-                  className={`w-10 h-6 rounded-full relative transition-colors ${emailNotifs ? 'bg-primary' : 'bg-surface-container-high'}`}
-                >
-                  <span className={`absolute top-1 bg-surface w-4 h-4 rounded-full transition shadow-sm ${emailNotifs ? 'right-1' : 'left-1'}`}></span>
-                </button>
-              </div>
-              <div className="p-6 flex items-center justify-between">
-                <div>
-                  <h3 className="font-semibold text-ink text-sm">Two-factor authentication (2FA)</h3>
-                  <p className="text-secondary text-xs mt-1">Require a second form of authentication for all users.</p>
-                </div>
-                <button 
-                  onClick={() => setTwoFactor(!twoFactor)}
-                  className={`w-10 h-6 rounded-full relative transition-colors ${twoFactor ? 'bg-primary' : 'bg-surface-container-high'}`}
-                >
-                  <span className={`absolute top-1 bg-surface w-4 h-4 rounded-full transition shadow-sm ${twoFactor ? 'right-1' : 'left-1'}`}></span>
-                </button>
-              </div>
-              <div className="p-6 flex items-center justify-between">
-                <div>
-                  <h3 className="font-semibold text-ink text-sm">Weekly financial reports</h3>
-                  <p className="text-secondary text-xs mt-1">Automatically generate and email weekly P&L reports.</p>
-                </div>
-                <button 
-                  onClick={() => setWeeklyReports(!weeklyReports)}
-                  className={`w-10 h-6 rounded-full relative transition-colors ${weeklyReports ? 'bg-primary' : 'bg-surface-container-high'}`}
-                >
-                  <span className={`absolute top-1 bg-surface w-4 h-4 rounded-full transition shadow-sm ${weeklyReports ? 'right-1' : 'left-1'}`}></span>
-                </button>
-              </div>
-            </div>
-          </section>
-
+        <div className="max-w-2xl">
           <section>
             <div className="bg-surface rounded-xl border border-border shadow-sm p-6 mb-8">
               <h2 className="font-display text-headline-sm text-ink mb-2">Change password</h2>

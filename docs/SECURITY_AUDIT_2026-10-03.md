@@ -279,6 +279,42 @@ change or migration.
 
 ---
 
+## API keys and leak review — 2026-12-29
+
+### Findings
+
+| # | Severity | Finding | Status |
+|---|---|---|---|
+| L1 | Medium | 170 answers in 16 route files returned the raw `err.message`, which can name tables, columns, hosts and file paths. | **Fixed:** `sendApiError`. A value PostgreSQL refuses (such as a wrong date) is now a 400 instead of a 500. |
+| L2 | Low | Gemini errors from rate-card image and statement parsing were returned as received. | **Fixed:** logged; the caller gets a plain 502 / 503 message. |
+| L3 | Low | Rate-card endpoints named the workbook's full path, including a person's Windows user name, when no card was stored. | **Fixed:** logged only. |
+| L4 | Medium | No Content-Security-Policy (H7 above). | **Fixed:** set in `backend/server.js`; login and `/docs` checked in a browser on a production build. |
+| L5 | Low | Refused writes left no audit row (H2 above). | **Fixed:** recorded as `DENIED <method> <path>`. |
+| L6 | Low | Behind Traefik every audit row saw the proxy's address. | **Fixed:** `trust proxy` 1 in production. |
+| L7 | Medium | Admin Center showed switches for two-factor sign-in, email notifications and weekly reports that did nothing. | **Fixed:** removed. |
+| L8 | High (packages) | `npm audit`: `axios` in the frontend; `cheerio` and the packages under it in the backend. | **Fixed:** `axios` updated, unused `cheerio` removed. Seven moderate advisories remain in packages under `firebase-admin` with no working update. |
+| L9 | Low | Dotfile names answered 200 with the app page. No file was ever served. | **Fixed:** 404. |
+
+Checked and clean: no real secret matched in the current files or the git history (placeholders, test values and the public
+Firebase web key, H5 above); every route except the two sign-in steps answers 401 without a sign-in or key; no key text in the
+server log or audit rows.
+
+Items still open were reported to the owner directly; this repository is public.
+
+### Threat model — API keys
+
+| Threat | Control |
+|---|---|
+| A key leaks | Expires after 90 days by default, one key per program, revoked at once in Admin Center, last use and request count shown |
+| The database leaks | Only the SHA-256 of a 256-bit random key is stored |
+| A key gains more power | Never `admin` (input check and table CHECK); refused on sign-in, key management, worker and password endpoints; unknown paths refused |
+| Guessing or flooding | 20 bad keys a minute per address and 60 requests a minute per key, both checked before the database |
+| A key lands in proxy logs or browser history | Accepted only in the Authorization header, never in the URL |
+| Nobody knows who did it | Audit rows carry `API key: <name> (#<id>)`; a revoked key's row stays |
+| The documentation reveals data | Built from a static list with invented examples; a test keeps internal endpoints out |
+
+---
+
 ## Re-test cadence
 
 - **After each fix PR:** targeted test (`tests/*`) must pass.

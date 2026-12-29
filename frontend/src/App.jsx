@@ -41,6 +41,7 @@ const SorRelianceAjioPage   = lazy(() => import('./pages/Sor/SorRelianceAjioPage
 const SorCocobluPage        = lazy(() => import('./pages/Sor/SorCocobluPage'));
 const SopDataUploadPage     = lazy(() => import('./pages/SopDataUploadPage'));
 const DesktopAgentPage = lazy(() => import('./pages/DesktopAgentPage'));
+const ApiDocsPage = lazy(() => import('./pages/ApiDocsPage'));
 
 function FullScreenLoader() {
   return (
@@ -313,6 +314,17 @@ function AppContent() {
 }
 
 export default function App() {
+  const { pathname } = useLocation();
+  // The API documentation is the one public page, so it stays outside AuthProvider.
+  if (/^\/docs\/?$/.test(pathname)) {
+    return (
+      <ErrorBoundary>
+        <Suspense fallback={<FullScreenLoader />}>
+          <ApiDocsPage />
+        </Suspense>
+      </ErrorBoundary>
+    );
+  }
   return (
     <AuthProvider>
       <FilterProvider>

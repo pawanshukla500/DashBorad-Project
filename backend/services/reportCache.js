@@ -47,6 +47,7 @@ const VERSION_MEMO_MS = 1_500;
 // ever served while a worker was online. The Meesho import job tables change
 // on every progress update and hold no report data.
 export const VERSION_IGNORED_TABLES = [
+  'api_keys',
   'audit_events',
   'meesho_import_files',
   'meesho_import_jobs',

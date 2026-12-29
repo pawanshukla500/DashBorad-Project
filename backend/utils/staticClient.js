@@ -17,8 +17,9 @@ function isHashedAssetPath(urlPath) {
 // be answered with index.html: the browser would get HTML where it expected a
 // JS module and the page dies with "Failed to fetch dynamically imported module"
 // instead of a clean 404 that the client can recover from by reloading.
+// Dotfile names count too, so a scanner is never told 200 for a file that is not there.
 function looksLikeFile(urlPath) {
-  return path.posix.extname(urlPath) !== '';
+  return path.posix.basename(urlPath).includes('.');
 }
 
 /**

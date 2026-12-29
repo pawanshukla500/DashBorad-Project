@@ -24,6 +24,7 @@ import {
 } from './db/index.js';
 import { syncFirebaseRoleClaims } from './services/firebaseRoleClaims.js';
 import { publicApiError } from './utils/apiError.js';
+import { openApiDocument } from './services/apiCatalog.js';
 import { closeRedis, redisStatus, verifyRedis } from './services/redisClient.js';
 import { activeBackgroundJobs, waitForBackgroundJobs, runInBackground } from './utils/backgroundJobs.js';
 import { loadEnvFiles } from './utils/loadEnv.js';
@@ -57,12 +58,32 @@ loadEnvFiles([
 
 export const app = express();
 app.disable('x-powered-by');
+// Production is reached only through Traefik, so the caller's address is the last one Traefik added. Without this every audit
+// row and rate limit saw the proxy's own address.
+if (process.env.NODE_ENV === 'production') app.set('trust proxy', 1);
+
+// What the built client loads besides itself: Google Fonts, Firebase sign-in (its iframe, and reCAPTCHA when the project turns it
+// on) and marketplace logos. Inline styles are React's and the chart library's; inline or foreign scripts never run.
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' https://apis.google.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: blob: https:",
+  "connect-src 'self' https://*.googleapis.com https://www.google.com/recaptcha/",
+  "frame-src 'self' https://*.firebaseapp.com https://www.google.com/recaptcha/",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'self'",
+].join('; ');
 
 // Apply standard defensive HTTP headers
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
   // Production is only served over HTTPS (Traefik terminates TLS).
   if (process.env.NODE_ENV === 'production') {
     res.setHeader('Strict-Transport-Security', 'max-age=15552000; includeSubDomains');
@@ -226,6 +247,8 @@ export async function healthCheckHandler(req, res) {
 // Public health check endpoints for liveness probes, monitoring, and deployments
 app.get('/health', healthCheckHandler);
 app.get('/api/health', healthCheckHandler);
+// The one other public endpoint: the API documentation /docs is drawn from. It lists endpoints, never data.
+app.get('/api/openapi.json', (_req, res) => res.json(openApiDocument));
 
 // Do not let a newly started server run dashboard reads while initDb is
 // acquiring schema locks. Previously that race blocked report queries and

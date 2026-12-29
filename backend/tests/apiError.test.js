@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { publicApiError } from '../utils/apiError.js';
+import { describe, expect, it, vi } from 'vitest';
+import { publicApiError, sendApiError } from '../utils/apiError.js';
 import { DatabaseUnavailableError } from '../db/index.js';
 
 describe('framework API error responses', () => {
@@ -50,5 +50,31 @@ describe('framework API error responses', () => {
         code: 'INVALID_FILE_TYPE',
       },
     });
+  });
+});
+
+describe('sendApiError', () => {
+  const answer = (error, extra) => {
+    const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
+    sendApiError(res, error, extra);
+    return [res.code, res.body];
+  };
+
+  it('keeps the message of an error our own code gave a status', () => {
+    expect(answer(Object.assign(new Error('Unknown portal.'), { status: 404 }))).toEqual([404, { error: 'Unknown portal.' }]);
+  });
+
+  it('names the problem, not the query, when PostgreSQL refuses a value', () => {
+    const [status, body] = answer(Object.assign(new Error('invalid input syntax for type date: "x"'), { code: '22007' }));
+    expect([status, body.code]).toEqual([400, 'INVALID_VALUE']);
+  });
+
+  it('logs a driver error and answers without its text', () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const [status, body] = answer(new Error('relation "secret_table" does not exist'), { success: false });
+    expect([status, body.success, body.code]).toEqual([500, false, 'INTERNAL_ERROR']);
+    expect(JSON.stringify(body)).not.toContain('secret_table');
+    expect(log).toHaveBeenCalledOnce();
+    log.mockRestore();
   });
 });

@@ -158,6 +158,20 @@ describe('API Security and Database Resilience Suite', () => {
       }
     }, 15_000);
 
+    it('serves the API documentation to anyone, and lets no page run foreign scripts', async () => {
+      const server = app.listen(0);
+      try {
+        const response = await fetch(`http://127.0.0.1:${server.address().port}/api/openapi.json`);
+        expect(response.status).toBe(200);
+        expect((await response.json()).openapi).toBe('3.1.0');
+        const policy = response.headers.get('content-security-policy');
+        expect(policy).toContain("default-src 'self'");
+        expect(policy.match(/script-src[^;]*/)[0]).not.toMatch(/unsafe|\*|data:/);
+      } finally {
+        server.close();
+      }
+    });
+
     it('handles malformed JSON payloads gracefully without exposing stack traces', async () => {
       const server = app.listen(0);
       const port = server.address().port;

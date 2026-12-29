@@ -1,5 +1,6 @@
 import { auth } from './firebaseAdmin.js';
 import { FIREBASE_ROLE_CLAIM } from '../services/firebaseRoleClaims.js';
+import { authenticateApiKey, isApiKey } from '../services/apiKeys.js';
 import { VALID_ROLES, normalizedRole, roleFromClaim } from './accessRole.js';
 
 export { VALID_ROLES, normalizedRole };
@@ -141,6 +142,7 @@ export async function authMiddleware(req, res, next) {
     return res.status(401).json({ error: 'Authorization token missing or malformed' });
   }
   const token = authHeader.split(' ')[1];
+  if (isApiKey(token)) return authenticateApiKey(req, res, next, token);
 
   try {
     const decodedToken = await auth.verifyIdToken(token);

@@ -29,6 +29,7 @@ import { clearSkuSettlementBenchmarkCache } from '../services/skuSettlementBench
 import { refreshMeeshoDerived } from '../services/meesho/rollup.js';
 import { MEESHO_MERGE_LOCK_KEY, meeshoAccountFrom, meeshoLegacyUnsupersededSql } from '../services/meeshoConsumerSql.js';
 import { handleMeeshoGenericUpload } from '../services/meesho/genericBridge.js';
+import { sendApiError } from '../utils/apiError.js';
 
 const router = express.Router();
 // /status aggregates every upload table; upload_log and the data tables are
@@ -1204,7 +1205,7 @@ router.get('/status', async (req, res) => {
     for (const [legacyKey, key] of LEGACY_COUNT_KEYS) body.counts[legacyKey] = body.dataCoverage[key].rows;
     res.json(body);
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -1223,7 +1224,7 @@ router.get('/history', async (req, res) => {
     const history = await getUploadHistory(getPool(), req.query);
     res.json({ configured: true, ...history });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendApiError(res, error);
   }
 });
 
@@ -1247,7 +1248,7 @@ router.post('/log/:id/remark', async (req, res) => {
     if (!rows[0]) return res.status(404).json({ error: 'Upload history entry was not found.' });
     res.json({ ok: true, id: rows[0].id, remark: rows[0].remark });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -1388,7 +1389,7 @@ async function clearMeeshoData(req, res, cfg, clearReason) {
     });
   } catch (e) {
     await client?.query('ROLLBACK').catch(() => {});
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   } finally {
     client?.release();
   }
@@ -1562,7 +1563,7 @@ router.delete('/clear/:type', async (req, res) => {
     });
   } catch (e) {
     await client?.query('ROLLBACK').catch(() => {});
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   } finally {
     client?.release();
   }
@@ -1575,7 +1576,7 @@ router.post('/orders', upload.single('file'), async (req, res) => {
   try {
     if (await handleMeeshoGenericUpload(req, res, 'orders', getPool())) return;
   } catch (e) {
-    return res.status(e.status || 500).json({ error: e.message });
+    return sendApiError(res, e);
   }
 
   let inserted = 0, updated = 0, skipped = 0;
@@ -1629,7 +1630,7 @@ router.post('/orders', upload.single('file'), async (req, res) => {
     res.json({ ok: true, inserted, updated, skipped, total: data.length, dateFormats: summarizeDateFormats(dateFormats), logId });
   } catch (e) {
     try { await logUpload(getPool(), 'orders', req.file.originalname, marketplace, inserted, updated, skipped, 'error', e.message); } catch {}
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -1640,7 +1641,7 @@ router.post('/returns', upload.single('file'), async (req, res) => {
   try {
     if (await handleMeeshoGenericUpload(req, res, 'returns', getPool())) return;
   } catch (e) {
-    return res.status(e.status || 500).json({ error: e.message });
+    return sendApiError(res, e);
   }
 
   let inserted = 0, updated = 0, skipped = 0;
@@ -1684,7 +1685,7 @@ router.post('/returns', upload.single('file'), async (req, res) => {
     res.json({ ok: true, inserted, updated, skipped, total: data.length, dateFormats: summarizeDateFormats(dateFormats), logId });
   } catch (e) {
     try { await logUpload(getPool(), 'returns', req.file.originalname, marketplace, inserted, updated, skipped, 'error', e.message); } catch {}
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -1729,7 +1730,7 @@ router.get('/log/:id/skipped', async (req, res) => {
       rows: rows.rows.map(r => ({ rowNum: r.row_num, reason: r.skip_reason, data: r.raw_json })),
     });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -1853,7 +1854,7 @@ router.post('/sku-master', upload.single('file'), async (req, res) => {
     res.json({ ok: true, inserted, updated, skipped, total: data.length, logId, brandsFilled });
   } catch (e) {
     try { await logUpload(getPool(), 'sku_master', req.file?.originalname, 'all', inserted, updated, skipped, 'error', e.message); } catch {}
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -1898,7 +1899,7 @@ router.post('/sku-master/row', async (req, res) => {
 
     res.json({ ok: true, row: rows[0] });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -1943,7 +1944,7 @@ router.put('/sku-master/:id', async (req, res) => {
 
     res.json({ ok: true, row: updatedRow });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -2021,7 +2022,7 @@ router.post('/sku-master/merge-single', async (req, res) => {
     });
   } catch (e) {
     console.error('[merge-single]', e);
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -2032,7 +2033,7 @@ router.put('/vb-export-sku/:sku', async (req, res) => {
   if (!(await isDbConfigured())) return res.status(503).json({ error: 'Database not configured' });
   try {
     const pool = getPool();
-    const vbSku = decodeURIComponent(req.params.sku);
+    const vbSku = req.params.sku; // Express has already decoded it
     const { cogs, weight_slab, category, product_name } = req.body;
 
     const cogsVal = cogs != null && !isNaN(cogs) && Number(cogs) >= 0 ? Number(cogs) : null;
@@ -2089,7 +2090,7 @@ router.put('/vb-export-sku/:sku', async (req, res) => {
 
     res.json({ ok: true, row: rows[0] });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -2141,7 +2142,7 @@ router.get('/vb-export-skus', async (req, res) => {
       data: listResult.rows
     });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -2181,7 +2182,7 @@ router.post('/backfill-brands', async (req, res) => {
     });
   } catch (e) {
     console.error('[backfill-brands]', e.message);
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -2215,7 +2216,7 @@ router.get('/sku-master/unmapped', async (req, res) => {
     `);
     res.json({ unmapped: rows, total: rows.length });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -2244,7 +2245,7 @@ router.get('/sku-master', async (req, res) => {
 
     res.json({ total: +cnt.rows[0].total, page, pageSize, data: rows.rows });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -2257,7 +2258,7 @@ router.delete('/sku-master/:id', async (req, res) => {
     if (!rowCount) return res.status(404).json({ error: 'Row not found' });
     res.json({ ok: true });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -2275,7 +2276,7 @@ router.delete('/sku-master', async (req, res) => {
     }
     res.json({ ok: true });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -2345,7 +2346,7 @@ router.post('/catalog-cogs', upload.single('file'), async (req, res) => {
     res.json({ ok: true, inserted, updated, skipped, total: data.length, logId });
   } catch (e) {
     try { await logUpload(getPool(), 'catalog_cogs', req.file?.originalname, 'all', inserted, updated, skipped, 'error', e.message); } catch {}
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -2386,7 +2387,7 @@ router.get('/catalog-cogs/unmapped', async (req, res) => {
     `, params);
     res.json({ unmapped: rows, total: rows.length });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -2419,7 +2420,7 @@ router.get('/catalog-cogs', async (req, res) => {
     ]);
     res.json({ total: +cnt.rows[0].total, page, pageSize, data: rows.rows });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -2441,7 +2442,7 @@ router.post('/catalog-cogs/row', async (req, res) => {
     `, [record.marketplace, record.catalogId, record.category, record.cogs, record.productName, record.brandName]);
     res.json({ ok: true, row: rows[0] });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -2468,7 +2469,7 @@ router.put('/catalog-cogs/:id', async (req, res) => {
     if (!rows.length) return res.status(404).json({ error: 'Row not found' });
     res.json({ ok: true, row: rows[0] });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -2480,7 +2481,7 @@ router.delete('/catalog-cogs/:id', async (req, res) => {
     if (!rowCount) return res.status(404).json({ error: 'Row not found' });
     res.json({ ok: true });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -2494,7 +2495,7 @@ router.delete('/catalog-cogs', async (req, res) => {
     else await pool.query(`TRUNCATE catalog_cogs`);
     res.json({ ok: true });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -2583,7 +2584,7 @@ router.post('/returns-received', upload.single('file'), async (req, res) => {
   } catch (err) {
     try { await logUpload(getPool(), 'returns_received', req.file?.originalname, 'flipkart', inserted, updated, skipped, 'error', err.message); } catch {}
     console.error('[upload/returns-received]', err);
-    res.status(err.status || 500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -2592,7 +2593,7 @@ router.get('/returns-received/summary', async (req, res) => {
   if (!(await isDbConfigured())) return res.status(503).json({ error: 'DB not configured' });
   try {
     res.json(await getReturnsReceivedSummary(getPool()));
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { sendApiError(res, err); }
 });
 
 // GET /api/upload/returns-received/mismatches
@@ -2611,7 +2612,7 @@ router.get('/returns-received/mismatches', async (req, res) => {
       pool.query('SELECT COUNT(*) AS cnt FROM returns r LEFT JOIN returns_received rr ON rr.order_item_id = r.order_item_id WHERE rr.order_item_id IS NULL'),
     ]);
     res.json({ data: rows.rows, total: +(cnt.rows[0].cnt || 0), page, pageSize });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { sendApiError(res, err); }
 });
 
 // GET /api/upload/spf-summary
@@ -2619,7 +2620,7 @@ router.get('/spf-summary', async (req, res) => {
   if (!(await isDbConfigured())) return res.status(503).json({ error: 'DB not configured' });
   try {
     res.json(await getSpfSummary(getPool()));
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { sendApiError(res, err); }
 });
 
 // GET /api/upload/spf-tracking
@@ -2628,7 +2629,7 @@ router.get('/spf-tracking', async (req, res) => {
   try {
     const paging = pagination(req.query, { defaultPageSize: 50, maxPageSize: 100 });
     res.json(await getSpfTracking(getPool(), paging));
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { sendApiError(res, err); }
 });
 
 // POST /api/upload/spf-mark-received
@@ -2661,7 +2662,7 @@ router.post('/spf-mark-received', async (req, res) => {
     const parsed = parseSpfReceiptInput(req.body);
     const updated = await markSpfReceived(getPool(), parsed);
     res.json({ ok: true, updated });
-  } catch (err) { res.status(err.status || 500).json({ error: err.message }); }
+  } catch (err) { sendApiError(res, err); }
 });
 
 // ── GET /api/upload/returns/template ─────────────────────────────────────────
@@ -2772,7 +2773,7 @@ router.get('/returns/template', async (req, res) => {
     res.send(buf);
   } catch (err) {
     console.error('[returns/template]', err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -2792,7 +2793,7 @@ router.get('/returns/tracker', async (req, res) => {
     }));
   } catch (err) {
     console.error('[returns/tracker]', err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -2862,7 +2863,7 @@ router.get('/unsettled-orders', async (req, res) => {
     });
   } catch (err) {
     console.error('[unsettled-orders]', err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 

@@ -1,6 +1,7 @@
 import express from 'express';
 import { getPool, isDbConfigured } from '../db/index.js';
 import { requireAdmin } from '../utils/authMiddleware.js';
+import { sendApiError } from '../utils/apiError.js';
 
 const router = express.Router();
 const FC_TYPES = new Set(['FBA', 'Flex']);
@@ -30,7 +31,7 @@ router.get('/amazon-fc', async (req, res) => {
     res.json(rows);
   } catch (error) {
     console.error('[GET /amazon-fc]', error);
-    res.status(500).json({ error: error.message });
+    sendApiError(res, error);
   }
 });
 
@@ -54,7 +55,7 @@ router.post('/amazon-fc', requireAdmin, async (req, res) => {
     res.json({ success: true, fc_code: code });
   } catch (error) {
     console.error('[POST /amazon-fc]', error);
-    res.status(error.status || 500).json({ error: error.message });
+    sendApiError(res, error);
   }
 });
 
@@ -68,7 +69,7 @@ router.delete('/amazon-fc/:code', requireAdmin, async (req, res) => {
     res.json({ success: true });
   } catch (error) {
     console.error('[DELETE /amazon-fc]', error);
-    res.status(error.status || 500).json({ error: error.message });
+    sendApiError(res, error);
   }
 });
 

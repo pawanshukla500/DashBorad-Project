@@ -171,6 +171,9 @@ and [docs/MARKETPLACE_DEDUCTION_MAPPING.md](docs/MARKETPLACE_DEDUCTION_MAPPING.m
 Stored report totals (when a report may read them, and how they stay correct):
 [docs/STORED_TOTALS_DESIGN.md](docs/STORED_TOTALS_DESIGN.md).
 
+To call ReconCentral from another program with an API key, see [docs/API.md](docs/API.md);
+the public reference is served at `/docs`.
+
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the route/service/data
 structure, database connection resilience, permission boundaries, and rules used to prevent duplicate report
 implementations.

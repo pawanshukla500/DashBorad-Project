@@ -10,6 +10,7 @@ import { normalizeSqlDate } from '../utils/dateNormalizer.js';
 import { optionalNumber, optionalString } from '../utils/valueParsers.js';
 import { forEachDbBatch } from '../utils/dbBatch.js';
 import { logUpload } from '../services/uploadLog.js';
+import { sendApiError } from '../utils/apiError.js';
 
 const router = express.Router();
 const upload = multer({
@@ -81,7 +82,7 @@ ${text}`;
       const raw = result.response.text().trim();
       const jsonStr = raw.replace(/^```json?\s*/i, '').replace(/```\s*$/i, '').trim();
       const parsed = JSON.parse(jsonStr.startsWith('{') ? jsonStr : (jsonStr.match(/\{[\s\S]*\}/)?.[0] ?? '{}'));
-      if (!parsed.items?.length) throw new Error('AI could not extract statement items; check that the PDF text is readable');
+      if (!parsed.items?.length) throw new StatementInputError('AI could not extract statement items; check that the PDF text is readable');
       console.log(`[statement] parsed with model: ${modelName}`);
       return parsed;
     } catch (err) {
@@ -91,10 +92,14 @@ ${text}`;
         lastErr = err;
         continue;
       }
-      throw err;
+      if (err instanceof StatementInputError) throw err;
+      // The provider's own error carries an HTTP status and its request details; neither is ours to pass on.
+      console.error('[statement] AI request failed:', err.message);
+      throw Object.assign(new Error('The AI service could not read this statement. Please try again.'), { status: 502 });
     }
   }
-  throw new Error(`All Gemini models unavailable. Last error: ${lastErr?.message}`);
+  console.error('[statement] no model available:', lastErr?.message);
+  throw Object.assign(new Error('No AI model is available to read statements right now. Please try again later.'), { status: 503 });
 }
 
 function categorize(desc) {
@@ -364,7 +369,7 @@ router.post('/upload', upload.single('pdf'), async (req, res) => {
   } catch (err) {
     try { await logUpload(getPool(), 'statement_pdf', req.file?.originalname, 'flipkart', 0, 0, 0, 'error', err.message); } catch {}
     console.error('[statement/upload]', err);
-    res.status(err.status || 500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -416,7 +421,7 @@ router.post('/commit', async (req, res) => {
   } catch (err) {
     try { await logUpload(getPool(), 'statement_pdf', preview?.filename, 'flipkart', 0, 0, 0, 'error', err.message); } catch {}
     console.error('[statement/commit]', err);
-    res.status(err.status || 500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -445,7 +450,7 @@ router.get('/data', async (req, res) => {
     res.json({ months, data });
   } catch (err) {
     console.error('[statement/data]', err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 

@@ -437,7 +437,7 @@ bullet here.
   admin only) is the only page that adds, deactivates or restores
   `marketplace_accounts` rows, and `/api/marketplace-accounts`
   (`backend/routes/marketplaceAccounts.js`) is the only API that writes them.
-  The Admin tab lives in `?tab=user|marketplace|org|security` (anything else
+  The Admin tab lives in `?tab=user|marketplace|api|org|security` (anything else
   opens `marketplace`) and `?marketplace=` preselects the Add account form.
   Rate Cards keeps only its read-only account picker (`GET
   /api/rate-card/accounts`) and a "Manage accounts" link to
@@ -680,6 +680,26 @@ bullet here.
   or if a route other than `POST /api/rate-card/calculate` and `/compare` calls
   `calculateFees(`. Full design: [`docs/FEE_AUDIT.md`](docs/FEE_AUDIT.md).
 
+## API keys & public API documentation (2026-12)
+
+Full guide: [`docs/API.md`](docs/API.md).
+
+- **One list.** `backend/services/apiCatalog.js` names every public endpoint, its least role and its parameters. It decides
+  which endpoints an API key may call (anything not listed is refused), builds `GET /api/openapi.json` and fills the `/docs`
+  page. A new or changed route must be added there, or to `INTERNAL_ENDPOINTS` when it is for sign-in, keys or the desktop
+  worker; `backend/tests/apiCatalog.test.js` fails otherwise, and also when the stated role is not the one enforced.
+- **Public surface.** Only `/docs`, `/api/openapi.json`, `/health` and `/api/health` answer without a sign-in or a key.
+  Never put business data, a real order id or an internal endpoint in the catalogue.
+- **Keys.** Admin Center → API keys (`?tab=api`, admin only, `/api/api-keys`) is the only place keys are issued and revoked.
+  A key is `viewer`, `analyst` or `operator`, never `admin` (table CHECK), expires after 90 days unless chosen otherwise, is
+  shown once and stored only as a SHA-256 hash (`api_keys`, migration `2026.12.api-keys-1`). Revoking keeps the row.
+  Send it only as `Authorization: Bearer rck_...`; never accept one in a URL.
+- **Limits.** 60 requests a minute per key and 20 bad keys a minute per address, counted in process memory.
+- **Errors.** A route answers a caught error with `sendApiError(res, err)` (`backend/utils/apiError.js`), never
+  `err.message`: only errors our code gave a 4xx/5xx status keep their text, everything else is logged and answered generically.
+- **Content-Security-Policy** is set in `backend/server.js`. A new outside script, font or API host must be added there and
+  checked in a browser on a production build. Refused writes (403) are audited as `DENIED <method> <path>`.
+
 ## Stored report totals
 
 Design: [`docs/STORED_TOTALS_DESIGN.md`](docs/STORED_TOTALS_DESIGN.md).
@@ -789,7 +809,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging deploys**: a push to `master` runs CI and, when that passes, deploys production on Hostinger through `.github/workflows/deploy-hostinger.yml`. A pull request never deploys. `workflow_dispatch` remains available for a rollback drill or a redeploy.
 - **paymentapp backups**: `scripts/deploy/hostinger-deploy.sh` dumps `paymentapp` before every deploy (`/opt/backups/reconcentral-predeploy/`, newest 5) and `reconcentral-paymentapp-backup.timer` runs `scripts/deploy/paymentapp-nightly-backup.sh` at 03:00 IST (`/opt/backups/reconcentral-nightly/`, newest 7). Both log in as `DATABASE_URL`'s user, with its password only in `psql`/`pg_dump`'s environment (`docker exec -e PGPASSWORD`), never on argv or in logs; the shared helpers must stay identical (`test-hostinger-deploy.sh` 17d). Do not dispatch with `skip_predeploy_backup` except to unblock an urgent fix. Details: [`docs/HOSTINGER_DEPLOY.md`](docs/HOSTINGER_DEPLOY.md).
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-29 with scoped rate-row replacement and the Rate Cards email status: 207 files, 1903 tests, of which 28 files / 257 tests are skipped locally without `RATECARD_TEST_DATABASE_URL` (179 files / 1646 tests pass); they run with the loopback fixture URL (`backend/vitest.config.js` runs the files one at a time when that variable is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 48 files, 474 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-29 with API keys: 210 files, 1925 tests, of which 29 files / 260 tests are skipped locally without `RATECARD_TEST_DATABASE_URL` (181 files / 1665 tests pass); they run with the loopback fixture URL (`backend/vitest.config.js` runs the files one at a time when that variable is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 50 files, 480 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 

@@ -28,6 +28,7 @@ import { applyReportOrderFactsSchema, applyReportStoreSchema, REPORT_ORDER_FACTS
 import { runRateCardMonitoringMigration } from './rateCardMonitoringMigration.js';
 import { runFeeSignalsMigration } from './feeSignalsMigration.js';
 import { runDesktopAgentMigration } from './desktopAgentMigration.js';
+import { API_KEYS_SCHEMA_VERSION, applyApiKeysSchema } from './apiKeysMigration.js';
 import { runAmazonSpApiMigration, runAmazonReturnsDateMigration, runAmazonOrderItemIdentityMigration, runAmazonRateCardMigration, runAmazonFeeWaiverMigration, runAmazonRefundFeeBackfill } from './amazonSpApiMigration.js';
 import { invalidateAmazonReconciliationCache } from '../services/amazonReconciliationCache.js';
 import { MEESHO_SCHEMA_VERSION, MEESHO_UPLOAD_LOG_ID_VERSION, ensureMeeshoSchemaOn, widenUploadLogIds } from './meeshoSchema.js';
@@ -1124,6 +1125,7 @@ async function applyVersionedSchema(pool, db) {
   await ensureUnifiedSettlementsView(db);
   await ensureOrderSettlementTotals(pool, db);
   await ensureOrderItemsSummaryView(db);
+  await ensureApiKeysSchema(pool);
   // Last: it puts triggers on tables the steps above create.
   await runVersionedMigration(pool, REPORT_STORE_SCHEMA_VERSION, applyReportStoreSchema);
   await runVersionedMigration(pool, REPORT_ORDER_FACTS_SCHEMA_VERSION, applyReportOrderFactsSchema);
@@ -3787,6 +3789,11 @@ export async function ensureAmazonSpApiSchema(pool) {
   await runAmazonRateCardMigration(pool, runVersionedMigration);
   await runAmazonFeeWaiverMigration(pool, runVersionedMigration);
   return result !== false;
+}
+
+async function ensureApiKeysSchema(pool) {
+  const ready = await runVersionedMigration(pool, API_KEYS_SCHEMA_VERSION, applyApiKeysSchema);
+  setFeatureReadiness('api-keys', ready, 'API keys are being prepared; try again after the next start.');
 }
 
 /** One-time rollup backfill, started once the API is ready. A failure is logged and retried on the next start. */

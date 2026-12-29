@@ -38,6 +38,9 @@ meaning is not reimplemented by multiple endpoints.
 All API route mounting and write permissions live in `backend/routes/index.js`.
 New mutation endpoints must be placed below an appropriate access guard.
 
+Two kinds of caller reach the routes: a person (Firebase ID token) and a program (API key). Both pass the same role checks.
+A key may call only what `backend/services/apiCatalog.js` lists; see [API.md](API.md).
+
 ### Schema set-up at startup
 
 `initDb()` (`backend/db/initDb.js`) has two paths and one list of steps:
