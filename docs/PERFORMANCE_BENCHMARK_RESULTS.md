@@ -218,3 +218,21 @@ so it is worth watching above about 1M orders.
 With Redis unreachable every endpoint still answered, warm requests stayed
 around 2 ms from the in-process cache, and no error reached a request. The
 50,000-row upload succeeded (no skipped rows) in 88 s while under that load.
+
+## Stored settlement day totals (2026-12-28, phase 1)
+
+800,000 synthetic orders, PostgreSQL 17, local machine shared with other work (load 3 to 5).
+Cold API request (report cache skipped), median of 3, the same database before and after
+([STORED_TOTALS_DESIGN.md](STORED_TOTALS_DESIGN.md)).
+
+| Report | Before | After | Target |
+|---|---|---|---|
+| Monthly statement | 10.5 s | 0.02 s | 3 s |
+| Settlement trend | 7.9 s | 0.01 s | 1 s |
+| Sale statement | 18.2 s | 6.2 s | 3 s (its sales half waits for phase 2) |
+
+- 25 statement and trend requests (every marketplace and account filter, three groupings, two
+  date ranges) answered byte for byte as before, on this data and on the irregular synthetic copy.
+- Building the store takes 25 to 28 s in the background; until then, and after any write to a
+  source, the reports take the "before" time.
+

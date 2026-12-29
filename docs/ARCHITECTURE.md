@@ -52,6 +52,19 @@ and columns the full pass creates. `backend/tests/freshDatabasePostgres.test.js`
 and runs the full pass on the finished one. It fails on any change made by those later starts and on any rejected
 statement, including those the code swallows with `.catch(() => {})`.
 
+## Stored report totals
+
+The statements and the settlement trend add up `unified_settlements` on every read. They read
+`report_settlement_days` and `report_settlement_month_items` instead
+(`backend/services/reportStore.js`), **only while nothing those are built from has changed**:
+a statement trigger on each source table marks the store in the writer's own transaction, and a
+marked, missing or other-release store means the report runs its live query, so a stored figure
+is never stale. The API process rebuilds it in the background after writes stop. A new table in
+the view needs a new migration that adds it to `REPORT_STORES` with its trigger
+(`reportStorePostgres.test.js` fails until then). A restore or bulk load that skips triggers
+(`session_replication_role = replica`, `pg_restore --disable-triggers`) must be followed by
+`DELETE FROM report_store_state;`. Design: [STORED_TOTALS_DESIGN.md](STORED_TOTALS_DESIGN.md).
+
 ## Database Resilience & Connection Layer
 
 1. **Multi-Path Cascade `.env` Resolution**:
