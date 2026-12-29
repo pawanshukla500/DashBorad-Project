@@ -28,6 +28,7 @@ import {
   parseRateNumber
 } from '../services/rateCardDailyValidation.js';
 import { alertMissedExtractions, dispatchRateCardAlerts, sendAdminRateCardAlert, sweepExtractionAlerts } from '../services/rateCardAlerts.js';
+import { getRateCardNotificationStatus, sendRateCardNotificationTest } from '../services/rateCardNotifications.js';
 import { alertPendingFeeSignals, acknowledgeFeeSignal, listFeeSignals } from '../services/feeSignals.js';
 import { approveRateCardExtraction, listExtractionRuns, processRateCardExtraction, rejectRateCardExtraction } from '../services/rateCardExtractionPipeline.js';
 import { rollbackPublishedVersion } from '../services/rateCardRollback.js';
@@ -79,14 +80,55 @@ const TABLE_MAP = {
 const DEFAULT_SELLER_ACCOUNT_SQL = "COALESCE(NULLIF(TRIM(seller_account), ''), 'default')";
 
 // Columns that vary per table (beyond id, category, start_date, end_date, marketplace, seller_account, updated_at)
+// Weight pricing that is not on the manual form. Rows are returned with it and an edit sends it back;
+// left out it is NULL, which the matcher reads as "no band".
+const DIMENSION_COLUMNS = ['weight_min', 'weight_max', 'base_weight', 'increment_weight',
+  'local_additional_fee', 'zonal_additional_fee', 'national_additional_fee'];
 const TABLE_EXTRA_COLUMNS = {
   commission:      ['brand_name', 'price_min', 'price_max', 'rate'],
   fixed_fee:       ['fulfilment_type', 'price_min', 'price_max', 'rate'],
   collection_fee:  ['fulfilment_type', 'price_min', 'price_max', 'prepaid', 'postpaid', 'prepaid_type', 'postpaid_type'],
-  pick_pack:       ['fulfilment_type', 'price_min', 'price_max', 'rate'],
-  reverse_shipping:['price_min', 'price_max', 'weight_slab', 'local_fee', 'zonal_fee', 'national_fee'],
+  pick_pack:       ['fulfilment_type', 'price_min', 'price_max', 'rate', 'price_scope',
+    'local_fee', 'zonal_fee', 'national_fee', ...DIMENSION_COLUMNS],
+  reverse_shipping:['price_min', 'price_max', 'weight_slab', 'local_fee', 'zonal_fee', 'national_fee', ...DIMENSION_COLUMNS],
   franchise_fee:   ['brand_name', 'price_min', 'price_max', 'rate'],
 };
+
+// What a rate row prices besides its category, price band and dates (`a` is a column prefix such as "t.").
+// A later row replaces an earlier one only when both price the same orders, so saving one brand, fulfilment
+// or slab never ends another's rates.
+const fulfilmentScope = a => `UPPER(COALESCE(NULLIF(TRIM(${a}fulfilment_type), ''), 'ALL'))`;
+const brandScope = a => `LOWER(TRIM(COALESCE(${a}brand_name, '')))`;
+const RATE_SCOPE_SQL = {
+  commission: brandScope,
+  franchise_fee: brandScope,
+  fixed_fee: fulfilmentScope,
+  collection_fee: fulfilmentScope,
+  // float8 so a blank band (NULL, or the column defaults 0 and 999999) reads the same as a stored one.
+  pick_pack: a => `CONCAT_WS('|', ${fulfilmentScope(a)}, COALESCE(${a}weight_min, 0)::float8, COALESCE(${a}weight_max, 999999)::float8)`,
+  reverse_shipping: a => `REPLACE(REPLACE(REPLACE(LOWER(COALESCE(${a}weight_slab, '')), ' ', ''), 'kg', ''), '–', '-')`,
+};
+// Price bands that only touch (0-500 and 500-1000) do not overlap.
+const samePricesSql = (type, a, b, scope = RATE_SCOPE_SQL[type]) =>
+  `${scope(a)} = ${scope(b)} AND (COALESCE(${a}price_min, 0) = COALESCE(${b}price_min, 0)
+     OR (COALESCE(${a}price_min, 0) < COALESCE(${b}price_max, 999999) AND COALESCE(${b}price_min, 0) < COALESCE(${a}price_max, 999999)))`;
+const sameCardSql = (a, b) => `LOWER(TRIM(${a}category)) = LOWER(TRIM(${b}category)) AND ${a}marketplace = ${b}marketplace
+  AND COALESCE(NULLIF(TRIM(${a}seller_account), ''), 'default') = COALESCE(NULLIF(TRIM(${b}seller_account), ''), 'default')`;
+// Stored rows that the rows being saved replace. A pick & pack row with no weight band prices every weight.
+const replacedBySql = (type, table, param) => {
+  const stored = `${table}.`;
+  const everyWeight = type === 'pick_pack'
+    ? ` OR (COALESCE(n.weight_min, 0) = 0 AND COALESCE(n.weight_max, 999999) >= 999999 AND ${samePricesSql(type, 'n.', stored, fulfilmentScope)})`
+    : '';
+  return `EXISTS (SELECT 1 FROM jsonb_populate_recordset(NULL::${table}, ${param}::jsonb) n
+    WHERE (${samePricesSql(type, 'n.', stored)})${everyWeight})`;
+};
+
+// The matcher prefers the per-zone fee columns, whose column default is 0; the form has one pick & pack fee.
+function withZoneFees(type, row) {
+  if (type !== 'pick_pack' || row.rate === undefined) return row;
+  return { ...row, local_fee: row.rate, zonal_fee: row.rate, national_fee: row.rate };
+}
 
 // Column defaults of the rc_* tables for numeric cells left blank in a save.
 // `rate` is not here: a blank rate is rejected instead.
@@ -107,6 +149,7 @@ function columnValue(col, value) {
   if (col in NUMERIC_BLANK_DEFAULTS && (value == null || (typeof value === 'string' && value.trim() === ''))) {
     return NUMERIC_BLANK_DEFAULTS[col];
   }
+  if (DIMENSION_COLUMNS.includes(col) && typeof value === 'string' && value.trim() === '') return null;
   return value ?? null;
 }
 
@@ -552,7 +595,8 @@ router.post('/config/:type', async (req, res) => {
     const table = resolveTable(type);
     const pool = getPool();
 
-    const { errors, warnings, row: body } = checkRateRow(type, req.body);
+    const { errors, warnings, row } = checkRateRow(type, req.body);
+    const body = withZoneFees(type, row);
     const rateError = blankRateError(type, body);
     if (rateError) errors.push(rateError);
     if (errors.length) return res.status(400).json({ error: errors.join('; ') });
@@ -592,7 +636,8 @@ router.put('/config/:type/:id', async (req, res) => {
     const table = resolveTable(type);
     const pool = getPool();
 
-    const { errors, warnings, row: body } = checkRateRow(type, req.body);
+    const { errors, warnings, row } = checkRateRow(type, req.body);
+    const body = withZoneFees(type, row);
     const rateError = blankRateError(type, body, { partial: true });
     if (rateError) errors.push(rateError);
     if (errors.length) return res.status(400).json({ error: errors.join('; ') });
@@ -683,7 +728,7 @@ router.post('/config/:type/save-period', async (req, res) => {
         return res.status(400).json({ error: `Row ${i + 1}: ${errors.join('; ')}` });
       }
       if (warnings.length) rowWarnings.push({ row: i + 1, warnings });
-      checkedRows.push(row);
+      checkedRows.push(withZoneFees(type, row));
     }
 
     // Rate-card ids are BIGINT and, for rows migrated from CockroachDB, larger
@@ -719,6 +764,11 @@ router.post('/config/:type/save-period', async (req, res) => {
       //      we only touch the exact rows the user was editing.
       //  (b) fallback — match by category + date triple. Use for new periods
       //      and for edits where the page didn't track IDs.
+      // What the new rows price, read back by PostgreSQL to find the stored rows they replace.
+      const incoming = JSON.stringify(checkedRows.map(row => Object.fromEntries(
+        ['brand_name', 'fulfilment_type', 'weight_slab', 'weight_min', 'weight_max', 'price_min', 'price_max']
+          .map(col => [col, columnValue(col, row[col])]),
+      )));
       let deleted = null;
       if (idList && idList.length > 0) {
         const removed = await client.query(
@@ -733,8 +783,9 @@ router.post('/config/:type/save-period', async (req, res) => {
               AND marketplace = $2
               AND (seller_account = $3 OR ($3 = 'default' AND (seller_account IS NULL OR seller_account = '')))
               AND start_date IS NOT DISTINCT FROM $4
-              AND end_date IS NOT DISTINCT FROM $5`,
-          [category || 'ALL', marketplace, seller_account, start_date || null, end_date || null, normalizedCategory],
+              AND end_date IS NOT DISTINCT FROM $5
+              AND ${replacedBySql(type, table, '$7')}`,
+          [category || 'ALL', marketplace, seller_account, start_date || null, end_date || null, normalizedCategory, incoming],
         );
       }
 
@@ -742,61 +793,29 @@ router.post('/config/:type/save-period', async (req, res) => {
       if (autoClose) {
         const closeOn = dayBefore(start_date);
 
-        // Find all earlier open or overlapping periods for this category
-        const { rows: openPeriods } = await client.query(
-          `SELECT DISTINCT TO_CHAR(start_date, 'YYYY-MM-DD') AS start_date
-             FROM ${table}
-            WHERE (category = $1 OR LOWER(TRIM(category)) = LOWER(TRIM($1)) OR category = $5 OR LOWER(TRIM(category)) = LOWER(TRIM($5)))
+        // End the earlier rows the new ones replace, the day before. A row with a later overlapping row
+        // already running ends the day before that one, so no new overlap is left behind.
+        const { rows: ended } = await client.query(
+          `UPDATE ${table}
+              SET end_date = LEAST($5::date, (SELECT MIN(later.start_date) - 1 FROM ${table} later
+                    WHERE ${sameCardSql('later.', `${table}.`)} AND ${samePricesSql(type, 'later.', `${table}.`)}
+                      AND later.start_date > COALESCE(${table}.start_date, '-infinity'::date) AND later.start_date < $4::date
+                      AND (later.end_date IS NULL OR later.end_date >= $4::date))),
+                  updated_at = NOW()
+            WHERE (category = $1 OR LOWER(TRIM(category)) = LOWER(TRIM($1)) OR category = $6 OR LOWER(TRIM(category)) = LOWER(TRIM($6)))
               AND marketplace = $2
               AND (seller_account = $3 OR ($3 = 'default' AND (seller_account IS NULL OR seller_account = '')))
               AND (start_date IS NULL OR start_date < $4::date)
               AND (end_date IS NULL OR end_date >= $4::date)
-            ORDER BY start_date ASC NULLS FIRST`,
-          [category || 'ALL', marketplace, seller_account, start_date, normalizedCategory],
+              AND ${replacedBySql(type, table, '$7')}
+            RETURNING TO_CHAR(start_date, 'YYYY-MM-DD') AS start_date`,
+          [category || 'ALL', marketplace, seller_account, start_date, closeOn, normalizedCategory, incoming],
         );
 
-        let totalClosedRows = 0;
-        const closedStarts = [];
-
-        for (let idx = 0; idx < openPeriods.length; idx++) {
-          const currentStart = openPeriods[idx].start_date;
-          // If there is a subsequent open period before new start_date, end the day before that subsequent period starts.
-          // Otherwise, end on closeOn (the day before new rate starts).
-          const nextStart = idx + 1 < openPeriods.length ? openPeriods[idx + 1].start_date : null;
-          let targetEnd = closeOn;
-          if (nextStart) {
-            const nextClose = dayBefore(nextStart);
-            if (!currentStart || nextClose >= currentStart) {
-              targetEnd = nextClose;
-            }
-          }
-
-          const startCond = currentStart ? `start_date = $4::date` : `start_date IS NULL`;
-          const updateParams = [category || 'ALL', marketplace, seller_account, ...(currentStart ? [currentStart] : []), targetEnd, normalizedCategory];
-          const targetParamIdx = currentStart ? 5 : 4;
-          const normParamIdx = currentStart ? 6 : 5;
-
-          const res = await client.query(
-            `UPDATE ${table}
-                SET end_date = $${targetParamIdx}::date, updated_at = NOW()
-              WHERE (category = $1 OR LOWER(TRIM(category)) = LOWER(TRIM($1)) OR category = $${normParamIdx} OR LOWER(TRIM(category)) = LOWER(TRIM($${normParamIdx})))
-                AND marketplace = $2
-                AND (seller_account = $3 OR ($3 = 'default' AND (seller_account IS NULL OR seller_account = '')))
-                AND ${startCond}
-                AND (end_date IS NULL OR end_date >= $${targetParamIdx}::date)`,
-            updateParams,
-          );
-
-          if (res.rowCount > 0) {
-            totalClosedRows += res.rowCount;
-            if (currentStart) closedStarts.push(currentStart);
-          }
-        }
-
         closed = {
-          rows: totalClosedRows,
+          rows: ended.length,
           end_date: closeOn,
-          period_starts: [...new Set(closedStarts)],
+          period_starts: [...new Set(ended.map(r => r.start_date).filter(Boolean))].sort(),
         };
       }
 
@@ -862,61 +881,28 @@ router.post('/config/:type/auto-close-superseded', async (req, res) => {
       // otherwise a concurrent insert could be absent from this closure pass.
       await client.query(RATE_CARD_PUBLISH_LOCK_SQL);
 
-      const { rows: periods } = await client.query(
-        `SELECT category, TO_CHAR(start_date, 'YYYY-MM-DD') AS start_date, TO_CHAR(end_date, 'YYYY-MM-DD') AS end_date, COUNT(*) as cnt
-           FROM ${table}
-          WHERE marketplace = $1
-            AND (seller_account = $2 OR ($2 = 'default' AND (seller_account IS NULL OR seller_account = '')))
-          GROUP BY category, start_date, end_date
-          ORDER BY category, start_date ASC NULLS FIRST`,
+      // A row is superseded when a later row prices the same orders and runs at least as long, so ending
+      // it the day before leaves no gap.
+      const { rows: ended } = await client.query(
+        `UPDATE ${table}
+            SET end_date = superseded.day, updated_at = NOW()
+           FROM (SELECT a.id, MIN(b.start_date) - 1 AS day
+                   FROM ${table} a
+                   JOIN ${table} b ON ${sameCardSql('a.', 'b.')} AND ${samePricesSql(req.params.type, 'a.', 'b.')}
+                    AND b.start_date > COALESCE(a.start_date, '-infinity'::date)
+                    AND (a.end_date IS NULL OR a.end_date >= b.start_date)
+                    AND (b.end_date IS NULL OR b.end_date >= a.end_date)
+                  WHERE a.marketplace = $1
+                    AND (a.seller_account = $2 OR ($2 = 'default' AND (a.seller_account IS NULL OR a.seller_account = '')))
+                  GROUP BY a.id) superseded
+          WHERE ${table}.id = superseded.id
+          RETURNING ${table}.category, TO_CHAR(${table}.start_date, 'YYYY-MM-DD') AS "from",
+                    TO_CHAR(${table}.end_date, 'YYYY-MM-DD') AS closed_on`,
         [marketplace, sellerAccount],
       );
-
-      const byCategory = {};
-      for (const p of periods) {
-        const cat = p.category;
-        if (!byCategory[cat]) byCategory[cat] = [];
-        byCategory[cat].push(p);
-      }
-
-      let closedCount = 0;
-      const resolved = [];
-      for (const [cat, catPeriods] of Object.entries(byCategory)) {
-        for (let i = 0; i < catPeriods.length - 1; i++) {
-          const cur = catPeriods[i];
-          const next = catPeriods[i + 1];
-          if (next.start_date) {
-            const idealEnd = dayBefore(next.start_date);
-            if (!cur.end_date || cur.end_date > idealEnd) {
-              if (!cur.start_date || idealEnd >= cur.start_date) {
-                const startCond = cur.start_date ? `start_date = $3::date` : `start_date IS NULL`;
-                const endCond = cur.end_date ? `end_date = $4::date` : `end_date IS NULL`;
-                const params = [cat, marketplace, ...(cur.start_date ? [cur.start_date] : []), ...(cur.end_date ? [cur.end_date] : []), idealEnd, sellerAccount];
-                const idealIdx = (cur.start_date ? 1 : 0) + (cur.end_date ? 1 : 0) + 3;
-                const accountIdx = idealIdx + 1;
-
-                const { rowCount } = await client.query(
-                  `UPDATE ${table}
-                      SET end_date = $${idealIdx}::date, updated_at = NOW()
-                    WHERE (category = $1 OR LOWER(TRIM(category)) = LOWER(TRIM($1)))
-                      AND marketplace = $2
-                      AND (seller_account = $${accountIdx} OR ($${accountIdx} = 'default' AND (seller_account IS NULL OR seller_account = '')))
-                      AND ${startCond}
-                      AND ${endCond}`,
-                  params,
-                );
-                if (rowCount > 0) {
-                  closedCount += rowCount;
-                  resolved.push({ category: cat, from: cur.start_date, closed_on: idealEnd });
-                }
-              }
-            }
-          }
-        }
-      }
       await client.query('COMMIT');
       clearRateCardCache();
-      res.json({ ok: true, closedRows: closedCount, resolved });
+      res.json({ ok: true, closedRows: ended.length, resolved: ended });
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
       throw err;
@@ -944,6 +930,11 @@ router.post('/config/:type/close-period', async (req, res) => {
     const endDate = periodDate(req.body.end_date, 'end_date');
     const closeOn = periodDate(req.body.close_on, 'close_on');
     if (!closeOn) return res.status(400).json({ error: 'close_on is required' });
+    // Only these rows of the period, when a later period replaced some of its brands or slabs.
+    const ids = Array.isArray(req.body.ids) ? req.body.ids.map(id => String(id ?? '').trim()) : null;
+    if (ids && (!ids.length || ids.some(id => !/^[1-9]\d{0,18}$/.test(id)))) {
+      return res.status(400).json({ error: 'ids must contain rate-card row ids' });
+    }
     if (startDate && closeOn < startDate) {
       return res.status(400).json({ error: 'close_on cannot be before the period start date' });
     }
@@ -957,8 +948,8 @@ router.post('/config/:type/close-period', async (req, res) => {
          AND marketplace = $2
          AND (seller_account = $3 OR ($3 = 'default' AND (seller_account IS NULL OR seller_account = '')))
          AND start_date IS NOT DISTINCT FROM $4::date
-         AND end_date IS NOT DISTINCT FROM $5::date`,
-      [category, marketplace, sellerAccount, startDate, endDate, closeOn, normalizedCategory],
+         AND end_date IS NOT DISTINCT FROM $5::date${ids ? ' AND id = ANY($8::bigint[])' : ''}`,
+      [category, marketplace, sellerAccount, startDate, endDate, closeOn, normalizedCategory, ...(ids ? [ids] : [])],
     ));
     if (!rowCount) return res.status(404).json({ error: 'Rate period not found' });
     clearRateCardCache();
@@ -1152,22 +1143,25 @@ router.post('/versions/:id/rollback', async (req, res) => {
 //  NOTIFICATIONS (stub — implement with Resend API if needed)
 // ══════════════════════════════════════════════════════════════════════════════
 
-router.get('/notifications', async (req, res) => {
-  if (!(await isDbConfigured())) return res.json({ notifications: [] });
+// Admin only: the answer names the alert recipients. Writes are already admin-only (rateCardAccessGuard).
+router.get('/notifications', requireRole('admin'), async (req, res) => {
+  if (!(await isDbConfigured())) return res.status(503).json({ error: 'Database not configured' });
   try {
-    const pool = getPool();
-    const { rows } = await pool.query(
-      `SELECT id, event_type, recipient, subject, status, created_at, sent_at
-       FROM rate_card_notification_log ORDER BY created_at DESC LIMIT 20`,
-    );
-    res.json({ notifications: rows });
+    res.json(await getRateCardNotificationStatus(getPool()));
   } catch (e) {
-    res.json({ notifications: [] });
+    console.error('[rate-card/notifications]', e);
+    res.status(500).json({ error: 'Could not load email status' });
   }
 });
 
 router.post('/notifications/test', async (req, res) => {
-  res.json({ ok: false, message: 'Email notifications are not configured. Set RESEND_API_KEY to enable.' });
+  if (!(await isDbConfigured())) return res.status(503).json({ error: 'Database not configured' });
+  try {
+    res.json({ event: await sendRateCardNotificationTest(getPool(), req.user) });
+  } catch (e) {
+    console.error('[rate-card/notifications/test]', e);
+    res.status(500).json({ error: 'Test email failed' });
+  }
 });
 
 // ══════════════════════════════════════════════════════════════════════════════

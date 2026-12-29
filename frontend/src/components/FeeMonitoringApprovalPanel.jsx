@@ -35,7 +35,7 @@ function ValidationIssues({ validation }) {
  * Admin queue for fee-monitoring runs that need a decision: an anomaly, a future date, or an effective
  * date the marketplace never documented (the admin must then enter the verified date to approve).
  */
-export default function FeeMonitoringApprovalPanel({ onApproved, onQueueChanged }) {
+export default function FeeMonitoringApprovalPanel({ onApproved, onQueueChanged, hideWhenEmpty = false }) {
   const [runs, setRuns] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
@@ -83,6 +83,9 @@ export default function FeeMonitoringApprovalPanel({ onApproved, onQueueChanged 
 
   const needsDate = run => run.effective_date_source !== 'documented';
   const dateValid = run => /^\d{4}-\d{2}-\d{2}$/.test(dates[run.id] || '');
+
+  // A load error or a just-made decision sets `message`, so neither is ever hidden.
+  if (hideWhenEmpty && runs.length === 0 && !message) return null;
 
   return (
     <section className="bg-surface rounded-xl border border-border/80 shadow-sm overflow-hidden" aria-labelledby="fee-approval-title">

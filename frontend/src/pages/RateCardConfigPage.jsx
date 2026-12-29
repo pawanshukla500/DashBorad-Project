@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, useId } from 'react'
 import { Percent, Tag, CreditCard, Package, RotateCcw, Building2, Lightbulb, Pencil, Copy, Search, Zap, ShoppingCart, Sparkles, Save, Truck, X, Download, TriangleAlert } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { RATE_CARD_MARKETPLACES, rateCardSelectionFromParams, withRateCardSelection } from '../utils/rateCardLinks';
+import { replacedRows } from '../utils/rateCardReplaced';
 import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/PageHeader';
 import FeeMonitoringApprovalPanel from '../components/FeeMonitoringApprovalPanel';
@@ -178,19 +179,19 @@ const FEE_CONFIGS = {
     title: 'Fixed fee',
     icon: Tag,
     color: 'violet',
-    description: 'Flat ₹ per successful sale. Depends on seller tier (Bronze / Silver / Gold / Diamond).',
-    tableHeaders: ['Seller tier', 'Order item value', 'Fee (₹)'],
+    description: 'Flat ₹ per successful sale. An order is charged its FBF / NON_FBF row, else the Gold row, else All. Other tiers are stored but not charged.',
+    tableHeaders: ['Applies to', 'Order item value', 'Fee (₹)'],
     renderRow: r => [r.fulfilment_type || 'All', fmtPriceRange(r.price_min, r.price_max), fmtVal(r.rate)],
     formFields: [
-      { key: 'fulfilment_type', label: 'Seller tier', type: 'select',
-        options: ['Bronze', 'Silver', 'Gold', 'Diamond', 'All'], help: 'Your current seller tier' },
+      { key: 'fulfilment_type', label: 'Applies to', type: 'select',
+        options: ['All', 'FBF', 'NON_FBF', 'Gold', 'Silver', 'Bronze', 'Diamond'], help: 'Fulfilment type or seller tier' },
       { key: 'price_min', label: 'From ₹',  type: 'number', placeholder: '0'  },
       { key: 'price_max', label: 'To ₹',    type: 'number', placeholder: '∞'  },
       { key: 'rate',      label: 'Fee (₹)', type: 'number', placeholder: '6', step: '0.01',
         help: 'Flat rupee amount charged per order' },
     ],
-    defaultSlab: () => ({ fulfilment_type: 'Silver', price_min: '', price_max: '', rate: '' }),
-    formHint: 'Add one row per tier — e.g. Silver ₹6, Gold ₹4',
+    defaultSlab: () => ({ fulfilment_type: 'All', price_min: '', price_max: '', rate: '' }),
+    formHint: 'One row per order-value band, for All orders or for FBF and NON_FBF separately.',
   },
   collection_fee: {
     title: 'Collection fee',
@@ -299,6 +300,10 @@ const TABS = ['commission','fixed_fee', 'collection_fee', 'pick_pack', 'reverse_
 // Franchise fee is optional (not all categories charge it)
 const REQUIRED_FEE_TYPES = ['commission', 'fixed_fee', 'collection_fee', 'pick_pack', 'reverse_shipping'];
 
+// Stored columns the form has no field for; editing or copying a row must not drop them.
+const CARRIED_COLUMNS = ['weight_min', 'weight_max', 'base_weight', 'increment_weight',
+  'local_additional_fee', 'zonal_additional_fee', 'national_additional_fee', 'price_scope'];
+
 /* ─── Status badge ────────────────────────────────────────────── */
 function StatusBadge({ status }) {
   const MAP = {
@@ -371,7 +376,7 @@ function periodMaxId(rows) {
   }, 0n);
 }
 
-function CategoryCard({ category, allRows, config, onEdit, onEditPeriod, onCopyPeriod, onDelete, onClosePeriod }) {
+function CategoryCard({ type, category, allRows, config, onEdit, onEditPeriod, onCopyPeriod, onDelete, onClosePeriod }) {
   const [showHistory, setShowHistory] = useState(false);
 
   // Group rows into periods by start AND end date: a bounded period and an
@@ -391,14 +396,19 @@ function CategoryCard({ category, allRows, config, onEdit, onEditPeriod, onCopyP
     return periodMaxId(periodMap[b]) > periodMaxId(periodMap[a]) ? 1 : -1;
   });
 
-  // Several periods can run today when an earlier one was never closed; the
-  // latest one is the rate that is applied, the others are superseded.
-  const activePeriods = sortedPeriods.filter(key => rowStatus(periodMap[key][0]) === 'active');
-  const effectiveKey = activePeriods[0] || null;
-  const supersededKeys = activePeriods.slice(1);
-  const activeRows = effectiveKey ? periodMap[effectiveKey] : [];
-  const activePeriodStart = effectiveKey ? (periodStart(effectiveKey) || null) : null;
-  const closeEarlierOn = activePeriodStart ? dateMinus1(activePeriodStart) : null;
+  // Rows of different brands, fulfilments or slabs run side by side, whatever date each was saved on.
+  // Only a row a later one replaced is superseded.
+  const running = allRows.filter(r => rowStatus(r) === 'active');
+  const replacedOn = replacedRows(type, running);
+  const activeRows = running.filter(r => !replacedOn.has(r));
+  const activeStarts = [...new Set(activeRows.map(r => toDateStr(r.start_date)).filter(Boolean))].sort();
+  const activePeriodStart = activeStarts.at(-1) || null;
+  // One button per period and replacement date: a single close date must not end a row early.
+  const closable = sortedPeriods.flatMap(key => {
+    const byDay = {};
+    periodMap[key].forEach(r => { if (replacedOn.has(r)) (byDay[replacedOn.get(r)] ||= []).push(r); });
+    return Object.entries(byDay).map(([day, rows]) => ({ key: `${key}|${day}`, rows, closeOn: dateMinus1(day) }));
+  });
 
   return (
     <div className="bg-surface rounded-xl border border-border/80 shadow-card overflow-hidden hover:shadow-md transition-shadow">
@@ -412,7 +422,7 @@ function CategoryCard({ category, allRows, config, onEdit, onEditPeriod, onCopyP
           {activePeriodStart ? (
             <p className="text-xs text-emerald-600 mt-0.5 flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block animate-pulse" />
-              Active from {fmtDate(activePeriodStart)}
+              {activeStarts.length > 1 ? 'Latest change' : 'Active from'} {fmtDate(activePeriodStart)}
             </p>
           ) : activeRows.length > 0 ? (
             // Active rules exist but none of them carry a parseable start_date
@@ -453,33 +463,25 @@ function CategoryCard({ category, allRows, config, onEdit, onEditPeriod, onCopyP
         </div>
       </div>
 
-      {supersededKeys.length > 0 && (
+      {closable.length > 0 && (
         <div className="mx-5 mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900" role="status">
-          <p className="font-medium tabular-nums">
-            {supersededKeys.length} earlier period{supersededKeys.length > 1 ? 's are' : ' is'} still open and overlap{supersededKeys.length > 1 ? '' : 's'} the current rate
-            {activePeriodStart ? ` from ${fmtDate(activePeriodStart)}` : ''}.
-          </p>
-          <p className="mt-0.5 text-amber-800">Fee calculations use the current rate. Close the earlier period so the history stays clean.</p>
+          <p className="font-medium">Older rows are still open although a later rate replaced them.</p>
+          <p className="mt-0.5 text-amber-800">Fee calculations use the current rate. Close the older rows so the history stays clean.</p>
           <ul className="mt-2 space-y-1.5">
-            {supersededKeys.map(key => {
-              const pRows = periodMap[key];
-              const start = toDateStr(pRows[0].start_date);
-              const end = toDateStr(pRows[0].end_date);
-              const canClose = closeEarlierOn && (!start || closeEarlierOn >= start);
+            {closable.map(({ key, rows, closeOn }) => {
+              const start = toDateStr(rows[0].start_date);
               return (
                 <li key={key} className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="tabular-nums">{start ? fmtDate(start) : 'No start date'} → {fmtDate(end)} · {pRows.length} row{pRows.length > 1 ? 's' : ''}</span>
-                  {canClose ? (
-                    <button
-                      type="button"
-                      onClick={() => onClosePeriod(category, pRows, closeEarlierOn)}
-                      className="rounded-lg border border-amber-300 bg-surface px-2.5 py-1 font-medium text-amber-900 tabular-nums hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                    >
-                      Close on {fmtDate(closeEarlierOn)}
-                    </button>
-                  ) : (
-                    <span className="text-amber-800">Starts the same day — edit or delete it in History</span>
-                  )}
+                  <span className="tabular-nums">
+                    {start ? fmtDate(start) : 'No start date'} → {fmtDate(toDateStr(rows[0].end_date))} · {[...new Set(rows.map(r => config.renderRow(r)[0]))].join(', ')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onClosePeriod(category, rows, closeOn)}
+                    className="rounded-lg border border-amber-300 bg-surface px-2.5 py-1 font-medium text-amber-900 tabular-nums hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                  >
+                    Close on {fmtDate(closeOn)}
+                  </button>
                 </li>
               );
             })}
@@ -503,7 +505,7 @@ function CategoryCard({ category, allRows, config, onEdit, onEditPeriod, onCopyP
         <div className="border-t border-border divide-y divide-border bg-surface-container-low/60">
           {sortedPeriods.map(periodKey => {
             const pRows  = periodMap[periodKey];
-            const st     = supersededKeys.includes(periodKey) ? 'superseded' : rowStatus(pRows[0]);
+            const st     = pRows.every(r => replacedOn.has(r)) ? 'superseded' : rowStatus(pRows[0]);
             const endStr = toDateStr(pRows[0].end_date);
             const startLabel = toDateStr(pRows[0].start_date)
               ? fmtDate(pRows[0].start_date)
@@ -1222,6 +1224,7 @@ function RatePeriodDrawer({
     currentRows.length > 0
       ? currentRows.map(r => {
           const slab = {};
+          CARRIED_COLUMNS.forEach(key => { if (r[key] != null) slab[key] = r[key]; });
           config.formFields.forEach(f => {
             if (f.type === 'multi_brand') {
               // Existing rows have a single string; wrap it in an array
@@ -1361,7 +1364,14 @@ function RatePeriodDrawer({
     setSlabChecks(c => c.filter((_, j) => j !== i));
   }
   function setSlabField(i, k, v) {
-    setSlabs(s => s.map((row, j) => j === i ? { ...row, [k]: v } : row));
+    setSlabs(s => s.map((row, j) => {
+      if (j !== i) return row;
+      const next = { ...row, [k]: v };
+      // A retyped slab or price band must not keep the old hidden band.
+      if (k === 'weight_slab') { delete next.weight_min; delete next.weight_max; }
+      if (k === 'price_min' || k === 'price_max') delete next.price_scope;
+      return next;
+    }));
     setSlabChecks(c => c.map((check, j) => (j === i ? null : check)));
   }
 
@@ -1614,7 +1624,7 @@ function RatePeriodDrawer({
                     </span>
                   </span>
                   <span className="text-xs text-secondary block mt-1 leading-relaxed tabular-nums">
-                    Ends existing rate on <strong className="text-primary font-medium">{effectiveFrom ? fmtDate(dateMinus1(effectiveFrom)) : '—'}</strong> (day before new rate starts). Past orders stay accurate on historical rates, and the new rate becomes active on <strong className="font-medium text-ink">{fmtDate(effectiveFrom)}</strong>.
+                    Ends the rate these rows replace (same brand, fulfilment or slab and order values) on <strong className="text-primary font-medium">{effectiveFrom ? fmtDate(dateMinus1(effectiveFrom)) : '—'}</strong>. Other rates stay as they are, and past orders keep their historical rates.
                   </span>
                 </span>
               </label>
@@ -2000,9 +2010,9 @@ function RatePeriodDrawer({
     const start = toDateStr(periodRows[0]?.start_date);
     const end = toDateStr(periodRows[0]?.end_date);
     setConfirm({
-      title: `Close the earlier ${category} period?`,
-      description: `${start ? fmtDate(start) : 'No start date'} → ${fmtDate(end)} (${periodRows.length} row${periodRows.length > 1 ? 's' : ''}) will end on ${fmtDate(closeOn)}, the day before the current rate starts. Rates are not changed.`,
-      confirmLabel: 'Close period',
+      title: `Close the older ${category} rows?`,
+      description: `${start ? fmtDate(start) : 'No start date'} → ${fmtDate(end)} (${periodRows.length} row${periodRows.length > 1 ? 's' : ''}) will end on ${fmtDate(closeOn)}, the day before the rate that replaced ${periodRows.length > 1 ? 'them' : 'it'} starts. Rates are not changed.`,
+      confirmLabel: 'Close rows',
       variant: 'primary',
       action: async () => {
         setConfirmBusy(true);
@@ -2010,11 +2020,12 @@ function RatePeriodDrawer({
           await closeRateCardPeriod(type, {
             category, marketplace, seller_account: sellerAccount,
             start_date: start, end_date: end, close_on: closeOn,
+            ids: periodRows.map(r => r.id),
           });
           await load();
           if (onCoverageDirty) onCoverageDirty();
           setConfirm(null);
-          setBanner({ tone: 'success', text: `Earlier ${category} period closed on ${fmtDate(closeOn)}.` });
+          setBanner({ tone: 'success', text: `Older ${category} rows closed on ${fmtDate(closeOn)}.` });
         } catch (err) {
           setConfirm(null);
           setBanner({ tone: 'error', text: err.response?.data?.error || err.message });
@@ -2064,21 +2075,8 @@ function RatePeriodDrawer({
     });
   }
 
-  const supersededCount = Object.values(byCategory).reduce((sum, catRows) => {
-    const pMap = {};
-    catRows.forEach(r => {
-      const k = `${toDateStr(r.start_date) || 'no-date'}|${toDateStr(r.end_date) || 'open'}`;
-      if (!pMap[k]) pMap[k] = [];
-      pMap[k].push(r);
-    });
-    const sorted = Object.keys(pMap).sort((a, b) => {
-      const sA = toDateStr(pMap[a][0].start_date) || '';
-      const sB = toDateStr(pMap[b][0].start_date) || '';
-      return sB.localeCompare(sA);
-    });
-    const act = sorted.filter(k => rowStatus(pMap[k][0]) === 'active');
-    return sum + Math.max(0, act.length - 1);
-  }, 0);
+  const supersededCount = Object.values(byCategory).reduce(
+    (sum, catRows) => sum + replacedRows(type, catRows.filter(r => rowStatus(r) === 'active')).size, 0);
 
   async function handleAutoCloseAllSuperseded() {
     setAutoClosingAll(true);
@@ -2088,7 +2086,7 @@ function RatePeriodDrawer({
       if (onCoverageDirty) onCoverageDirty();
       setBanner({
         tone: 'success',
-        text: `Cleaned up ${res.closedRows || 0} overlapping rows across ${res.resolved?.length || 0} categories. All earlier periods are now cleanly closed.`,
+        text: `Closed ${res.closedRows || 0} replaced row${res.closedRows === 1 ? '' : 's'}.`,
       });
     } catch (err) {
       setBanner({ tone: 'error', text: err.response?.data?.error || err.message });
@@ -2192,10 +2190,10 @@ function RatePeriodDrawer({
               </div>
               <div>
                 <p className="text-sm font-medium text-amber-950 tabular-nums">
-                  {supersededCount} overlapping rate period{supersededCount > 1 ? 's' : ''} detected on {mpMeta.label}
+                  {supersededCount} older rate row{supersededCount > 1 ? 's are' : ' is'} still open on {mpMeta.label}
                 </p>
                 <p className="text-xs text-amber-800 mt-0.5">
-                  Earlier rate periods were left open when new rates were added. Auto-closing sets their end date to the day before their successors started.
+                  A later rate replaced {supersededCount > 1 ? 'them' : 'it'}. Closing sets the end date to the day before the replacement started.
                 </p>
               </div>
             </div>
@@ -2210,12 +2208,10 @@ function RatePeriodDrawer({
                   <svg aria-hidden="true" className="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                   </svg>
-                  Closing overlaps…
+                  Closing…
                 </>
               ) : (
-                <>
-                  <span>✓</span> Auto-close all overlaps (1-click)
-                </>
+                'Close older rows'
               )}
             </button>
           </div>
@@ -2333,6 +2329,7 @@ function RatePeriodDrawer({
             {filteredCategories.map(cat => (
               <CategoryCard
                 key={cat}
+                type={type}
                 category={cat}
                 allRows={byCategory[cat]}
                 config={config}
@@ -2481,22 +2478,14 @@ function FeeTypeCoveragePanel({ feeType, coverage, marketplace, sellerAccount, o
   const cfg = FEE_CONFIGS[feeType];
   const mpMeta = MARKETPLACES.find(m => m.id === marketplace) || MARKETPLACES[0];
   const brandGaps = coverage.brandGaps || {};
-  const isOptional = feeType === 'franchise_fee';
   const showBrandGaps = feeType === 'commission';
 
-  if (missing.length === 0) {
-    return (
-      <div className="flex items-center gap-2.5 px-4 py-3 mb-4 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-700">
-        <svg aria-hidden="true" className="w-4 h-4 shrink-0 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-        </svg>
-        <span className="tabular-nums">
-          <strong className="font-medium">{cfg.title}</strong> fully configured for <strong className="font-medium">{mpMeta.label}</strong>
-          {coverage.allCategories?.length > 0 && <> · all {coverage.allCategories.length} categories covered</>}
-        </span>
-      </div>
-    );
+  // An optional fee has no "missing" categories to list.
+  if (!REQUIRED_FEE_TYPES.includes(feeType)) {
+    return <p className="text-xs text-secondary">{cfg.title} is optional — add rows only for categories that charge it.</p>;
   }
+  // The tab already shows ✓ when nothing is missing.
+  if (missing.length === 0) return null;
 
   return (
     <div className="mb-4 rounded-xl border border-orange-200 bg-orange-50/50 overflow-hidden">
@@ -2511,7 +2500,6 @@ function FeeTypeCoveragePanel({ feeType, coverage, marketplace, sellerAccount, o
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-orange-900 tabular-nums">
             {missing.length} categor{missing.length !== 1 ? 'ies' : 'y'} missing {cfg.title}
-            {isOptional && <span className="ml-1.5 text-2xs font-medium text-orange-600">(optional)</span>}
           </p>
           <p className="text-2xs text-orange-700 mt-0.5">
             {mpMeta.label} · click a category below to add its rate period
@@ -2529,9 +2517,7 @@ function FeeTypeCoveragePanel({ feeType, coverage, marketplace, sellerAccount, o
         <div className="px-4 pb-4 border-t border-orange-100/80">
           <div className="flex flex-wrap items-center justify-between gap-3 py-2">
             <p className="text-2xs text-secondary">
-              {isOptional
-                ? `${cfg.title} is optional — add rows only for categories that charge it.`
-                : `Orders without a ${cfg.title.toLowerCase()} rate cannot be checked in Payment Check. Configure each category.`}
+              Orders without a {cfg.title.toLowerCase()} rate cannot be checked in Payment Check. Configure each category.
             </p>
             <button
               type="button"
@@ -2587,58 +2573,9 @@ function FeeTypeCoveragePanel({ feeType, coverage, marketplace, sellerAccount, o
   );
 }
 
-/* ─── Marketplace coverage summary (compact strip) ───────────── */
-function MarketplaceCoverageSummary({ coverage, marketplace }) {
-  if (!coverage?.gaps) return null;
-
-  const mpMeta = MARKETPLACES.find(m => m.id === marketplace) || MARKETPLACES[0];
-  const perType = TABS.map(type => ({
-    type,
-    count: coverage.gaps[type]?.length || 0,
-    cfg: FEE_CONFIGS[type],
-  }));
-  const totalRequired = REQUIRED_FEE_TYPES.reduce((s, t) => s + (coverage.gaps[t]?.length || 0), 0);
-  const totalOptional = coverage.gaps.franchise_fee?.length || 0;
-
-  if (totalRequired === 0 && totalOptional === 0) {
-    return (
-      <div className="flex items-center gap-2 px-4 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-700 font-medium">
-        <span className="tabular-nums"><strong className="font-medium">{mpMeta.label}</strong> — all fee types configured across {coverage.allCategories?.length || 0} categories</span>
-      </div>
-    );
-  }
-
-  return (
-    <div className="px-4 py-3 bg-surface-container-low border border-border rounded-xl">
-      <p className="text-2xs font-medium text-secondary mb-2">
-        {mpMeta.label} — missing configs by fee type
-      </p>
-      <div className="flex flex-wrap gap-2">
-        {perType.map(({ type, count, cfg }) => (
-          <span
-            key={type}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-2xs font-medium border ${
-              count > 0
-                ? 'bg-orange-50 border-orange-200 text-orange-800'
-                : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-            }`}
-          >
-            <cfg.icon className="w-3.5 h-3.5" aria-hidden="true" />
-            {cfg.title}
-            <span className={`min-w-[18px] h-[18px] px-1 rounded-full text-2xs flex items-center justify-center tabular-nums ${
-              count > 0 ? 'bg-orange-700 text-white' : 'bg-emerald-700 text-white'
-            }`}>
-              {count > 0 ? count : '✓'}
-            </span>
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 function RateCardVersionPanel({ marketplace, sellerAccount, onRestored }) {
   const [versions, setVersions] = useState([]);
+  const [showAll, setShowAll] = useState(false);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -2722,7 +2659,7 @@ function RateCardVersionPanel({ marketplace, sellerAccount, onRestored }) {
       </div>
       {error && <p className="border-b border-rose-100 bg-rose-50 px-5 py-2 text-xs font-medium text-rose-700">{error}</p>}
       <div className="divide-y divide-border">
-        {versions.slice(0, 6).map(version => (
+        {versions.slice(0, showAll ? undefined : 3).map(version => (
           <div key={version.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
             <div className="min-w-0 flex-1">
               <p className="truncate text-xs font-medium text-ink">{version.version_name}</p>
@@ -2759,6 +2696,12 @@ function RateCardVersionPanel({ marketplace, sellerAccount, onRestored }) {
           </div>
         ))}
         {!versions.length && <p className="px-5 py-4 text-xs text-secondary">No snapshots yet. Save one before your next rate change.</p>}
+        {versions.length > 3 && (
+          <button type="button" onClick={() => setShowAll(open => !open)} aria-expanded={showAll}
+            className="w-full px-5 py-3 text-left text-xs font-medium text-primary hover:underline">
+            {showAll ? 'Show latest 3' : `Show all ${versions.length} versions`}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -3310,7 +3253,11 @@ function RateCardNotificationPanel() {
         {message && data && <p className="mt-2 text-secondary">{message}</p>}
       </div>
       {!!data?.events?.length && (
-        <div className="overflow-x-auto">
+        <details>
+          <summary className="cursor-pointer px-5 py-3 text-xs font-medium text-primary">
+            Recent alerts · last one {data.events[0].status}
+          </summary>
+          <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="bg-surface border-b border-border text-secondary">
               <tr><th className="text-left font-medium px-5 py-2">When</th><th className="text-left font-medium px-3 py-2">Event</th><th className="text-left font-medium px-3 py-2">Status</th><th className="text-left font-medium px-3 py-2">Details</th></tr>
@@ -3326,7 +3273,8 @@ function RateCardNotificationPanel() {
               ))}
             </tbody>
           </table>
-        </div>
+          </div>
+        </details>
       )}
     </div>
   );
@@ -3439,19 +3387,19 @@ export default function RateCardConfigPage() {
       if (cancelled) return;
       const allCats = (catData.categories || []).filter(Boolean).sort();
       const gaps    = {};
+      // Per-category brands sold without an active brand commission row;
+      // the coverage panel shows them as chips under each missing category.
+      const brandGaps = catData.brandGaps || {};
       // Compute "active for today" from start_date / end_date rather than a
       // non-existent `is_active` column. rowStatus(r) does the right thing
       // for legacy rows that have NULL start_date (they stay active).
       TABS.forEach((type, i) => {
-        const rows = configs[i]?.rows || configs[i] || [];
-        const activeCats = new Set(
-          rows.filter(r => rowStatus(r) === 'active' && !r.brand_name).map(r => r.category)
-        );
-        gaps[type] = allCats.filter(c => !activeCats.has(c));
+        const running = (configs[i]?.rows || configs[i] || []).filter(r => rowStatus(r) === 'active');
+        const generic = new Set(running.filter(r => !r.brand_name).map(r => r.category));
+        const any = new Set(running.map(r => r.category));
+        // Commission is saved per brand: without a generic row, a category is covered when every brand sold in it has one.
+        gaps[type] = allCats.filter(c => !generic.has(c) && (!any.has(c) || (type === 'commission' && brandGaps[c]?.length > 0)));
       });
-      // Per-category brands sold without an active brand commission row;
-      // the coverage panel shows them as chips under each missing category.
-      const brandGaps = catData.brandGaps || {};
       setCoverage({ allCategories: allCats, gaps, brandGaps });
     }).catch(err => {
       console.error('Failed to load coverage', err);
@@ -3485,18 +3433,7 @@ export default function RateCardConfigPage() {
 
       {/* ── 1. Top Marketplace Selector Navigation Bar ── */}
       <div className="bg-surface rounded-2xl border border-border shadow-sm p-4">
-        <div className="flex items-center justify-between gap-3 mb-3">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-primary" />
-            <p className="text-xs font-medium text-secondary">Select marketplace channel</p>
-          </div>
-          {MARKETPLACES.find(m => m.id === marketplace)?.note && (
-            <span className="text-2xs text-secondary font-medium">
-              {MARKETPLACES.find(m => m.id === marketplace).note}
-            </span>
-          )}
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5">
+        <div role="group" aria-label="Marketplace" className="flex flex-wrap items-center gap-2">
           {MARKETPLACES.filter(mp => mp.id !== 'shopsy').map(mp => {
             const isSelected = marketplace === mp.id || (mp.id === 'flipkart' && isFlipkartFamily);
             return (
@@ -3505,29 +3442,20 @@ export default function RateCardConfigPage() {
                 type="button"
                 aria-pressed={isSelected}
                 onClick={() => handleMarketplaceChange(mp.id)}
-                className={`flex flex-col items-start gap-1 p-3 rounded-xl border text-left transition-colors ${
+                className={`rounded-lg border px-4 py-2 text-sm font-medium transition-colors ${
                   isSelected
-                    ? 'bg-primary text-on-primary border-primary shadow-md ring-2 ring-primary/25'
-                    : 'bg-surface text-secondary border-border hover:border-primary/40 hover:bg-primary-container/20'
+                    ? 'bg-primary text-on-primary border-primary shadow-sm'
+                    : 'bg-surface text-ink border-border hover:border-primary/40 hover:bg-primary-container/20'
                 }`}
               >
-                <div className="flex items-center justify-between w-full">
-                  <span aria-hidden="true" className={`w-9 h-9 rounded-lg flex items-center justify-center font-display text-sm font-medium ${isSelected ? 'bg-white/15 text-on-primary' : 'bg-primary-container text-primary'}`}>
-                    {mp.label.charAt(0)}
-                  </span>
-                  {isSelected && (
-                    <span className="w-2 h-2 rounded-full bg-white/80 animate-pulse" />
-                  )}
-                </div>
-                <span className={`text-sm font-medium mt-1 ${isSelected ? 'text-on-primary' : 'text-ink'}`}>
-                  {mp.label}
-                </span>
-                <span className={`text-2xs ${isSelected ? 'text-on-primary/80' : 'text-secondary'}`}>
-                  {mp.id === 'flipkart' ? 'Flipkart & Shopsy' : 'Active channel'}
-                </span>
+                {mp.label}
               </button>
             );
           })}
+          {/* Myntra's two accounts are two legal entities: keep the seller id in sight. */}
+          {MARKETPLACES.find(m => m.id === marketplace)?.defaultAccount && (
+            <span className="text-xs text-secondary">{MARKETPLACES.find(m => m.id === marketplace).note}</span>
+          )}
         </div>
 
         {/* Account strip & utility bar */}
@@ -3569,12 +3497,8 @@ export default function RateCardConfigPage() {
           <p>① <strong className="font-medium">Pick marketplace &amp; account</strong> above to configure rates specific to that legal entity.</p>
           <p>② <strong className="font-medium">Add rate period:</strong> Enter effective from date, rates, and slabs. Leaving end date blank marks it as the current active rate.</p>
           <p>③ <strong className="font-medium">Auto-close:</strong> When adding a new active period, the previous rate automatically ends on the day before, ensuring historical order reconciliation remains 100% accurate.</p>
-          <p>④ <strong className="font-medium">Resolving overlaps:</strong> If earlier historical periods were left open, use the 1-click &quot;Auto-close all overlaps&quot; button to clean up transition dates instantly.</p>
+          <p>④ <strong className="font-medium">Older rows:</strong> A new rate replaces only rows for the same brand, fulfilment or weight slab and order values. If a replaced row is still open, a &quot;Close&quot; button appears.</p>
         </div>
-      )}
-
-      {!isAmazon && coverage !== null && (
-        <MarketplaceCoverageSummary coverage={coverage} marketplace={marketplace} />
       )}
 
       {isAmazon && <AmazonRateCardEditor sellerAccount={sellerAccount} />}
@@ -3599,7 +3523,7 @@ export default function RateCardConfigPage() {
               >
                 <cfg.icon className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{cfg.title}</span>
-                {coverage && (
+                {coverage && REQUIRED_FEE_TYPES.includes(key) && (
                   gapCnt > 0 ? (
                     <span className={`ml-1 min-w-[20px] h-[20px] px-1 text-2xs font-medium tabular-nums rounded-full leading-none flex items-center justify-center ${
                       isAct ? 'bg-white/20 text-on-primary' : 'bg-amber-700 text-white'
@@ -3635,7 +3559,7 @@ export default function RateCardConfigPage() {
 
       {isAdmin && (
         <div id="fee-monitoring-approvals" className="scroll-mt-24">
-          <FeeMonitoringApprovalPanel onApproved={handleRatesApproved} onQueueChanged={handleQueueChanged} />
+          <FeeMonitoringApprovalPanel hideWhenEmpty onApproved={handleRatesApproved} onQueueChanged={handleQueueChanged} />
         </div>
       )}
 
@@ -3657,7 +3581,7 @@ export default function RateCardConfigPage() {
         onRestored={handleCoverageDirty}
       />}
 
-      <RateCardNotificationPanel />
+      {isAdmin && <RateCardNotificationPanel />}
     </div>
   );
 }

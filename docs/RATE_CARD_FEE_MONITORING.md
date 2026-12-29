@@ -61,6 +61,28 @@ Older history is never touched. Versions created before change logging answer
 409 `ROLLBACK_UNSUPPORTED`; a legacy full-snapshot version that restores nothing
 answers 409 instead of reporting success.
 
+### Which row replaces which (hand-entered periods and the Rate Cards page)
+
+A later row replaces an earlier one only when both price the same orders
+(`RATE_SCOPE_SQL` / `samePricesSql` in `backend/routes/rateCard.js`, mirrored by
+`frontend/src/utils/rateCardReplaced.js`): same category, marketplace and seller
+account, the same scope, and overlapping order-value bands (bands that only touch
+do not overlap).
+
+| Fee | Scope |
+|---|---|
+| Commission, franchise | brand (blank = the generic row) |
+| Fixed, collection | fulfilment or seller tier |
+| Pick & pack | fulfilment and weight band (a new row with no band replaces every band) |
+| Reverse shipping | weight slab, ignoring spaces, "kg" and the dash used |
+
+Saving a period with auto-close, "Close older rows" and `close-period` (with
+`ids`) end only replaced rows, on the day before the replacement starts, so other
+brands, fulfilments and slabs keep running. The page shows every row that is
+running today, whatever date it was saved on. A hand-entered pick & pack fee is
+written to the three zone columns too (the matcher reads those first), and
+editing or copying a row keeps the weight-band columns the form has no field for.
+
 ## Approval and audit
 
 Admins decide in Rate Cards → "Fee changes awaiting approval" (`frontend/src/components/FeeMonitoringApprovalPanel.jsx`): it lists runs in `anomalies_detected` with the anomaly reasons and each fee's old/new value, requires a verified effective date when the marketplace did not document one, and calls approve / reject.
