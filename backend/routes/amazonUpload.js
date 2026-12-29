@@ -63,7 +63,8 @@ import { replaceAmazonSettlement } from '../services/amazonSettlementIngest.js';
 import { refreshAmazonSettlementReportingRollups } from '../services/amazonSettlementReportingRollups.js';
 import { refreshOrderSettlementTotals } from '../services/orderSettlementTotals.js';
 import { recordFeeSignals } from '../services/feeSignals.js';
-import { invalidateReportCache } from '../services/reportCache.js';
+import { currentDataVersion, invalidateReportCache, reportCacheMiddleware } from '../services/reportCache.js';
+import { runTrackedJob, sharedJob } from '../services/jobState.js';
 import { parseSpreadsheet } from '../services/spreadsheetWorker.js';
 import {
   AMAZON_CALCULATION_BASES,
@@ -78,7 +79,6 @@ import { logUpload, saveSkippedRows } from '../services/uploadLog.js';
 import { normalizeSqlDate } from '../utils/dateNormalizer.js';
 import { normalizeDeliveryState } from '../utils/geoNormalization.js';
 import { forEachDbBatch } from '../utils/dbBatch.js';
-import { runInBackground } from '../utils/backgroundJobs.js';
 import { MASTER_CATEGORY_JOINS, MASTER_CATEGORY_SQL } from '../services/categorySql.js';
 import {
   AMAZON_CARD_SOURCE, AMAZON_FEE_CATEGORIES, FBA_NETWORKS, PUBLISHED_SOURCE, STEP_LEVELS, buildPublishedRules, feeCategoryMap, noteChoice, suggestFeeCategory,
@@ -95,6 +95,7 @@ import { optionalNumber as num, optionalString as str } from '../utils/valuePars
 import { requireAdmin } from '../utils/authMiddleware.js';
 
 const router  = express.Router();
+router.use(reportCacheMiddleware(req => req.path === '/amazon-settlement/reconciliation'));
 import { spreadsheetFileFilter } from '../utils/uploadSecurity.js';
 
 const upload  = multer({
@@ -1739,8 +1740,8 @@ export function getAmazonSettlementJob(jobId) {
 }
 
 // ── GET /amazon-settlement/progress/:jobId — frontend polls this every 2s ─────
-router.get('/amazon-settlement/progress/:jobId', (req, res) => {
-  const job = amazonSettlementJobs.get(req.params.jobId);
+router.get('/amazon-settlement/progress/:jobId', async (req, res) => {
+  const job = amazonSettlementJobs.get(req.params.jobId) || await sharedJob(req.params.jobId);
   if (!job) return res.status(404).json({ error: 'Job not found or expired' });
   res.json(job);
 });
@@ -2082,7 +2083,7 @@ router.post('/amazon-settlement', upload.single('file'), async (req, res) => {
   const buffer = req.file.buffer;
   req.file.buffer = null;
 
-  runInBackground('amazon-settlement', async () => {
+  runTrackedJob('amazon-settlement', jobId, amazonSettlementJobs.get(jobId), async () => {
     try {
       await processAmazonSettlementWorkbook({ buffer, filename, jobId });
     } catch (e) {
@@ -2867,7 +2868,10 @@ export async function getAmazonRateRules(pool, sellerAccount = 'default') {
 export async function fetchAmazonReconciliationRows(pool, query = {}) {
   // One order is an indexed read, and the drawer passes its snapshot client: never serve it from the process cache.
   if (query.order_id) return fetchAmazonReconciliationRowsUncached(pool, query);
+  // Keyed by data version: the shared report cache above must never store a copy an earlier write made outdated.
+  const version = await currentDataVersion().catch(() => null);
   const cacheKey = JSON.stringify({
+    version,
     seller_account: String(query.seller_account || 'default').trim() || 'default',
     settlement_id: query.settlement_id || null,
     month: query.month || null,

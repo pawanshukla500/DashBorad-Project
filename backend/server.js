@@ -24,7 +24,7 @@ import {
 } from './db/index.js';
 import { syncFirebaseRoleClaims } from './services/firebaseRoleClaims.js';
 import { publicApiError } from './utils/apiError.js';
-import { closeRedis } from './services/redisClient.js';
+import { closeRedis, redisStatus, verifyRedis } from './services/redisClient.js';
 import { activeBackgroundJobs, waitForBackgroundJobs, runInBackground } from './utils/backgroundJobs.js';
 import { loadEnvFiles } from './utils/loadEnv.js';
 import { mountClient } from './utils/staticClient.js';
@@ -216,6 +216,7 @@ export async function healthCheckHandler(req, res) {
     dataSource: 'sql',
     dbConnected,
     database: isLoopbackRequest(req) ? databaseDetail : publicDatabaseStatus(databaseDetail),
+    redis: redisStatus(),
     message: dbConnected
       ? `${databaseEngine} connected`
       : `${databaseEngine} is unavailable; automatic reconnection is active. No empty-data fallback is used.`,
@@ -404,6 +405,7 @@ export function startServer(port = PORT) {
   // Start serving health/API traffic immediately, then keep retrying until the
   // database is connected and schema initialisation has completed.
   void initialiseDatabaseWhenReachable();
+  void verifyRedis();
   // Bind 0.0.0.0 so containers and LAN/dev clients can receive traffic.
   const server = app.listen(port, '0.0.0.0', () => {
     console.log(`Backend running at http://0.0.0.0:${port} [data source: sql]`);
