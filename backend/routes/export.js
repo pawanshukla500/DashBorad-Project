@@ -1,6 +1,7 @@
 import express from 'express';
 import { getPool, isDbConfigured } from '../db/index.js';
 import { requireRole } from '../utils/authMiddleware.js';
+import { reportCacheMiddleware } from '../services/reportCache.js';
 import {
   BENCHMARK_MARKETPLACES,
   getSkuSettlementBenchmark,
@@ -13,6 +14,7 @@ import { sameOrderSql } from '../services/orderScopeSql.js';
 import { MASTER_CATEGORY_SQL, MASTER_CATEGORY_JOINS } from '../services/categorySql.js';
 
 const router = express.Router();
+router.use(reportCacheMiddleware(req => req.path === '/sku-settlement/benchmark'));
 
 function inputError(message) {
   const error = new Error(message);

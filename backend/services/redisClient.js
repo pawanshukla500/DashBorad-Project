@@ -2,6 +2,7 @@
 // copies that can be rebuilt from PostgreSQL, so every caller must work
 // without it: no URL, an invalid URL or an unreachable server all mean "no
 // cache", never an error and never a localhost fallback.
+import { once } from 'events';
 import { createClient } from 'redis';
 
 const CONNECT_TIMEOUT_MS = 5_000;
@@ -69,6 +70,28 @@ export function getRedis() {
     client.connect().catch(logError);
   }
   return client.isReady ? client : null;
+}
+
+/** Connect and ping once at start-up: the log says whether Redis is in use, and the first request finds it ready. */
+export async function verifyRedis() {
+  const config = redisConfig();
+  if (!config.enabled) return console.log(`[redis] off: ${config.reason}`);
+  getRedis();
+  if (!client) return undefined;
+  try {
+    if (!client.isReady) await once(client, 'ready', { signal: AbortSignal.timeout(CONNECT_TIMEOUT_MS) });
+    await client.ping();
+    console.log(`[redis] connected, TLS ${config.tls ? 'on' : 'off'}; report caches and upload progress are shared.`);
+  } catch (error) {
+    logError(error);
+  }
+  return undefined;
+}
+
+/** 'off' (not configured), 'connected' or 'unavailable': nothing that names the server. */
+export function redisStatus(env = process.env) {
+  if (!redisConfig(env).enabled) return 'off';
+  return client?.isReady ? 'connected' : 'unavailable';
 }
 
 /** True once this process has tried to use Redis. */
