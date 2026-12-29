@@ -203,8 +203,9 @@ To check the same three connections from a developer machine (read-only; prints 
 npm run connections:check --prefix backend
 ```
 
-On a running server, `/api/health` shows `"redis": "connected"`, `"unavailable"` or `"off"`, and the
-container log has one `[redis]` line from start-up. `unavailable` is not an outage: reports and uploads
+On a running server, `/api/health` shows the live state: `"redis": "connected"`, `"unavailable"` or
+`"off"`. The container log's `[redis]` lines record the start-up connection and later errors, so trust
+`/api/health` for the current state. `unavailable` is not an outage: reports and uploads
 work from PostgreSQL and process memory.
 
 The deploy writes the three Amazon secrets into the VPS `.env` and refuses to continue if any is empty. After the

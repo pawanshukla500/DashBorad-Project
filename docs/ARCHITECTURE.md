@@ -108,7 +108,7 @@ A new table in the view or in the order row's query needs a new migration that a
      | Rate-card tables, fee-audit working sets | Process | Small or already covered by the cached report; a second copy could price with an old card |
      | Statement PDF previews | Process | Single use and short lived; upload the PDF again after a restart |
 
-     The server connects and pings at start-up and logs `[redis] connected`, `[redis] unavailable` or `[redis] off`; `GET /api/health` returns the same word in `redis`.
+     The server connects and pings at start-up and logs `[redis] connected`, `[redis] unavailable` or `[redis] off`; `GET /api/health` reports the live state in `redis` (`connected`, `unavailable` or `off`), which can differ from the start-up line if Redis dropped or recovered since.
    - Cache misses run under a concurrency gate (`REPORT_MAX_CONCURRENCY`, default 3). On 2026-12-01 a page that started ~10 aggregates at once on the shared 2-vCPU server produced a burst of 45 s statement timeouts while each query takes ~2 s alone; queued misses now finish instead of starving each other.
 
 ## Marketplace Analysis

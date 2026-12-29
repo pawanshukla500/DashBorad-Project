@@ -792,7 +792,8 @@ bullet here.
   (`backend/services/redisClient.js`): off, invalid or unreachable means "no
   cache", never an error or a localhost fallback. A self-signed server is
   trusted by pinning `REDIS_TLS_CA`, never by switching verification off.
-- In Redis: the report cache (every report behind `reportCacheMiddleware`) and
+- In Redis: the report cache (every report behind `reportCacheMiddleware`,
+  except an entry over 1,000,000 characters, which stays in process) and
   the progress of the Flipkart and Amazon settlement uploads
   (`backend/services/jobState.js`, `runTrackedJob` / `sharedJob`). Job records,
   queues and locks stay in PostgreSQL (`worker_jobs`, `meesho_import_jobs`,
