@@ -7,6 +7,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 // read production and PUT grace_period_days on its Myntra config.)
 const mocks = vi.hoisted(() => {
   const pool = { query: vi.fn(async () => ({ rows: [] })) };
+  // The orders list reads on checked-out clients; they answer like the pool.
+  pool.connect = async () => ({ query: (...args) => pool.query(...args), release: () => {} });
   return {
     state: { dbConfigured: false },
     pool,

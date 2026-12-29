@@ -27,7 +27,7 @@ const PATHS = [
 
 describe.skipIf(!url)('Stored report totals (PostgreSQL)', () => {
   const name = `store_${randomUUID().replaceAll('-', '')}`;
-  let admin, db, pool, store, server, base;
+  let admin, db, pool, store, server, base, databaseUrl;
 
   const query = (sql, values) => pool.query(sql, values);
   const get = async path => {
@@ -77,7 +77,8 @@ describe.skipIf(!url)('Stored report totals (PostgreSQL)', () => {
     await admin.connect();
     await admin.query(`CREATE DATABASE ${name}`);
     target.pathname = `/${name}`;
-    vi.stubEnv('DATABASE_URL', target.href);
+    databaseUrl = target.href;
+    vi.stubEnv('DATABASE_URL', databaseUrl);
     vi.stubEnv('PG_SSL', 'false');
     vi.stubEnv('RUN_SCHEMA_MIGRATIONS', 'true');
     vi.stubEnv('REPORT_CACHE_TTL_MS', '0');
@@ -263,5 +264,86 @@ describe.skipIf(!url)('Stored report totals (PostgreSQL)', () => {
       builder.stop();
     }
     expect(await net('flipkart')).toBe(510);
+  });
+
+  // The answer to `path` when `write` commits after its first report read and before any other read of the response:
+  // the first connection checked out reads freely, every other SELECT waits for the commit.
+  const getWithWriteBetween = async (path, write) => {
+    let leader, open = null;
+    const gate = new Promise(done => { open = done; });
+    const writer = new pg.Client({ connectionString: databaseUrl });
+    await writer.connect();
+    const connect = pool.connect.bind(pool);
+    const plain = pool.query.bind(pool);
+    const connects = vi.spyOn(pool, 'connect').mockImplementation(async () => {
+      const client = await connect();
+      leader ??= client;
+      const { query: run, release } = client;
+      let written = false;
+      client.query = async (sql, values) => {
+        if (client !== leader && /^\s*(SELECT|WITH|\()/.test(sql)) await gate;
+        const result = await run.call(client, sql, values);
+        if (client === leader && !written && /report_order_facts|report_settlement_days|unified_settlements|FROM orders/.test(sql)
+          && !/report_store_dirty/.test(sql)) {
+          written = true;
+          await write(writer);
+          open();
+        }
+        return result;
+      };
+      client.release = error => { client.query = run; return release(error); };
+      return client;
+    });
+    const queries = vi.spyOn(pool, 'query').mockImplementation(async (sql, values) => { await gate; return plain(sql, values); });
+    try {
+      return await get(path);
+    } finally {
+      connects.mockRestore();
+      queries.mockRestore();
+      await writer.end();
+    }
+  };
+
+  it.each([
+    '/profit-analysis',
+    '/sales-trend',
+    '/settlement/monthly-statement',
+    '/settlement/sale-statement',
+    '/reconcile/outstanding/orders',
+  ])('answers %s from one snapshot when a write commits between its reads', async path => {
+    await build();
+    const before = await get(path);
+    const id = `GAP${path.replaceAll(/\W/g, '')}`;
+    const during = await getWithWriteBetween(path, async writer => {
+      await writer.query(`INSERT INTO orders (order_item_id, order_id, marketplace, seller_account, order_date, final_invoice_amount, orders_status, sku)
+        VALUES ($1, $1, 'flipkart', 'default', '2026-07-02', 1000, 'DELIVERED', 'SKU-GAP')`, [id]);
+      await writer.query(`INSERT INTO fk_settlement_orders (order_item_id, order_id, payment_date, bank_settlement, sale_amount, commission, marketplace_fee, refund)
+        VALUES ($1, $1, '2026-07-25', 700, 800, -10, -10, 0)`, [`PAID${id}`]);
+      await writer.query("INSERT INTO fk_ads (payment_date, settlement_value) VALUES ('2026-07-25', -30)");
+    });
+    expect(during).toEqual(before);
+    expect(await get(path)).not.toEqual(before);
+  }, 30_000);
+
+  it('answers from the live queries when a stored read fails', async () => {
+    await build();
+    const before = await get('/profit-analysis');
+    await query('ALTER TABLE report_order_facts RENAME COLUMN final_invoice_amount TO renamed');
+    try {
+      expect(await get('/profit-analysis')).toEqual(before);
+    } finally {
+      await query('ALTER TABLE report_order_facts RENAME COLUMN renamed TO final_invoice_amount');
+    }
+  });
+
+  it('takes no more connections than the pool can give', async () => {
+    let connects = 0;
+    const small = {
+      _realPool: { options: { max: 1 } },
+      connect: () => { connects += 1; return pool.connect(); },
+    };
+    const one = client => client.query('SELECT 1 AS n').then(result => result.rows[0].n);
+    expect(await store.readTogether(small, [], [one, one, one])).toEqual([1, 1, 1]);
+    expect(connects).toBe(1);
   });
 });

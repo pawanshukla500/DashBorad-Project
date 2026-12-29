@@ -12,7 +12,7 @@ import { orderTotalsSql, sameOrderSql } from '../services/orderScopeSql.js';
 import { ORDER_SETTLEMENT_TOTALS_TABLE, SETTLEMENT_FEE_SUMS_SQL } from '../services/orderSettlementTotals.js';
 import { nonOrderCashLinesSql } from '../services/statementCash.js';
 import { LIVE_ORDERS, STORED_ORDERS } from '../services/orderFacts.js';
-import { CASH_IN_SQL, ORDER_FACTS, readStore, SETTLEMENT_DAYS } from '../services/reportStore.js';
+import { CASH_IN_SQL, ORDER_FACTS, readStore, readTogether, SETTLEMENT_DAYS } from '../services/reportStore.js';
 import { forEachDbBatch } from '../utils/dbBatch.js';
 import { optionalQueryText, pagination } from '../utils/requestParams.js';
 import { invalidateReportCache, reportCacheMiddleware } from '../services/reportCache.js';
@@ -135,14 +135,17 @@ function buildWhere(
  * An order report: `sql(rows, where)` is run over the stored per-order rows while they are fresh, over the live join
  * otherwise. `filter` is the request query; both forms bind the same values.
  */
-function orderReport(pool, filter, sql, extra = []) {
+function orderStatements(filter, sql, extra = []) {
   const build = rows => {
     const { where, values } = buildWhere(filter, 'o', rows.categoryFilter);
     values.push(...extra);
     return { text: sql(rows, where, values.length), values };
   };
-  const live = build(LIVE_ORDERS);
-  const stored = build(STORED_ORDERS);
+  return { live: build(LIVE_ORDERS), stored: build(STORED_ORDERS) };
+}
+
+function orderReport(pool, filter, sql, extra = []) {
+  const { live, stored } = orderStatements(filter, sql, extra);
   return readStore(pool, ORDER_FACTS, client => client.query(stored.text, stored.values), () => pool.query(live.text, live.values));
 }
 
@@ -322,12 +325,12 @@ router.get('/summary', async (req, res) => {
 });
 
 // The newest period is usually still running, so it is compared with the same days of the period before it, whatever the date filter.
-async function samePeriodBefore(pool, query, groupBy, lastDay) {
+async function samePeriodBefore(db, query, groupBy, lastDay) {
   const unit = ['day', 'week', 'month'].includes(groupBy) ? groupBy : 'month';
   const { where, values } = buildWhere({ ...query, startDate: undefined, endDate: undefined });
   const last = values.push(lastDay);
   const filterStart = values.push(query.startDate || null);
-  const { rows } = await pool.query(`
+  const { rows } = await db.query(`
     WITH period AS (
       SELECT DATE_TRUNC('${unit}', d.last)::date AS start, d.last::date AS last,
              (DATE_TRUNC('${unit}', d.last) - INTERVAL '1 ${unit}')::date AS previous_start,
@@ -354,7 +357,7 @@ router.get('/sales-trend', async (req, res) => {
     const { groupBy = 'month', ...q } = req.query;
     const period = periodExpr(groupBy, 'd.order_date');
     // Added up by day first: the period label is formatted once a day, not once an order.
-    const { rows } = await orderReport(pool, q, (source, where) => `
+    const trend = orderStatements(q, (source, where) => `
       SELECT
         ${period}                                  AS period,
         COALESCE(SUM(d.revenue), 0)                AS revenue,
@@ -372,8 +375,13 @@ router.get('/sales-trend', async (req, res) => {
       GROUP BY ${period}
       ORDER BY period
     `);
-    const newest = rows.findLast(row => row.lastDay);
-    if (newest) newest.comparison = await samePeriodBefore(pool, q, groupBy, newest.lastDay);
+    const [rows] = await readTogether(pool, [ORDER_FACTS], [async (client, fresh) => {
+      const { text, values } = fresh[ORDER_FACTS] ? trend.stored : trend.live;
+      const { rows: periods } = await client.query(text, values);
+      const newest = periods.findLast(row => row.lastDay);
+      if (newest) newest.comparison = await samePeriodBefore(client, q, groupBy, newest.lastDay);
+      return periods;
+    }]);
     res.json(rows);
   } catch (err) {
     console.error(err);
@@ -612,26 +620,11 @@ const profitSkuSql = (where, source) => `
     FROM grain GROUP BY "masterSku" ORDER BY revenue DESC, "masterSku" LIMIT 100)`;
 
 // Both group on expressions whose group counts PostgreSQL overestimates, so it would sort every order first. The real
-// groups are few; the hash tables get a higher ceiling and still spill to disk if they outgrow it.
+// groups are few; the hash tables get a higher ceiling and still spill to disk if they outgrow it. Needs a transaction.
 async function withoutSort(client, sql, values) {
   await client.query('SET LOCAL enable_sort = off');
   await client.query('SET LOCAL hash_mem_multiplier = 4');
   return client.query(sql, values);
-}
-
-async function queryWithoutSort(pool, sql, values) {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN READ ONLY');
-    const result = await withoutSort(client, sql, values);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
-    throw error;
-  } finally {
-    client.release();
-  }
 }
 
 router.get('/profit-analysis', async (req, res) => {
@@ -676,14 +669,16 @@ router.get('/profit-analysis', async (req, res) => {
     };
     const live = build(LIVE_ORDERS);
     const stored = build(STORED_ORDERS);
-    const grouped = key => readStore(pool, ORDER_FACTS,
-      client => withoutSort(client, stored[key], stored.values), () => queryWithoutSort(pool, live[key], live.values));
+    const statements = fresh => (fresh[ORDER_FACTS] ? stored : live);
+    const grouped = key => (client, fresh) => withoutSort(client, statements(fresh)[key], statements(fresh).values);
 
-    const [totalsRes, skuRes, unmergedRes, chargesRes] = await Promise.all([
-      grouped('totals'),
-      grouped('sku'),
-      readStore(pool, ORDER_FACTS,
-        client => client.query(stored.unmerged, stored.values), () => pool.query(live.unmerged, live.values)),
+    const [[totalsRes, skuRes, unmergedRes], chargesRes] = await Promise.all([
+      // One snapshot: the headline, the tables and the alert of a response always add up to the same orders.
+      readTogether(pool, [ORDER_FACTS], [
+        grouped('totals'),
+        grouped('sku'),
+        (client, fresh) => client.query(statements(fresh).unmerged, statements(fresh).values),
+      ]),
 
       // ── Admin charges settings (a failed read never fails the report) ────────
       pool.query('SELECT key, label, source, enabled, custom_type, custom_value FROM charges_config ORDER BY sort_order, id')
@@ -1788,10 +1783,11 @@ router.get('/settlement/monthly-statement', async (req, res) => {
     const includeMeesho = !marketplace || marketplace === 'meesho';
     const meeshoAccount = includeMeesho ? meeshoStatementAccount(req) : null;
     // The same SQL over the stored day totals, or over the view while those are being rebuilt.
-    const settlements = (sql, values) => readStore(pool, SETTLEMENT_DAYS,
-      client => client.query(sql('report_settlement_days'), values), () => pool.query(sql('unified_settlements'), values));
+    const settlements = (sql, values) => (client, fresh) => client.query(
+      sql(fresh[SETTLEMENT_DAYS] ? 'report_settlement_days' : 'unified_settlements'), values);
+    const lines = (sql, values) => client => client.query(sql, values);
 
-    const [ordRes, spfRes, storRes, adsRes, gadsRes, meeshoRes, meeshoLinesRes] = await Promise.all([
+    const [ordRes, spfRes, storRes, adsRes, gadsRes, meeshoRes, meeshoLinesRes] = await readTogether(pool, [SETTLEMENT_DAYS], [
       // Straight to months: grouping per order first (for counts the response never carried) built one group per order.
       settlements(source => `
         SELECT ${M} AS month,
@@ -1808,22 +1804,22 @@ router.get('/settlement/monthly-statement', async (req, res) => {
         FROM ${source} WHERE payment_date IS NOT NULL AND marketplace IS DISTINCT FROM 'meesho' ${mpCond}
         GROUP BY ${M}`, mpParams),
 
-      pool.query(`
+      lines(`
         SELECT ${M} AS month, SUM(settlement_value) AS spf_total
         FROM fk_spf_claims WHERE payment_date IS NOT NULL ${includeFlipkartOnlyCharges ? '' : 'AND 1=0'} GROUP BY ${M}`),
 
-      pool.query(`
+      lines(`
         SELECT ${M} AS month,
           SUM(CASE WHEN service_name ILIKE '%storage%' THEN settlement_value ELSE 0 END) AS storage_total,
           SUM(CASE WHEN service_name ILIKE '%recall%' OR service_name ILIKE '%removal%'  THEN settlement_value ELSE 0 END) AS recall_total,
           SUM(settlement_value) AS stor_total
         FROM fk_storage_recall WHERE payment_date IS NOT NULL ${includeFlipkartOnlyCharges ? '' : 'AND 1=0'} GROUP BY ${M}`),
 
-      pool.query(`
+      lines(`
         SELECT ${M} AS month, SUM(settlement_value) AS ads_total
         FROM fk_ads WHERE payment_date IS NOT NULL ${includeFlipkartOnlyCharges ? '' : 'AND 1=0'} GROUP BY ${M}`),
 
-      pool.query(`
+      lines(`
         SELECT ${M} AS month, SUM(settlement_value) AS google_ads_total
         FROM fk_google_ads WHERE payment_date IS NOT NULL ${includeFlipkartOnlyCharges ? '' : 'AND 1=0'} GROUP BY ${M}`),
 
@@ -1846,17 +1842,17 @@ router.get('/settlement/monthly-statement', async (req, res) => {
           SUM(COALESCE(spf_received_amount, 0)) AS meesho_claims
         FROM ${source}
         WHERE payment_date IS NOT NULL AND marketplace = 'meesho' AND ($1::text IS NULL OR seller_account = $1::text)
-        GROUP BY ${M}`, [meeshoAccount]) : Promise.resolve({ rows: [] }),
+        GROUP BY ${M}`, [meeshoAccount]) : () => ({ rows: [] }),
 
       // Ads, referral payments and platform compensation / recovery: paid outside every order settlement, so they add to the net.
-      includeMeesho ? pool.query(`
+      includeMeesho ? lines(`
         SELECT TO_CHAR(n.line_date, 'YYYY-MM') AS month,
           SUM(CASE WHEN n.kind = 'ads' THEN n.amount ELSE 0 END)      AS meesho_ads,
           SUM(CASE WHEN n.kind = 'referral' THEN n.amount ELSE 0 END) AS meesho_referral,
           SUM(CASE WHEN n.kind IN ('platform_compensation', 'platform_recovery') THEN n.amount ELSE 0 END) AS meesho_platform
         FROM (${meeshoNonOrderLinesSql()}) n
         WHERE ($1::text IS NULL OR n.seller_account = $1::text)
-        GROUP BY TO_CHAR(n.line_date, 'YYYY-MM')`, [meeshoAccount]) : Promise.resolve({ rows: [] }),
+        GROUP BY TO_CHAR(n.line_date, 'YYYY-MM')`, [meeshoAccount]) : () => ({ rows: [] }),
     ]);
 
     const mm = {};
@@ -2042,10 +2038,11 @@ router.get('/settlement/sale-statement', async (req, res) => {
     // Account-level lines paid or deducted outside any order settlement (ads, storage, claims, deductions).
     const nonOrderSql = nonOrderCashLinesSql(marketplace);
     const cashValues = marketplace === 'meesho' ? [marketplace] : mpParams;
-    const salesByMonth = sql => readStore(pool, ORDER_FACTS,
-      client => client.query(sql(STORED_ORDERS), mpParams), () => pool.query(sql(LIVE_ORDERS), mpParams));
-    // Read together: the two order queries are the slow ones and share nothing.
-    const [{ rows: saleRows }, { rows: cashRows }, { rows: nonOrderRows }] = await Promise.all([
+    const salesByMonth = sql => (client, fresh) => client.query(sql(fresh[ORDER_FACTS] ? STORED_ORDERS : LIVE_ORDERS), mpParams);
+    const none = () => ({ rows: [] });
+    // One snapshot, read in parallel: the two order queries are the slow ones.
+    const [{ rows: saleRows }, { rows: cashRows }, { rows: nonOrderRows }, postings, meeshoLines] = await readTogether(
+      pool, [ORDER_FACTS, SETTLEMENT_DAYS], [
       // Per-sale-month aggregation. Fees come from order_settlement_totals_by_seller, the
       // same rule as every other tab: Flipkart is the signed sum of all rows
       // (a reversal is a credit), other marketplaces their paid-row columns.
@@ -2092,18 +2089,28 @@ router.get('/settlement/sale-statement', async (req, res) => {
       // Cash flow view: money received, by payment month. bank_settlement is already net of fees and includes SPF, so
       // neither is applied again; only Myntra keeps the refunded principal in it (see NET_CASH_SQL). Fees use the
       // order_settlement_totals_by_seller rule and, like SPF, are information only.
-      readStore(pool, SETTLEMENT_DAYS,
-        client => client.query(cashSql(true, settlementMpCond, cashValues.length),
-          [...cashValues, ...(marketplace?.startsWith('myntra_') ? ['myntra', marketplace] : [marketplace || null, null])]),
-        () => pool.query(cashSql(false, settlementMpCond), cashValues)),
-      nonOrderSql ? pool.query(`
+      (client, fresh) => (fresh[SETTLEMENT_DAYS]
+        ? client.query(cashSql(true, settlementMpCond, cashValues.length),
+          [...cashValues, ...(marketplace?.startsWith('myntra_') ? ['myntra', marketplace] : [marketplace || null, null])])
+        : client.query(cashSql(false, settlementMpCond), cashValues)),
+      nonOrderSql ? client => client.query(`
         SELECT TO_CHAR(DATE_TRUNC('month', line_date), 'Mon-YYYY') AS payment_month, DATE_TRUNC('month', line_date) AS month_sort,
                SUM(CASE WHEN kind = 'ads' THEN amount ELSE 0 END)     AS ads,
                SUM(CASE WHEN kind = 'storage' THEN amount ELSE 0 END) AS storage,
                SUM(CASE WHEN kind = 'other' THEN amount ELSE 0 END)   AS other
         FROM (${nonOrderSql}) n
         WHERE line_date IS NOT NULL
-        GROUP BY DATE_TRUNC('month', line_date)`) : { rows: [] },
+        GROUP BY DATE_TRUNC('month', line_date)`) : none,
+      // Meesho cash and account-level lines, merged into the cash flow below.
+      includeMeesho ? (client, fresh) => client.query(meeshoCashSql(fresh[SETTLEMENT_DAYS]), [meeshoAccount]) : none,
+      includeMeesho ? client => client.query(`
+        SELECT TO_CHAR(DATE_TRUNC('month', n.line_date), 'Mon-YYYY') AS payment_month, DATE_TRUNC('month', n.line_date) AS month_sort,
+               SUM(CASE WHEN n.kind = 'ads' THEN n.amount ELSE 0 END)      AS ads,
+               SUM(CASE WHEN n.kind = 'referral' THEN n.amount ELSE 0 END) AS referral,
+               SUM(CASE WHEN n.kind IN ('platform_compensation', 'platform_recovery') THEN n.amount ELSE 0 END) AS platform
+        FROM (${meeshoNonOrderLinesSql()}) n
+        WHERE ($1::text IS NULL OR n.seller_account = $1::text)
+        GROUP BY DATE_TRUNC('month', n.line_date)`, [meeshoAccount]) : none,
     ]);
 
     const saleData = saleRows.map(r => {
@@ -2144,22 +2151,7 @@ router.get('/settlement/sale-statement', async (req, res) => {
     });
 
     // Meesho cash by payment month: the settled amount of every posting (already net of every fee, claims and compensation).
-    const extraRows = [];
-    if (includeMeesho) {
-      const [postings, lines] = await Promise.all([
-        readStore(pool, SETTLEMENT_DAYS, client => client.query(meeshoCashSql(true), [meeshoAccount]),
-          () => pool.query(meeshoCashSql(false), [meeshoAccount])),
-        pool.query(`
-          SELECT TO_CHAR(DATE_TRUNC('month', n.line_date), 'Mon-YYYY') AS payment_month, DATE_TRUNC('month', n.line_date) AS month_sort,
-                 SUM(CASE WHEN n.kind = 'ads' THEN n.amount ELSE 0 END)      AS ads,
-                 SUM(CASE WHEN n.kind = 'referral' THEN n.amount ELSE 0 END) AS referral,
-                 SUM(CASE WHEN n.kind IN ('platform_compensation', 'platform_recovery') THEN n.amount ELSE 0 END) AS platform
-          FROM (${meeshoNonOrderLinesSql()}) n
-          WHERE ($1::text IS NULL OR n.seller_account = $1::text)
-          GROUP BY DATE_TRUNC('month', n.line_date)`, [meeshoAccount]),
-      ]);
-      extraRows.push(...postings.rows, ...lines.rows);
-    }
+    const extraRows = [...postings.rows, ...meeshoLines.rows];
     extraRows.push(...nonOrderRows);
     const byMonth = new Map(cashRows.map(r => [String(+r.month_sort), r]));
     for (const r of extraRows) {

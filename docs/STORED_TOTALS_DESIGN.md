@@ -62,6 +62,10 @@ One mechanism for all three.
 - **Read:** in one `REPEATABLE READ` transaction, check that the store has no mark, the code
   version matches and every source still has its trigger enabled, then read it. If not, or if
   the store cannot be read at all, run today's query.
+- **Several queries, one response:** they share one snapshot (`readTogether`, using
+  `pg_export_snapshot`), so their figures belong together and are all stored or all live.
+  Connections are taken one response at a time and never more than `PG_POOL_MAX`, so responses
+  cannot deadlock on a small pool.
 - **Rebuild:** in the background of the API process (only where schema migrations run), one at
   a time (session advisory lock taken before the transaction starts), under the report compute
   gate, once the marks have not changed for one 20 s check. In one `REPEATABLE READ`
@@ -191,7 +195,8 @@ joined at read time. Searching one order id stays live.
 
 Real-PostgreSQL tests: stored equals live for each filter; a write marks the store and the
 report falls back (insert, update and delete for both stores, truncate for the day totals only);
-a write during a rebuild leaves it dirty; a different code version or a disabled trigger is
+a write during a rebuild leaves it dirty; a write
+between two queries of one response shows in neither (each multi-query report); a different code version or a disabled trigger is
 ignored. A drift test walks the
 dependencies of the view and of the order row's query and fails if a table under them has no
 trigger; a report that reads a column the order table lacks fails the test too
