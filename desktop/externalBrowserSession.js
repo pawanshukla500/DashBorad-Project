@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { acquireBrowserProfileOwnership, registerBrowserProfileProcess } from './browserProfileOwnership.js';
-import { closeOwnedBrowserProcess, isBrowserProcessExited, watchBrowserProcessExit } from './browserProcessLifecycle.js';
+import { browserIsConnected as isConnected, closeOwnedBrowserProcess, isBrowserProcessExited, watchBrowserProcessExit } from './browserProcessLifecycle.js';
 
 export function createExternalBrowserSession({
   onPage = () => {},
@@ -18,11 +18,6 @@ export function createExternalBrowserSession({
 
   const notify = (callback, ...args) => {
     try { callback(...args); } catch {}
-  };
-
-  const isConnected = browser => {
-    try { return typeof browser?.isConnected !== 'function' || browser.isConnected(); }
-    catch { return false; }
   };
 
   const pageIsOpen = page => {

@@ -17,7 +17,7 @@ class FakeBrowser {
     return { browser: () => this, isClosed: () => this.closed, url: () => url };
   }
 
-  isConnected() { return !this.closed; }
+  get connected() { return !this.closed; }
   on(event, callback) { this.listeners.set(event, callback); }
   async pages() { return this.closed ? [] : [this.page, ...this.extraPages]; }
   async newPage() { const page = this.createPage('about:blank'); this.extraPages.push(page); return page; }
@@ -236,7 +236,7 @@ test('standalone browser recovery keeps failed close handles and retries before 
   let rejectClose = true;
   let disconnect;
   const browser = {
-    isConnected: () => connected,
+    get connected() { return connected; },
     on: (event, callback) => { if (event === 'disconnected') disconnect = callback; },
     async close() {
       if (rejectClose) throw new Error('Chromium still owns the profile lock');

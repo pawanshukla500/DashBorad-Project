@@ -16,11 +16,15 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 echo "[1/4] Checking Node.js and Google Chrome..."
-if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
-  echo "Node.js or npm not found. Installing Node.js LTS and npm..."
+# puppeteer-core 25 needs Node.js 22.12 or newer.
+node_is_supported() {
+  node -e "const [a,b]=process.versions.node.split('.').map(Number); process.exit(a>22||(a===22&&b>=12)?0:1)" >/dev/null 2>&1
+}
+if ! node_is_supported || ! command -v npm >/dev/null 2>&1; then
+  echo "Node.js 22.12+ or npm not found. Installing Node.js LTS and npm..."
   if command -v apt-get >/dev/null 2>&1; then
     apt-get update && apt-get install -y curl ca-certificates
-    curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+    curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
     apt-get install -y nodejs
   elif command -v dnf >/dev/null 2>&1; then
     dnf install -y nodejs npm
@@ -29,6 +33,10 @@ if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
   elif command -v pacman >/dev/null 2>&1; then
     pacman -Sy --noconfirm nodejs npm
   fi
+fi
+if ! node_is_supported; then
+  echo "Error: Node.js 22.12 or newer is required (found: $(node -v 2>/dev/null || echo none))." >&2
+  exit 1
 fi
 
 if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1; then

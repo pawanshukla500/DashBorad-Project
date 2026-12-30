@@ -1,5 +1,5 @@
 import { registerBrowserProfileProcess } from './browserProfileOwnership.js';
-import { closeOwnedBrowserProcess, isBrowserProcessExited, watchBrowserProcessExit } from './browserProcessLifecycle.js';
+import { browserIsConnected as isConnected, closeOwnedBrowserProcess, isBrowserProcessExited, watchBrowserProcessExit } from './browserProcessLifecycle.js';
 
 /**
  * Retains Chromium handles when a close fails so a profile is never removed or
@@ -7,11 +7,6 @@ import { closeOwnedBrowserProcess, isBrowserProcessExited, watchBrowserProcessEx
  */
 export function createBrowserRecoveryRegistry() {
   const entries = new Set();
-
-  const isConnected = browser => {
-    try { return typeof browser?.isConnected !== 'function' || browser.isConnected(); }
-    catch { return false; }
-  };
 
   const discard = entry => entries.delete(entry);
 

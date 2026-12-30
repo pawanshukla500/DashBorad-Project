@@ -9,11 +9,7 @@ function childHasExited(child) {
 
 export function isBrowserProcessExited(browser) {
   const child = getChildProcess(browser);
-  if (!child) {
-    try { return typeof browser?.isConnected === 'function' && !browser.isConnected(); }
-    catch { return false; }
-  }
-  return childHasExited(child);
+  return child ? childHasExited(child) : !browserIsConnected(browser);
 }
 
 export function watchBrowserProcessExit(browser, onExit) {
@@ -55,9 +51,9 @@ function waitForChildExit(child, timeoutMs) {
   });
 }
 
-function browserIsConnected(browser) {
-  try { return typeof browser?.isConnected !== 'function' || browser.isConnected(); }
-  catch { return false; }
+/** Puppeteer 25 dropped `isConnected()`; a browser without the `connected` getter counts as connected. */
+export function browserIsConnected(browser) {
+  return browser?.connected !== false;
 }
 
 /**
@@ -104,7 +100,7 @@ export async function closeOwnedBrowserProcess(browser, {
   }
 
   if (!child) {
-    if (typeof browser.isConnected === 'function') {
+    if (typeof browser.connected === 'boolean') {
       if (!browserIsConnected(browser)) return true;
       if (closeError) throw closeError;
       throw new Error('Seller Hub Chromium remained connected after close; its profile remains locked.');

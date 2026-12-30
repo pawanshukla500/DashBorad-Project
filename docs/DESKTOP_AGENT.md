@@ -85,7 +85,24 @@ agent fields: never cookies, tokens or payloads.
 - `backend/tests/desktopAgentContract.test.js`: the desktop's real client against the real routes.
 - `backend/tests/desktopAgentRoute.test.js` and `desktopAgentPostgres.test.js` (CI PostgreSQL).
 - `ratecard-desktop-release.yml` builds, installs and launches the Windows and Linux packages on
-  every pull request.
+  every pull request. The packaged check also loads the browser driver from inside the package.
+
+## Engine and packages
+
+Electron 45 (Chrome 156, Node 24) runs the app; puppeteer-core 25 drives the Chrome installed on the PC.
+Run `npm audit` in `desktop/` before a release; it reported 0 issues on 2026-12-30.
+
+- **Is the browser still there?** Ask `browserIsConnected()` (`desktop/browserProcessLifecycle.js`).
+  Puppeteer 25 has no `browser.isConnected()`; it has the `browser.connected` getter.
+- **Clipboard calls are asynchronous** since Electron 44. Quitting waits for the clear of a copied
+  password (`loginHelper.dispose()` returns the promise to wait for).
+- **Node 22.12 or newer** is needed to run the app outside Electron (`desktopServer.mjs`, `worker.js`):
+  puppeteer-core 25 is an ES module. `released/linux/install-linux.sh` installs Node 22.
+- **`overrides` in `desktop/package.json`** lift packages that electron-builder and electron-updater
+  still pin to versions with known holes. Remove an override once its parent asks for the fixed version.
+- **Not taken yet:** Electron 46 removes the synchronous `safeStorage` calls that keep the sign-in
+  (`loadAuthSession`, `saveAuthSession`); puppeteer-core 26 changes clicks and which tabs it reports, so
+  it needs a full Seller Hub run first.
 
 ## Getting a new version onto the PC
 

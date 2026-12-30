@@ -102,7 +102,13 @@ FakeWindow.instances = [];
 function harness(client, extra = {}) {
   const handlers = new Map();
   const timers = [];
-  const clipboard = { text: '', writeText(value) { this.text = value; }, readText() { return this.text; } };
+  // Asynchronous, as in Electron 44 and later.
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  const clipboard = {
+    text: '',
+    async writeText(value) { await tick(); this.text = value; },
+    async readText() { await tick(); return this.text; }
+  };
   const helper = createLoginHelper({
     BrowserWindow: FakeWindow, clipboard,
     screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }) },
@@ -176,12 +182,14 @@ test('copy goes through the main-process clipboard and clears it after 45 s only
     assert.equal(timers.at(-1).ms, LOGIN_HELPER_CLIPBOARD_CLEAR_MS);
     assert.equal(LOGIN_HELPER_CLIPBOARD_CLEAR_MS, 45_000);
     timers.at(-1).fn();
+    await helper.dispose();
     assert.equal(clipboard.text, '', 'cleared');
 
     await invoke('login-helper:copy', 'login_id');
     assert.equal(clipboard.text, 'login-7');
-    clipboard.writeText('something the user copied later');
+    clipboard.text = 'something the user copied later';
     timers.at(-1).fn();
+    await helper.dispose();
     assert.equal(clipboard.text, 'something the user copied later', 'never clears what the user copied afterwards');
     assert.equal((await invoke('login-helper:copy', 'cookies')).success, false, 'only the two fields can be copied');
   });
@@ -192,18 +200,27 @@ test('dispose clears a copied value at once, but never what the user copied afte
     const { helper, invoke, clipboard, win } = harness(client);
     helper.open();
     await invoke('login-helper:copy', 'password');
-    helper.dispose();
+    await helper.dispose();
     assert.equal(clipboard.text, '', 'matching clipboard cleared immediately');
 
     await invoke('login-helper:copy', 'login_id');
-    clipboard.writeText('something the user copied later');
-    helper.dispose();
+    clipboard.text = 'something the user copied later';
+    await helper.dispose();
     assert.equal(clipboard.text, 'something the user copied later', 'non-matching clipboard left alone');
-    helper.dispose(); // nothing pending: a no-op
+    assert.equal(helper.dispose(), null, 'nothing pending: the app may quit at once');
 
     await invoke('login-helper:copy', 'password');
     win().close();
+    await helper.dispose();
     assert.equal(clipboard.text, '', 'closing the pop-up runs the pending clear');
+
+    helper.open();
+    await invoke('login-helper:get-state');
+    const copying = invoke('login-helper:copy', 'login_id');
+    await new Promise(resolve => setImmediate(resolve));
+    await helper.dispose();
+    await copying;
+    assert.equal(clipboard.text, '', 'a clear asked for during a copy waits for that copy');
   });
 });
 
@@ -285,7 +302,7 @@ test('main.js wires the pop-up to the sign-in wait, skips it in smoke mode, and 
   assert.match(main, /fetchSavedFlipkartLoginViaApi\(await loginHelperSession\(\), 'flipkart', String\(config\.seller_account \|\| config\.sellerAccount/, 'the pop-up loads the configured seller account');
   const quit = main.slice(main.indexOf("app.on('before-quit'"));
   assert.match(quit.slice(0, 120), /loginHelper\.dispose\(\);/, 'before-quit clears the copied password');
-  assert.match(main, /app\.on\('will-quit', \(\) => loginHelper\.dispose\(\)\);/);
+  assert.match(quit, /if \(!clipboardClear && [\s\S]*?\.then\(\(\) => loginHelper\.dispose\(\)\)\.then\(/, 'and quitting waits for that clear');
   assert.match(main, /theme: \(\) => loadConfig\(\)\.uiTheme/, 'the pop-up follows the saved light/dark theme');
   assert.match(readSource('ui/loginHelper.js'), /dataset\.theme = new URLSearchParams\(location\.search\)\.get\('theme'\) === 'dark'/);
   assert.match(main, /loginHelper\.dispose\(\);\n\s*autoUpdater\.quitAndInstall\(/, 'the update restart clears it too');
