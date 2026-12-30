@@ -428,7 +428,7 @@ export default function SopDataUploadPage() {
                             : 'text-secondary hover:bg-surface-container hover:text-ink'
                         }`}
                       >
-                        <span data-numeric className="mr-1.5">{i + 1}.</span>
+                        <span data-numeric className="mr-0.5">{i + 1}.</span>{' '}
                         {stepText(s)}
                       </button>
                     </li>

@@ -67,8 +67,8 @@ const Cell = ({ children, className = '' }) => <td className={`px-5 py-2 align-t
 // `context` names the row for screen readers, where every row's button would otherwise read the same.
 const Action = ({ children, context, ...props }) => (
   <button type="button" className="whitespace-nowrap text-xs font-medium text-primary hover:underline disabled:cursor-default disabled:text-secondary disabled:no-underline" {...props}>
-    {children}
-    <span className="sr-only"> {context}</span>
+    {children}{' '}
+    <span className="sr-only">{context}</span>
   </button>
 );
 
