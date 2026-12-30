@@ -889,16 +889,17 @@ let allowQuitWithExternalBrowserClosed = false;
 let externalBrowserShutdownPending = false;
 app.on('before-quit', event => {
   isQuitting = true;
-  loginHelper.dispose();
+  const clipboardClear = loginHelper.dispose();
   if (allowQuitWithExternalBrowserClosed) return;
   if (externalBrowserShutdownPending) {
     event.preventDefault();
     return;
   }
-  if (!externalBrowserSession.hasBrowser()) return;
+  if (!clipboardClear && !externalBrowserSession.hasBrowser()) return;
   event.preventDefault();
   externalBrowserShutdownPending = true;
-  externalBrowserSession.close({ reason: 'app-quit' }).then(() => {
+  // The clipboard clear is asynchronous: quitting before it ends would leave a copied password behind.
+  externalBrowserSession.close({ reason: 'app-quit' }).then(() => loginHelper.dispose()).then(() => {
     allowQuitWithExternalBrowserClosed = true;
     app.quit();
   }).catch(err => {
@@ -906,7 +907,6 @@ app.on('before-quit', event => {
     desktopLogger.error('portal.browser.shutdown_failed', err, {});
   });
 });
-app.on('will-quit', () => loginHelper.dispose());
 
 // ── Distributed Worker Engine & Background Job Consumer ─────────────────────
 let isWorkerExecutingJob = false;

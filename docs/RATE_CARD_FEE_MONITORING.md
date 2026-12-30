@@ -208,7 +208,8 @@ password only on *Show* / *Copy*, from `GET /api/marketplace-accounts/:id/reveal
 audited as `REVEAL_CREDENTIAL`; an analyst sees the login ID only). The password stays in the main
 process's memory while the pop-up is open: never written to disk, logged or sent to the main window.
 Copy goes through the main-process clipboard and is cleared after 45 s, on close, on quit and before
-an update restart, only if the clipboard still holds it. The pop-up is sandboxed with a four-call
+an update restart, only if the clipboard still holds it; the app quits only after that clear has
+finished. The pop-up is sandboxed with a four-call
 preload, refuses IPC from any other sender and denies navigation; it never opens in smoke-test mode.
 
 ## Automatic validation and analysis

@@ -1,3 +1,5 @@
+import { browserIsConnected } from './browserProcessLifecycle.js';
+
 /**
  * Restores saved Seller Hub cookies onto the live browser page.
  *
@@ -17,7 +19,6 @@ export function isClosedSessionError(error) {
 }
 
 const isOpenPage = page => Boolean(page) && !(typeof page.isClosed === 'function' && page.isClosed());
-const isConnected = browser => (typeof browser?.isConnected === 'function' ? browser.isConnected() : true);
 
 function browserOf(page, browser) {
   if (browser) return browser;
@@ -31,7 +32,7 @@ function browserOf(page, browser) {
 export async function restoreCookiesOnLivePage(page, cookies, { browser = null, afterSignIn = false, onSkip = () => {} } = {}) {
   if (!Array.isArray(cookies) || cookies.length === 0) return { restored: 0 };
   const owner = browserOf(page, browser);
-  const closed = !isOpenPage(page) || !isConnected(owner);
+  const closed = !isOpenPage(page) || !browserIsConnected(owner);
   if (!closed) {
     try {
       await page.setCookie(...cookies);

@@ -3,6 +3,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { createEmbeddedPage } from './embeddedBrowser.js';
+import { getBrowserRuntime } from './browserRuntime.js';
 import { portalPartition } from './portalSession.js';
 import { getStagingDb, stageReview, recoverReview, closeStagingDb } from './localStaging.js';
 
@@ -23,6 +24,7 @@ export async function runPackagedSmoke({ app, window, output, setPage, getBounds
     result.commit = manifest.commit;
     check(app.getVersion() === manifest.version, 'Installed version matches source package metadata');
     if (process.env.RECON_EXPECT_COMMIT) check(result.commit === process.env.RECON_EXPECT_COMMIT, 'Installed commit matches requested commit');
+    check(typeof getBrowserRuntime().launch === 'function', 'Packaged browser automation driver loads');
     if (window.webContents.isLoading()) await new Promise(resolve => window.webContents.once('did-finish-load', resolve));
     check(await window.webContents.executeJavaScript('Boolean(window.ratecardAPI?.setMonitorDockBounds)'), 'Sandboxed preload bridge loaded');
     const denied = await window.webContents.executeJavaScript('window.ratecardAPI.captureBrowserScreenshot()');
@@ -59,7 +61,7 @@ export async function runPackagedSmoke({ app, window, output, setPage, getBounds
     const png = await page.screenshot();
     fs.writeFileSync(`${output}.png`, png);
     check(png.length > 1000, 'Real Chromium screenshot is nonempty');
-    const bitmap = nativeImage.createFromBuffer(png).getBitmap();
+    const bitmap = nativeImage.createFromBuffer(png).toBitmap();
     const colors = new Set();
     for (let i = 0; i < bitmap.length; i += 4 * 19) colors.add(bitmap.subarray(i, i + 4).toString('hex'));
     check(colors.size > 8, 'Rendered Chromium frame contains content, not a blank surface');

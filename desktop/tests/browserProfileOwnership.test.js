@@ -126,7 +126,6 @@ test('retained external Seller Hub browser holds profile ownership until it disc
   };
   const browser = {
     connected: true,
-    isConnected() { return this.connected; },
     on(event, callback) { if (event === 'disconnected') disconnected = callback; },
     async pages() { return this.connected ? [page] : []; },
     async close() {
@@ -166,7 +165,7 @@ test('a Puppeteer disconnect does not release the profile while its Chromium chi
   };
   const browser = {
     process: () => child,
-    isConnected: () => connected,
+    get connected() { return connected; },
     on(event, callback) { if (event === 'disconnected') disconnected = callback; },
     async pages() { return connected ? [page] : []; },
     async close() { connected = false; disconnected?.(); }
@@ -209,7 +208,7 @@ test('closing an owned Chromium process waits for exit and terminates a child le
   let connected = true;
   const browser = {
     process: () => child,
-    isConnected: () => connected,
+    get connected() { return connected; },
     async close() { connected = false; }
   };
 
@@ -224,7 +223,7 @@ test('browser recovery releases profile ownership only after a confirmed close',
   let disconnected;
   let connected = true;
   const browser = {
-    isConnected: () => connected,
+    get connected() { return connected; },
     on: (event, callback) => { if (event === 'disconnected') disconnected = callback; },
     async close() {
       connected = false;

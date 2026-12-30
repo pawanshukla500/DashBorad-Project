@@ -33,9 +33,18 @@ export function createLoginHelper({
   let password = null;
   let clipboardTimer = null;
   let pendingClear = null;
+  let clipboardWork = null;
 
   const isOpen = () => Boolean(win && !win.isDestroyed());
   const forget = () => { generation += 1; accountPromise = null; account = null; password = null; };
+
+  // Clipboard calls are asynchronous: one at a time, so a clear can never overtake the copy it belongs to.
+  function onClipboard(task) {
+    const work = Promise.resolve(clipboardWork).then(task);
+    const settled = work.catch(() => {}).then(() => { if (clipboardWork === settled) clipboardWork = null; });
+    clipboardWork = settled;
+    return work;
+  }
 
   function handle(channel, handler) {
     ipcMain.handle(channel, async (event, ...args) => {
@@ -83,16 +92,16 @@ export function createLoginHelper({
     if (field !== 'login_id' && field !== 'password') return { success: false, error: 'Unknown field.' };
     const value = field === 'password' ? await currentPassword() : (await currentAccount())?.loginId;
     if (!value) return { success: false, error: 'Nothing to copy.' };
-    clipboard.writeText(value);
     // Keep only a hash: the timer must not hold the password after the pop-up closes.
     const copied = digest(value);
     clearTimeoutFn(clipboardTimer);
     pendingClear = () => {
       clipboardTimer = null;
       pendingClear = null;
-      if (digest(clipboard.readText()) === copied) clipboard.writeText('');
+      onClipboard(async () => { if (digest(await clipboard.readText()) === copied) await clipboard.writeText(''); }).catch(() => {});
     };
     clipboardTimer = setTimeoutFn(pendingClear, LOGIN_HELPER_CLIPBOARD_CLEAR_MS);
+    await onClipboard(() => clipboard.writeText(value));
     return { success: true, clearsAfterSeconds: LOGIN_HELPER_CLIPBOARD_CLEAR_MS / 1000 };
   });
   handle('login-helper:close', async () => { close(); return { success: true }; });
@@ -127,11 +136,16 @@ export function createLoginHelper({
     if (isOpen()) win.close();
   }
 
-  /** Runs a pending clipboard clear now (pop-up closed, app quitting): a copied password must not outlive the app. */
+  /**
+   * Runs a pending clipboard clear now (pop-up closed, app quitting): a copied password must not outlive the app.
+   * Returns a promise to wait for while clipboard work is unfinished, otherwise null.
+   */
   function dispose() {
-    if (!pendingClear) return;
-    clearTimeoutFn(clipboardTimer);
-    pendingClear();
+    if (pendingClear) {
+      clearTimeoutFn(clipboardTimer);
+      pendingClear();
+    }
+    return clipboardWork;
   }
 
   return { open, close, isOpen, dispose };

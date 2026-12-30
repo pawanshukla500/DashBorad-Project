@@ -738,6 +738,9 @@ Full design: [`docs/DESKTOP_AGENT.md`](docs/DESKTOP_AGENT.md).
 - **One monitoring page:** Data & Setup → Desktop Agent (`/desktop-agent`) owns agent, sync, job,
   error and Seller Hub session status; Rate Cards links to it.
 - The heartbeat stores only the allow-listed agent fields (`sanitizeWorkerMetadata`).
+- **Engine:** Electron 45 and puppeteer-core 25 (Node 22.12+ outside Electron). Ask `browserIsConnected()`
+  whether a browser is alive, never `browser.isConnected()` (gone in Puppeteer 25), and `await` every
+  clipboard call. Upgrade notes: "Engine and packages" in the doc above.
 
 ## Agency-Agents Codebase Audit & Hardening (Completed & Verified)
 

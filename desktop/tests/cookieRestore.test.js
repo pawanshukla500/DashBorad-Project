@@ -10,7 +10,7 @@ function livePage({ fail = null, connected = true } = {}) {
   return {
     calls,
     isClosed: () => false,
-    browser: () => ({ isConnected: () => connected }),
+    browser: () => ({ connected }),
     setCookie: async (...cookies) => {
       calls.push(cookies);
       if (fail) throw fail;
