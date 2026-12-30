@@ -689,10 +689,12 @@ Full guide: [`docs/API.md`](docs/API.md).
   page. A new or changed route must be added there, or to `INTERNAL_ENDPOINTS` when it is for sign-in, keys or the desktop
   worker; `backend/tests/apiCatalog.test.js` fails otherwise, and also when the stated role is not the one enforced.
 - **Public surface.** Only `/docs`, `/api/openapi.json`, `/health` and `/api/health` answer without a sign-in or a key.
-  Never put business data, a real order id or an internal endpoint in the catalogue.
+  The two sign-in steps (`POST /api/auth/sync-user`, `POST /api/auth/desktop-login`) also sit before the sign-in check and
+  verify the Firebase token themselves. Never put business data, a real order id or an internal endpoint in the catalogue.
 - **Keys.** Admin Center → API keys (`?tab=api`, admin only, `/api/api-keys`) is the only place keys are issued and revoked.
   A key is `viewer`, `analyst` or `operator`, never `admin` (table CHECK), expires after 90 days unless chosen otherwise, is
-  shown once and stored only as a SHA-256 hash (`api_keys`, migration `2026.12.api-keys-1`). Revoking keeps the row.
+  shown once and never stored: `api_keys` (migration `2026.12.api-keys-1`) holds its SHA-256 and, to tell keys apart, its
+  first 10 characters. Revoking keeps the row.
   Send it only as `Authorization: Bearer rck_...`; never accept one in a URL.
 - **Limits.** 60 requests a minute per key and 20 bad keys a minute per address, counted in process memory.
 - **Errors.** A route answers a caught error with `sendApiError(res, err)` (`backend/utils/apiError.js`), never
