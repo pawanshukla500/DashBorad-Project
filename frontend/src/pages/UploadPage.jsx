@@ -498,7 +498,7 @@ export default function UploadPage() {
                     : 'bg-surface border-border text-secondary hover:border-border hover:bg-surface-container-low'
                 }`}>
                 <div className="flex justify-between items-center">
-                  <span>{dt.label}</span>
+                  <span>{dt.label}</span>{' '}
                   {dataType === dt.key && <span>✓</span>}
                 </div>
               </button>
