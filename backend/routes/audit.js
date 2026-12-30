@@ -2,6 +2,7 @@ import express from 'express';
 import { getPool, isDbConfigured } from '../db/index.js';
 import { requireAdmin } from '../utils/authMiddleware.js';
 import { optionalQueryText, pagination } from '../utils/requestParams.js';
+import { sendApiError } from '../utils/apiError.js';
 
 const router = express.Router();
 router.use(requireAdmin);
@@ -39,7 +40,7 @@ router.get('/', async (req, res) => {
 
     res.json({ data: rows.rows, total: +(count.rows[0]?.total || 0), page, pageSize });
   } catch (error) {
-    res.status(error.status || 500).json({ error: error.message });
+    sendApiError(res, error);
   }
 });
 

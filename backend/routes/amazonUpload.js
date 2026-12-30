@@ -97,6 +97,7 @@ import { requireAdmin } from '../utils/authMiddleware.js';
 const router  = express.Router();
 router.use(reportCacheMiddleware(req => req.path === '/amazon-settlement/reconciliation'));
 import { spreadsheetFileFilter } from '../utils/uploadSecurity.js';
+import { sendApiError } from '../utils/apiError.js';
 
 const upload  = multer({
   storage: multer.memoryStorage(),
@@ -1034,7 +1035,7 @@ export async function amazonOrderReportsHandler(req, res) {
     console.error('[amazon-order-reports]', e);
     try { await logUpload(getPool(), 'amazon_order_reports', req.file?.originalname, marketplace,
                           totalInserted, totalUpdated, totalSkipped, 'error', e.message); } catch {}
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 }
 
@@ -1350,7 +1351,7 @@ router.post('/amazon-sale-orders', upload.single('file'), async (req, res) => {
         error.message,
       );
     } catch {}
-    res.status(error.status || 500).json({ error: error.message });
+    sendApiError(res, error);
   }
 });
 
@@ -1538,7 +1539,7 @@ router.post('/amazon-order-summary', upload.single('file'), async (req, res) => 
     console.error('[amazon-order-summary]', e);
     try { await logUpload(getPool(), 'amazon_order_summary', req.file?.originalname, marketplace,
                           inserted, updated, skipped, 'error', e.message); } catch {}
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -1619,7 +1620,7 @@ export async function amazonFbaReturnsHandler(req, res) {
     console.error('[amazon-fba-returns]', e);
     try { await logUpload(getPool(), 'amazon_fba_returns', req.file?.originalname, marketplace,
                           inserted, updated, skipped, 'error', e.message); } catch {}
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 }
 
@@ -1710,7 +1711,7 @@ router.post('/amazon-flex-returns', upload.single('file'), async (req, res) => {
     console.error('[amazon-flex-returns]', e);
     try { await logUpload(getPool(), 'amazon_flex_returns', req.file?.originalname, marketplace,
                           inserted, updated, skipped, 'error', e.message); } catch {}
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -2064,7 +2065,7 @@ router.post('/amazon-settlement', upload.single('file'), async (req, res) => {
       return res.json(result);
     } catch (e) {
       console.error('[amazon-settlement]', e);
-      return res.status(e.status || 500).json({ error: e.message });
+      return sendApiError(res, e);
     }
   }
 
@@ -2415,7 +2416,7 @@ router.post('/amazon-settlement/backfill-orders', express.json(), async (req, re
     res.json({ ok: true, ...result });
   } catch (e) {
     console.error('[amazon-settlement/backfill-orders]', e);
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -2449,7 +2450,7 @@ router.post('/amazon-settlement/resolve-skus', express.json(), async (req, res) 
     res.json({ ok: true, ...result });
   } catch (e) {
     console.error('[amazon-settlement/resolve-skus]', e);
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -2698,7 +2699,7 @@ router.get('/amazon-settlement/pivot', async (req, res) => {
     });
   } catch (e) {
     console.error('[amazon-settlement/pivot]', e);
-    res.status(e.statusCode || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -2747,7 +2748,7 @@ router.get('/amazon-settlement/non-order', async (req, res) => {
     res.json(await fetchAmazonNonOrderReport(getPool(), req.query));
   } catch (e) {
     console.error('[amazon-settlement/non-order]', e);
-    res.status(e.statusCode || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -3036,7 +3037,7 @@ router.get('/amazon-settlement/reconciliation', async (req, res) => {
     });
   } catch (error) {
     console.error('[amazon-settlement/reconciliation]', error);
-    res.status(error.statusCode || 500).json({ error: error.message });
+    sendApiError(res, error);
   }
 });
 
@@ -3049,7 +3050,7 @@ router.get('/amazon-settlement/rate-rules', async (req, res) => {
     const rows = await getAmazonRateRules(getPool(), sellerAccount);
     res.json({ feeCatalog: AMAZON_FEE_CATALOG, rules: rows });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendApiError(res, error);
   }
 });
 
@@ -3106,7 +3107,7 @@ router.delete('/amazon-settlement/rate-rules/:id', requireAdmin, async (req, res
     invalidateAmazonReconciliationCache();
     res.json({ ok: true, id: result.rows[0].id });
   } catch (error) {
-    res.status(error.status || 500).json({ error: error.message });
+    sendApiError(res, error);
   }
 });
 
@@ -3288,7 +3289,7 @@ router.get('/amazon-settlement/summary', async (req, res) => {
   try {
     res.json(await fetchAmazonSettlementSummary(getPool()));
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 

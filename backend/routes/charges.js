@@ -2,6 +2,7 @@ import express from 'express';
 import { getPool, isDbConfigured } from '../db/index.js';
 import { requireAdmin } from '../utils/authMiddleware.js';
 import { optionalNumber } from '../utils/valueParsers.js';
+import { sendApiError } from '../utils/apiError.js';
 
 const router = express.Router();
 router.use(requireAdmin);
@@ -57,7 +58,7 @@ router.get('/', async (req, res) => {
       sortOrder: r.sort_order,
     })));
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -110,7 +111,7 @@ router.put('/:key', async (req, res) => {
     );
     res.json({ ok: true, charge: result.rows[0] });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -140,7 +141,7 @@ router.post('/', async (req, res) => {
     );
     res.json({ ok: true, charge: rows[0] });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -157,7 +158,7 @@ router.delete('/:key', async (req, res) => {
     if (!rowCount) return res.status(404).json({ error: 'Not found or not a custom charge' });
     res.json({ ok: true });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 

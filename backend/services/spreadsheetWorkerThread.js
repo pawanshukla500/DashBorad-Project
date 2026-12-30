@@ -25,6 +25,7 @@ if (parentPort && workerData?.kind === 'spreadsheet-parse') {
       name: error?.name,
       message: String(error?.message ?? error),
       code: error?.code,
+      status: error?.status,
       stack: error?.stack,
     });
   });
@@ -78,7 +79,12 @@ function readWorkbook(job) {
   job.data = null;
   const options = { ...spec.read, type: 'buffer', dense: true };
   if (spec.sheets !== undefined) options.sheets = spec.sheets;
-  return XLSX.read(Buffer.from(data.buffer, data.byteOffset, data.byteLength), options);
+  try {
+    return XLSX.read(Buffer.from(data.buffer, data.byteOffset, data.byteLength), options);
+  } catch (error) {
+    // A file SheetJS cannot read (password-protected, truncated) is the sender's to fix, and the message says how.
+    throw Object.assign(error, { status: 400 });
+  }
 }
 
 // Same rule as XLSX.read's `sheets` option: a sheet index or a sheet name

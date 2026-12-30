@@ -19,6 +19,7 @@ import {
   meeshoAccountFrom, meeshoLegacyUnsupersededSql, meeshoNonOrderLinesSql, unsettledOrderSql,
 } from '../services/meeshoConsumerSql.js';
 import { IST_TODAY_SQL, payableStatusSql, RETURNED_STATUSES_SQL } from '../services/orderStatusSql.js';
+import { sendApiError } from '../utils/apiError.js';
 
 const router = express.Router();
 
@@ -96,7 +97,7 @@ router.get('/unified-linkup', async (req, res) => {
 
     res.json({ data: rows, total: +cnt.rows[0].total, page, pageSize });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -318,7 +319,7 @@ router.get('/summary', async (req, res) => {
       nonOrder: nonOrd.rows[0],
     });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -374,7 +375,7 @@ router.get('/items', async (req, res) => {
 
     res.json({ data: data.rows, total: +cnt.rows[0].total, page, pageSize });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -431,7 +432,7 @@ router.get('/unsettled', async (req, res) => {
 
     res.json({ data: data.rows, total: +cnt.rows[0].total, page, pageSize });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -447,7 +448,7 @@ router.get('/outstanding/summary', async (req, res) => {
     const result = await computeOutstandingMatrix(pool, { marketplace: mkt, sellerAccount: sellerAcc, startDate, endDate });
     res.json(result);
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -459,7 +460,7 @@ router.get('/outstanding/config', async (req, res) => {
     const configs = await getOutstandingConfig(pool);
     res.json({ success: true, data: configs });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -490,7 +491,7 @@ router.put('/outstanding/config/:channelKey', async (req, res) => {
     }
     res.json({ success: true, data: updated });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -591,7 +592,7 @@ router.get('/outstanding/orders', async (req, res) => {
       type,
     });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -651,7 +652,7 @@ router.get('/outstanding/invoices', async (req, res) => {
       pageSize,
     });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -732,7 +733,7 @@ router.get('/by-order', async (req, res) => {
       items: rows,
     });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -854,7 +855,7 @@ router.get('/non-order', async (req, res) => {
       meeshoClaims: meeshoClaims.rows,
     });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 

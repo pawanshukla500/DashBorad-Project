@@ -8,6 +8,7 @@ import { reportCacheMiddleware } from '../services/reportCache.js';
 import {
   meeshoAccountFrom, meeshoLegacyUnsupersededSql, meeshoNonOrderLinesSql, meeshoPaidSql,
 } from '../services/meeshoConsumerSql.js';
+import { sendApiError } from '../utils/apiError.js';
 
 // Category breakdowns group by the master category (services/categorySql.js),
 // never the raw marketplace taxonomy in orders.category: "Women Kurtas",
@@ -81,7 +82,7 @@ router.get('/marketplace-summary', async (req, res) => {
       ORDER BY revenue DESC
     `, values);
     res.json({ marketplaces: rows });
-  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+  } catch (err) { sendApiError(res, err); }
 });
 
 // GET /api/insights/return-heatmap
@@ -156,7 +157,7 @@ router.get('/return-heatmap', async (req, res) => {
       byState: stateRes.rows,
       byReason: reasonRes.rows,
     });
-  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+  } catch (err) { sendApiError(res, err); }
 });
 
 // GET /api/insights/rto-risk
@@ -204,7 +205,7 @@ router.get('/rto-risk', async (req, res) => {
     ]);
 
     res.json({ bySku: skuRes.rows, byStateCategory: stateCatRes.rows });
-  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+  } catch (err) { sendApiError(res, err); }
 });
 
 // GET /api/insights/fulfilment-pl
@@ -268,7 +269,7 @@ router.get('/fulfilment-pl', async (req, res) => {
     ]);
 
     res.json({ byFulfilment: ftRes.rows, byCategoryFt: catRes.rows });
-  } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+  } catch (err) { sendApiError(res, err); }
 });
 
 // Meesho money-in lines of a posting, one row per non-zero field: claims (AM, positive), compensation (AL, positive) and recovery
@@ -630,7 +631,7 @@ router.get('/cash-flow', async (req, res) => {
       orderSpfSummary: orderSpfSummaryRes.rows,
       orderSpfDetail: orderSpfDetailRes.rows,
     });
-  } catch (err) { console.error(err); res.status(err.status || 500).json({ error: err.message }); }
+  } catch (err) { sendApiError(res, err); }
 });
 
 export default router;

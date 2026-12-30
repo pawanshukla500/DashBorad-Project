@@ -269,7 +269,9 @@ function loadFromExcel() {
     return buildRateCardTables(raw);
   } catch (error) {
     if (error?.status) throw error;
-    throw workbookError(`could not be read (${error.message}).`);
+    // The reader's own message names the file's full path on the server, so it is logged, not returned.
+    console.error('[rateCard] workbook could not be read:', error.message);
+    throw workbookError('could not be read, and no stored rate card was available.');
   }
 }
 

@@ -42,7 +42,7 @@ describe('mountClient', () => {
   });
 
   it('makes index.html and deep links revalidate on every load', async () => {
-    for (const route of ['/', '/rate-card-config', '/sor/zepto']) {
+    for (const route of ['/', '/docs', '/rate-card-config', '/sor/zepto']) {
       const res = await fetch(`${base}${route}`);
       expect(res.status).toBe(200);
       expect(res.headers.get('cache-control')).toBe('no-cache');
@@ -57,8 +57,9 @@ describe('mountClient', () => {
   });
 
   it('answers other missing files with 404', async () => {
-    const res = await fetch(`${base}/robots-missing.txt`);
-    expect(res.status).toBe(404);
+    for (const name of ['robots-missing.txt', '.hidden', 'backend/.hidden']) {
+      expect((await fetch(`${base}/${name}`)).status, name).toBe(404);
+    }
   });
 
   it('serves non-hashed public files with revalidation', async () => {

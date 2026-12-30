@@ -29,6 +29,7 @@ import marketplaceAccountsRoutes from './marketplaceAccounts.js';
 import marketplaceAnalysisRoutes from './marketplaceAnalysis.js';
 import { workersRouter, workerJobsRouter } from './workerJobs.js';
 import desktopAgentRoutes from './desktopAgent.js';
+import apiKeysRoutes from './apiKeys.js';
 import {
   authMiddleware,
   mutationAccessGuard,
@@ -52,6 +53,9 @@ const NON_REPORT_MUTATION_PATHS = [
   /^\/agent(?:\/|$)/,
   /^\/worker-jobs\/?$/,
   /^\/worker-jobs\/[^/]+\/(?:progress|fail|results|discard-results|cancel)\/?$/,
+  /^\/api-keys(?:\/|$)/,
+  // Reads that are POSTs only because their filters travel in the body.
+  /^\/(?:fetch|rate-card\/(?:calculate|compare))\/?$/,
 ];
 
 export function mutationChangesReportData(method, path) {
@@ -64,7 +68,7 @@ export function mountApiRoutes(app) {
   app.use('/api/auth', express.json({ limit: '1mb' }));
   app.use('/api/auth', authRoutes);
 
-  // Everything below this line requires a valid Firebase identity (except public health checks).
+  // Everything below this line requires a valid Firebase identity or API key (except public health checks).
   app.use('/api', (req, res, next) => {
     const isHealthCheck = (req.method === 'GET' || req.method === 'HEAD')
       && (req.path === '/health' || req.originalUrl === '/api/health');
@@ -168,6 +172,9 @@ export function mountApiRoutes(app) {
   protectMutations(app, '/api/sor');
   app.use('/api/sor', sorRoutes);
   app.use('/api/sor', sorUploadRoutes);
+
+  // Issue, list and revoke API keys (admin sign-in only).
+  app.use('/api/api-keys', apiKeysRoutes);
 
   // Distributed Rate Card Workers & Background Job Queue
   protectMutations(app, '/api/workers');

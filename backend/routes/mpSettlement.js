@@ -36,6 +36,7 @@ import { createHeaderIndex } from '../utils/headerIndex.js';
 import { adoptLegacyFingerprints, readLegacyTextRows } from '../utils/legacyTextParse.js';
 import { payableStatusSql } from '../services/orderStatusSql.js';
 import { sameOrderSql } from '../services/orderScopeSql.js';
+import { sendApiError } from '../utils/apiError.js';
 
 const router = express.Router();
 const upload = multer({
@@ -705,7 +706,7 @@ router.get('/config', async (_req, res) => {
       `SELECT marketplace, display_name, reco_type, is_active, color, notes FROM mp_config ORDER BY marketplace`
     );
     res.json(rows);
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) { sendApiError(res, e); }
 });
 
 // ── PATCH /config/:marketplace — toggle active or update notes ────────────────
@@ -725,7 +726,7 @@ router.patch('/config/:marketplace', async (req, res) => {
     );
     if (!result.rowCount) return res.status(404).json({ error: 'Marketplace configuration not found' });
     res.json({ ok: true });
-  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+  } catch (e) { sendApiError(res, e); }
 });
 
 // ── POST /config — add a new marketplace ─────────────────────────────────────
@@ -739,7 +740,7 @@ router.post('/config', async (req, res) => {
       [marketplace, displayName, recoType, color, notes]
     );
     res.json({ ok: true });
-  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+  } catch (e) { sendApiError(res, e); }
 });
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -1012,7 +1013,7 @@ router.get('/invoices', async (req, res) => {
     } finally {
       client?.release();
     }
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) { sendApiError(res, e); }
 });
 
 // GET /invoices/summary — aggregate across all/one marketplace(s)
@@ -1044,7 +1045,7 @@ router.get('/invoices/summary', async (req, res) => {
       GROUP BY marketplace ORDER BY marketplace
     `, vals);
     res.json(rows);
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) { sendApiError(res, e); }
 });
 
 // POST /invoices — add single invoice row
@@ -1074,7 +1075,7 @@ router.post('/invoices', async (req, res) => {
     clearSkuSettlementBenchmarkCache(marketplace);
     const sor = marketplace === 'ajio' ? await syncAjioSorLedger(pool, [values]) : null;
     res.json({ ok: true, id: rows[0].id, created: rows[0].inserted, ...(sor ? { sor } : {}) });
-  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+  } catch (e) { sendApiError(res, e); }
 });
 
 // PUT /invoices/:id — update (including mark as paid)
@@ -1143,7 +1144,7 @@ router.put('/invoices/:id', async (req, res) => {
       ])
       : null;
     res.json({ ok: true, ...(sor ? { sor } : {}), ...(myntraRefresh && !myntraRefresh.refreshed ? { refreshPending: true } : {}) });
-  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+  } catch (e) { sendApiError(res, e); }
 });
 
 // DELETE /invoices/:id
@@ -1165,7 +1166,7 @@ router.delete('/invoices/:id', async (req, res) => {
       ? await syncAjioSorLedger(pool, [{ seller_account: rows[0].seller_account, invoice_no: rows[0].invoice_number }])
       : null;
     res.json({ ok: true, ...(sor ? { sor } : {}), ...(myntraRefresh && !myntraRefresh.refreshed ? { refreshPending: true } : {}) });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) { sendApiError(res, e); }
 });
 
 // DELETE /invoices?marketplace=myntra&seller_account=myntra_vb — clear a scoped import
@@ -1196,7 +1197,7 @@ router.delete('/invoices', async (req, res) => {
         });
     }
     res.json({ ok: true, deleted: rowCount, ...(sor ? { sor } : {}), ...(myntraRefresh && !myntraRefresh.refreshed ? { refreshPending: true } : {}) });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) { sendApiError(res, e); }
 });
 
 // POST /invoices/backfill-myntra — backfill orders table with Myntra settlement totals
@@ -1213,7 +1214,7 @@ router.post('/invoices/backfill-myntra', async (req, res) => {
     await refreshOrderSettlementTotals(pool);
     res.json({ ok: true, ordersUpdated, ordersReset, ordersRestored });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -1397,7 +1398,7 @@ const handleMonthlySummary = async (req, res) => {
 
     res.json({ data });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 };
 
@@ -1517,7 +1518,7 @@ router.post('/invoices/upload', upload.single('file'), async (req, res) => {
       const logId = await logUpload(pool, logType, req.file.originalname, mp, inserted, updated, skipped, 'error', e.message);
       await saveSkippedRows(pool, logId, skippedRows).catch(() => {});
     }
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -1572,7 +1573,7 @@ router.get('/ledger', async (req, res) => {
       pool.query(`SELECT COUNT(*) AS cnt FROM mp_ledger_entries ${wh}`, vals.slice(0, where.length)),
     ]);
     res.json({ data: rows.rows, total: +(cnt.rows[0].cnt || 0), page, pageSize });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) { sendApiError(res, e); }
 });
 
 // GET /ledger/summary?marketplace=zepto
@@ -1602,7 +1603,7 @@ router.get('/ledger/summary', async (req, res) => {
       GROUP BY marketplace ORDER BY marketplace
     `, val);
     res.json(rows);
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) { sendApiError(res, e); }
 });
 
 // POST /ledger/upload?marketplace=zepto — Excel bulk upload
@@ -1679,7 +1680,7 @@ router.post('/ledger/upload', upload.single('file'), async (req, res) => {
       const logId = await logUpload(pool, `${mp}_ledger`, req.file.originalname, mp, inserted, updated, skipped, 'error', e.message);
       await saveSkippedRows(pool, logId, skippedRows).catch(() => {});
     }
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -1691,7 +1692,7 @@ router.delete('/ledger', async (req, res) => {
   try {
     const { rowCount } = await getPool().query(`DELETE FROM mp_ledger_entries WHERE marketplace = $1`, [mp]);
     res.json({ ok: true, deleted: rowCount });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) { sendApiError(res, e); }
 });
 
 // GET /ledger/template?marketplace=zepto — Excel download template
@@ -1744,7 +1745,7 @@ router.patch('/ledger/:id', async (req, res) => {
     );
     if (!result.rows[0]) return res.status(404).json({ error: 'Ledger entry not found' });
     res.json({ ok: true });
-  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+  } catch (e) { sendApiError(res, e); }
 });
 
 export default router;

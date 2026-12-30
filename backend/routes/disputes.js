@@ -1,6 +1,7 @@
 import express from 'express';
 import { getPool, isDbConfigured } from '../db/index.js';
 import { optionalNumber } from '../utils/valueParsers.js';
+import { sendApiError } from '../utils/apiError.js';
 
 const router = express.Router();
 const DISPUTE_STATUSES = new Set([
@@ -54,7 +55,7 @@ router.get('/', async (req, res) => {
     const { rows } = await pool.query('SELECT * FROM fee_disputes');
     res.json(rows);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -78,7 +79,7 @@ router.post('/', async (req, res) => {
     if (!rows[0]) return res.status(404).json({ error: 'Order item not found' });
     res.json({ ok: true, dispute: rows[0] });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 

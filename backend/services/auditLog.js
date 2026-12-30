@@ -86,9 +86,11 @@ export function auditMutationMiddleware(req, res, next) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
 
   res.on('finish', () => {
-    if (res.statusCode >= 400) return;
+    // A team member or API key refused a write is recorded too; other failures changed nothing and are not.
+    const denied = res.statusCode === 403 && Boolean(req.user?.role);
+    if (res.statusCode >= 400 && !denied) return;
     void writeAudit(req, {
-      action: `${req.method} ${req.originalUrl.split('?')[0]}`,
+      action: `${denied ? 'DENIED ' : ''}${req.method} ${req.originalUrl.split('?')[0]}`,
       entityType: 'api_mutation',
       entityId: req.params?.id || null,
       details: {

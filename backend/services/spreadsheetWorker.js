@@ -180,7 +180,7 @@ function runWorker(bytes, spec, { select, transfer }, { timeoutMs, resourceLimit
       releaseSlot();
     };
     timer = setTimeout(() => {
-      fail(new Error(`Reading the spreadsheet took longer than ${timeoutMs / 1000}s and was stopped.`));
+      fail(Object.assign(new Error(`Reading the spreadsheet took longer than ${timeoutMs / 1000}s and was stopped. Upload it in smaller parts.`), { status: 422 }));
     }, timeoutMs);
 
     // One chunk per event-loop turn: receiveMessageOnPort deserializes a
@@ -253,10 +253,11 @@ function appendRows(target, chunk) {
   }
 }
 
-function workerError({ name, message, code, stack }) {
+function workerError({ name, message, code, status, stack }) {
   const error = new Error(message);
   if (name && name !== 'Error') error.name = name;
   if (code !== undefined) error.code = code;
+  if (status !== undefined) error.status = status;
   // Where SheetJS failed is more useful than this message handler's stack.
   if (stack) error.stack = stack;
   return error;

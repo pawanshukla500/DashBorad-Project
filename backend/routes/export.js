@@ -12,6 +12,7 @@ import { ACCOUNT_SQL } from '../services/feeAudit.js';
 import { orderMarketplaceFilterSql } from '../services/orderRateChannel.js';
 import { sameOrderSql } from '../services/orderScopeSql.js';
 import { MASTER_CATEGORY_SQL, MASTER_CATEGORY_JOINS } from '../services/categorySql.js';
+import { sendApiError } from '../utils/apiError.js';
 
 const router = express.Router();
 router.use(reportCacheMiddleware(req => req.path === '/sku-settlement/benchmark'));
@@ -145,7 +146,7 @@ router.get('/sku-settlement/months', async (req, res) => {
     res.json({ marketplace, months: await getSkuSettlementMonths(getPool(), marketplace) });
   } catch (error) {
     console.error('[sku settlement months]', error);
-    res.status(500).json({ error: error.message });
+    sendApiError(res, error);
   }
 });
 
@@ -159,7 +160,7 @@ router.get('/sku-settlement/benchmark', async (req, res) => {
     res.json(await getSkuSettlementBenchmark(getPool(), { marketplace, month }));
   } catch (error) {
     console.error('[sku settlement benchmark]', error);
-    res.status(500).json({ error: error.message });
+    sendApiError(res, error);
   }
 });
 
@@ -179,7 +180,7 @@ router.post('/sku-settlement/notify', requireRole('operator', 'admin'), async (r
     res.json({ ...notification, reportMonth: report.month, alerts: report.summary.alerts });
   } catch (error) {
     console.error('[sku settlement notification]', error);
-    res.status(500).json({ error: error.message });
+    sendApiError(res, error);
   }
 });
 
@@ -195,7 +196,7 @@ router.get('/monthly-detailed', async (req, res) => {
     res.json({ data: rows });
   } catch (err) {
     console.error('[export]', err);
-    res.status(err.status || 500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 

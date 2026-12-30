@@ -3,6 +3,7 @@ import { getPool, isDbConfigured } from '../db/index.js';
 import { collectDataHealth, repairMyntraPaymentColumns } from '../services/dataHealth.js';
 import { refreshOrderSettlementTotals } from '../services/orderSettlementTotals.js';
 import { meeshoAccountFrom } from '../services/meeshoConsumerSql.js';
+import { sendApiError } from '../utils/apiError.js';
 
 const router = express.Router();
 
@@ -196,7 +197,7 @@ router.get('/linkage-health', async (req, res) => {
     });
   } catch (e) {
     console.error('[linkage-health]', e);
-    res.status(e.status || 500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -212,7 +213,7 @@ router.get('/data-health', async (req, res) => {
     res.json({ configured: true, ...(await collectDataHealth(getPool())) });
   } catch (e) {
     console.error('[data-health]', e);
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 
@@ -230,7 +231,7 @@ router.post('/data-health/repair/myntra-payment-columns', async (req, res) => {
     res.json({ ok: true, ordersReset, ordersRestored });
   } catch (e) {
     console.error('[data-health repair]', e);
-    res.status(500).json({ error: e.message });
+    sendApiError(res, e);
   }
 });
 

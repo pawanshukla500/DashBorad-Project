@@ -687,6 +687,12 @@ export const createUser      = (userData)        => api.post('/auth/users', user
 export const updateUserRole   = (id, role)        => api.put(`/auth/users/${id}/role`, { role }).then(r => r.data);
 export const deleteUser       = (id)              => api.delete(`/auth/users/${id}`).then(r => r.data);
 
+// ── API keys and the public API documentation ────────────────────────────────
+export const fetchApiKeys     = ()                => api.get('/api-keys', { cache: false }).then(r => r.data);
+export const createApiKey     = (body)            => api.post('/api-keys', body).then(r => r.data);
+export const revokeApiKey     = (id)              => api.delete(`/api-keys/${id}`).then(r => r.data);
+export const fetchOpenApi     = ()                => api.get('/openapi.json').then(r => r.data);
+
 // Exception inbox and audit history
 export const fetchExceptions = ({ includeResolved = false, marketplace } = {}) =>
   api.get('/exceptions', { params: { ...(includeResolved ? { includeResolved: 'true' } : {}), ...(marketplace ? { marketplace } : {}) } }).then(r => r.data);

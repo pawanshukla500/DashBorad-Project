@@ -36,6 +36,13 @@ export function publicApiError(error) {
       body: { error: 'Unexpected upload field or file.', code: 'MULTIPART_INVALID' },
     };
   }
+  // PostgreSQL refused a value it was given (not a date, not a number, out of range).
+  if (['22007', '22008', '22P02', '22003'].includes(error?.code)) {
+    return {
+      status: 400,
+      body: { error: 'One of the values sent is not valid. Dates must be YYYY-MM-DD and numbers must be plain numbers.', code: 'INVALID_VALUE' },
+    };
+  }
   if (error?.status === 400 && error?.isPublic && typeof error?.message === 'string') {
     return {
       status: 400,
@@ -46,4 +53,18 @@ export function publicApiError(error) {
     status: 500,
     body: { error: 'The service could not complete this request. Please retry shortly.', code: 'INTERNAL_ERROR' },
   };
+}
+
+/**
+ * Answer a failed route handler. An error our own code gave a status keeps its message; anything else is a driver or
+ * runtime error whose text can name tables, hosts or files, so it is logged here and the caller gets publicApiError's.
+ */
+export function sendApiError(res, error, extra = {}) {
+  const known = publicApiError(error);
+  const own = error?.status ?? error?.statusCode;
+  if (known.status === 500 && own >= 400 && own < 600) {
+    return res.status(own).json({ ...extra, error: error.message });
+  }
+  if (known.status >= 500) console.error(`[api] ${res.req?.method} ${res.req?.baseUrl || ''}${res.req?.path || ''} failed:`, error);
+  return res.status(known.status).json({ ...extra, ...known.body });
 }

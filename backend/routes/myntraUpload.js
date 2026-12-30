@@ -19,6 +19,7 @@ import { parseSpreadsheet } from '../services/spreadsheetWorker.js';
 import { spreadsheetFileFilter } from '../utils/uploadSecurity.js';
 import { createHeaderIndex } from '../utils/headerIndex.js';
 import { orderScopeSql, sameOrderSql } from '../services/orderScopeSql.js';
+import { sendApiError } from '../utils/apiError.js';
 
 const router = express.Router();
 const upload = multer({
@@ -747,7 +748,7 @@ router.post('/:type', upload.single('file'), async (req, res) => {
       const logId = await logUpload(pool, logType, req.file?.originalname, 'myntra', saved, 0, skippedRows.length, 'error', error.message);
       await saveSkippedRows(pool, logId, skippedRows).catch(() => {});
     }
-    res.status(error.status || 500).json({ error: error.message });
+    sendApiError(res, error);
   }
 });
 

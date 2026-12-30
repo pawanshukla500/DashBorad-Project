@@ -6,6 +6,7 @@ import { ACCOUNT_SQL, hasCommissionRuleInRange, loadRateCards } from '../service
 import { agedUnpaidOrders } from '../services/outstandingPaymentsService.js';
 import { returnClassSql } from '../services/returnClassSql.js';
 import { IST_TODAY_SQL } from '../services/orderStatusSql.js';
+import { sendApiError } from '../utils/apiError.js';
 
 const router = express.Router();
 
@@ -284,7 +285,7 @@ router.get('/', async (req, res) => {
     res.json({ summary, items, hidden });
   } catch (error) {
     console.error('[exceptions]', error);
-    res.status(500).json({ error: error.message });
+    sendApiError(res, error);
   }
 });
 
@@ -306,7 +307,7 @@ router.post('/:key/status', requireRole('operator', 'admin'), async (req, res) =
     );
     res.json({ resolution: result.rows[0] });
   } catch (error) {
-    res.status(error.status || 500).json({ error: error.message });
+    sendApiError(res, error);
   }
 });
 

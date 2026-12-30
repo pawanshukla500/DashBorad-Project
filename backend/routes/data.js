@@ -22,6 +22,7 @@ import { meeshoAccountFrom, meeshoNonOrderLinesSql } from '../services/meeshoCon
 import { APPLICABLE_FIXED_FEE_ORDER_SQL, ORDER_FULFILMENT_SQL, ORDER_RATE_CATEGORY_SQL, ORDER_RATE_MARKETPLACE_SQL, BASE_FULFILMENT_SQL, collectionFulfilmentOrderSql, collectionFulfilmentWhereSql, orderMarketplaceFilterSql } from '../services/orderRateChannel.js';
 import { payableStatusSql, RETURNED_STATUSES_SQL } from '../services/orderStatusSql.js';
 import { RETURN_CLASS_LABELS, returnClassSql, returnQcSql } from '../services/returnClassSql.js';
+import { sendApiError } from '../utils/apiError.js';
 
 const router = express.Router();
 
@@ -207,8 +208,7 @@ router.post('/fetch', async (req, res) => {
     `);
     res.json({ ...rows[0], ok: true });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -319,8 +319,7 @@ router.get('/summary', async (req, res) => {
       avgOrderValue: d.totalOrders > 0 ? d.totalRevenue / d.totalOrders : 0,
     });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -384,8 +383,7 @@ router.get('/sales-trend', async (req, res) => {
     }]);
     res.json(rows);
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -423,8 +421,7 @@ router.get('/return-trend', async (req, res) => {
     `, values);
     res.json(rows);
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -446,8 +443,7 @@ router.get('/return-reasons', async (req, res) => {
     `, values);
     res.json(rows);
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -468,8 +464,7 @@ router.get('/return-types', async (req, res) => {
     `, values);
     res.json(rows.map(row => ({ ...row, label: RETURN_CLASS_LABELS[row.type] })));
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -497,8 +492,7 @@ router.get('/top-products', async (req, res) => {
     `, [topLimit]);
     res.json(rows);
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -527,8 +521,7 @@ router.get('/fee-breakdown', async (req, res) => {
     `, values);
     res.json(rows[0]);
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -794,8 +787,7 @@ router.get('/profit-analysis', async (req, res) => {
       unmergedSummary,
     });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -824,7 +816,7 @@ router.get('/profit-analysis/unmerged-skus', async (req, res) => {
     `, values);
     res.json({ unmerged: rows, total: rows.length });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -904,8 +896,7 @@ router.get('/sku-return-summary', async (req, res) => {
     const months = [...new Set(rows.map(r => r.month))];
     res.json({ months, data, skuView });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -965,8 +956,7 @@ router.get('/filters', async (req, res) => {
       marketplaces:    g('marketplace'),
     });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -1056,8 +1046,7 @@ router.get('/orders', async (req, res) => {
 
     res.json({ total: +cnt.rows[0].total, data: rows });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -1132,8 +1121,7 @@ router.get('/sku-orders', async (req, res) => {
       data: data.rows,
     });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -1246,8 +1234,7 @@ router.get('/returns', async (req, res) => {
     const { total, orders, unmatched } = cnt.rows[0];
     res.json({ total: +total, orders: +orders, unmatched: +unmatched, data: data.rows });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -1279,8 +1266,7 @@ router.get('/settlement/summary', async (req, res) => {
     `, values);
     res.json(rows[0]);
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -1312,8 +1298,7 @@ router.get('/settlement/trend', async (req, res) => {
       () => pool.query(trendSql('unified_settlements', 'COUNT(*) FILTER (WHERE fs.bank_settlement>0)'), values));
     res.json(rows);
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -1352,8 +1337,7 @@ router.get('/settlement/unsettled-summary', async (req, res) => {
     ]);
     res.json({ total: +tot.rows[0].total, totalAmount: +tot.rows[0].totalAmount, byCategory: bycat.rows });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -1632,8 +1616,7 @@ router.get('/order/:orderItemId', async (req, res) => {
       meesho,
     });
   } catch (err) {
-    console.error(err);
-    res.status(err.status || 500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -1753,7 +1736,7 @@ router.get('/settlement/non-order-detail', async (req, res) => {
     res.json({ source, month, total, rows });
   } catch (err) {
     console.error('[non-order-detail]', err);
-    res.status(err.status || 500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -1910,8 +1893,7 @@ router.get('/settlement/monthly-statement', async (req, res) => {
 
     res.json({ months, data: allData });
   } catch (err) {
-    console.error(err);
-    res.status(err.status || 500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -1959,8 +1941,7 @@ router.post('/settlement/push-report', async (req, res) => {
     res.json({ ok: true, rows: rowCount || 0 });
   } catch (err) {
     if (client) await client.query('ROLLBACK').catch(() => {});
-    console.error(err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   } finally {
     client?.release();
   }
@@ -2176,8 +2157,7 @@ router.get('/settlement/sale-statement', async (req, res) => {
 
     res.json({ saleData, cashFlow });
   } catch (err) {
-    console.error(err);
-    res.status(err.status || 500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -2270,8 +2250,7 @@ router.get('/search-order', async (req, res) => {
     }
     res.json(found);
   } catch (err) {
-    console.error(err);
-    res.status(err.status || 500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -2327,8 +2306,7 @@ router.get('/brand-sales', async (req, res) => {
       byMarketplace: rows.filter(r => !r.combined).map(({ combined, fees, ...r }) => ({ ...r, returnRate: toRr(r) })),
     });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -2417,8 +2395,7 @@ router.get('/brand-top-skus', async (req, res) => {
     }
     res.json(byBrand);
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 
@@ -2471,7 +2448,7 @@ router.get('/order-items-summary', async (req, res) => {
     });
   } catch (err) {
     console.error('[order-items-summary]', err);
-    res.status(500).json({ error: err.message });
+    sendApiError(res, err);
   }
 });
 

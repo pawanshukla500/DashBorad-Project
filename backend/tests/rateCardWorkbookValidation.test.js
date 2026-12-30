@@ -1,7 +1,19 @@
-import { describe, expect, it } from 'vitest';
-import { buildRateCardTables } from '../services/rateCard.js';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.hoisted(() => { process.env.RATE_CARD_XLSX_PATH = '/srv/private-folder/missing.xlsx'; });
+vi.mock('../db/index.js', () => ({ getPool: () => ({}) }));
+
+const { buildRateCardTables, seedRateCardToDb } = await import('../services/rateCard.js');
 
 describe('legacy rate-card workbook validation', () => {
+  it('does not name the file path on the server when the workbook cannot be read', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const error = await seedRateCardToDb().catch(err => err);
+    expect(error.message).toContain('could not be read');
+    expect(error.message).not.toContain('private-folder');
+    log.mockRestore();
+  });
+
   it('normalizes valid percentage rates without changing a real zero fee', () => {
     const tables = buildRateCardTables({
       commission: [['Kurta', '01/08/2026', '31/08/2026', '₹100', '₹999', '12%']],
