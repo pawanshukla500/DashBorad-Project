@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { fetchOpenApi } from '../api/client';
 import CopyButton from '../components/CopyButton';
 import ReportError from '../components/ReportError';
@@ -155,7 +155,7 @@ export default function ApiDocsPage() {
   const { data: document, loading, error, errorStatus, refetch } = useFetch(fetchOpenApi, [], { refetchOnFocus: false });
   const [search, setSearch] = useState('');
   const origin = window.location.origin;
-  const target = window.location.hash.slice(1);
+  const target = useLocation().hash.slice(1);
 
   useEffect(() => { window.document.title = 'ReconCentral API documentation'; return () => { window.document.title = 'ReconCentral'; }; }, []);
   // The list arrives after the page, so a link to one endpoint is followed once it is there.

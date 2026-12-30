@@ -13,7 +13,7 @@ const { default: App } = await import('../App');
 const { curlFor, operationsOf } = await import('../pages/ApiDocsPage');
 
 afterEach(() => { cleanup(); api.fetchOpenApi.mockReset(); });
-const show = () => render(<MemoryRouter initialEntries={['/docs']} useTransitions={false}><App /></MemoryRouter>);
+const show = (url = '/docs') => render(<MemoryRouter initialEntries={[url]} useTransitions={false}><App /></MemoryRouter>);
 
 describe('API documentation page', () => {
   it('opens without a sign-in, lists every endpoint and finds one', async () => {
@@ -25,6 +25,17 @@ describe('API documentation page', () => {
     expect(screen.getByText(`1 of ${total} endpoints`)).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Find an endpoint'), { target: { value: 'zzzz' } });
     expect(screen.getByText('No endpoint matches “zzzz”.')).toBeTruthy();
+  }, 15_000);
+
+  it('opens the endpoint a link points at', async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    api.fetchOpenApi.mockResolvedValue(openApiDocument);
+    const { container } = show('/docs#getApiSummary');
+    await screen.findByLabelText('Find an endpoint', undefined, { timeout: 5_000 });
+    expect([...container.querySelectorAll('details[open]')].map(details => details.id)).toEqual(['getApiSummary']);
+    expect(scroll).toHaveBeenCalled();
+    delete Element.prototype.scrollIntoView;
   }, 15_000);
 
   it('says so when the documentation cannot be loaded', async () => {

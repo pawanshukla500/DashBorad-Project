@@ -12,14 +12,14 @@ export default function CopyButton({ text, label = 'Copy', className = '' }) {
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
-      setResult('Copied');
+      setResult({ text: 'Copied' }); // A new object each time, so a second copy restarts the timer.
     } catch {
-      setResult('Select the text and copy it');
+      setResult({ text: 'Select the text and copy it' });
     }
   };
   return (
     <button type="button" onClick={copy} className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${className}`}>
-      <span aria-live="polite">{result || label}</span>
+      <span aria-live="polite">{result?.text || label}</span>
     </button>
   );
 }
