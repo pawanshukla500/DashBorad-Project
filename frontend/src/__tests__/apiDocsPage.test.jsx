@@ -52,6 +52,11 @@ describe('API documentation page', () => {
     const { container } = show();
     fireEvent.change(await screen.findByLabelText('Find an endpoint', undefined, { timeout: 5_000 }), { target: { value: 'meesho' } });
     expect(container.querySelector('#guide-limits')).toBeNull();
+    const menu = screen.getByRole('button', { name: 'Contents' });
+    fireEvent.click(menu);
+    fireEvent.keyDown(screen.getByRole('link', { name: 'Limits' }), { key: 'Escape' });
+    expect(menu.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(menu);
     fireEvent.click(screen.getByRole('link', { name: 'Limits' }));
     expect(container.querySelector('#guide-limits')).toBeTruthy();
     expect(screen.getByLabelText('Find an endpoint').value).toBe('');
@@ -81,6 +86,19 @@ describe('API documentation page', () => {
     ].join(' \\\n  '));
     expect(curlFor(find('GET', '/api/health'), 'https://x.test')).toBe('curl "https://x.test/api/health"');
     expect(curlFor(find('GET', '/api/amazon-sync/order/{orderId}'), 'https://x.test')).toContain('"https://x.test/api/amazon-sync/order/<orderId>"');
+  });
+
+  it('sends query values in the address, never in the body', () => {
+    const withQuery = operationsOf(openApiDocument).filter(op => op.parameters.some(p => p.in === 'query' && (p.required || p.example)));
+    expect(new Set(withQuery.map(op => op.method))).toEqual(new Set(['GET', 'POST', 'DELETE']));
+    for (const op of withQuery) {
+      const [first, ...rest] = curlFor(op, 'https://x.test').split(' \\\n  ');
+      if (op.method === 'GET') expect(first).toMatch(/^curl -G "[^?]+"$/);
+      else {
+        expect(first).toMatch(/^curl -X \w+ "[^?]+\?[^"]+"$/);
+        expect(rest.filter(line => line.startsWith('-d "'))).toEqual([]);
+      }
+    }
   });
 
   it('sets out response fields one on each line, and loses none', () => {

@@ -58,6 +58,7 @@ describe('public API documentation', () => {
     expect(page.vary).toContain('Accept');
     expect(page.text).toContain('<title>ReconCentral API documentation</title>');
     expect(page.text).toContain('rel="alternate" type="text/markdown" href="/llms.txt"');
+    expect(page.text).toContain('JetBrains+Mono:wght@400;500');
     expect(page.text).toMatch(/<div id="root"><pre><code># ReconCentral API[\s\S]+GET \/api\/summary/);
     expect((await get('/docs')).type).toContain('text/html');
     expect((await get('/docs', { accept: 'text/markdown' })).text).toMatch(/^# ReconCentral API/);

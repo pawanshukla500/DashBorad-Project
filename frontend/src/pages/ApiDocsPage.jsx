@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
@@ -27,13 +27,16 @@ export function operationsOf(document) {
 function accessText({ role, apiKey }) {
   if (!role) return 'No key needed';
   if (!apiKey) return `${ROLE_LABEL[role]} sign-in only`;
-  return role === 'viewer' ? 'Any key' : `${ROLE_LABEL[role]} key`;
+  return role === 'viewer' ? 'Any key' : `${ROLE_LABEL[role]} key${role === 'operator' ? '' : ' or above'}`;
 }
 
 export function curlFor(op, origin) {
-  const query = op.parameters.filter(p => p.in === 'query' && (p.required || p.example));
-  const lines = [`curl ${op.method === 'GET' ? (query.length ? '-G ' : '') : `-X ${op.method} `}"${origin}${op.path.replace(/\{(\w+)\}/g, '<$1>')}"`];
-  for (const { name, example } of query) lines.push(`-d "${name}=${example || `<${name}>`}"`);
+  const query = op.parameters.filter(p => p.in === 'query' && (p.required || p.example)).map(p => `${p.name}=${p.example || `<${p.name}>`}`);
+  const url = `${origin}${op.path.replace(/\{(\w+)\}/g, '<$1>')}`;
+  // -G puts each -d in the address. Other methods keep -d for the body, so there the address holds the query itself.
+  const lines = op.method === 'GET'
+    ? [`curl ${query.length ? '-G ' : ''}"${url}"`, ...query.map(pair => `-d "${pair}"`)]
+    : [`curl -X ${op.method} "${url}${query.length ? `?${query.join('&')}` : ''}"`];
   if (op.role) lines.push('-H "Authorization: Bearer $RECONCENTRAL_API_KEY"');
   const [type, media] = Object.entries(op.requestBody?.content || {})[0] || [];
   const required = media?.schema.required || [];
@@ -59,15 +62,15 @@ export function fieldTree(notation) {
 /** Text of the API document, with its `names` set as code. */
 const withCode = text => text.split(/`([^`]+)`/).map((part, index) => (index % 2 ? <code key={index} className="whitespace-nowrap font-mono text-[0.875em] text-ink">{part}</code> : part));
 
-function Panel({ title, copy, wrap, children }) {
+function Panel({ title, label = title, copy, wrap, children }) {
   return (
     <figure className="overflow-hidden rounded-xl bg-ink">
       <figcaption className="flex min-h-10 items-center justify-between gap-3 border-b border-white/10 py-1 pl-4 pr-1.5 text-xs font-medium text-white/80">
         {title}
-        {copy && <CopyButton text={copy} className="text-white/80 hover:bg-white/10 hover:text-white" />}
+        {copy && <CopyButton text={copy} className="text-white/80 hover:bg-white/10 hover:text-white focus-visible:-outline-offset-2 focus-visible:outline-white" />}
       </figcaption>
       {/* Focusable so a keyboard can scroll it. Ligatures would draw // and -> as one sign. */}
-      <pre tabIndex={0} aria-label={title} className={`max-h-[28rem] overflow-auto p-4 font-mono text-[13px] leading-relaxed text-white [font-variant-ligatures:none] ${wrap ? 'whitespace-pre-wrap break-words' : ''}`}><code>{children}</code></pre>
+      <pre tabIndex={0} role="region" aria-label={label} className={`max-h-[28rem] overflow-auto focus-visible:-outline-offset-2 focus-visible:outline-white p-4 font-mono text-[13px] leading-relaxed text-white [font-variant-ligatures:none] ${wrap ? 'whitespace-pre-wrap break-words' : ''}`}><code>{children}</code></pre>
     </figure>
   );
 }
@@ -122,10 +125,10 @@ function Endpoint({ op, origin, open }) {
           {!op.parameters.length && !body.length && <p className="text-sm text-secondary">Takes no parameters.</p>}
         </div>
         <div className="min-w-0 space-y-4 self-start xl:sticky xl:top-6">
-          {callable && <Panel title="Request" copy={curlFor(op, origin)}>{curlFor(op, origin)}</Panel>}
+          {callable && <Panel title="Request" label={`Request: ${op.method} ${op.path}`} copy={curlFor(op, origin)}>{curlFor(op, origin)}</Panel>}
           <p className="text-sm leading-relaxed text-secondary"><span className="font-semibold text-ink">Returns</span> {withCode(description)}</p>
           {fields && (
-            <Panel title="Response fields">
+            <Panel title="Response fields" label={`Response fields: ${op.method} ${op.path}`}>
               {fieldTree(fields).split(/(: (?:text|number|boolean))$/m).map((part, index) => (index % 2 ? <span key={index} className="text-primary-fixed-dim">{part}</span> : part))}
             </Panel>
           )}
@@ -261,6 +264,7 @@ export default function ApiDocsPage() {
   const [search, setSearch] = useState('');
   const [role, setRole] = useState('');
   const [menu, setMenu] = useState(false); // The contents list, on phones.
+  const menuButton = useRef(null);
   const origin = window.location.origin;
   const target = useLocation().hash.slice(1);
 
@@ -296,11 +300,11 @@ export default function ApiDocsPage() {
           <a href="#docs-main" className="font-display text-base font-semibold text-ink">ReconCentral</a>
           <Link to="/" className="text-sm font-medium text-primary hover:underline">Open the app</Link>
         </div>
-        <div className="z-20 max-lg:sticky max-lg:top-0 max-lg:border-b max-lg:border-border max-lg:bg-surface lg:flex lg:min-h-0 lg:flex-1 lg:flex-col" onKeyDown={event => { if (event.key === 'Escape') setMenu(false); }}>
+        <div className="z-20 max-lg:sticky max-lg:top-0 max-lg:border-b max-lg:border-border max-lg:bg-surface lg:flex lg:min-h-0 lg:flex-1 lg:flex-col" onKeyDown={event => { if (event.key === 'Escape' && menu) { setMenu(false); menuButton.current.focus(); } }}>
           <div className="flex gap-2 px-4 py-3 sm:px-8 lg:px-5">
             <label htmlFor="endpoint-search" className="sr-only">Find an endpoint</label>
             <input id="endpoint-search" type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Find an endpoint" autoComplete="off" className={`${FIELD} min-w-0`} />
-            <button type="button" aria-expanded={menu} aria-controls="docs-contents" onClick={() => setMenu(!menu)} className="shrink-0 rounded-lg border border-border px-3 text-sm font-medium text-ink lg:hidden">Contents</button>
+            <button ref={menuButton} type="button" aria-expanded={menu} aria-controls="docs-contents" onClick={() => setMenu(!menu)} className="shrink-0 rounded-lg border border-border px-3 text-sm font-medium text-ink lg:hidden">Contents</button>
           </div>
           <div id="docs-contents" className={`space-y-6 max-lg:absolute max-lg:inset-x-0 max-lg:top-full max-lg:max-h-[70vh] max-lg:overflow-y-auto max-lg:border-b max-lg:border-border max-lg:bg-surface max-lg:px-1 max-lg:py-4 max-lg:shadow-card sm:max-lg:px-5 lg:flex lg:min-h-0 lg:flex-col ${menu ? '' : 'max-lg:hidden'}`}>
             <div className="px-3 lg:px-5">
