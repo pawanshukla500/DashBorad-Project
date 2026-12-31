@@ -8,6 +8,8 @@ vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: auth.
 
 import SopDataUploadPage from '../pages/SopDataUploadPage';
 import { FLIPKART_UPLOAD_SOP } from '../data/flipkartUploadSop';
+import { MYNTRA_UPLOAD_SOP } from '../data/myntraUploadSop';
+import { DATA_TYPE_KEYS_BY_MARKETPLACE } from '../utils/uploadLinks';
 import uploadPageSource from '../pages/UploadPage.jsx?raw';
 
 afterEach(() => cleanup());
@@ -179,5 +181,62 @@ describe('Data Upload SOP page (Flipkart) guided stepper', () => {
     expect(printTree.textContent).toContain('Before Discount Amount');
     expect(screen.getAllByText(/Last updated:/)[0].className).toContain('text-secondary');
     expect(screen.getAllByText(/Last updated:/)[0].className).not.toContain('text-outline');
+  });
+});
+
+describe('Data Upload SOP page (Myntra) guided stepper', () => {
+  it('opens Myntra from ?marketplace= with orders, returns and payment flows', () => {
+    renderPage('/sop/data-upload?marketplace=myntra');
+    expect(screen.getByText(/1 \/ 15/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Myntra' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('tab', { name: 'Return Data Upload' }));
+    expect(screen.getByText(/1 \/ 9/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Payment Data Upload' }));
+    expect(screen.getByText(/1 \/ 12/)).toBeTruthy();
+    expect(screen.getAllByText(/Prepaid and Postpaid/).length).toBeGreaterThan(0);
+  });
+
+  it('payment flow uploads Prepaid first, then Postpaid, into Invoice / payment', () => {
+    renderPage('/sop/data-upload?marketplace=myntra&flow=payment');
+    fireEvent.click(screen.getByRole('button', { name: /^8\. Upload the Prepaid/ }));
+    expect(screen.getByText(/8 \/ 12/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^9\. Upload the Postpaid/ }));
+    expect(screen.getByText(/9 \/ 12/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^12\. Verify in Payment Check/ }));
+    expect(screen.getByRole('link', { name: /Open Uploads/ }).getAttribute('href')).toContain('account=myntra_vb');
+    expect(screen.getByRole('link', { name: /Open Uploads/ }).getAttribute('href')).toContain('dataset=myntra-invoices');
+  });
+
+  it('EJ account picker retargets Open Uploads and Hindi covers Myntra steps', () => {
+    renderPage('/sop/data-upload?marketplace=myntra&flow=orders');
+    fireEvent.click(screen.getByRole('button', { name: /Myntra \(EJ\) 45833/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^15\. Verify the orders/ }));
+    expect(screen.getByRole('link', { name: /Open Uploads/ }).getAttribute('href')).toContain('account=myntra_ej');
+    expect(screen.getByRole('link', { name: /Open Uploads/ }).getAttribute('href')).toContain('dataset=myntra-orders');
+    fireEvent.click(screen.getByRole('button', { name: 'हिंदी' }));
+    expect(screen.getAllByText(/Myntra Partner Portal पर जाकर sign in करें/).length).toBeGreaterThan(0);
+  });
+
+  it('shows the captured portal screenshots with the step they belong to', () => {
+    renderPage('/sop/data-upload?marketplace=myntra&flow=orders&step=orders-03');
+    expect(screen.getByText(/3 \/ 15/)).toBeTruthy();
+    expect(screen.getAllByAltText(/REPORT dropdown open with Seller_Orders_Report/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('tab', { name: 'Payment Data Upload' }));
+    expect(screen.getAllByAltText(/Financial Report page with Monthly Reports/).length).toBeGreaterThan(0);
+  });
+
+  it('Myntra datasets and labels match the Uploads page exactly', () => {
+    expect(MYNTRA_UPLOAD_SOP.flows.map(f => f.dataset)).toEqual(DATA_TYPE_KEYS_BY_MARKETPLACE.myntra);
+    expect(MYNTRA_UPLOAD_SOP.flows.map(f => f.datasetLabel)).toEqual(['Sales / orders', 'Returns', 'Invoice / payment']);
+    for (const label of MYNTRA_UPLOAD_SOP.flows.map(f => f.datasetLabel)) expect(uploadPageSource).toContain(`label: '${label}'`);
+    const sop = JSON.stringify(MYNTRA_UPLOAD_SOP);
+    for (const text of ['Drag & drop your file here', 'Select dataset type', 'Download template (with 2–3 sample rows)', 'Add a remark for this upload (optional)']) {
+      expect(uploadPageSource).toContain(text);
+      expect(sop).toContain(text);
+    }
+    expect(sop).toContain('10708');
+    expect(sop).toContain('45833');
+    expect(sop).toContain('Prepaid');
+    expect(sop).toContain('Postpaid');
   });
 });
