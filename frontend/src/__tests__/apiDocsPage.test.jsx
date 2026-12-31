@@ -24,7 +24,27 @@ describe('API documentation page', () => {
     fireEvent.change(screen.getByLabelText('Find an endpoint'), { target: { value: 'openapi.json' } });
     expect(screen.getByText(`1 of ${total} endpoints`)).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Find an endpoint'), { target: { value: 'zzzz' } });
-    expect(screen.getByText('No endpoint matches “zzzz”.')).toBeTruthy();
+    expect(screen.getByText(/No endpoint matches/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show every endpoint' }));
+    expect(screen.getByText(`${total} of ${total} endpoints`)).toBeTruthy();
+  }, 15_000);
+
+  it('shows what each kind of key can call, which endpoint does what, and where an AI agent should look', async () => {
+    api.fetchOpenApi.mockResolvedValue(openApiDocument);
+    const { container } = show();
+    const role = await screen.findByLabelText('Your key', undefined, { timeout: 5_000 });
+    const count = () => Number(screen.getByText(/of \d+ endpoints$/).textContent.split(' ')[0]);
+    const counts = ['viewer', 'analyst', 'operator'].map(value => { fireEvent.change(role, { target: { value } }); return count(); });
+    const callable = roles => operationsOf(openApiDocument).filter(op => !op.role || (op.apiKey && roles.includes(op.role))).length;
+    expect(counts).toEqual([callable(['viewer']), callable(['viewer', 'analyst']), callable(['viewer', 'analyst', 'operator'])]);
+    fireEvent.change(screen.getByLabelText('Section'), { target: { value: 'Meesho' } });
+    expect(container.querySelectorAll('details').length).toBe(count());
+    // A task opens an endpoint that the filters may be hiding.
+    fireEvent.click(screen.getByRole('link', { name: /List orders\b.*GET \/api\/orders/ }));
+    expect(container.querySelector('#getApiOrders')).toBeTruthy();
+    expect(container.querySelector('#getApiOrders').textContent).toContain('finalInvoiceAmount');
+    expect(screen.getByRole('link', { name: /\/llms\.txt$/ }).getAttribute('href')).toBe('/llms.txt');
+    expect(screen.getByText('RateLimit-Limit', { exact: false })).toBeTruthy();
   }, 15_000);
 
   it('opens the endpoint a link points at', async () => {

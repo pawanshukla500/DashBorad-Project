@@ -1,12 +1,19 @@
+import { RESPONSE_FIELDS } from './apiResponses.js';
+
 /**
- * Every public API endpoint: what it does, the least role it needs and what it takes. One list drives three things, so they
- * cannot drift apart: which endpoints an API key may call (anything not listed is refused), the OpenAPI document, and /docs.
+ * Every public API endpoint: what it does, the least role it needs and what it takes. One list drives everything, so nothing
+ * can drift apart: which endpoints an API key may call (anything not listed is refused), the OpenAPI document, the /docs page
+ * and its text for AI agents (services/apiMarkdown.js).
  * backend/tests/apiCatalog.test.js compares it with the routes that are really mounted and the role each really enforces.
  *
  * Entry: [method, path, least role, summary, { query, body, file, params, returns, deprecated, signInOnly }].
  * In query and body, a trailing * marks a required value; a string names a PARAMS entry, { name: text } describes it here.
  */
-export const API_KEY_REQUESTS_PER_MINUTE = 60;
+export const API_KEY_REQUESTS_PER_MINUTE = 60; // Unless the administrator chooses another number for the key.
+export const API_KEY_MAX_REQUESTS_PER_MINUTE = 600;
+// At most this many API key requests run at once, all keys together; the others wait in line. The pool has 20 connections and
+// the server 2 CPUs: without this, one key at full speed held every connection and people in the app waited 12 seconds.
+export const API_KEY_REQUESTS_AT_ONCE = 4;
 
 const PARAMS = {
   startDate: { description: 'First day to include, YYYY-MM-DD.', example: '2026-04-01' },
@@ -60,7 +67,7 @@ const GROUPS = [
   ]],
   ['Orders and sales', 'Orders, sales totals and the lists behind the Sales pages.', [
     ['GET', '/api/summary', 'viewer', 'Headline totals: orders, revenue, bank received, refunds, returns and fees.', { query: FILTERS }],
-    ['GET', '/api/sales-trend', 'viewer', 'Orders and revenue over time.', { query: ['groupBy', ...FILTERS] }],
+    ['GET', '/api/sales-trend', 'viewer', 'Orders and revenue over time.', { query: ['groupBy', ...FILTERS], returns: 'One point for each period, oldest first. Only the newest has comparison.' }],
     ['GET', '/api/top-products', 'viewer', 'Best-selling products by revenue.', { query: [{ limit: 'How many products, up to 100. Default 10.' }, ...FILTERS] }],
     ['GET', '/api/brand-sales', 'viewer', 'Sales, fees and return rate by brand, in total and by marketplace.', { query: FILTERS }],
     ['GET', '/api/brand-top-skus', 'viewer', 'The 25 best-selling SKUs of each brand.', { query: FILTERS }],
@@ -336,6 +343,75 @@ const GROUPS = [
   ]],
 ];
 
+/** "I want to …" and the endpoint that does it. */
+const TASKS = [
+  ['See sales, returns, fees and money received for a period', 'GET /api/summary'],
+  ['Follow sales by day, week or month', 'GET /api/sales-trend'],
+  ['Find an order, return or payment by its number', 'GET /api/search-order'],
+  ['Read everything about one order', 'GET /api/order/:orderItemId'],
+  ['List orders', 'GET /api/orders'],
+  ['List returns', 'GET /api/returns'],
+  ['Read profit and loss', 'GET /api/profit-analysis'],
+  ['See what each marketplace still owes', 'GET /api/reconcile/outstanding/summary'],
+  ['List the orders that are not paid yet', 'GET /api/reconcile/outstanding/orders'],
+  ['Compare fees charged with the rate card', 'GET /api/rate-card/reconcile'],
+  ['Work out the expected fees of one sale', 'POST /api/rate-card/calculate'],
+  ['See what needs attention', 'GET /api/exceptions'],
+  ['Get a month of orders with their fees', 'GET /api/export/monthly-detailed'],
+  ['Check how recent the data is', 'GET /api/upload/status'],
+  ['Get the values the filters accept', 'GET /api/filters'],
+  ['Import a Flipkart order report', 'POST /api/upload/orders'],
+];
+
+const ERRORS = {
+  400: 'A value is missing or not valid.',
+  401: 'The key is missing, wrong, expired or revoked.',
+  403: 'The key\'s role is too low, or the endpoint does not accept API keys.',
+  429: 'Too many requests this minute. Wait for the seconds in the Retry-After header.',
+  503: 'The database is starting or unavailable. Try again shortly.',
+};
+
+/** The written part of the documentation. Each entry: a title, an optional text, and points of [term, text]. */
+const guide = roles => [
+  {
+    title: 'What a key can do',
+    text: 'Each key has one role, chosen when it is created. No key can delete records, change a rate card or manage accounts: that takes an administrator who is signed in.',
+    points: [
+      ['Viewer', `Reads every report: ${roles.viewer} endpoints.`],
+      ['Analyst', `Also reads exports, SOR invoices and Meesho imports: ${roles.analyst} endpoints.`],
+      ['Operator', `Also uploads files and changes data: ${roles.operator} endpoints.`],
+    ],
+  },
+  {
+    title: 'Limits',
+    points: [
+      ['Requests a minute', `${API_KEY_REQUESTS_PER_MINUTE}, unless the administrator gave the key another limit (1 to ${API_KEY_MAX_REQUESTS_PER_MINUTE}).`],
+      ['Where you stand', 'Once a key is accepted, its answers have the headers RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset (seconds until the count starts again).'],
+      ['Over the limit', 'Status 429. Wait for the seconds in the Retry-After header, then send the request again.'],
+      ['At the same time', `Up to ${API_KEY_REQUESTS_AT_ONCE} requests run at once, counted over all keys. The others wait in line.`],
+      ['Size', 'A JSON body can be up to 50 MB.'],
+    ],
+  },
+  {
+    title: 'Reading an answer',
+    points: [
+      ['Pages', 'Lists take page and pageSize. Ask for the next page until you have as many rows as total.'],
+      ['Dates', 'YYYY-MM-DD, in Indian Standard Time.'],
+      ['Money', 'Rupees. Many totals arrive as text, such as "1234.50", so that no paise are lost.'],
+      ['Field lists', 'A field without a type is text, and any field can be null or left out. <name> stands for a key that is itself data, such as a brand. … means contents that are not listed.'],
+    ],
+  },
+  {
+    title: 'Errors',
+    text: 'A failed request answers with JSON: error says what went wrong in words, and code is there when a program needs to tell errors apart.',
+    points: Object.entries(ERRORS),
+  },
+  {
+    title: 'Keep the key secret',
+    text: 'Call the API from a server or a script. Never put a key in a web page, a mobile app, a web address or a shared file: anyone who has it can read your reports. If a key leaks, revoke it in Admin Center and create a new one.',
+  },
+];
+
 /** Endpoints left out of the public documentation, and so refused to API keys. */
 export const INTERNAL_ENDPOINTS = [
   /^\/api\/auth(\/|$)/, /^\/api\/api-keys(\/|$)/, /^\/api\/workers(\/|$)/, /^\/api\/worker-jobs(\/|$)/, /^\/api\/agent(\/|$)/,
@@ -358,6 +434,8 @@ export function apiKeyCanCall(method, path) {
   return keyRoutes.some(route => route.method === verb && route.pattern.test(path));
 }
 
+const operationId = (method, path) => `${method.toLowerCase()}${path.replace(/[^A-Za-z0-9]+(\w)/g, (_m, letter) => letter.toUpperCase())}`;
+
 const field = entry => {
   const [raw, text] = typeof entry === 'string' ? [entry, null] : Object.entries(entry)[0];
   const name = raw.replace(/\*$/, '');
@@ -367,18 +445,19 @@ const field = entry => {
 
 function operation(endpoint) {
   const { method, path, role, summary, query = [], body, file, params = {}, returns, deprecated } = endpoint;
+  const fields = RESPONSE_FIELDS[`${method} ${path}`];
   const pathParameters = [...path.matchAll(/:(\w+)/g)].map(([, name]) => ({
     name, in: 'path', required: true, description: params[name] || PATH_PARAMS[name], schema: { type: 'string' },
   }));
-  const fields = Object.entries(body || {}).map(entry => field(Object.fromEntries([entry])));
-  const properties = Object.fromEntries(fields.map(item => [item.name, { description: item.description }]));
-  const required = fields.filter(item => item.required).map(item => item.name);
+  const values = Object.entries(body || {}).map(entry => field(Object.fromEntries([entry])));
+  const properties = Object.fromEntries(values.map(item => [item.name, { description: item.description }]));
+  const required = values.filter(item => item.required).map(item => item.name);
   if (file) {
     properties[file] = { type: 'string', format: 'binary', description: file === 'pdf' ? 'The statement PDF.' : 'The report file, as downloaded from the marketplace (.xlsx, .xls or .csv).' };
     required.unshift(file);
   }
   return {
-    operationId: `${method.toLowerCase()}${path.replace(/[^A-Za-z0-9]+(\w)/g, (_m, letter) => letter.toUpperCase())}`,
+    operationId: operationId(method, path),
     tags: [endpoint.group],
     summary,
     ...(deprecated ? { deprecated: true, description: deprecated } : {}),
@@ -393,8 +472,8 @@ function operation(endpoint) {
       },
     } : {}),
     responses: {
-      200: { description: returns || 'JSON.' },
-      ...(role === null ? {} : Object.fromEntries([400, 401, 403, 429, 503].map(status => [status, { $ref: `#/components/responses/${status}` }]))),
+      200: { description: returns || (fields ? 'JSON with these fields.' : method === 'GET' ? 'JSON.' : 'JSON that confirms the change.'), ...(fields ? { 'x-fields': fields } : {}) },
+      ...(role === null ? {} : Object.fromEntries(Object.keys(ERRORS).map(status => [status, { $ref: `#/components/responses/${status}` }]))),
     },
   };
 }
@@ -407,14 +486,21 @@ function buildOpenApi() {
     const path = endpoint.path.replace(/:(\w+)/g, '{$1}');
     (paths[path] ||= {})[endpoint.method.toLowerCase()] = operation(endpoint);
   }
+  const callable = role => ENDPOINTS.filter(endpoint => endpoint.apiKey && KEY_ROLES.indexOf(endpoint.role) <= KEY_ROLES.indexOf(role)).length;
   return {
     openapi: '3.1.0',
     info: {
       title: 'ReconCentral API',
-      version: '1.0.0',
-      'x-requests-per-minute': API_KEY_REQUESTS_PER_MINUTE,
-      description: `Send an API key as "Authorization: Bearer rck_…". An administrator issues keys in Admin Center. Each key has one role (viewer, analyst or operator) and may send ${API_KEY_REQUESTS_PER_MINUTE} requests a minute.`,
+      version: '1.1.0',
+      summary: 'Orders, returns, settlements, fees and reconciliation of every marketplace, for your own programs and AI agents.',
+      description: 'An administrator creates your key in Admin Center, under API keys. Send it with every request in the header "Authorization: Bearer rck_…". Answers are JSON.',
+      'x-guide': guide(Object.fromEntries(KEY_ROLES.map(role => [role, callable(role)]))),
+      'x-tasks': TASKS.map(([goal, key]) => {
+        const [method, path] = key.split(' ');
+        return { goal, method, path: path.replace(/:(\w+)/g, '{$1}'), operationId: operationId(method, path) };
+      }),
     },
+    externalDocs: { description: 'The same documentation as Markdown, for AI agents.', url: '/llms.txt' },
     servers: [{ url: '/' }],
     tags: GROUPS.map(([name, description]) => ({ name, description })),
     paths,
@@ -426,13 +512,7 @@ function buildOpenApi() {
       schemas: {
         Error: { type: 'object', required: ['error'], properties: { error: { type: 'string', description: 'What went wrong, in words.' }, code: { type: 'string', description: 'A fixed code for programs, when there is one.' } } },
       },
-      responses: {
-        400: errorResponse('A value is missing or not valid.'),
-        401: errorResponse('The key is missing, wrong, expired or revoked.'),
-        403: errorResponse('The key\'s role is too low, or the endpoint does not accept API keys.'),
-        429: errorResponse('Too many requests. Wait for the seconds in the Retry-After header.'),
-        503: errorResponse('The database is starting or unavailable. Try again shortly.'),
-      },
+      responses: Object.fromEntries(Object.entries(ERRORS).map(([status, description]) => [status, errorResponse(description)])),
     },
   };
 }

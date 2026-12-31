@@ -23,3 +23,13 @@ export async function applyApiKeysSchema(tx) {
     )
   `);
 }
+
+/** Requests a minute each key may send, chosen by the administrator. Keys issued earlier keep the 60 they were promised. */
+export const API_KEY_LIMITS_SCHEMA_VERSION = '2026.12.api-keys-2';
+
+export async function applyApiKeyLimitsSchema(tx) {
+  await tx.query(`
+    ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS requests_per_minute INTEGER NOT NULL DEFAULT 60
+      CHECK (requests_per_minute BETWEEN 1 AND 600)
+  `);
+}

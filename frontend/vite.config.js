@@ -32,6 +32,8 @@ export default defineConfig({
         target: 'http://127.0.0.1:3001',
         changeOrigin: true,
       },
+      // The API documentation as Markdown; /docs itself is a page of this app.
+      '^/(llms\\.txt|docs\\.md|docs/[^/]+\\.md)$': 'http://127.0.0.1:3001',
     },
   },
   build: {

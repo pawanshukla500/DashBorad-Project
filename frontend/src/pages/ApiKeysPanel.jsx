@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { createApiKey, fetchApiKeys, revokeApiKey } from '../api/client';
+import { createApiKey, fetchApiKeys, revokeApiKey, setApiKeyLimit } from '../api/client';
 import CopyButton from '../components/CopyButton';
 import { ConfirmDialog } from '../components/Modal';
 import ReportError from '../components/ReportError';
@@ -23,12 +23,27 @@ function statusOf(key) {
   return ['Active', 'bg-emerald-50 text-emerald-800'];
 }
 
+const LIMIT = { type: 'number', min: 1, max: 600, step: 1, required: true };
+
+function KeyLimit({ item, onSave, busy }) {
+  const [value, setValue] = useState(String(item.requests_per_minute));
+  return (
+    <form onSubmit={event => { event.preventDefault(); onSave(item, Number(value)); }} className="flex items-center gap-1">
+      <input {...LIMIT} value={value} onChange={event => setValue(event.target.value)} aria-label={`Requests a minute for ${item.name}`} className={`${FIELD} !w-20 tabular-nums`} />
+      {Number(value) !== item.requests_per_minute && (
+        <button type="submit" disabled={busy} className="rounded-lg px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary-container disabled:opacity-50">Save</button>
+      )}
+    </form>
+  );
+}
+
 /** Admin Center → API keys: the only place keys are issued and revoked. */
 export default function ApiKeysPanel() {
   const { data, loading, error, errorStatus, refetch } = useFetch(fetchApiKeys, []);
   const [name, setName] = useState('');
   const [role, setRole] = useState('viewer');
   const [expiry, setExpiry] = useState('90');
+  const [limit, setLimit] = useState('60');
   const [created, setCreated] = useState(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -39,11 +54,24 @@ export default function ApiKeysPanel() {
     setBusy(true);
     setActionError('');
     try {
-      setCreated(await createApiKey({ name, role, expiresInDays: expiry ? Number(expiry) : null }));
+      setCreated(await createApiKey({ name, role, requestsPerMinute: Number(limit), expiresInDays: expiry ? Number(expiry) : null }));
       setName('');
       refetch();
     } catch (err) {
       setActionError(errorText(err, 'The key could not be created.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveLimit = async (item, requestsPerMinute) => {
+    setBusy(true);
+    setActionError('');
+    try {
+      await setApiKeyLimit(item.id, requestsPerMinute);
+      refetch();
+    } catch (err) {
+      setActionError(errorText(err, 'The limit could not be changed.'));
     } finally {
       setBusy(false);
     }
@@ -69,7 +97,7 @@ export default function ApiKeysPanel() {
       <div>
         <h2 className="font-display text-headline-md text-ink">API keys</h2>
         <p className="mt-1 max-w-[68ch] text-sm text-secondary">
-          A key lets another program use ReconCentral without a sign-in. Give each program its own key, with the lowest role that works.
+          A key lets another program use ReconCentral without a sign-in. Give each program its own key, with the lowest role that works. A changed limit applies within a minute.
           {' '}<Link to="/docs" target="_blank" className="font-medium text-primary underline hover:no-underline">API documentation</Link>
         </p>
       </div>
@@ -88,7 +116,7 @@ export default function ApiKeysPanel() {
         </div>
       )}
 
-      <form onSubmit={create} className="grid items-end gap-4 rounded-xl border border-border bg-surface p-5 md:grid-cols-[1fr_1.4fr_9rem_auto]">
+      <form onSubmit={create} className="grid items-end gap-4 rounded-xl border border-border bg-surface p-5 md:grid-cols-2 xl:grid-cols-[1fr_1.4fr_9rem_9rem_auto]">
         <div>
           <label htmlFor="api-key-name" className="mb-1.5 block text-xs font-medium text-secondary">What will use it</label>
           <input id="api-key-name" value={name} onChange={event => setName(event.target.value)} required maxLength={80} placeholder="Accounting export" autoComplete="off" className={FIELD} />
@@ -105,6 +133,10 @@ export default function ApiKeysPanel() {
             {EXPIRY.map(([value, label]) => <option key={label} value={value}>{label}</option>)}
           </select>
         </div>
+        <div>
+          <label htmlFor="api-key-limit" className="mb-1.5 block text-xs font-medium text-secondary">Requests a minute</label>
+          <input id="api-key-limit" {...LIMIT} value={limit} onChange={event => setLimit(event.target.value)} className={FIELD} />
+        </div>
         <button type="submit" disabled={busy || !name.trim()} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary transition-colors hover:bg-indigo-dark disabled:opacity-50">Create key</button>
       </form>
 
@@ -115,7 +147,7 @@ export default function ApiKeysPanel() {
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-border text-xs text-secondary [&>th]:px-4 [&>th]:py-3 [&>th]:font-medium">
-                <th>Name</th><th>Key</th><th>Role</th><th>Status</th><th>Created</th><th>Last used</th><th className="text-right">Requests</th><th><span className="sr-only">Actions</span></th>
+                <th>Name</th><th>Key</th><th>Role</th><th>Requests a minute</th><th>Status</th><th>Created</th><th>Last used</th><th className="text-right">Requests so far</th><th><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -126,6 +158,7 @@ export default function ApiKeysPanel() {
                     <td className="font-medium text-ink">{key.name}</td>
                     <td className="whitespace-nowrap font-mono text-xs text-secondary">{key.key_prefix}…</td>
                     <td className="capitalize text-secondary">{key.role}</td>
+                    <td className="tabular-nums text-secondary">{key.revoked_at ? key.requests_per_minute : <KeyLimit item={key} onSave={saveLimit} busy={busy} />}</td>
                     <td>
                       <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${style}`}>{status}</span>
                       {status === 'Active' && <span className="mt-1 block whitespace-nowrap text-xs text-secondary">{key.expires_at ? `until ${day(key.expires_at)}` : 'does not expire'}</span>}
@@ -141,7 +174,7 @@ export default function ApiKeysPanel() {
                   </tr>
                 );
               })}
-              {!data.keys.length && <tr><td colSpan={8} className="px-4 py-10 text-center text-secondary">No keys yet. Create one above.</td></tr>}
+              {!data.keys.length && <tr><td colSpan={9} className="px-4 py-10 text-center text-secondary">No keys yet. Create one above.</td></tr>}
             </tbody>
           </table>
         </div>
