@@ -35,6 +35,7 @@ export function mountApiDocs(app, clientDist) {
     if (!page) return next();
     res.setHeader('Cache-Control', 'no-cache');
     return res.type('html').send(page
+      .replace('JetBrains+Mono:wght@500', 'JetBrains+Mono:wght@400;500') // Lighter code than in the app's tables.
       .replace(/<title>.*?<\/title>/, () => `<title>ReconCentral API documentation</title>
     <meta name="description" content="${openApiDocument.info.summary}" />
     <link rel="alternate" type="text/markdown" href="/llms.txt" title="API documentation as Markdown" />

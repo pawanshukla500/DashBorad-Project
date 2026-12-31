@@ -57,30 +57,30 @@ const SKU_BODY = {
   master_sku: 'VB EXPORT SKU. The listing SKU is used when it is blank.', cogs: 'Cost of goods in rupees.', category: 'Product category.',
   product_name: 'Product name.', brand_name: 'Brand name.', weight_slab: 'Weight in kg, a number or a range.', launch_date: 'Launch date, YYYY-MM-DD.',
 };
-const IMPORT_RESULT = 'Counts of rows inserted, updated and skipped, and the upload history id (logId).';
+const IMPORT_RESULT = 'Counts of rows inserted, updated and skipped, and the upload history id (`logId`).';
 const XLSX = 'An Excel file.';
 
 const GROUPS = [
   ['Service', 'Open to everyone: no key and no sign-in.', [
-    ['GET', '/api/health', null, 'Whether the service and its database are up.', { returns: 'status is ok, or degraded with HTTP 503 while the database is unavailable.' }],
+    ['GET', '/api/health', null, 'Whether the service and its database are up.', { returns: '`status` is `ok`, or `degraded` with HTTP 503 while the database is unavailable.' }],
     ['GET', '/api/openapi.json', null, 'This documentation as an OpenAPI 3.1 document.'],
   ]],
   ['Orders and sales', 'Orders, sales totals and the lists behind the Sales pages.', [
     ['GET', '/api/summary', 'viewer', 'Headline totals: orders, revenue, bank received, refunds, returns and fees.', { query: FILTERS }],
-    ['GET', '/api/sales-trend', 'viewer', 'Orders and revenue over time.', { query: ['groupBy', ...FILTERS], returns: 'One point for each period, oldest first. Only the newest has comparison.' }],
+    ['GET', '/api/sales-trend', 'viewer', 'Orders and revenue over time.', { query: ['groupBy', ...FILTERS], returns: 'One point for each period, oldest first. Only the newest has `comparison`.' }],
     ['GET', '/api/top-products', 'viewer', 'Best-selling products by revenue.', { query: [{ limit: 'How many products, up to 100. Default 10.' }, ...FILTERS] }],
     ['GET', '/api/brand-sales', 'viewer', 'Sales, fees and return rate by brand, in total and by marketplace.', { query: FILTERS }],
     ['GET', '/api/brand-top-skus', 'viewer', 'The 25 best-selling SKUs of each brand.', { query: FILTERS }],
     ['GET', '/api/filters', 'viewer', 'Every value the report filters accept: categories, regions, statuses, brands and marketplaces.'],
-    ['GET', '/api/orders', 'viewer', 'Order lines, newest first.', { query: [...FILTERS, { includeRc: 'false leaves out the expected fees, which is faster.' }, ...PAGING], returns: 'total and data. Up to 10,000 rows on a page.' }],
+    ['GET', '/api/orders', 'viewer', 'Order lines, newest first.', { query: [...FILTERS, { includeRc: 'false leaves out the expected fees, which is faster.' }, ...PAGING], returns: '`total` and `data`. Up to 10,000 rows on a page.' }],
     ['GET', '/api/order/:orderItemId', 'viewer', 'One order line in full: its return, every settlement row, and fees charged against the rate card.', { query: ['seller_account'], params: { orderItemId: 'Order item id.' } }],
     ['GET', '/api/search-order', 'viewer', 'Find an order, return or settlement by any of its ids.', { query: [{ 'q*': 'Order id, order item id, tracking id or similar. At least 3 characters.' }] }],
     ['GET', '/api/sku-orders', 'viewer', 'Order lines of one SKU, with its totals. 50 rows on a page.', { query: [{ 'sku*': 'SKU to look up.' }, { skuView: 'listing for a marketplace SKU, master for a VB EXPORT SKU.' }, ...FILTERS, 'page'] }],
-    ['GET', '/api/order-items-summary', 'viewer', 'One row for each order line with its return, settlement and cost.', { query: ['startDate', 'endDate', 'marketplace', 'sellerAccount', 'category', { orderId: 'Marketplace order id.' }, ...PAGING], returns: 'rows, total, page, pageSize and pages. Up to 200 rows on a page.' }],
+    ['GET', '/api/order-items-summary', 'viewer', 'One row for each order line with its return, settlement and cost.', { query: ['startDate', 'endDate', 'marketplace', 'sellerAccount', 'category', { orderId: 'Marketplace order id.' }, ...PAGING], returns: '`rows`, `total`, `page`, `pageSize` and `pages`. Up to 200 rows on a page.' }],
     ['POST', '/api/fetch', 'viewer', 'How many orders, returns and settlement rows are stored.'],
   ]],
   ['Returns', 'Return reports, and the record of what physically came back.', [
-    ['GET', '/api/returns', 'viewer', 'Returned order lines.', { query: [...FILTERS, ...PAGING], returns: 'total, orders, unmatched and data. Up to 10,000 rows on a page.' }],
+    ['GET', '/api/returns', 'viewer', 'Returned order lines.', { query: [...FILTERS, ...PAGING], returns: '`total`, `orders`, `unmatched` and `data`. Up to 10,000 rows on a page.' }],
     ['GET', '/api/return-trend', 'viewer', 'Returns over time.', { query: ['groupBy', ...FILTERS] }],
     ['GET', '/api/return-reasons', 'viewer', 'Returns by reason.', { query: FILTERS }],
     ['GET', '/api/return-types', 'viewer', 'Returns by type: customer return, courier return or cancelled before dispatch.', { query: FILTERS }],
@@ -112,7 +112,7 @@ const GROUPS = [
     ['GET', '/api/settlement/non-order-detail', 'viewer', 'Charges and credits of one month that belong to no order.', { query: [{ 'source*': 'storage, ads, google_ads, spf, meesho_ads, meesho_referral or meesho_platform.' }, 'month*', 'marketplace'] }],
     ['POST', '/api/settlement/push-report', 'operator', 'Rebuild the stored reconciliation report from current data.'],
     ['GET', '/api/statement/data', 'viewer', 'Saved Flipkart statement lines by month.'],
-    ['POST', '/api/statement/upload', 'operator', 'Step 1 of 2: read a Flipkart statement PDF. Nothing is saved.', { file: 'pdf', returns: 'previewId, the lines found, and which of them could not be matched to the PDF.' }],
+    ['POST', '/api/statement/upload', 'operator', 'Step 1 of 2: read a Flipkart statement PDF. Nothing is saved.', { file: 'pdf', returns: '`previewId`, the lines found, and which of them could not be matched to the PDF.' }],
     ['POST', '/api/statement/commit', 'operator', 'Step 2 of 2: save a reviewed statement.', { body: { 'previewId*': 'From step 1.', replace: 'true replaces a month that is already saved.', acceptUnverified: 'true saves lines that could not be matched to the PDF.' } }],
   ]],
   ['Reconciliation', 'Orders matched to the money received for them.', [
@@ -126,7 +126,7 @@ const GROUPS = [
   ]],
   ['Outstanding payments', 'What marketplaces still owe.', [
     ['GET', '/api/reconcile/outstanding/summary', 'viewer', 'Outstanding amount and age by marketplace.', { query: ['startDate', 'endDate', ...ACCOUNT] }],
-    ['GET', '/api/reconcile/outstanding/orders', 'viewer', 'Orders awaiting payment.', { query: ['startDate', 'endDate', ...ACCOUNT, { aging_bucket: 'Days waiting: 0-15, 16-30, 31-60 or 60+.' }, 'status', 'search', { type: 'unsettled (default) or returns.' }, ...PAGING], returns: 'data, total and total_amount. Up to 200 rows on a page.' }],
+    ['GET', '/api/reconcile/outstanding/orders', 'viewer', 'Orders awaiting payment.', { query: ['startDate', 'endDate', ...ACCOUNT, { aging_bucket: 'Days waiting: 0-15, 16-30, 31-60 or 60+.' }, 'status', 'search', { type: 'unsettled (default) or returns.' }, ...PAGING], returns: '`data`, `total` and `total_amount`. Up to 200 rows on a page.' }],
     ['GET', '/api/reconcile/outstanding/invoices', 'viewer', 'Invoices awaiting payment.', { query: ['startDate', 'endDate', ...ACCOUNT, 'search', ...PAGING] }],
     ['GET', '/api/reconcile/outstanding/config', 'viewer', 'Payment cycle of each marketplace.'],
     ['PUT', '/api/reconcile/outstanding/config/:channelKey', 'operator', 'Change the payment cycle of one marketplace.', { params: { channelKey: 'channel_key from the list.' }, body: { grace_period_days: 'Days before a payment counts as late.', payment_cycle_days: 'Usual days from order to payment.', is_active: 'true or false.' } }],
@@ -164,7 +164,7 @@ const GROUPS = [
     ['GET', '/api/upload/template/:type', 'viewer', 'Excel template with the right columns.', { params: { type: 'The same names as /api/upload/fields/{type}.' }, returns: XLSX }],
     ['POST', '/api/upload/orders', 'operator', 'Import Flipkart orders.', { file: 'file', body: { marketplace: 'Default flipkart.', columnMap: 'JSON object that maps our column names to yours, when they differ.' }, returns: IMPORT_RESULT }],
     ['POST', '/api/upload/returns', 'operator', 'Import Flipkart returns.', { file: 'file', body: { marketplace: 'Default flipkart.', columnMap: 'JSON object that maps our column names to yours, when they differ.' }, returns: IMPORT_RESULT }],
-    ['POST', '/api/upload/flipkart-settlement', 'operator', 'Import a Flipkart settlement workbook in the background.', { file: 'file', body: { sheetKey: 'orders, spf, storage, ads, google_ads or all.', marketplace: 'Default flipkart.' }, returns: 'jobId. Poll the progress endpoint until it finishes.' }],
+    ['POST', '/api/upload/flipkart-settlement', 'operator', 'Import a Flipkart settlement workbook in the background.', { file: 'file', body: { sheetKey: 'orders, spf, storage, ads, google_ads or all.', marketplace: 'Default flipkart.' }, returns: '`jobId`. Poll the progress endpoint until it finishes.' }],
     ['GET', '/api/upload/flipkart-settlement/progress/:jobId', 'viewer', 'Progress of a Flipkart settlement import.'],
     ['POST', '/api/upload/myntra/:type', 'operator', 'Import Myntra orders or returns.', { params: { type: 'orders or returns.' }, file: 'file', body: { 'seller_account*': 'myntra_vb or myntra_ej. A file from the other account is refused.' }, returns: IMPORT_RESULT }],
     ['GET', '/api/upload/myntra/template/:type', 'viewer', 'Excel template for Myntra orders or returns.', { params: { type: 'orders or returns.' }, returns: XLSX }],
@@ -203,12 +203,12 @@ const GROUPS = [
     ['POST', '/api/upload/amazon-sale-orders', 'operator', 'Import an Amazon sales (fulfilled shipments) report.', { file: 'file', returns: IMPORT_RESULT }],
     ['POST', '/api/upload/amazon-fba-returns', 'operator', 'Import an FBA customer returns report.', { file: 'file', returns: IMPORT_RESULT }],
     ['POST', '/api/upload/amazon-flex-returns', 'operator', 'Import a Seller Flex returns report.', { file: 'file', returns: IMPORT_RESULT }],
-    ['POST', '/api/upload/amazon-settlement', 'operator', 'Import an Amazon settlement V2 report in the background.', { file: 'file', query: [{ sync: 'true waits for the import to finish.' }], returns: 'jobId. Poll the progress endpoint until it finishes.' }],
+    ['POST', '/api/upload/amazon-settlement', 'operator', 'Import an Amazon settlement V2 report in the background.', { file: 'file', query: [{ sync: 'true waits for the import to finish.' }], returns: '`jobId`. Poll the progress endpoint until it finishes.' }],
     ['GET', '/api/upload/amazon-settlement/progress/:jobId', 'viewer', 'Progress of an Amazon settlement import.'],
     ['GET', '/api/upload/amazon-settlement/summary', 'viewer', 'Headline totals over every settlement.'],
     ['GET', '/api/upload/amazon-settlement/pivot', 'viewer', 'Settlement money for each order and SKU, one column for each charge.', { query: ['month', 'settlement_id', { order_id: 'Amazon order id.' }, { sku: 'Merchant SKU.' }, { fulfilment: 'FBA or Flex.' }, { only_with_refund: 'true returns only refunded orders.' }, { only_multi_settlement: 'true returns only orders paid in several settlements.' }, ...PAGING] }],
     ['GET', '/api/upload/amazon-settlement/non-order', 'viewer', 'Charges and credits that belong to no order.', { query: ['month', 'settlement_id'] }],
-    ['GET', '/api/upload/amazon-settlement/reconciliation', 'viewer', 'Amazon fees charged against the rules stored here.', { query: ['month', 'settlement_id', 'seller_account', { disputes: 'weight returns only orders to dispute for weight.' }, ...PAGING], returns: 'summary, feeBreakdown, rows and pagination. Up to 500 rows on a page.' }],
+    ['GET', '/api/upload/amazon-settlement/reconciliation', 'viewer', 'Amazon fees charged against the rules stored here.', { query: ['month', 'settlement_id', 'seller_account', { disputes: 'weight returns only orders to dispute for weight.' }, ...PAGING], returns: '`summary`, `feeBreakdown`, `rows` and `pagination`. Up to 500 rows on a page.' }],
     ['POST', '/api/upload/amazon-settlement/backfill-orders', 'operator', 'Add orders that appear in settlements but were never imported.'],
     ['POST', '/api/upload/amazon-settlement/resolve-skus', 'operator', 'Fill in missing SKUs on settlement lines.', { body: { settlement_id: 'Only this settlement.' } }],
     ['GET', '/api/upload/amazon-settlement/rate-rules', 'viewer', 'Amazon fee rules.', { query: ['seller_account'] }],
@@ -234,9 +234,9 @@ const GROUPS = [
     ['GET', '/api/meesho/non-order', 'viewer', 'Advertising, referral and platform charges.', { query: MEESHO_SCOPE }],
     ['GET', '/api/meesho/linkage', 'viewer', 'How well Meesho orders, returns and payments link to each other.', { query: MEESHO_SCOPE }],
     ['GET', '/api/meesho/export', 'analyst', 'One Meesho table as a file.', { query: [{ 'sheet*': 'suborders, order_events, returns, postings, ads, referral or platform.' }, ...MEESHO_SCOPE], returns: 'A file.' }],
-    ['POST', '/api/upload/meesho/orders', 'operator', 'Import Meesho orders.', { file: 'file', body: { account: 'Meesho seller account.', accept_partial: 'true saves the good rows of a file that also has bad ones.' }, returns: 'HTTP 202 and jobId.' }],
-    ['POST', '/api/upload/meesho/returns', 'operator', 'Import Meesho returns.', { file: 'file', body: { account: 'Meesho seller account.', accept_partial: 'true saves the good rows of a file that also has bad ones.' }, returns: 'HTTP 202 and jobId.' }],
-    ['POST', '/api/upload/meesho/payment', 'operator', 'Import a Meesho payment workbook.', { file: 'file', body: { account: 'Meesho seller account.', accept_partial: 'true saves the good rows of a file that also has bad ones.' }, returns: 'HTTP 202 and jobId.' }],
+    ['POST', '/api/upload/meesho/orders', 'operator', 'Import Meesho orders.', { file: 'file', body: { account: 'Meesho seller account.', accept_partial: 'true saves the good rows of a file that also has bad ones.' }, returns: 'HTTP 202 and `jobId`.' }],
+    ['POST', '/api/upload/meesho/returns', 'operator', 'Import Meesho returns.', { file: 'file', body: { account: 'Meesho seller account.', accept_partial: 'true saves the good rows of a file that also has bad ones.' }, returns: 'HTTP 202 and `jobId`.' }],
+    ['POST', '/api/upload/meesho/payment', 'operator', 'Import a Meesho payment workbook.', { file: 'file', body: { account: 'Meesho seller account.', accept_partial: 'true saves the good rows of a file that also has bad ones.' }, returns: 'HTTP 202 and `jobId`.' }],
     ['GET', '/api/upload/meesho/jobs', 'analyst', 'Recent Meesho imports.', { query: [{ dataset: 'orders, returns or payment.' }, { account: 'Meesho seller account.' }, { active: '1 returns only unfinished jobs.' }, 'limit'] }],
     ['GET', '/api/upload/meesho/jobs/:jobId', 'analyst', 'Progress of a Meesho import.', { query: [{ account: 'Meesho seller account.' }] }],
     ['GET', '/api/upload/meesho/jobs/:jobId/rejects', 'analyst', 'Rows a Meesho import refused, as a file.', { query: [{ account: 'Meesho seller account.' }], returns: 'A file.' }],
@@ -266,7 +266,7 @@ const GROUPS = [
     ['DELETE', '/api/mp-settlement/ledger', 'admin', 'Delete every ledger entry of one marketplace.', { query: [{ 'marketplace*': 'Marketplace key.' }] }],
   ]],
   ['SOR invoices', 'Sale-or-return invoices for Myntra Jabong, Zepto, AJIO and Cocoblu.', [
-    ['GET', '/api/sor/:portal/outstanding', 'analyst', 'Outstanding amount, age and variance of each invoice.', { query: [...SOR_FILTERS, { sort: 'invoice_date, invoice_no, outstanding, age_days, variance or sale_total.' }, { dir: 'asc or desc.' }, ...PAGING], returns: 'rows, total and kpis. Up to 500 rows on a page.' }],
+    ['GET', '/api/sor/:portal/outstanding', 'analyst', 'Outstanding amount, age and variance of each invoice.', { query: [...SOR_FILTERS, { sort: 'invoice_date, invoice_no, outstanding, age_days, variance or sale_total.' }, { dir: 'asc or desc.' }, ...PAGING], returns: '`rows`, `total` and `kpis`. Up to 500 rows on a page.' }],
     ['GET', '/api/sor/:portal/invoices', 'analyst', 'Invoice headers.', { query: [...SOR_FILTERS, ...PAGING] }],
     ['GET', '/api/sor/:portal/invoice/:id', 'analyst', 'One invoice with its sale, payment, return and deduction lines.'],
     ['GET', '/api/sor/:portal/statement', 'analyst', 'Dated ledger with opening, running and closing balance.', { query: ['portal_account', 'from', 'to', ...PAGING] }],
@@ -367,7 +367,7 @@ const ERRORS = {
   400: 'A value is missing or not valid.',
   401: 'The key is missing, wrong, expired or revoked.',
   403: 'The key\'s role is too low, or the endpoint does not accept API keys.',
-  429: 'Too many requests this minute. Wait for the seconds in the Retry-After header.',
+  429: 'Too many requests this minute. Wait for the seconds in the `Retry-After` header.',
   503: 'The database is starting or unavailable. Try again shortly.',
 };
 
@@ -386,8 +386,8 @@ const guide = roles => [
     title: 'Limits',
     points: [
       ['Requests a minute', `${API_KEY_REQUESTS_PER_MINUTE}, unless the administrator gave the key another limit (1 to ${API_KEY_MAX_REQUESTS_PER_MINUTE}).`],
-      ['Where you stand', 'Once a key is accepted, its answers have the headers RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset (seconds until the count starts again).'],
-      ['Over the limit', 'Status 429. Wait for the seconds in the Retry-After header, then send the request again.'],
+      ['Where you stand', 'Once a key is accepted, its answers have the headers `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds until the count starts again).'],
+      ['Over the limit', 'Status 429. Wait for the seconds in the `Retry-After` header, then send the request again.'],
       ['At the same time', `Up to ${API_KEY_REQUESTS_AT_ONCE} requests run at once, counted over all keys. The others wait in line.`],
       ['Size', 'A JSON body can be up to 50 MB.'],
     ],
@@ -395,15 +395,15 @@ const guide = roles => [
   {
     title: 'Reading an answer',
     points: [
-      ['Pages', 'Lists take page and pageSize. Ask for the next page until you have as many rows as total.'],
-      ['Dates', 'YYYY-MM-DD, in Indian Standard Time.'],
-      ['Money', 'Rupees. Many totals arrive as text, such as "1234.50", so that no paise are lost.'],
-      ['Field lists', 'A field without a type is text, and any field can be null or left out. <name> stands for a key that is itself data, such as a brand. … means contents that are not listed.'],
+      ['Pages', 'Lists take `page` and `pageSize`. Ask for the next page until you have as many rows as `total`.'],
+      ['Dates', '`YYYY-MM-DD`, in Indian Standard Time.'],
+      ['Money', 'Rupees. Many totals arrive as text, such as `"1234.50"`, so that no paise are lost.'],
+      ['Field lists', 'A field without a type is text, and any field can be null or left out. `<name>` stands for a key that is itself data, such as a brand. `…` means contents that are not listed.'],
     ],
   },
   {
     title: 'Errors',
-    text: 'A failed request answers with JSON: error says what went wrong in words, and code is there when a program needs to tell errors apart.',
+    text: 'A failed request answers with JSON: `error` says what went wrong in words, and `code` is there when a program needs to tell errors apart.',
     points: Object.entries(ERRORS),
   },
   {
@@ -493,7 +493,7 @@ function buildOpenApi() {
       title: 'ReconCentral API',
       version: '1.1.0',
       summary: 'Orders, returns, settlements, fees and reconciliation of every marketplace, for your own programs and AI agents.',
-      description: 'An administrator creates your key in Admin Center, under API keys. Send it with every request in the header "Authorization: Bearer rck_…". Answers are JSON.',
+      description: 'An administrator creates your key in Admin Center, under API keys. Send it with every request in the header `Authorization: Bearer rck_…`. Answers are JSON.',
       'x-guide': guide(Object.fromEntries(KEY_ROLES.map(role => [role, callable(role)]))),
       'x-tasks': TASKS.map(([goal, key]) => {
         const [method, path] = key.split(' ');
