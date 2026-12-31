@@ -102,6 +102,7 @@ function Endpoint({ op, origin, open }) {
     .map(([name, property]) => ({ name, description: property.description, required: media.schema.required?.includes(name) }));
   const { description, 'x-fields': fields } = op.responses[200];
   const callable = op.apiKey || !op.role;
+  const request = curlFor(op, origin);
   return (
     <details id={op.operationId} open={open} className={`group border-t border-border ${ANCHOR}`}>
       <summary className="-mx-3 flex cursor-pointer list-none items-start gap-3 rounded-lg px-3 py-4 transition-colors hover:bg-surface-container-low [&::-webkit-details-marker]:hidden">
@@ -110,7 +111,7 @@ function Endpoint({ op, origin, open }) {
           <span className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
             <span className={`font-mono text-[13px] font-medium ${METHOD_STYLE[op.method]}`}>{op.method}</span>
             <span className={`min-w-0 break-all font-mono text-sm font-medium text-ink ${op.deprecated ? 'line-through' : ''}`}>{op.path}</span>
-            <span className="text-xs text-secondary sm:ml-auto">{op.deprecated ? 'Deprecated' : accessText(op)}</span>
+            <span className="text-xs text-secondary sm:ml-auto">{op.deprecated && 'Deprecated · '}{accessText(op)}</span>
           </span>
           <span className="mt-1 block text-sm leading-relaxed text-secondary">{op.summary}</span>
         </span>
@@ -125,7 +126,7 @@ function Endpoint({ op, origin, open }) {
           {!op.parameters.length && !body.length && <p className="text-sm text-secondary">Takes no parameters.</p>}
         </div>
         <div className="min-w-0 space-y-4 self-start xl:sticky xl:top-6">
-          {callable && <Panel title="Request" label={`Request: ${op.method} ${op.path}`} copy={curlFor(op, origin)}>{curlFor(op, origin)}</Panel>}
+          {callable && <Panel title="Request" label={`Request: ${op.method} ${op.path}`} copy={request}>{request}</Panel>}
           <p className="text-sm leading-relaxed text-secondary"><span className="font-semibold text-ink">Returns</span> {withCode(description)}</p>
           {fields && (
             <Panel title="Response fields" label={`Response fields: ${op.method} ${op.path}`}>

@@ -45,6 +45,7 @@ describe('API documentation page', () => {
     expect(container.querySelector('#getApiOrders').textContent).toContain('finalInvoiceAmount');
     expect(screen.getByRole('link', { name: /\/llms\.txt$/ }).getAttribute('href')).toBe('/llms.txt');
     expect(screen.getByText('RateLimit-Limit', { exact: false })).toBeTruthy();
+    expect(container.querySelector('#getApiRateCardCommissions summary').textContent).toContain('Deprecated · Any key');
   }, 15_000);
 
   it('brings the guide back for a link into it while a filter hides it', async () => {
@@ -96,7 +97,8 @@ describe('API documentation page', () => {
       if (op.method === 'GET') expect(first).toMatch(/^curl -G "[^?]+"$/);
       else {
         expect(first).toMatch(/^curl -X \w+ "[^?]+\?[^"]+"$/);
-        expect(rest.filter(line => line.startsWith('-d "'))).toEqual([]);
+        const names = op.parameters.filter(p => p.in === 'query').map(p => p.name);
+        expect(rest.filter(line => line.startsWith('-d') && names.some(name => line.includes(name)))).toEqual([]);
       }
     }
   });
@@ -108,6 +110,9 @@ describe('API documentation page', () => {
     const lists = operationsOf(openApiDocument).map(op => op.responses[200]['x-fields']).filter(Boolean);
     expect(lists.length).toBeGreaterThan(100);
     const bare = text => text.replace(/: text$/gm, '').replace(/[\s,]+/g, '');
-    for (const list of lists) expect(bare(fieldTree(list))).toBe(bare(list));
+    for (const list of lists) {
+      expect(bare(fieldTree(list))).toBe(bare(list));
+      expect(fieldTree(list)).not.toContain(', ');
+    }
   });
 });
