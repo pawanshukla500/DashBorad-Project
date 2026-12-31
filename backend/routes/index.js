@@ -64,6 +64,8 @@ export function mutationChangesReportData(method, path) {
 }
 
 export function mountApiRoutes(app) {
+  // Express 5 leaves the body undefined when a request sends none, and the handlers read fields from it.
+  app.use('/api', (req, _res, next) => { req.body ??= {}; next(); });
   app.use('/api', auditMutationMiddleware);
   app.use('/api/auth', express.json({ limit: '1mb' }));
   app.use('/api/auth', authRoutes);

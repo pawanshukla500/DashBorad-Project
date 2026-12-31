@@ -253,6 +253,7 @@ frontend/src/
 
 5. **Input Validation & Error Sanitization**:
    - Malformed JSON payloads return `400 Bad Request` via Express error middleware and `publicApiError`, preventing raw stack trace disclosure.
+   - The API runs on Express 5. A route that throws or rejects is answered by the same error middleware, so it never leaves the caller waiting. `mountApiRoutes` gives every request an object as `req.body` (Express 5 leaves it undefined when none is sent), `server.js` keeps the `extended` query parser (`a[]=1` is a list), and a wildcard path needs a name (`/{*path}`).
 
 ## Marketplace Accounts & Desktop Scraper
 

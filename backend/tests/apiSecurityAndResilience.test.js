@@ -1,6 +1,7 @@
-import { describe, expect, it, beforeAll, afterAll } from 'vitest';
+import { describe, expect, it, beforeAll, afterAll, vi } from 'vitest';
 import { app, setDatabaseSchemaReadyForTesting, publicDatabaseStatus, healthCheckHandler } from '../server.js';
 import { getDatabaseStatus, isDbConfigured, resolvePgConfig } from '../db/index.js';
+import { auth } from '../utils/firebaseAdmin.js';
 
 // Always this dummy URL, even when backend/.env supplies a real one: `.invalid`
 // (RFC 6761) never resolves, so the result does not depend on whatever listens
@@ -192,6 +193,21 @@ describe('API Security and Database Resilience Suite', () => {
       } finally {
         server.close();
       }
+    });
+
+    it('reads a request without a body, and a list in the address, the way the routes expect', async () => {
+      const admin = { uid: 'no-body', email: 'admin@example.com', recon_role: 'admin' };
+      const spies = [vi.spyOn(auth, 'verifyIdToken').mockResolvedValue(admin), vi.spyOn(auth, 'getUser').mockResolvedValue({})];
+      const server = app.listen(0);
+      try {
+        const res = await fetch(`http://127.0.0.1:${server.address().port}/api/charges`, { method: 'POST', headers: { Authorization: 'Bearer test' } });
+        expect(res.status).toBe(400);
+        expect((await res.json()).error).toMatch(/^key and label are required/);
+      } finally {
+        server.close();
+        spies.forEach(spy => spy.mockRestore());
+      }
+      expect(app.get('query parser fn')('marketplace[]=amazon&marketplace[]=ajio')).toEqual({ marketplace: ['amazon', 'ajio'] });
     });
   });
 });
