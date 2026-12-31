@@ -685,10 +685,16 @@ bullet here.
 Full guide: [`docs/API.md`](docs/API.md).
 
 - **One list.** `backend/services/apiCatalog.js` names every public endpoint, its least role and its parameters. It decides
-  which endpoints an API key may call (anything not listed is refused), builds `GET /api/openapi.json` and fills the `/docs`
-  page. A new or changed route must be added there, or to `INTERNAL_ENDPOINTS` when it is for sign-in, keys or the desktop
+  which endpoints an API key may call (anything not listed is refused), builds `GET /api/openapi.json`, fills the `/docs`
+  page and, through `backend/services/apiMarkdown.js`, writes the same text for AI agents. The guide text and the "which
+  endpoint to use" list live there too, never in the page. A new or changed route must be added there, or to `INTERNAL_ENDPOINTS` when it is for sign-in, keys or the desktop
   worker; `backend/tests/apiCatalog.test.js` fails otherwise, and also when the stated role is not the one enforced.
-- **Public surface.** Only `/docs`, `/api/openapi.json`, `/health` and `/api/health` answer without a sign-in or a key.
+- **Answers.** `backend/services/apiResponses.js` lists the fields each endpoint returns: names and types recorded from the
+  running API, never a value or a guess. A new report needs an entry (the same test fails without one), and a report whose
+  answer changes needs its entry changed.
+- **Public surface.** Only the documentation (`/docs`, `/llms.txt`, `/docs.md`, `/docs/<section>.md`, `/api/openapi.json`,
+  all in `backend/routes/apiDocs.js`), `/health` and `/api/health` answer without a sign-in or a key. `/docs` carries its
+  text in the HTML for readers that run no scripts, and answers `Accept: text/markdown` with Markdown.
   The two sign-in steps (`POST /api/auth/sync-user`, `POST /api/auth/desktop-login`) also sit before the sign-in check and
   verify the Firebase token themselves. Never put business data, a real order id or an internal endpoint in the catalogue.
 - **Keys.** Admin Center → API keys (`?tab=api`, admin only, `/api/api-keys`) is the only place keys are issued and revoked.
@@ -696,7 +702,11 @@ Full guide: [`docs/API.md`](docs/API.md).
   shown once and never stored: `api_keys` (migration `2026.12.api-keys-1`) holds its SHA-256 and, to tell keys apart, its
   first 10 characters. Revoking keeps the row.
   Send it only as `Authorization: Bearer rck_...`; never accept one in a URL.
-- **Limits.** 60 requests a minute per key and 20 bad keys a minute per address, counted in process memory.
+- **Limits.** Each key has its own `requests_per_minute`, 1 to 600, default 60 (migration `2026.12.api-keys-2`), set in Admin
+  Center when the key is created or later (`PATCH /api/api-keys/:id`, admin only); a change applies within a minute. Answers
+  carry `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`. At most 4 key requests run at once over all keys and
+  the rest wait in line, so a program cannot take the database connections people need: keep that queue in front of every
+  key route. 20 bad keys a minute per address. All of it is counted in process memory.
 - **Errors.** A route answers a caught error with `sendApiError(res, err)` (`backend/utils/apiError.js`), never
   `err.message`: only errors our code gave a 4xx/5xx status keep their text, everything else is logged and answered generically.
 - **Content-Security-Policy** is set in `backend/server.js`. A new outside script, font or API host must be added there and
@@ -814,7 +824,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging deploys**: a push to `master` runs CI and, when that passes, deploys production on Hostinger through `.github/workflows/deploy-hostinger.yml`. A pull request never deploys. `workflow_dispatch` remains available for a rollback drill or a redeploy.
 - **paymentapp backups**: `scripts/deploy/hostinger-deploy.sh` dumps `paymentapp` before every deploy (`/opt/backups/reconcentral-predeploy/`, newest 5) and `reconcentral-paymentapp-backup.timer` runs `scripts/deploy/paymentapp-nightly-backup.sh` at 03:00 IST (`/opt/backups/reconcentral-nightly/`, newest 7). Both log in as `DATABASE_URL`'s user, with its password only in `psql`/`pg_dump`'s environment (`docker exec -e PGPASSWORD`), never on argv or in logs; the shared helpers must stay identical (`test-hostinger-deploy.sh` 17d). Do not dispatch with `skip_predeploy_backup` except to unblock an urgent fix. Details: [`docs/HOSTINGER_DEPLOY.md`](docs/HOSTINGER_DEPLOY.md).
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-29 with API keys: 210 files, 1925 tests, of which 29 files / 260 tests are skipped locally without `RATECARD_TEST_DATABASE_URL` (181 files / 1665 tests pass); they run with the loopback fixture URL (`backend/vitest.config.js` runs the files one at a time when that variable is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 50 files, 481 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-31 with API key limits: 211 files, 1936 tests, of which 29 files / 261 tests are skipped locally without `RATECARD_TEST_DATABASE_URL` (182 files / 1675 tests pass); they run with the loopback fixture URL (`backend/vitest.config.js` runs the files one at a time when that variable is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 50 files, 483 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 

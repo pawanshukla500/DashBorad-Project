@@ -28,7 +28,7 @@ import { applyReportOrderFactsSchema, applyReportStoreSchema, REPORT_ORDER_FACTS
 import { runRateCardMonitoringMigration } from './rateCardMonitoringMigration.js';
 import { runFeeSignalsMigration } from './feeSignalsMigration.js';
 import { runDesktopAgentMigration } from './desktopAgentMigration.js';
-import { API_KEYS_SCHEMA_VERSION, applyApiKeysSchema } from './apiKeysMigration.js';
+import { API_KEYS_SCHEMA_VERSION, API_KEY_LIMITS_SCHEMA_VERSION, applyApiKeyLimitsSchema, applyApiKeysSchema } from './apiKeysMigration.js';
 import { runAmazonSpApiMigration, runAmazonReturnsDateMigration, runAmazonOrderItemIdentityMigration, runAmazonRateCardMigration, runAmazonFeeWaiverMigration, runAmazonRefundFeeBackfill } from './amazonSpApiMigration.js';
 import { invalidateAmazonReconciliationCache } from '../services/amazonReconciliationCache.js';
 import { MEESHO_SCHEMA_VERSION, MEESHO_UPLOAD_LOG_ID_VERSION, ensureMeeshoSchemaOn, widenUploadLogIds } from './meeshoSchema.js';
@@ -3792,7 +3792,8 @@ export async function ensureAmazonSpApiSchema(pool) {
 }
 
 async function ensureApiKeysSchema(pool) {
-  const ready = await runVersionedMigration(pool, API_KEYS_SCHEMA_VERSION, applyApiKeysSchema);
+  const ready = await runVersionedMigration(pool, API_KEYS_SCHEMA_VERSION, applyApiKeysSchema)
+    && await runVersionedMigration(pool, API_KEY_LIMITS_SCHEMA_VERSION, applyApiKeyLimitsSchema);
   setFeatureReadiness('api-keys', ready, 'API keys are being prepared; try again after the next start.');
 }
 

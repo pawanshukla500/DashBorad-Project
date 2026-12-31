@@ -1,5 +1,6 @@
 // The public API documentation is also the list of endpoints an API key may call, so it must match the real routes and the
 // real role checks: a new route that is not documented, or a changed role, fails here.
+import fs from 'node:fs';
 import { createServer } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -13,6 +14,7 @@ vi.mock('../services/reportCache.js', async original => ({
 
 const { mountApiRoutes } = await import('../routes/index.js');
 const { ENDPOINTS, INTERNAL_ENDPOINTS, apiKeyCanCall, openApiDocument } = await import('../services/apiCatalog.js');
+const { RESPONSE_FIELDS } = await import('../services/apiResponses.js');
 const { mountedRoutes, samplePath, stubbedApp } = await import('./helpers/mountedRoutes.js');
 
 const ROLES = ['viewer', 'analyst', 'operator', 'admin'];
@@ -75,6 +77,25 @@ describe('API catalogue', () => {
     expect(apiKeyCanCall('GET', '/API/Summary/')).toBe(true);
     expect(apiKeyCanCall('HEAD', '/api/summary')).toBe(true);
     expect(apiKeyCanCall('POST', '/api/summary')).toBe(false);
+  });
+
+  it('answers "which endpoint do I need" with endpoints a key can call', () => {
+    for (const { goal, method, path, operationId } of openApiDocument.info['x-tasks']) {
+      expect(openApiDocument.paths[path]?.[method.toLowerCase()], goal).toMatchObject({ operationId, 'x-api-key': true });
+    }
+  });
+
+  it('lists the fields of every report a key can read, and no field the backend does not know', () => {
+    const reads = ENDPOINTS.filter(endpoint => endpoint.method === 'GET' && endpoint.apiKey && !endpoint.deprecated && !endpoint.returns);
+    expect(reads.map(name).filter(key => !RESPONSE_FIELDS[key])).toEqual([]);
+    const documented = ENDPOINTS.map(name);
+    expect(Object.keys(RESPONSE_FIELDS).filter(key => !documented.includes(key))).toEqual([]);
+    const source = ['routes', 'services', 'services/amazonSpApi', 'services/meesho', 'db', 'utils', '.'].flatMap(folder => fs.readdirSync(new URL(`../${folder}/`, import.meta.url))
+      .filter(file => file.endsWith('.js') && file !== 'apiResponses.js').map(file => fs.readFileSync(new URL(`../${folder}/${file}`, import.meta.url), 'utf8'))).join('\n');
+    const known = new Set(source.match(/\w+/g));
+    const fields = Object.values(RESPONSE_FIELDS).flatMap(text => text.replace(/<name>/g, '').replace(/: (number|boolean|text)\b/g, '').replace(/\[text\]/g, '').match(/\w+/g) || []);
+    // The Amazon report builds three names from each fee code, such as commission_base.
+    expect([...new Set(fields)].filter(field => !known.has(field) && !known.has(field.replace(/_(base|tax|credit)$/, '')))).toEqual([]);
   });
 
   it('describes every parameter, resolves every reference and names no internal endpoint', () => {

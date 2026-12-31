@@ -690,6 +690,7 @@ export const deleteUser       = (id)              => api.delete(`/auth/users/${i
 // ── API keys and the public API documentation ────────────────────────────────
 export const fetchApiKeys     = ()                => api.get('/api-keys', { cache: false }).then(r => r.data);
 export const createApiKey     = (body)            => api.post('/api-keys', body).then(r => r.data);
+export const setApiKeyLimit   = (id, requestsPerMinute) => api.patch(`/api-keys/${id}`, { requestsPerMinute }).then(r => r.data);
 export const revokeApiKey     = (id)              => api.delete(`/api-keys/${id}`).then(r => r.data);
 export const fetchOpenApi     = ()                => api.get('/openapi.json').then(r => r.data);
 

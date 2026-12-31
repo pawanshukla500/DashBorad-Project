@@ -24,7 +24,7 @@ import {
 } from './db/index.js';
 import { syncFirebaseRoleClaims } from './services/firebaseRoleClaims.js';
 import { publicApiError } from './utils/apiError.js';
-import { openApiDocument } from './services/apiCatalog.js';
+import { mountApiDocs } from './routes/apiDocs.js';
 import { closeRedis, redisStatus, verifyRedis } from './services/redisClient.js';
 import { activeBackgroundJobs, waitForBackgroundJobs, runInBackground } from './utils/backgroundJobs.js';
 import { loadEnvFiles } from './utils/loadEnv.js';
@@ -247,8 +247,12 @@ export async function healthCheckHandler(req, res) {
 // Public health check endpoints for liveness probes, monitoring, and deployments
 app.get('/health', healthCheckHandler);
 app.get('/api/health', healthCheckHandler);
-// The one other public endpoint: the API documentation /docs is drawn from. It lists endpoints, never data.
-app.get('/api/openapi.json', (_req, res) => res.json(openApiDocument));
+const clientDist = process.env.CLIENT_DIST_PATH
+  ? path.resolve(process.env.CLIENT_DIST_PATH)
+  : path.resolve(process.cwd(), '../frontend/dist');
+
+// The only other public addresses: the API documentation. It lists endpoints, never data.
+mountApiDocs(app, clientDist);
 
 // Do not let a newly started server run dashboard reads while initDb is
 // acquiring schema locks. Previously that race blocked report queries and
@@ -263,10 +267,6 @@ app.use('/api', (_req, res, next) => {
 });
 
 mountApiRoutes(app);
-
-const clientDist = process.env.CLIENT_DIST_PATH
-  ? path.resolve(process.env.CLIENT_DIST_PATH)
-  : path.resolve(process.cwd(), '../frontend/dist');
 
 if (mountClient(app, clientDist)) {
   console.log(`[server] Serving static frontend from ${clientDist}`);

@@ -3,14 +3,14 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ fetchApiKeys: vi.fn(), createApiKey: vi.fn(), revokeApiKey: vi.fn(), invalidateApiReadCache: vi.fn() }));
+const api = vi.hoisted(() => ({ fetchApiKeys: vi.fn(), createApiKey: vi.fn(), revokeApiKey: vi.fn(), setApiKeyLimit: vi.fn(), invalidateApiReadCache: vi.fn() }));
 vi.mock('../api/client', () => api);
 
 const { default: ApiKeysPanel } = await import('../pages/ApiKeysPanel');
 
 const key = (over = {}) => ({
   id: 7, name: 'Accounting', key_prefix: 'rck_abcdef', role: 'viewer', created_by: 'owner@example.com', created_at: '2026-12-01T00:00:00Z',
-  expires_at: '2099-01-01T00:00:00Z', last_used_at: null, request_count: 1234, revoked_at: null, revoked_by: null, ...over,
+  expires_at: '2099-01-01T00:00:00Z', last_used_at: null, request_count: 1234, requests_per_minute: 60, revoked_at: null, revoked_by: null, ...over,
 });
 const show = () => render(<MemoryRouter useTransitions={false}><ApiKeysPanel /></MemoryRouter>);
 
@@ -26,7 +26,7 @@ describe('ApiKeysPanel', () => {
     fireEvent.change(screen.getByLabelText('What will use it'), { target: { value: 'Accounting' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create key' }));
     expect((await screen.findByLabelText('New API key')).value).toBe('rck_the-whole-key');
-    expect(api.createApiKey).toHaveBeenCalledWith({ name: 'Accounting', role: 'viewer', expiresInDays: 90 });
+    expect(api.createApiKey).toHaveBeenCalledWith({ name: 'Accounting', role: 'viewer', requestsPerMinute: 60, expiresInDays: 90 });
     fireEvent.click(screen.getByRole('button', { name: 'I have saved it' }));
     expect(screen.queryByLabelText('New API key')).toBeNull();
   });
@@ -45,6 +45,21 @@ describe('ApiKeysPanel', () => {
     expect(api.revokeApiKey).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Revoke key' }));
     await waitFor(() => expect(api.revokeApiKey).toHaveBeenCalledWith(7));
+  });
+
+  it('changes how many requests a minute a key may send, and says so when that fails', async () => {
+    api.fetchApiKeys.mockResolvedValueOnce({ keys: [key()] }).mockResolvedValue({ keys: [key({ requests_per_minute: 120 })] });
+    api.setApiKeyLimit.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('Network Error'));
+    show();
+    const limit = await screen.findByLabelText('Requests a minute for Accounting');
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    fireEvent.change(limit, { target: { value: '120' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull());
+    expect(api.setApiKeyLimit).toHaveBeenCalledWith(7, 120);
+    fireEvent.change(screen.getByLabelText('Requests a minute for Accounting'), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Network Error');
   });
 
   it('says a failed list failed, never that there are no keys', async () => {

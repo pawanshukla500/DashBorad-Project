@@ -297,7 +297,8 @@ change or migration.
 
 Checked and clean: no real secret matched in the current files or the git history (placeholders, test values and the public
 Firebase web key, H5 above); every route answers 401 without a sign-in or key, except the two sign-in steps
-and the public health check and `/api/openapi.json`; no key text in the
+and the public health check and `/api/openapi.json` (since 2026-12-31 also the
+same documentation as Markdown: `/llms.txt`, `/docs.md`, `/docs/<section>.md`); no key text in the
 server log or audit rows.
 
 Items still open were reported to the owner directly; this repository is public.
@@ -309,7 +310,7 @@ Items still open were reported to the owner directly; this repository is public.
 | A key leaks | Expires after 90 days by default, one key per program, revoked at once in Admin Center, last use and request count shown |
 | The database leaks | Only the SHA-256 of a 256-bit random key is stored, with its first 10 characters to tell keys apart |
 | A key gains more power | Never `admin` (input check and table CHECK); refused on sign-in, key management, worker and password endpoints; unknown paths refused |
-| Guessing or flooding | 20 bad keys a minute per address and 60 requests a minute per key, both checked before the database |
+| Guessing or flooding | 20 bad keys a minute per address, checked before the database; each key's own limit (60 a minute unless an administrator changes it, never above 600); at most 4 key requests at once, so people keep their database connections |
 | A key lands in proxy logs or browser history | Accepted only in the Authorization header, never in the URL |
 | Nobody knows who did it | Audit rows carry `API key: <name> (#<id>)`; a revoked key's row stays |
 | The documentation reveals data | Built from a static list with invented examples; a test keeps internal endpoints out |
