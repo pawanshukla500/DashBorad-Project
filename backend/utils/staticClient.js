@@ -28,7 +28,6 @@ function looksLikeFile(urlPath) {
  */
 export function mountClient(app, clientDist) {
   if (!clientDist || !fs.existsSync(clientDist)) return false;
-  const indexHtml = path.join(clientDist, 'index.html');
 
   app.use(express.static(clientDist, {
     index: false,
@@ -38,14 +37,14 @@ export function mountClient(app, clientDist) {
     },
   }));
 
-  app.get('*', (req, res, next) => {
+  app.get('/{*path}', (req, res, next) => {
     if (req.path.startsWith('/api') || req.path === '/health') return next();
     if (isHashedAssetPath(req.path) || looksLikeFile(req.path)) {
       res.setHeader('Cache-Control', 'no-store');
       return res.status(404).type('text/plain').send('Not found');
     }
     res.setHeader('Cache-Control', REVALIDATE);
-    return res.sendFile(indexHtml);
+    return res.sendFile('index.html', { root: clientDist });
   });
   return true;
 }

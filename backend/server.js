@@ -165,6 +165,8 @@ app.use(compression({
 // transfer and browser JSON parse (the query has already run by then; the
 // report caches in routes/data.js are what avoid repeat database work).
 app.set('etag', 'weak');
+// Express 5 would read a[]=1 as a parameter named "a[]", so a filter sent that way would be ignored without a word.
+app.set('query parser', 'extended');
 app.use((req, res, next) => {
   if (req.method !== 'GET') return next();
   // Static asset middleware already sets strong ETags from file mtimes.
@@ -430,7 +432,8 @@ export function startServer(port = PORT) {
   void initialiseDatabaseWhenReachable();
   void verifyRedis();
   // Bind 0.0.0.0 so containers and LAN/dev clients can receive traffic.
-  const server = app.listen(port, '0.0.0.0', () => {
+  const server = app.listen(port, '0.0.0.0', error => {
+    if (error) throw error; // Express 5 reports a port that is taken here: stop, as the process manager expects.
     console.log(`Backend running at http://0.0.0.0:${port} [data source: sql]`);
   });
   server.timeout = 900000;
