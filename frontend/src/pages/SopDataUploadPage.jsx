@@ -80,13 +80,13 @@ const STEP_SHOTS = {
 // rather than showing another marketplace's screen.
 // Myntra boxes are measured from the captured screens in
 // src/assets/sop/myntra/manifest.json (dropdown options measured on the
-// screenshot itself). Payments Summary is never screenshotted: it shows live
+// screenshot itself), then converted to % of the cropped picture: the menu is
+// 570x190 cut at y=370 and the report pages are the top 815 px of the 1440x900
+// screen the manifest measures. Payments Summary is never screenshotted: it shows live
 // amounts, and SOP shots are navigation/request/download screens only.
 const MYNTRA_HL = {
   operational: { x: 48.3, y: 30.7, w: 46.2, h: 20.8 },
-  paymentReports: { x: 48.3, y: 52.1, w: 46.2, h: 20.8 },
   generate: { x: 84.2, y: 26.9, w: 12, h: 4.3 },
-  download: { x: 77.7, y: 47.7, w: 7.3, h: 3.4 },
   ordersOption: { x: 46, y: 21.5, w: 18.5, h: 5 },
   returnsOption: { x: 46, y: 26.3, w: 18.5, h: 5 },
   finDownload: { x: 74.8, y: 60.8, w: 4.7, h: 2.3 },
@@ -144,9 +144,8 @@ export default function SopDataUploadPage() {
   const { user } = useAuth();
   const [lang, setLang] = useState(initialLang);
   const [searchParams, setSearchParams] = useSearchParams();
-  const [marketplaceKey, setMarketplaceKey] = useState(() => SOP_MARKETPLACES.find(m => m.marketplace === searchParams.get('marketplace'))?.marketplace || SOP_MARKETPLACES[0].marketplace);
-  const sop = SOP_MARKETPLACES.find(m => m.marketplace === marketplaceKey) || SOP_MARKETPLACES[0];
-  const [myntraAccount, setMyntraAccount] = useState(() => MYNTRA_ACCOUNTS.find(a => a.key === searchParams.get('account'))?.key || 'myntra_vb');
+  const sop = SOP_MARKETPLACES.find(m => m.marketplace === searchParams.get('marketplace')) || SOP_MARKETPLACES[0];
+  const myntraAccount = MYNTRA_ACCOUNTS.find(a => a.key === searchParams.get('account'))?.key || 'myntra_vb';
   const [flowKey, setFlowKey] = useState(() => sop.flows.find(f => f.key === searchParams.get('flow'))?.key || sop.flows[0].key);
   const [stepIdx, setStepIdx] = useState(() => parseStepIdx(sop, sop.flows.find(f => f.key === searchParams.get('flow'))?.key || sop.flows[0].key, searchParams.get('step')));
   const [query, setQuery] = useState('');
@@ -181,10 +180,10 @@ export default function SopDataUploadPage() {
 
   useEffect(() => { setShotLoaded(false); }, [flowKey, stepIdx, lang]);
 
-  const goTo = (fk, idx) => {
+  const goTo = (fk, idx, { marketplace = sop.marketplace, account = myntraAccount } = {}) => {
     setFlowKey(fk);
     setStepIdx(idx);
-    setSearchParams({ flow: fk, step: stepIdOf(fk, idx) });
+    setSearchParams({ marketplace, ...(marketplace === 'myntra' && { account }), flow: fk, step: stepIdOf(fk, idx) });
   };
 
   const t = key => SOP_UI_STRINGS[lang]?.[key] ?? key;
@@ -410,7 +409,7 @@ export default function SopDataUploadPage() {
               <button
                 key={m.marketplace}
                 type="button"
-                onClick={() => { setMarketplaceKey(m.marketplace); setQuery(''); goTo(m.flows[0].key, 0); }}
+                onClick={() => { setQuery(''); goTo(m.flows[0].key, 0, { marketplace: m.marketplace }); }}
                 aria-pressed={m.marketplace === sop.marketplace}
                 className={`min-h-10 px-3 py-1.5 rounded-lg text-xs font-medium transition-[transform,background-color,color] duration-150 active:scale-[0.97] ${
                   m.marketplace === sop.marketplace
@@ -431,7 +430,7 @@ export default function SopDataUploadPage() {
               <button
                 key={a.key}
                 type="button"
-                onClick={() => setMyntraAccount(a.key)}
+                onClick={() => goTo(flow.key, stepIdx, { account: a.key })}
                 aria-pressed={a.key === myntraAccount}
                 className={`min-h-10 px-3 py-1.5 rounded-lg text-xs font-medium transition-[transform,background-color,color] duration-150 active:scale-[0.97] ${
                   a.key === myntraAccount ? 'bg-primary text-on-primary' : 'bg-surface-container text-secondary hover:text-ink'

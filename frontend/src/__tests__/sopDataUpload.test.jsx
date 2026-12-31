@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter, useNavigate } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const auth = { role: 'admin' };
@@ -215,6 +215,25 @@ describe('Data Upload SOP page (Myntra) guided stepper', () => {
     expect(screen.getByRole('link', { name: /Open Uploads/ }).getAttribute('href')).toContain('dataset=myntra-orders');
     fireEvent.click(screen.getByRole('button', { name: 'हिंदी' }));
     expect(screen.getAllByText(/Myntra Partner Portal पर जाकर sign in करें/).length).toBeGreaterThan(0);
+  });
+
+  it('keeps the marketplace, account and step in the address, so a reload or Back lands on the same guide', () => {
+    let address;
+    const Address = () => { address = useLocation().search; return null; };
+    const open = entry => render(<MemoryRouter useTransitions={false} initialEntries={[entry]}><SopDataUploadPage /><Address /><BareNavProbe /></MemoryRouter>);
+    open('/sop/data-upload?marketplace=myntra&flow=orders&step=orders-02');
+    fireEvent.click(screen.getByRole('button', { name: /Myntra \(EJ\) 45833/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Next/ }));
+    expect(address).toBe('?marketplace=myntra&account=myntra_ej&flow=orders&step=orders-03');
+    cleanup();
+    open(`/sop/data-upload${address}`);
+    expect(screen.getByText(/3 \/ 15/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Myntra \(EJ\) 45833/ }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'bare-nav' }));
+    expect(screen.getByText(/1 \/ 24/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Myntra' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Flipkart' }));
+    expect(address).toBe('?marketplace=flipkart&flow=orders&step=orders-01');
   });
 
   it('shows the captured portal screenshots with the step they belong to', () => {

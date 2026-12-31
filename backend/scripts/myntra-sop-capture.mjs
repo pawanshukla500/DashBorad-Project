@@ -65,13 +65,23 @@ async function visibleButtons() {
     .map(el => {
       const r = el.getBoundingClientRect();
       return { text: (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 60), box: r.width && r.height ? { x: Math.round(r.x / innerWidth * 1000) / 10, y: Math.round(r.y / innerHeight * 1000) / 10, w: Math.round(r.width / innerWidth * 1000) / 10, h: Math.round(r.height / innerHeight * 1000) / 10 } : null };
-    }).filter(b => b.text && b.box));
+    }).filter(b => b.text && b.box && b.box.x < 100 && b.box.y < 100 && b.box.x + b.box.w > 0 && b.box.y + b.box.h > 0));
 }
-async function shot(name) {
+// `menu` names the items of an open menu: the picture is cut to them and the
+// left nav, because the dashboard behind the menu shows live sales figures.
+async function shot(name, menu) {
   const file = `${name}.png`;
-  await page.screenshot({ path: path.join(outDir, file) });
   const buttons = await visibleButtons().catch(() => []);
-  manifest.screens.push({ file, url: page.url(), title: await page.title().catch(() => ''), buttons });
+  let clip;
+  if (menu) {
+    const boxes = menu.map(text => buttons.find(b => b.text === text)?.box);
+    if (boxes.includes(undefined)) { console.log(`[sop-capture] MISS menu items, no ${file} taken`); return; }
+    const { width, height } = page.viewport();
+    const top = Math.min(...boxes.map(b => b.y)) / 100 * height;
+    clip = { x: 0, y: top, width: Math.max(...boxes.map(b => b.x + b.w)) / 100 * width, height: Math.max(...boxes.map(b => b.y + b.h)) / 100 * height - top };
+  }
+  await page.screenshot({ path: path.join(outDir, file), clip });
+  manifest.screens.push({ file, clip, url: page.url(), title: await page.title().catch(() => ''), buttons });
   fs.writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
   console.log(`[sop-capture] shot ${file} (${buttons.length} buttons) ${page.url()}`);
 }
@@ -106,7 +116,7 @@ async function gotoDashboard() {
 }
 
 await gotoDashboard();
-if (await clickVisible('Reports', 340)) await shot('myntra-reports-menu');
+if (await clickVisible('Reports', 340)) await shot('myntra-reports-menu', ['Operational Reports', 'Payment Reports', 'Stock Movement Report']);
 if (await clickVisible('Operational Reports')) {
   await shot('myntra-operational-reports');
   const rep = await page.evaluate(() => {

@@ -59,16 +59,16 @@ export const MYNTRA_UPLOAD_SOP = {
         {
           "step": "Check the file headers before uploading",
           "tool": "Excel",
-          "detail": "Open the file only to look, not to edit. Row 1 must be the headers, and the Order Layout columns must include Seller ID, Order Release ID, Order Line ID, PO Type, Created On and Final Amount. The upload refuses a file that is not a Myntra Order Layout file and names the missing column.",
+          "detail": "Open the file only to look, not to edit. Row 1 must be the headers, and the Order Layout columns must include Seller ID, Order Release ID, Order Line ID, PO Type, Created On and Final Amount. The upload refuses a file without the Order Release ID, Order Line ID, PO Type or Created On column and names what is missing. A row without a Final Amount is skipped.",
           "watchOut": "If a required column is missing, re-download the Order Report. Do not add or rename a column by hand to make it fit.",
-          "hi": { "step": "Upload से पहले file headers जाँचें", "detail": "File सिर्फ़ देखने के लिए खोलें, edit करने के लिए नहीं। Row 1 पर headers होने चाहिए, और Order Layout columns में Seller ID, Order Release ID, Order Line ID, PO Type, Created On और Final Amount होना चाहिए। जो file Myntra Order Layout की न हो, upload उसे रोक देता है और missing column का नाम बताता है।", "watchOut": "कोई ज़रूरी column न मिले तो Order Report दोबारा download करें। Fit करने के लिए column हाथ से जोड़ें या नाम न बदलें।" }
+          "hi": { "step": "Upload से पहले file headers जाँचें", "detail": "File सिर्फ़ देखने के लिए खोलें, edit करने के लिए नहीं। Row 1 पर headers होने चाहिए, और Order Layout columns में Seller ID, Order Release ID, Order Line ID, PO Type, Created On और Final Amount होना चाहिए। जिस file में Order Release ID, Order Line ID, PO Type या Created On column न हो, upload उसे रोक देता है और missing column का नाम बताता है। जिस row में Final Amount न हो, वह skip होती है।", "watchOut": "कोई ज़रूरी column न मिले तो Order Report दोबारा download करें। Fit करने के लिए column हाथ से जोड़ें या नाम न बदलें।" }
         },
         {
           "step": "Check every Seller ID matches the account",
           "tool": "Excel",
-          "detail": "Check the Seller ID column: every row must be 10708 for a VB upload or 45833 for an EJ upload. The importer checks every row before saving anything, and one wrong or blank Seller ID rejects the whole file with zero rows saved.",
+          "detail": "Check the Seller ID column: every row must be 10708 for a VB upload or 45833 for an EJ upload. The importer checks every row before saving anything, and one wrong Seller ID rejects the whole file with zero rows saved. A blank Seller ID is not caught: that row is saved under the account you selected, so look for blanks yourself.",
           "watchOut": "A VB file under the EJ selection (or the reverse) is the most common Myntra mistake. The error message tells you which account the file belongs to — switch the selection, do not edit the IDs.",
-          "hi": { "step": "जाँचें कि हर Seller ID account से match करता है", "detail": "Seller ID column जाँचें: VB upload के लिए हर row में 10708, EJ upload के लिए हर row में 45833 होना चाहिए। Importer कुछ भी save करने से पहले हर row जाँचता है, और एक भी गलत या खाली Seller ID पूरी file को रोक देता है — एक भी row save नहीं होती।", "watchOut": "EJ selection के नीचे VB file (या उल्टा) सबसे आम Myntra गलती है। Error message बताता है कि file किस account की है — selection बदलें, IDs edit न करें।" }
+          "hi": { "step": "जाँचें कि हर Seller ID account से match करता है", "detail": "Seller ID column जाँचें: VB upload के लिए हर row में 10708, EJ upload के लिए हर row में 45833 होना चाहिए। Importer कुछ भी save करने से पहले हर row जाँचता है, और एक भी गलत Seller ID पूरी file को रोक देता है — एक भी row save नहीं होती। खाली Seller ID पकड़ा नहीं जाता: वह row चुने गए account में save हो जाती है, इसलिए खाली Seller ID खुद जाँचें।", "watchOut": "EJ selection के नीचे VB file (या उल्टा) सबसे आम Myntra गलती है। Error message बताता है कि file किस account की है — selection बदलें, IDs edit न करें।" }
         },
         {
           "step": "Keep rows whose tracking number is blank",
@@ -146,8 +146,8 @@ export const MYNTRA_UPLOAD_SOP = {
         { "sourceHeader": "brand", "targetHeader": "brand / brand_name", "required": false, "type": "text", "example": "KALINI" },
         { "sourceHeader": "article type", "targetHeader": "category", "required": false, "type": "text", "example": "Kurtas" },
         { "sourceHeader": "order tracking number", "targetHeader": "tracking_number (blank = Cancelled / Courier Return)", "required": false, "type": "text", "example": "MYSP1383140980" },
-        { "sourceHeader": "final amount", "targetHeader": "final_invoice_amount", "required": true, "type": "decimal", "example": "475" },
-        { "sourceHeader": "seller price", "targetHeader": "total_share_amount / seller price", "required": false, "type": "decimal", "example": "416" },
+        { "sourceHeader": "final amount", "targetHeader": "final_amount in myntra_order_details; replaces seller price when that is empty or 0", "required": true, "type": "decimal", "example": "475" },
+        { "sourceHeader": "seller price", "targetHeader": "final_invoice_amount, total_share_amount and my_share", "required": false, "type": "decimal", "example": "416" },
         { "sourceHeader": "city / state / zipcode", "targetHeader": "delivery_city / delivery_state / delivery_pincode", "required": false, "type": "text", "example": "Bareilly / UP / 243005" },
         { "sourceHeader": "delivered on / cancelled on / rto creation date", "targetHeader": "lifecycle dates in myntra_order_details", "required": false, "type": "date", "example": "2026-04-07" }
       ],
