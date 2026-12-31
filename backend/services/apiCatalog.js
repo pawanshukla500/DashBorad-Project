@@ -67,7 +67,7 @@ const GROUPS = [
   ]],
   ['Orders and sales', 'Orders, sales totals and the lists behind the Sales pages.', [
     ['GET', '/api/summary', 'viewer', 'Headline totals: orders, revenue, bank received, refunds, returns and fees.', { query: FILTERS }],
-    ['GET', '/api/sales-trend', 'viewer', 'Orders and revenue over time.', { query: ['groupBy', ...FILTERS] }],
+    ['GET', '/api/sales-trend', 'viewer', 'Orders and revenue over time.', { query: ['groupBy', ...FILTERS], returns: 'One point for each period, oldest first. Only the newest has comparison.' }],
     ['GET', '/api/top-products', 'viewer', 'Best-selling products by revenue.', { query: [{ limit: 'How many products, up to 100. Default 10.' }, ...FILTERS] }],
     ['GET', '/api/brand-sales', 'viewer', 'Sales, fees and return rate by brand, in total and by marketplace.', { query: FILTERS }],
     ['GET', '/api/brand-top-skus', 'viewer', 'The 25 best-selling SKUs of each brand.', { query: FILTERS }],
@@ -398,7 +398,7 @@ const guide = roles => [
       ['Pages', 'Lists take page and pageSize. Ask for the next page until you have as many rows as total.'],
       ['Dates', 'YYYY-MM-DD, in Indian Standard Time.'],
       ['Money', 'Rupees. Many totals arrive as text, such as "1234.50", so that no paise are lost.'],
-      ['Field lists', 'A field without a type is text, and any field can be null. <name> stands for a key that is itself data, such as a brand. … means contents that are not listed.'],
+      ['Field lists', 'A field without a type is text, and any field can be null or left out. <name> stands for a key that is itself data, such as a brand. … means contents that are not listed.'],
     ],
   },
   {

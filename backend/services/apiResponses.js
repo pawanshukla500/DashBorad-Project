@@ -1,6 +1,6 @@
 /**
  * The fields each endpoint answers with, printed in the API documentation. Recorded from the running API: names and types only,
- * never a value. A field without a type is text; any field can be null. <name> stands for a key that is itself data, such as a
+ * never a value. A field without a type is text; any field can be null or left out. <name> stands for a key that is itself data, such as a
  * brand; … means contents that are not listed. When an endpoint's answer changes, change its entry here;
  * backend/tests/apiCatalog.test.js fails when a field named here is no longer anywhere in the backend.
  */
