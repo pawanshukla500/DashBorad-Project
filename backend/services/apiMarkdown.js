@@ -68,7 +68,7 @@ ${section.operations.filter(op => forKeys(op) && !op.deprecated).map(op => `- \`
 
 ## Endpoints
 
-Open a section for the parameters of each endpoint and the fields it returns. Everything on one page: ${origin}/docs.md. OpenAPI 3.1: ${origin}/api/openapi.json.
+Open a section for the parameters of each endpoint and the fields it returns. Deprecated endpoints are listed only there. Everything on one page: ${origin}/docs.md. OpenAPI 3.1: ${origin}/api/openapi.json.
 
 ${lists.join('\n\n')}
 `;

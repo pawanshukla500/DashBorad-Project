@@ -3,7 +3,8 @@ import path from 'node:path';
 import { openApiDocument } from '../services/apiCatalog.js';
 import { overviewMarkdown, referenceMarkdown, sectionMarkdown } from '../services/apiMarkdown.js';
 
-const originOf = req => `${req.protocol}://${req.get('host')}`;
+/** The address in the examples and links; relative links when the Host header is not a plain host name. */
+const originOf = req => (/^[\w.-]+(:\d+)?$/.test(req.get('host') || '') ? `${req.protocol}://${req.get('host')}` : '');
 const escapeHtml = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 function sendMarkdown(res, text) {

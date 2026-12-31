@@ -93,7 +93,7 @@ describe('API key requests', () => {
     const statuses = (await Promise.all(Array.from({ length: 30 }, () => call('/api/summary')))).map(response => response.status);
     expect(statuses.filter(status => status === 200)).toHaveLength(5);
     expect(statuses.filter(status => status === 429)).toHaveLength(25);
-    expect(lookups).toBeLessThanOrEqual(30);
+    expect(lookups).toBe(5); // The refused ones never reach the database.
   });
 
   it('runs a few requests at once, keeps the others in line, and forgets a caller that left', async () => {

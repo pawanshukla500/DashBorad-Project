@@ -133,12 +133,16 @@ export async function authenticateApiKey(req, res, next, key) {
   if (!KEY_PATTERN.test(key)) return invalid();
   const hash = sha256(key);
   const count = countFor(hash); // Belongs to the minute the request arrived in, even when its turn comes in the next one.
-  const knownLimit = limits.get(hash) ?? API_KEY_MAX_REQUESTS_PER_MINUTE;
-  if (count > knownLimit && overLimit(res, count, knownLimit)) return undefined;
+  const refused = () => {
+    const limit = limits.get(hash) ?? API_KEY_MAX_REQUESTS_PER_MINUTE;
+    return count > limit && overLimit(res, count, limit);
+  };
+  if (refused()) return undefined;
   const unavailable = featureUnavailable('api-keys');
   if (unavailable) return res.status(503).json({ error: unavailable, code: 'API_KEYS_UNAVAILABLE' });
 
   if (!(await turn(res))) return undefined;
+  if (refused()) return undefined; // A request ahead in the line may have learned the limit meanwhile.
 
   let record;
   try {

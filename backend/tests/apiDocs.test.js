@@ -63,14 +63,15 @@ describe('public API documentation', () => {
     expect((await get('/docs', { accept: 'text/markdown' })).text).toMatch(/^# ReconCentral API/);
   });
 
-  it('escapes the address it repeats, and leaves /docs to the app when there is no build', async () => {
+  it('repeats no address that is not a plain host name, and leaves /docs to the app when there is no build', async () => {
     const { text } = await new Promise((resolve, reject) => {
-      import('node:http').then(({ get: request }) => request(`${base}/docs`, { headers: { host: 'x"><script>alert(1)</script>' } }, response => {
+      import('node:http').then(({ get: request }) => request(`${base}/docs`, { headers: { host: 'x")<script>alert(1)</script>' } }, response => {
         let body = '';
         response.on('data', chunk => { body += chunk; }).on('end', () => resolve({ text: body }));
       }).on('error', reject));
     });
-    expect(text).not.toContain('<script>alert(1)');
+    expect(text).not.toContain('alert(1)');
+    expect(text).toContain('curl "/api/summary');
     const bare = await listen(path.join(dist, 'missing'));
     expect((await fetch(`${bare}/docs`)).status).toBe(404);
     expect((await fetch(`${bare}/llms.txt`)).status).toBe(200);

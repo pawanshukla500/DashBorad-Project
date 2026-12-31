@@ -6,7 +6,7 @@ fields of each. The same content for programs:
 
 | Address | For |
 |---|---|
-| `/llms.txt` | AI agents: how to call the API, its limits, and one line for each endpoint a key can call. Start here |
+| `/llms.txt` | AI agents: how to call the API, its limits, and one line for each endpoint a key can call, except deprecated ones. Start here |
 | `/docs/<section>.md` | One section in full, linked from `/llms.txt` |
 | `/docs.md` | Everything as one Markdown page |
 | `/api/openapi.json` | OpenAPI 3.1, for Postman, Insomnia and code generators |
