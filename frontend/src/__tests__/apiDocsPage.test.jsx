@@ -10,7 +10,7 @@ vi.mock('../api/client', () => api);
 vi.mock('../context/AuthContext', () => ({ AuthProvider: () => { throw new Error('signed-in shell'); }, useAuth: () => { throw new Error('signed-in shell'); } }));
 
 const { default: App } = await import('../App');
-const { curlFor, operationsOf } = await import('../pages/ApiDocsPage');
+const { curlFor, fieldTree, operationsOf } = await import('../pages/ApiDocsPage');
 
 afterEach(() => { cleanup(); api.fetchOpenApi.mockReset(); });
 const show = (url = '/docs') => render(<MemoryRouter initialEntries={[url]} useTransitions={false}><App /></MemoryRouter>);
@@ -25,26 +25,36 @@ describe('API documentation page', () => {
     expect(screen.getByText(`1 of ${total} endpoints`)).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Find an endpoint'), { target: { value: 'zzzz' } });
     expect(screen.getByText(/No endpoint matches/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Show every endpoint' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show everything' }));
     expect(screen.getByText(`${total} of ${total} endpoints`)).toBeTruthy();
   }, 15_000);
 
   it('shows what each kind of key can call, which endpoint does what, and where an AI agent should look', async () => {
     api.fetchOpenApi.mockResolvedValue(openApiDocument);
     const { container } = show();
-    const role = await screen.findByLabelText('Your key', undefined, { timeout: 5_000 });
-    const count = () => Number(screen.getByText(/of \d+ endpoints$/).textContent.split(' ')[0]);
+    const role = await screen.findByLabelText('What can my key call?', undefined, { timeout: 5_000 });
+    const count = () => Number(screen.getByText(/^\d+ of \d+ endpoints/).textContent.split(' ')[0]);
     const counts = ['viewer', 'analyst', 'operator'].map(value => { fireEvent.change(role, { target: { value } }); return count(); });
     const callable = roles => operationsOf(openApiDocument).filter(op => !op.role || (op.apiKey && roles.includes(op.role))).length;
     expect(counts).toEqual([callable(['viewer']), callable(['viewer', 'analyst']), callable(['viewer', 'analyst', 'operator'])]);
-    fireEvent.change(screen.getByLabelText('Section'), { target: { value: 'Meesho' } });
     expect(container.querySelectorAll('details').length).toBe(count());
-    // A task opens an endpoint that the filters may be hiding.
+    fireEvent.click(screen.getByRole('button', { name: 'Show everything' }));
+    for (const link of container.querySelectorAll('nav a')) expect(container.querySelector(link.getAttribute('href')), link.textContent).toBeTruthy();
     fireEvent.click(screen.getByRole('link', { name: /List orders\b.*GET \/api\/orders/ }));
     expect(container.querySelector('#getApiOrders')).toBeTruthy();
     expect(container.querySelector('#getApiOrders').textContent).toContain('finalInvoiceAmount');
     expect(screen.getByRole('link', { name: /\/llms\.txt$/ }).getAttribute('href')).toBe('/llms.txt');
     expect(screen.getByText('RateLimit-Limit', { exact: false })).toBeTruthy();
+  }, 15_000);
+
+  it('brings the guide back for a link into it while a filter hides it', async () => {
+    api.fetchOpenApi.mockResolvedValue(openApiDocument);
+    const { container } = show();
+    fireEvent.change(await screen.findByLabelText('Find an endpoint', undefined, { timeout: 5_000 }), { target: { value: 'meesho' } });
+    expect(container.querySelector('#guide-limits')).toBeNull();
+    fireEvent.click(screen.getByRole('link', { name: 'Limits' }));
+    expect(container.querySelector('#guide-limits')).toBeTruthy();
+    expect(screen.getByLabelText('Find an endpoint').value).toBe('');
   }, 15_000);
 
   it('opens the endpoint a link points at', async () => {
@@ -66,8 +76,20 @@ describe('API documentation page', () => {
 
   it('writes a request that can be run, with the key taken from the environment', () => {
     const find = (method, path) => operationsOf(openApiDocument).find(op => op.method === method && op.path === path);
-    expect(curlFor(find('GET', '/api/summary'), 'https://x.test')).toMatch(/^curl "https:\/\/x\.test\/api\/summary\?startDate=2026-04-01&endDate=2026-04-30[^"]*" \\\n {2}-H "Authorization: Bearer \$RECONCENTRAL_API_KEY"$/);
+    expect(curlFor(find('GET', '/api/summary'), 'https://x.test')).toBe([
+      'curl -G "https://x.test/api/summary"', '-d "startDate=2026-04-01"', '-d "endDate=2026-04-30"', '-d "marketplace=flipkart"', '-H "Authorization: Bearer $RECONCENTRAL_API_KEY"',
+    ].join(' \\\n  '));
     expect(curlFor(find('GET', '/api/health'), 'https://x.test')).toBe('curl "https://x.test/api/health"');
     expect(curlFor(find('GET', '/api/amazon-sync/order/{orderId}'), 'https://x.test')).toContain('"https://x.test/api/amazon-sync/order/<orderId>"');
+  });
+
+  it('sets out response fields one on each line, and loses none', () => {
+    expect(fieldTree('{ total: number, data: [{ sku, tags: [text], more: {…} }] }')).toBe([
+      '{', '  total: number', '  data: [{', '    sku: text', '    tags: [text]', '    more: {…}', '  }]', '}',
+    ].join('\n'));
+    const lists = operationsOf(openApiDocument).map(op => op.responses[200]['x-fields']).filter(Boolean);
+    expect(lists.length).toBeGreaterThan(100);
+    const bare = text => text.replace(/: text$/gm, '').replace(/[\s,]+/g, '');
+    for (const list of lists) expect(bare(fieldTree(list))).toBe(bare(list));
   });
 });

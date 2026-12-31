@@ -38,6 +38,7 @@ export function mountApiDocs(app, clientDist) {
       .replace(/<title>.*?<\/title>/, () => `<title>ReconCentral API documentation</title>
     <meta name="description" content="${openApiDocument.info.summary}" />
     <link rel="alternate" type="text/markdown" href="/llms.txt" title="API documentation as Markdown" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400&display=swap" />
     <style>#root > pre { white-space: pre-wrap; margin: 2rem; } @media (scripting: enabled) { #root > pre { display: none; } }</style>`)
       .replace('<div id="root"></div>', () => `<div id="root"><pre><code>${escapeHtml(overview)}</code></pre></div>`));
   });
