@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { getPool } from '../db/index.js';
 import { publicApiError } from '../utils/apiError.js';
-import { API_KEY_MAX_REQUESTS_PER_MINUTE, API_KEY_REQUESTS_PER_MINUTE, apiKeyCanCall } from './apiCatalog.js';
+import { API_KEY_MAX_REQUESTS_PER_MINUTE, API_KEY_REQUESTS_AT_ONCE, API_KEY_REQUESTS_PER_MINUTE, apiKeyCanCall } from './apiCatalog.js';
 import { featureUnavailable } from './featureReadiness.js';
 
 export const API_KEY_ROLES = ['viewer', 'analyst', 'operator'];
@@ -34,9 +34,6 @@ export function resetApiKeyLimits() {
   windowEndsAt = 0;
 }
 
-// At most this many API key requests run at once, all keys together; the others wait in line. The pool has 20 connections and
-// the server 2 CPUs: without this, one key at full speed held every connection and people in the app waited 12 seconds.
-export const API_KEY_REQUESTS_AT_ONCE = 4;
 let running = 0;
 const waiting = [];
 /** Resolves true when it is this request's turn, or false when the caller left first. The turn ends when the answer is sent. */
@@ -135,7 +132,7 @@ export async function authenticateApiKey(req, res, next, key) {
   if (countFor(`failed:${req.ip}`, 0) >= FAILED_ATTEMPTS_PER_MINUTE) return tooMany(res, 'Too many requests with an invalid API key. Try again in a minute.');
   if (!KEY_PATTERN.test(key)) return invalid();
   const hash = sha256(key);
-  const count = countFor(hash);
+  const count = countFor(hash); // Belongs to the minute the request arrived in, even when its turn comes in the next one.
   const knownLimit = limits.get(hash) ?? API_KEY_MAX_REQUESTS_PER_MINUTE;
   if (count > knownLimit && overLimit(res, count, knownLimit)) return undefined;
   const unavailable = featureUnavailable('api-keys');

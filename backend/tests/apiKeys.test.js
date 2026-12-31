@@ -9,8 +9,8 @@ vi.mock('../utils/firebaseAdmin.js', () => ({
   auth: { verifyIdToken: async token => ({ uid: token, email: `${token}@example.com`, recon_role: token }), getUser: async () => ({}) },
 }));
 
-const { API_KEY_MAX_REQUESTS_PER_MINUTE } = await import('../services/apiCatalog.js');
-const { API_KEY_REQUESTS_AT_ONCE, apiKeyInput, createApiKey, resetApiKeyLimits } = await import('../services/apiKeys.js');
+const { API_KEY_REQUESTS_AT_ONCE, API_KEY_MAX_REQUESTS_PER_MINUTE } = await import('../services/apiCatalog.js');
+const { apiKeyInput, createApiKey, resetApiKeyLimits } = await import('../services/apiKeys.js');
 const { default: apiKeyRoutes } = await import('../routes/apiKeys.js');
 const { authMiddleware } = await import('../utils/authMiddleware.js');
 

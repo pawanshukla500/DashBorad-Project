@@ -298,7 +298,7 @@ change or migration.
 Checked and clean: no real secret matched in the current files or the git history (placeholders, test values and the public
 Firebase web key, H5 above); every route answers 401 without a sign-in or key, except the two sign-in steps
 and the public health check and `/api/openapi.json` (since 2026-12-31 also the
-same documentation as Markdown: `/llms.txt`, `/docs.md`, `/docs/<section>.md`); no key text in the
+same documentation as `/docs`, `/llms.txt`, `/docs.md` and `/docs/<section>.md`); no key text in the
 server log or audit rows.
 
 Items still open were reported to the owner directly; this repository is public.

@@ -321,7 +321,11 @@ describe.skipIf(!url)('Stored report totals (PostgreSQL)', () => {
       client.release = error => { client.query = run; return release(error); };
       return client;
     });
-    const queries = vi.spyOn(pool, 'query').mockImplementation(async (sql, values) => { await gate; return plain(sql, values); });
+    // The report cache looks up its data version before the report runs, whenever the last lookup is over 1.5 s old: never hold it.
+    const queries = vi.spyOn(pool, 'query').mockImplementation(async (sql, values) => {
+      if (!/pg_stat_user_tables/.test(sql)) await gate;
+      return plain(sql, values);
+    });
     try {
       return await get(path);
     } finally {

@@ -36,10 +36,10 @@ curl "https://payments.youthnic.shop/api/summary?startDate=2026-04-01&endDate=20
 - Call it from a server or a script, never from a web page or a mobile app: whoever has the key can read the reports.
 - Each key has its own limit of requests a minute: 60 unless the administrator chose another number, from 1 to 600, when
   creating the key or later in the key list. A changed limit applies within a minute.
-- Every answer to a key says where it stands: `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds). A
-  429 answer says in `Retry-After` how many seconds to wait.
+- Once a key is accepted, its answers say where it stands: `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`
+  (seconds). A 401 for a wrong key never has them. A 429 answer says in `Retry-After` how many seconds to wait.
 - At most 4 requests from keys run at the same time, over all keys; the others wait in line. This keeps database connections
-  free for people using the app, so sending many requests together is not faster than one after another.
+  free for people using the app.
 - A failed request answers `{ "error": "...", "code": "..." }`. `code` is present when a program needs to tell errors apart:
 
 | Status | `code` | Meaning |

@@ -11,6 +11,9 @@ import { RESPONSE_FIELDS } from './apiResponses.js';
  */
 export const API_KEY_REQUESTS_PER_MINUTE = 60; // Unless the administrator chooses another number for the key.
 export const API_KEY_MAX_REQUESTS_PER_MINUTE = 600;
+// At most this many API key requests run at once, all keys together; the others wait in line. The pool has 20 connections and
+// the server 2 CPUs: without this, one key at full speed held every connection and people in the app waited 12 seconds.
+export const API_KEY_REQUESTS_AT_ONCE = 4;
 
 const PARAMS = {
   startDate: { description: 'First day to include, YYYY-MM-DD.', example: '2026-04-01' },
@@ -383,9 +386,9 @@ const guide = roles => [
     title: 'Limits',
     points: [
       ['Requests a minute', `${API_KEY_REQUESTS_PER_MINUTE}, unless the administrator gave the key another limit (1 to ${API_KEY_MAX_REQUESTS_PER_MINUTE}).`],
-      ['Where you stand', 'Every answer to a key has the headers RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset (seconds until the count starts again).'],
+      ['Where you stand', 'Once a key is accepted, its answers have the headers RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset (seconds until the count starts again).'],
       ['Over the limit', 'Status 429. Wait for the seconds in the Retry-After header, then send the request again.'],
-      ['At the same time', 'A few requests run at once and the others wait in line. Sending many together is not faster than one after another.'],
+      ['At the same time', `Up to ${API_KEY_REQUESTS_AT_ONCE} requests run at once, counted over all keys. The others wait in line.`],
       ['Size', 'A JSON body can be up to 50 MB.'],
     ],
   },
