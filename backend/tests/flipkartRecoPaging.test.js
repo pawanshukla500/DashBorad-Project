@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { cursorConnection } from './helpers/cursorConnection.js';
 
 // A reconciliation page is computed from a per-version summary: it must equal the one-pass result while reading
 // only that page's orders again, and a data change must recompute the summary.
@@ -26,6 +27,7 @@ const order = (id, commission) => ({
 const rows = [order(1, 40), order(2, 90), order(3, 60), order(4, 40), order(5, 150)];
 const pool = {
   queries: [],
+  connect: async () => cursorConnection((text, values) => pool.query(text, values)),
   async query(text, values) {
     this.queries.push(values);
     const wanted = values.find(Array.isArray);

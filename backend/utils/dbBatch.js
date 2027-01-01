@@ -39,3 +39,33 @@ export async function forEachDbBatch(rows, columnCount, handler, options = {}) {
   }
   return batchSize;
 }
+
+/**
+ * All rows of one query, batch by batch and from one snapshot: a full history read at once fills the server's memory.
+ * The next batch is read while the caller works on this one.
+ */
+export async function* readInBatches(pool, sql, values = [], size = 2000) {
+  const client = await pool.connect();
+  let next;
+  const readAhead = () => {
+    next = client.query(`FETCH ${size} FROM batch_rows`);
+    next.catch(() => {}); // thrown where the batch is awaited
+  };
+  try {
+    await client.query('BEGIN READ ONLY');
+    // Every row is read, so plan for the last one and not for the first.
+    await client.query('SET LOCAL cursor_tuple_fraction = 1');
+    await client.query(`DECLARE batch_rows NO SCROLL CURSOR FOR ${sql}`, values);
+    readAhead();
+    for (;;) {
+      const { rows } = await next;
+      if (!rows.length) return;
+      readAhead();
+      yield rows;
+    }
+  } finally {
+    await next?.catch(() => {});
+    await client.query('ROLLBACK').catch(() => {});
+    client.release();
+  }
+}
