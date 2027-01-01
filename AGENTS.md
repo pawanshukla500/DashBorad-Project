@@ -192,27 +192,37 @@ reported done or a PR is opened:
 
 ## TaskFlow Pro Integration (Mandatory Workflow)
 
-All autonomous agents and coding assistants operating on this codebase must track and record their work on **TaskFlow Pro**.
+Every coding agent connects to TaskFlow Pro **before writing code or changing files**.
+The project is **Payment Reco Dashbord**, project ID `ba6ee60a-5e8e-45d2-ae7d-6c05dce8996f`
+(key `PRD`). All tasks, agents, discussions, branches and pull requests map to it.
+The older `DashBorad Project` TaskFlow project takes no new work.
 
-### Lifecycle Rules:
-1. **Start of Work**:
-   - Call `sync_coding_work` on the `taskflow-pro` MCP server:
-     - `project_name`: `"DashBorad Project"`
-     - `task_title`: Specific title for the work item
-     - `task_description`: Context and intended changes
-     - `status`: `"in_progress"`
-   - Save the returned `task.id` for all subsequent updates.
-   - All tasks must be assigned to the connected user (**Pawan Shukla** / `returnorders@vbexports.co.in`).
+### Lifecycle
+1. **Start**: create the task with `create_project_task` and that `project_id`
+   (reuse an open task for the same work), assigned to the connected user, with
+   status `in_progress`.
+2. **Progress**: `sync_coding_work` with `project_name: "Payment Reco Dashbord"`,
+   `task_id` and `progress_note`, naming the branch and PR. `in_review` while a PR
+   is open.
+3. **Done**: only after the work is verified, merged and shipped. The same rule
+   applies to the project itself.
 
-2. **Progress Updates**:
-   - Call `sync_coding_work` with `task_id` and `progress_note` as key milestones are reached.
-   - Transition status to `"in_review"` when changes are ready for human verification or PR review.
-   - Transition status to `"done"` once tests pass, database migrations run, and changes are verified.
+Server: `https://nekdjoquirhecmejuoba.supabase.co/functions/v1/mcp-server`
+(Gemini: `~/.gemini/config/mcp_config.json`). Web app: `https://task.youthnic.shop/`.
 
-3. **TaskFlow Server Details**:
-   - Endpoint: `https://nekdjoquirhecmejuoba.supabase.co/functions/v1/mcp-server`
-   - Configured in: `~/.gemini/config/mcp_config.json`
-   - Web App UI: `https://task.youthnic.shop/`
+## Git & Branch Governance
+
+- The default branch is `master` (the "main" branch). GitHub protects it: a pull
+  request is required, the four CI checks must pass, review conversations must be
+  resolved, and direct pushes, force pushes and deletion are refused, admins
+  included. No human approval is required (one account owns the repo); the review
+  gate below is the review.
+- Reuse a relevant branch before creating one. A new branch is named
+  `feat/<task-id>-short-name` or `fix/<task-id>-short-name` (`chore/`, `docs/`
+  for the rest), where `<task-id>` is the first 8 characters of the TaskFlow task
+  ID. Write why it was created in that task.
+- Each new branch gets its own git worktree, so agents never share a checkout.
+- After its PR merges, remove the worktree and delete the branch, local and remote.
 
 ## Marketplace Data Upload Architecture & Specifications
 

@@ -1,6 +1,6 @@
 # TaskFlow Pro Integration Guide
 
-This document outlines how work on the **DashBorad Project** (ReconCentral) is tracked and managed on **TaskFlow Pro**.
+This document outlines how work on **ReconCentral** is tracked and managed on **TaskFlow Pro**.
 
 > **Security note (2026-10-04):** Earlier revisions of this document
 > committed a live TaskFlow PAT in §3.3 (line 79). The PAT was
@@ -18,7 +18,7 @@ This document outlines how work on the **DashBorad Project** (ReconCentral) is t
 TaskFlow Pro is the project and task management system for our engineering team. All coding tasks, audits, fixes, and features must be mirrored in TaskFlow Pro so teammates and managers have real-time visibility into development progress.
 
 - **Web Dashboard**: [https://task.youthnic.shop/](https://task.youthnic.shop/)
-- **Default Project Name**: `DashBorad Project` (ID: `ee11667b-fe64-4f33-9d07-b81c4ce1d99f`)
+- **Default Project Name**: `Payment Reco Dashbord` (ID: `ba6ee60a-5e8e-45d2-ae7d-6c05dce8996f`)
 - **Connected Account**: Pawan Shukla (`returnorders@vbexports.co.in`)
 
 ---
@@ -29,7 +29,7 @@ TaskFlow Pro is the project and task management system for our engineering team.
 At the beginning of any task or debugging session, call `sync_coding_work`:
 ```json
 {
-  "project_name": "DashBorad Project",
+  "project_name": "Payment Reco Dashbord",
   "task_title": "Descriptive task title (e.g. Myntra EJ/VB Audit & Order Blank Tracking Logic)",
   "task_description": "Detailed explanation of what is being built, audited, or fixed.",
   "status": "in_progress"
@@ -41,7 +41,7 @@ At the beginning of any task or debugging session, call `sync_coding_work`:
 As major changes, migrations, or tests are run:
 ```json
 {
-  "project_name": "DashBorad Project",
+  "project_name": "Payment Reco Dashbord",
   "task_title": "Descriptive task title",
   "task_id": "<TASK_UUID_FROM_STEP_1>",
   "progress_note": "Detailed note: files modified, migrations applied, test suite status.",
@@ -53,7 +53,7 @@ As major changes, migrations, or tests are run:
 When changes are staged or awaiting user/manager review:
 ```json
 {
-  "project_name": "DashBorad Project",
+  "project_name": "Payment Reco Dashbord",
   "task_title": "Descriptive task title",
   "task_id": "<TASK_UUID_FROM_STEP_1>",
   "progress_note": "Implementation complete. Pending user approval / PR merge.",
@@ -65,7 +65,7 @@ When changes are staged or awaiting user/manager review:
 When verification is complete, all tests pass, and work is delivered:
 ```json
 {
-  "project_name": "DashBorad Project",
+  "project_name": "Payment Reco Dashbord",
   "task_title": "Descriptive task title",
   "task_id": "<TASK_UUID_FROM_STEP_1>",
   "progress_note": "All tests passed. Changes deployed/merged successfully.",

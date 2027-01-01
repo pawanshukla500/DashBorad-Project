@@ -269,7 +269,7 @@ Every AI agent or developer session **must** integrate with TaskFlow Pro:
 1. **Initial Call**:
    ```json
    {
-     "project_name": "DashBorad Project",
+     "project_name": "Payment Reco Dashbord",
      "task_title": "<Specific title of current work>",
      "task_description": "<Context and goals>",
      "status": "in_progress"
@@ -278,7 +278,7 @@ Every AI agent or developer session **must** integrate with TaskFlow Pro:
 2. **Progress Milestone**:
    ```json
    {
-     "project_name": "DashBorad Project",
+     "project_name": "Payment Reco Dashbord",
      "task_id": "<Task UUID>",
      "task_title": "<Specific title>",
      "task_description": "<Context>",
