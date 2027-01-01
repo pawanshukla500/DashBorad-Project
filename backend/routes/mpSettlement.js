@@ -28,7 +28,7 @@ import {
 import { normalizeSqlDate } from '../utils/dateNormalizer.js';
 import { pagination } from '../utils/requestParams.js';
 import { optionalNumber, optionalString } from '../utils/valueParsers.js';
-import { MYNTRA_SELLER_IDS } from './myntraUpload.js';
+import { MYNTRA_SELLER_IDS, blankSellerIdMessage } from './myntraUpload.js';
 import { classifyMyntraNod } from '../services/myntraNodClassification.js';
 import { parseSpreadsheet } from '../services/spreadsheetWorker.js';
 import { mirrorAjioInvoicesToSor, rebuildAjioSorLedger } from '../services/sorMirror.js';
@@ -445,7 +445,14 @@ export function validateMyntraInvoiceSellerIds(rows, sellerAccount) {
       sellerId: stripIdApostrophe(invoiceAlias(row, 'seller_id', 'sellerid')),
     }))
     .filter(entry => entry.sellerId && !isRepeatedHeaderValue(entry.sellerId) && entry.sellerId !== expectedSellerId);
-  if (!mismatches.length) return;
+  if (!mismatches.length) {
+    // mp_invoices stores no seller ID, so this is the only check. A duplicate counts too; a row that is not a payment (a total line) does not.
+    const blanks = rows.flatMap((row, index) => (
+      !stripIdApostrophe(invoiceAlias(row, 'seller_id', 'sellerid'))
+        && !parseInvoiceUploadRow(row, { marketplace: 'myntra', sellerAccount }).error ? [index + 2] : []));
+    if (blanks.length) throw inputError(blankSellerIdMessage(blanks, sellerAccount));
+    return;
+  }
 
   const foundIds = [...new Set(mismatches.map(entry => entry.sellerId))].slice(0, 4);
   const selectedName = sellerAccount === 'myntra_ej' ? 'Myntra (EJ)' : 'Myntra (VB)';
@@ -1537,6 +1544,8 @@ router.get('/invoices/template', async (req, res) => {
     12, 95.88, 1, 7.99, 0,
     696.13, 696.13, '2026-04-05', 'NEFT123', 'Paid', '',
   ];
+  // Myntra payment files are refused without the account's seller ID; the sample is VB, as in the order template.
+  if (mp === 'myntra') { hdrs.unshift('Seller ID'); sample.unshift(MYNTRA_SELLER_IDS.myntra_vb); }
   const wb = XLSX.utils.book_new();
   const ws = XLSX.utils.aoa_to_sheet([hdrs, sample]);
   ws['!cols'] = hdrs.map(() => ({ wch: 20 }));
