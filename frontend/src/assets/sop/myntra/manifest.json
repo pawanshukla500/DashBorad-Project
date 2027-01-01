@@ -1,0 +1,818 @@
+{
+  "account": "myntra_vb",
+  "sellerId": "10708",
+  "capturedAt": "2026-12-31T08:45:37.107Z",
+  "screens": [
+    {
+      "file": "myntra-reports-menu.png",
+      "url": "https://partners.myntrainfo.com/Dashboard?tab=overview",
+      "title": "Partner at Myntra-Jabong - One place for all your interactions with Myntra and Jabong",
+      "buttons": [
+        {
+          "text": "Home",
+          "box": {
+            "x": 0.6,
+            "y": 14.8,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Listing & Inventory",
+          "box": {
+            "x": 0.6,
+            "y": 19.3,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Pricing",
+          "box": {
+            "x": 0.6,
+            "y": 23.9,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Impressions & Customers",
+          "box": {
+            "x": 0.6,
+            "y": 28.4,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Orders & Returns",
+          "box": {
+            "x": 0.6,
+            "y": 33,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Growth",
+          "box": {
+            "x": 0.6,
+            "y": 37.6,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Payments",
+          "box": {
+            "x": 0.6,
+            "y": 42.1,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Reports",
+          "box": {
+            "x": 0.6,
+            "y": 46.7,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "FBM",
+          "box": {
+            "x": 0.6,
+            "y": 51.2,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Support",
+          "box": {
+            "x": 0.6,
+            "y": 80.4,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Advertisement",
+          "box": {
+            "x": 0.6,
+            "y": 85,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Operational Reports",
+          "box": {
+            "x": 19.1,
+            "y": 47.6,
+            "w": 18.3,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Payment Reports",
+          "box": {
+            "x": 19.1,
+            "y": 52.1,
+            "w": 18.3,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Stock Movement Report",
+          "box": {
+            "x": 19.1,
+            "y": 56.7,
+            "w": 18.3,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "×",
+          "box": {
+            "x": 94.6,
+            "y": 2.2,
+            "w": 1.3,
+            "h": 2.7
+          }
+        },
+        {
+          "text": "Vendor List!",
+          "box": {
+            "x": 86.4,
+            "y": 6.9,
+            "w": 8.4,
+            "h": 4
+          }
+        },
+        {
+          "text": "View Tutorial",
+          "box": {
+            "x": 71,
+            "y": 21.2,
+            "w": 8.2,
+            "h": 2.4
+          }
+        },
+        {
+          "text": "Payment Details",
+          "box": {
+            "x": 53.8,
+            "y": 56.2,
+            "w": 9.7,
+            "h": 3.1
+          }
+        },
+        {
+          "text": "Download Style List",
+          "box": {
+            "x": 67.5,
+            "y": 60.6,
+            "w": 12.3,
+            "h": 4
+          }
+        },
+        {
+          "text": "Add Inventory",
+          "box": {
+            "x": 80.7,
+            "y": 60.6,
+            "w": 12.3,
+            "h": 4
+          }
+        },
+        {
+          "text": "Download Styles",
+          "box": {
+            "x": 67.5,
+            "y": 79.8,
+            "w": 12.3,
+            "h": 4
+          }
+        },
+        {
+          "text": "Update Price",
+          "box": {
+            "x": 80.7,
+            "y": 79.8,
+            "w": 12.3,
+            "h": 4
+          }
+        },
+        {
+          "text": "Download the list of styles",
+          "box": {
+            "x": 67.5,
+            "y": 99,
+            "w": 12.3,
+            "h": 4
+          }
+        },
+        {
+          "text": "Add more images",
+          "box": {
+            "x": 80.7,
+            "y": 99,
+            "w": 12.3,
+            "h": 4
+          }
+        }
+      ]
+    },
+    {
+      "file": "myntra-operational-reports.png",
+      "url": "https://partners.myntrainfo.com/Reports/ops-reports",
+      "title": "Partner at Myntra-Jabong - One place for all your interactions with Myntra and Jabong",
+      "buttons": [
+        {
+          "text": "Home",
+          "box": {
+            "x": 0.6,
+            "y": 14.8,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Listing & Inventory",
+          "box": {
+            "x": 0.6,
+            "y": 19.3,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Pricing",
+          "box": {
+            "x": 0.6,
+            "y": 23.9,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Impressions & Customers",
+          "box": {
+            "x": 0.6,
+            "y": 28.4,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Orders & Returns",
+          "box": {
+            "x": 0.6,
+            "y": 33,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Growth",
+          "box": {
+            "x": 0.6,
+            "y": 37.6,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Payments",
+          "box": {
+            "x": 0.6,
+            "y": 42.1,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Reports",
+          "box": {
+            "x": 0.6,
+            "y": 46.7,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "FBM",
+          "box": {
+            "x": 0.6,
+            "y": 51.2,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Support",
+          "box": {
+            "x": 0.6,
+            "y": 80.4,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Advertisement",
+          "box": {
+            "x": 0.6,
+            "y": 85,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Understand your Inventory, Listing, Return and Order reports",
+          "box": {
+            "x": 35,
+            "y": 4.4,
+            "w": 31.1,
+            "h": 2.1
+          }
+        },
+        {
+          "text": "GENERATE REPORT",
+          "box": {
+            "x": 84.2,
+            "y": 24.4,
+            "w": 12,
+            "h": 3.9
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 77.7,
+            "y": 43.2,
+            "w": 7.3,
+            "h": 3.1
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 77.7,
+            "y": 48.2,
+            "w": 7.3,
+            "h": 3.1
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 77.7,
+            "y": 53.2,
+            "w": 7.3,
+            "h": 3.1
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 77.7,
+            "y": 58.2,
+            "w": 7.3,
+            "h": 3.1
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 77.7,
+            "y": 63.2,
+            "w": 7.3,
+            "h": 3.1
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 77.7,
+            "y": 68.2,
+            "w": 7.3,
+            "h": 3.1
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 77.7,
+            "y": 73.2,
+            "w": 7.3,
+            "h": 3.1
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 77.7,
+            "y": 78.2,
+            "w": 7.3,
+            "h": 3.1
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 77.7,
+            "y": 83.2,
+            "w": 7.3,
+            "h": 3.1
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 77.7,
+            "y": 88.2,
+            "w": 7.3,
+            "h": 3.1
+          }
+        }
+      ]
+    },
+    {
+      "file": "myntra-report-dropdown.png",
+      "url": "https://partners.myntrainfo.com/Reports/ops-reports",
+      "title": "Partner at Myntra-Jabong - One place for all your interactions with Myntra and Jabong",
+      "buttons": [
+        {
+          "text": "Home",
+          "box": {
+            "x": 0.6,
+            "y": 14.8,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Listing & Inventory",
+          "box": {
+            "x": 0.6,
+            "y": 19.3,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Pricing",
+          "box": {
+            "x": 0.6,
+            "y": 23.9,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Impressions & Customers",
+          "box": {
+            "x": 0.6,
+            "y": 28.4,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Orders & Returns",
+          "box": {
+            "x": 0.6,
+            "y": 33,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Growth",
+          "box": {
+            "x": 0.6,
+            "y": 37.6,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Payments",
+          "box": {
+            "x": 0.6,
+            "y": 42.1,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Reports",
+          "box": {
+            "x": 0.6,
+            "y": 46.7,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "FBM",
+          "box": {
+            "x": 0.6,
+            "y": 51.2,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Support",
+          "box": {
+            "x": 0.6,
+            "y": 80.4,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Advertisement",
+          "box": {
+            "x": 0.6,
+            "y": 85,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Understand your Inventory, Listing, Return and Order reports",
+          "box": {
+            "x": 35,
+            "y": 4.4,
+            "w": 31.1,
+            "h": 2.1
+          }
+        },
+        {
+          "text": "GENERATE REPORT",
+          "box": {
+            "x": 84.2,
+            "y": 24.4,
+            "w": 12,
+            "h": 3.9
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 77.7,
+            "y": 43.2,
+            "w": 7.3,
+            "h": 3.1
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 77.7,
+            "y": 48.2,
+            "w": 7.3,
+            "h": 3.1
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 77.7,
+            "y": 53.2,
+            "w": 7.3,
+            "h": 3.1
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 77.7,
+            "y": 58.2,
+            "w": 7.3,
+            "h": 3.1
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 77.7,
+            "y": 63.2,
+            "w": 7.3,
+            "h": 3.1
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 77.7,
+            "y": 68.2,
+            "w": 7.3,
+            "h": 3.1
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 77.7,
+            "y": 73.2,
+            "w": 7.3,
+            "h": 3.1
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 77.7,
+            "y": 78.2,
+            "w": 7.3,
+            "h": 3.1
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 77.7,
+            "y": 83.2,
+            "w": 7.3,
+            "h": 3.1
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 77.7,
+            "y": 88.2,
+            "w": 7.3,
+            "h": 3.1
+          }
+        }
+      ]
+    },
+    {
+      "file": "myntra-financial-report.png",
+      "url": "https://partners.myntrainfo.com/Reports/seller-reports",
+      "title": "Partner at Myntra-Jabong - One place for all your interactions with Myntra and Jabong",
+      "buttons": [
+        {
+          "text": "Home",
+          "box": {
+            "x": 0.6,
+            "y": 14.8,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Listing & Inventory",
+          "box": {
+            "x": 0.6,
+            "y": 19.3,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Pricing",
+          "box": {
+            "x": 0.6,
+            "y": 23.9,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Impressions & Customers",
+          "box": {
+            "x": 0.6,
+            "y": 28.4,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Orders & Returns",
+          "box": {
+            "x": 0.6,
+            "y": 33,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Growth",
+          "box": {
+            "x": 0.6,
+            "y": 37.6,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Payments",
+          "box": {
+            "x": 0.6,
+            "y": 42.1,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Reports",
+          "box": {
+            "x": 0.6,
+            "y": 46.7,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "FBM",
+          "box": {
+            "x": 0.6,
+            "y": 51.2,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Support",
+          "box": {
+            "x": 0.6,
+            "y": 80.4,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "Advertisement",
+          "box": {
+            "x": 0.6,
+            "y": 85,
+            "w": 16.6,
+            "h": 4.4
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 74.8,
+            "y": 55.1,
+            "w": 4.7,
+            "h": 2.1
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 74.8,
+            "y": 59.1,
+            "w": 4.7,
+            "h": 2.1
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 74.8,
+            "y": 63,
+            "w": 4.7,
+            "h": 2.1
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 74.8,
+            "y": 67,
+            "w": 4.7,
+            "h": 2.1
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 74.8,
+            "y": 71,
+            "w": 4.7,
+            "h": 2.1
+          }
+        },
+        {
+          "text": "DOWNLOAD",
+          "box": {
+            "x": 74.8,
+            "y": 75,
+            "w": 4.7,
+            "h": 2.1
+          }
+        }
+      ]
+    }
+  ]
+}

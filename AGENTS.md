@@ -395,7 +395,7 @@ role gate) is the in-app home for marketplace-wise upload SOPs:
 Marketplace wise") per marketplace as a guided stepper: Order / Return /
 Payment flow tabs, a sticky step list on desktop (native select picker on
 mobile), one active step paired with its screenshot, and Back/Next plus a
-progress heading. The URL is the source of truth — `?flow=&step=<flow>-NN`
+progress heading. The URL is the source of truth — `?marketplace=&account=&flow=&step=<flow>-NN`
 (step IDs are derived from flow + index, never stored) syncs both ways after
 mount, so deep links, browser Back/Forward and arriving via the bare sidebar
 path (reset to the first step) all land correctly; bad params fall back to
@@ -404,7 +404,15 @@ step 1. Each step carries the workbook instruction plus newcomer
 English/Hिंदी switch (localStorage `sop-lang`). Steps come from the operator
 Excel workbooks (`frontend/src/data/flipkartUploadSop.js`), Flipkart built in
 full; each further marketplace is another SOP object of the same shape —
-never invented steps. Per flow, an expandable "Field map & example file"
+never invented steps. Myntra (`frontend/src/data/myntraUploadSop.js`, VB
+10708 / EJ 45833 with an in-page account picker whose Open Uploads link
+carries `?marketplace=myntra&account=…`) is built from the importers
+(`myntraUpload.js`, `mpSettlement.js`) plus live portal captures: one
+Payment flow downloads the Prepaid and Postpaid files separately and uploads
+each into Invoice / payment; its portal screenshots and button boxes come
+from `backend/scripts/myntra-sop-capture.mjs` (operator logs in manually in
+the visible Chrome it opens; captures land in
+`frontend/src/assets/sop/myntra/` with `manifest.json`). Per flow, an expandable "Field map & example file"
 details block carries the checklist (report, format, date basis, access,
 destination), file checks, the parser field map with synthetic example rows,
 a copyable Remarks example naming source + From/To dates, the coverage note
@@ -416,7 +424,7 @@ original numbering, and picking a result navigates and clears the search.
 Print/PDF prints the complete selected flow expanded (all steps, shots,
 field map) with screen controls and the page header hidden
 (`.page-header` print CSS). The Uploads page links here via "How to upload —
-SOP" (dataset-aware `?flow=` deep link, Flipkart only). Screenshots sit in
+SOP" (dataset-aware `?marketplace=&flow=` deep link, Flipkart and Myntra). Screenshots sit in
 `frontend/src/assets/sop/` (ReconCentral) and `src/assets/sop/portal/`
 (live Seller Hub captures, Chrome banner cropped, only navigation/request/
 status/download screens — never order/customer/metric data); a step's
@@ -989,7 +997,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging deploys**: a push to `master` runs CI and, when that passes, deploys production on Hostinger through `.github/workflows/deploy-hostinger.yml`. A pull request never deploys. `workflow_dispatch` remains available for a rollback drill or a redeploy.
 - **paymentapp backups**: `scripts/deploy/hostinger-deploy.sh` dumps `paymentapp` before every deploy (`/opt/backups/reconcentral-predeploy/`, newest 5) and `reconcentral-paymentapp-backup.timer` runs `scripts/deploy/paymentapp-nightly-backup.sh` at 03:00 IST (`/opt/backups/reconcentral-nightly/`, newest 7). Both log in as `DATABASE_URL`'s user, with its password only in `psql`/`pg_dump`'s environment (`docker exec -e PGPASSWORD`), never on argv or in logs; the shared helpers must stay identical (`test-hostinger-deploy.sh` 17d). Do not dispatch with `skip_predeploy_backup` except to unblock an urgent fix. Details: [`docs/HOSTINGER_DEPLOY.md`](docs/HOSTINGER_DEPLOY.md).
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-31 with API key limits: 211 files, 1937 tests, of which 29 files / 261 tests are skipped locally without `RATECARD_TEST_DATABASE_URL` (182 files / 1676 tests pass); they run with the loopback fixture URL (`backend/vitest.config.js` runs the files one at a time when that variable is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 50 files, 486 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2026-12-31 with API key limits: 211 files, 1937 tests, of which 29 files / 261 tests are skipped locally without `RATECARD_TEST_DATABASE_URL` (182 files / 1676 tests pass); they run with the loopback fixture URL (`backend/vitest.config.js` runs the files one at a time when that variable is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 50 files, 492 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 

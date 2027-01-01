@@ -404,9 +404,11 @@ export default function UploadPage() {
   const lastUpload = dbStatus?.logs?.find(l =>
     (l.marketplace || '').toLowerCase() === marketplace && l.data_type === logTypeKey
   ) || null;
-  // SOP deep link: Flipkart upload datasets map to SOP flow keys (fk-settlement = payment).
-  const sopFlow = marketplace === 'flipkart' ? { orders: 'orders', returns: 'returns', 'fk-settlement': 'payment' }[dataType] : undefined;
-  const sopHref = `/sop/data-upload${sopFlow ? `?flow=${sopFlow}` : ''}`;
+  // SOP deep link: upload datasets map to SOP flow keys (settlement/invoice = payment).
+  const sopFlow = (marketplace === 'flipkart' || marketplace === 'myntra')
+    ? { orders: 'orders', returns: 'returns', 'fk-settlement': 'payment', 'myntra-orders': 'orders', 'myntra-returns': 'returns', 'myntra-invoices': 'payment' }[dataType]
+    : undefined;
+  const sopHref = `/sop/data-upload?marketplace=${marketplace}${sopFlow ? `&flow=${sopFlow}` : ''}${marketplace === 'myntra' && sellerAccount ? `&account=${sellerAccount}` : ''}`;
 
   return (
     <div className="space-y-5 max-w-5xl">
@@ -415,7 +417,7 @@ export default function UploadPage() {
           <h1 className="font-display text-headline-lg font-semibold text-ink">Upload Data</h1>
           <p className="text-sm text-secondary mt-1">Guided recon checklist — upload files in order for accurate dashboards</p>
         </div>
-        {marketplace === 'flipkart' && (
+        {(marketplace === 'flipkart' || marketplace === 'myntra') && (
           <Link
             to={sopHref}
             className="inline-flex items-center gap-1.5 min-h-10 px-3 py-1.5 rounded-lg border border-border bg-surface text-xs font-medium text-secondary hover:text-ink transition-colors"

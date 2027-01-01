@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { OPS_ROLES } from '../navigation';
 import { hasRole } from '../utils/roles';
 import { FLIPKART_UPLOAD_SOP, SOP_UI_STRINGS } from '../data/flipkartUploadSop';
+import { MYNTRA_UPLOAD_SOP } from '../data/myntraUploadSop';
 import { uploadHref } from '../utils/uploadLinks';
 import ordersShot from '../assets/sop/flipkart-upload-orders.png';
 import returnsShot from '../assets/sop/flipkart-upload-returns.png';
@@ -20,18 +21,23 @@ import returnsFormShot from '../assets/sop/portal/seller-hub-returns-request-for
 import returnsGenShot from '../assets/sop/portal/seller-hub-returns-generated.png';
 import settledFormShot from '../assets/sop/portal/seller-hub-settled-request-form.png';
 import paymentGenShot from '../assets/sop/portal/seller-hub-payment-generated.png';
+import myntraMenuShot from '../assets/sop/myntra/myntra-reports-menu.png';
+import myntraOpsShot from '../assets/sop/myntra/myntra-operational-reports.png';
+import myntraDropdownShot from '../assets/sop/myntra/myntra-report-dropdown.png';
+import myntraFinancialShot from '../assets/sop/myntra/myntra-financial-report.png';
 
 // Marketplace-wise data-upload SOPs. Flipkart is built in full; add each next
 // marketplace as its own SOP object (same shape as FLIPKART_UPLOAD_SOP) and a
 // screenshot set under src/assets/sop/. The page is a guided stepper: the URL
 // (?flow=&step=) is the source of truth, so a deep link, the browser
 // Back/Forward buttons and the sidebar reset all land on the right step.
-const SOP_MARKETPLACES = [FLIPKART_UPLOAD_SOP];
+const SOP_MARKETPLACES = [FLIPKART_UPLOAD_SOP, MYNTRA_UPLOAD_SOP];
 const RC_SHOTS = {
   orders: { src: ordersShot, alt: 'ReconCentral Uploads screen with Flipkart and Sales / Orders selected' },
   returns: { src: returnsShot, alt: 'ReconCentral Uploads screen with Flipkart and Returns selected' },
   payment: { src: paymentShot, alt: 'ReconCentral Uploads screen with Flipkart and FK Settlement Report selected' },
 };
+// (SHOTS_BY_MARKETPLACE is defined after STEP_SHOTS below.)
 // Per-step portal screenshots (0-based step index). `hl` is a highlight box in
 // % of the image, placed from the real screen — never guessed.
 const HL = {
@@ -68,8 +74,44 @@ const STEP_SHOTS = {
     7: { src: paymentGenShot, alt: 'Report Center filtered to Payment Reports, Settled Transactions rows marked Generated with Download links', caption: 'Report Center → Payment tab: download the Settled Transactions row that is Generated.', captionHi: 'Report Center → Payment टैब: Generated Settled Transactions row डाउनलोड करें।', hl: HL.download },
   },
 };
+// Screenshots per marketplace. Myntra portal screens are captured live into
+// src/assets/sop/myntra/ (manifest.json holds each button's box for the
+// highlight); until a capture lands, Myntra steps render without a screenshot
+// rather than showing another marketplace's screen.
+// Myntra boxes are measured from the captured screens in
+// src/assets/sop/myntra/manifest.json (dropdown options measured on the
+// screenshot itself), then converted to % of the cropped picture: the menu is
+// 570x190 cut at y=370 and the report pages are the top 815 px of the 1440x900
+// screen the manifest measures. Payments Summary is never screenshotted: it shows live
+// amounts, and SOP shots are navigation/request/download screens only.
+const MYNTRA_HL = {
+  operational: { x: 48.3, y: 30.7, w: 46.2, h: 20.8 },
+  generate: { x: 84.2, y: 26.9, w: 12, h: 4.3 },
+  ordersOption: { x: 46, y: 21.5, w: 18.5, h: 5 },
+  returnsOption: { x: 46, y: 26.3, w: 18.5, h: 5 },
+  finDownload: { x: 74.8, y: 60.8, w: 4.7, h: 2.3 },
+};
+const MYNTRA_STEP_SHOTS = {
+  orders: {
+    1: { src: myntraMenuShot, alt: 'Myntra Partner Portal left menu with Reports expanded showing Operational Reports', caption: 'Reports expanded: Operational Reports holds the order and return files.', captionHi: 'Reports खुला हुआ: Operational Reports में order और return files हैं।', hl: MYNTRA_HL.operational },
+    2: { src: myntraDropdownShot, alt: 'Operational Reports REPORT dropdown open with Seller_Orders_Report first', caption: 'REPORT dropdown → Seller_Orders_Report is the Order Layout file.', captionHi: 'REPORT dropdown → Seller_Orders_Report ही Order Layout file है।', hl: MYNTRA_HL.ordersOption },
+    4: { src: myntraOpsShot, alt: 'Operational Reports page with STORE, PARTNER TYPE, REPORT, DATE RANGE filters and GENERATE REPORT button above the completed reports list', caption: 'Set REPORT + DATE RANGE, click GENERATE REPORT, then DOWNLOAD the row when Status is COMPLETED.', captionHi: 'REPORT + DATE RANGE डालें, GENERATE REPORT दबाएँ, फिर Status COMPLETED होने पर row का DOWNLOAD दबाएँ।', hl: MYNTRA_HL.generate },
+  },
+  returns: {
+    0: { src: myntraDropdownShot, alt: 'Operational Reports REPORT dropdown open with Seller_Returns_Report second', caption: 'REPORT dropdown → Seller_Returns_Report is the Return Layout file.', captionHi: 'REPORT dropdown → Seller_Returns_Report ही Return Layout file है।', hl: MYNTRA_HL.returnsOption },
+    1: { src: myntraOpsShot, alt: 'Operational Reports page with GENERATE REPORT button above the completed reports list', caption: 'Set DATE RANGE, click GENERATE REPORT, then DOWNLOAD the row when Status is COMPLETED.', captionHi: 'DATE RANGE डालें, GENERATE REPORT दबाएँ, फिर Status COMPLETED होने पर row का DOWNLOAD दबाएँ।', hl: MYNTRA_HL.generate },
+  },
+  payment: {
+    0: { src: myntraFinancialShot, alt: 'Financial Report page with Monthly Reports selected, month picker and payment documents each with DOWNLOAD', caption: 'Reports → Payment Reports (Financial Report): pick the month; each payment document has its own DOWNLOAD. Prepaid/Postpaid splits sit in Payments → Payments Summary (not screenshotted — it shows live amounts).', captionHi: 'Reports → Payment Reports (Financial Report): महीना चुनें; हर payment document का अपना DOWNLOAD है। Prepaid/Postpaid बँटवारा Payments → Payments Summary में है (screenshot नहीं — वहाँ live amounts दिखते हैं)।', hl: MYNTRA_HL.finDownload },
+  },
+};
+const SHOTS_BY_MARKETPLACE = {
+  flipkart: { step: STEP_SHOTS, rc: RC_SHOTS },
+  myntra: { step: MYNTRA_STEP_SHOTS, rc: {} },
+};
 const TOOL_STYLES = {
   'Flipkart Website': 'bg-surface-container text-ink',
+  'Myntra Partner Portal': 'bg-surface-container text-ink',
   ReconCentral: 'bg-primary-container text-on-primary-container',
   Excel: 'bg-surface-container-high text-ink',
 };
@@ -93,12 +135,17 @@ function parseStepIdx(sop, flowKey, raw) {
   return idx >= 0 && idx < flow.steps.length ? idx : 0;
 }
 
+const MYNTRA_ACCOUNTS = [
+  { key: 'myntra_vb', label: 'Myntra (VB) 10708' },
+  { key: 'myntra_ej', label: 'Myntra (EJ) 45833' },
+];
+
 export default function SopDataUploadPage() {
   const { user } = useAuth();
   const [lang, setLang] = useState(initialLang);
-  const [marketplaceKey, setMarketplaceKey] = useState(SOP_MARKETPLACES[0].marketplace);
-  const sop = SOP_MARKETPLACES.find(m => m.marketplace === marketplaceKey) || SOP_MARKETPLACES[0];
   const [searchParams, setSearchParams] = useSearchParams();
+  const sop = SOP_MARKETPLACES.find(m => m.marketplace === searchParams.get('marketplace')) || SOP_MARKETPLACES[0];
+  const myntraAccount = MYNTRA_ACCOUNTS.find(a => a.key === searchParams.get('account'))?.key || 'myntra_vb';
   const [flowKey, setFlowKey] = useState(() => sop.flows.find(f => f.key === searchParams.get('flow'))?.key || sop.flows[0].key);
   const [stepIdx, setStepIdx] = useState(() => parseStepIdx(sop, sop.flows.find(f => f.key === searchParams.get('flow'))?.key || sop.flows[0].key, searchParams.get('step')));
   const [query, setQuery] = useState('');
@@ -107,7 +154,7 @@ export default function SopDataUploadPage() {
   const syncedRef = useRef(false);
 
   const flow = sop.flows.find(f => f.key === flowKey) || sop.flows[0];
-  const href = uploadHref(sop.marketplace, '', flow.dataset);
+  const href = sop.marketplace === 'myntra' ? uploadHref('myntra', myntraAccount, flow.dataset) : uploadHref(sop.marketplace, '', flow.dataset);
   const canOpenUploads = hasRole(user?.role, OPS_ROLES) && !!href;
 
   useEffect(() => {
@@ -133,10 +180,10 @@ export default function SopDataUploadPage() {
 
   useEffect(() => { setShotLoaded(false); }, [flowKey, stepIdx, lang]);
 
-  const goTo = (fk, idx) => {
+  const goTo = (fk, idx, { marketplace = sop.marketplace, account = myntraAccount } = {}) => {
     setFlowKey(fk);
     setStepIdx(idx);
-    setSearchParams({ flow: fk, step: stepIdOf(fk, idx) });
+    setSearchParams({ marketplace, ...(marketplace === 'myntra' && { account }), flow: fk, step: stepIdOf(fk, idx) });
   };
 
   const t = key => SOP_UI_STRINGS[lang]?.[key] ?? key;
@@ -156,11 +203,13 @@ export default function SopDataUploadPage() {
     : indexedSteps;
 
   const active = flow.steps[stepIdx] || flow.steps[0];
-  const flowShots = STEP_SHOTS[flow.key] || {};
+  const shots = SHOTS_BY_MARKETPLACE[sop.marketplace] || { step: {}, rc: {} };
+  const flowShots = shots.step[flow.key] || {};
+  const rcShot = shots.rc[flow.key];
   const DROPZONE_STEP = { orders: 21, returns: 14, payment: 13 };
   const activeShot = flowShots[stepIdx]
-    || (active.tool === 'ReconCentral'
-      ? { ...RC_SHOTS[flow.key], caption: `ReconCentral → Data & Setup → Uploads → ${sop.label} → ${flow.datasetLabel}`, captionHi: `ReconCentral → Data & Setup → Uploads → ${sop.label} → ${flow.datasetLabel}`, hl: DROPZONE_STEP[flow.key] === stepIdx ? HL.dropzone : null }
+    || (active.tool === 'ReconCentral' && rcShot
+      ? { ...rcShot, caption: `ReconCentral → Data & Setup → Uploads → ${sop.label} → ${flow.datasetLabel}`, captionHi: `ReconCentral → Data & Setup → Uploads → ${sop.label} → ${flow.datasetLabel}`, hl: sop.marketplace === 'flipkart' && DROPZONE_STEP[flow.key] === stepIdx ? HL.dropzone : null }
       : null);
   const isLast = stepIdx >= flow.steps.length - 1;
 
@@ -311,7 +360,7 @@ export default function SopDataUploadPage() {
       const k = `${s.src}|${s.hl ? `${s.hl.x},${s.hl.y}` : ''}`;
       if (!seen.has(k)) { seen.add(k); printShots.push(s); }
     }
-    printShots.push({ ...RC_SHOTS[flow.key], caption: `ReconCentral → Data & Setup → Uploads → ${sop.label} → ${flow.datasetLabel}`, captionHi: `ReconCentral → Data & Setup → Uploads → ${sop.label} → ${flow.datasetLabel}` });
+    if (rcShot) printShots.push({ ...rcShot, caption: `ReconCentral → Data & Setup → Uploads → ${sop.label} → ${flow.datasetLabel}`, captionHi: `ReconCentral → Data & Setup → Uploads → ${sop.label} → ${flow.datasetLabel}` });
   }
 
   return (
@@ -360,7 +409,7 @@ export default function SopDataUploadPage() {
               <button
                 key={m.marketplace}
                 type="button"
-                onClick={() => { setMarketplaceKey(m.marketplace); setQuery(''); goTo(m.flows[0].key, 0); }}
+                onClick={() => { setQuery(''); goTo(m.flows[0].key, 0, { marketplace: m.marketplace }); }}
                 aria-pressed={m.marketplace === sop.marketplace}
                 className={`min-h-10 px-3 py-1.5 rounded-lg text-xs font-medium transition-[transform,background-color,color] duration-150 active:scale-[0.97] ${
                   m.marketplace === sop.marketplace
@@ -373,6 +422,26 @@ export default function SopDataUploadPage() {
             ))}
           </span>
         </div>
+
+        {sop.marketplace === 'myntra' && (
+          <div className="flex flex-wrap items-center gap-1.5 mt-3 print:hidden" role="group" aria-label="Myntra account">
+            <span className="text-xs text-secondary">{lang === 'hi' ? 'Account चुनें:' : 'Account:'}</span>
+            {MYNTRA_ACCOUNTS.map(a => (
+              <button
+                key={a.key}
+                type="button"
+                onClick={() => goTo(flow.key, stepIdx, { account: a.key })}
+                aria-pressed={a.key === myntraAccount}
+                className={`min-h-10 px-3 py-1.5 rounded-lg text-xs font-medium transition-[transform,background-color,color] duration-150 active:scale-[0.97] ${
+                  a.key === myntraAccount ? 'bg-primary text-on-primary' : 'bg-surface-container text-secondary hover:text-ink'
+                }`}
+              >
+                {a.label}
+              </button>
+            ))}
+            <span className="text-xs text-secondary">{lang === 'hi' ? 'Open Uploads इसी account पर खुलेगा।' : 'Open Uploads lands on this account.'}</span>
+          </div>
+        )}
 
         <div className="flex flex-wrap gap-1.5 mt-4 print:hidden" role="tablist" aria-label={`${sop.label} upload flows`}>
           {sop.flows.map(f => (
