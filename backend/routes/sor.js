@@ -49,7 +49,8 @@ function badRequest(message) {
 function optionalIsoDate(value, label) {
   const text = optionalQueryText(value, label, { maxLength: 10 });
   if (text == null) return null;
-  if (!ISO_DATE.test(text) || Number.isNaN(Date.parse(`${text}T00:00:00Z`))) {
+  // A day the calendar lacks (2026-02-31) rolls over in Date, and PostgreSQL then refuses it.
+  if (!ISO_DATE.test(text) || !new Date(`${text}T00:00:00Z`).toJSON()?.startsWith(text)) {
     throw badRequest(`${label} must be a date in YYYY-MM-DD format`);
   }
   return text;

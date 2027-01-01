@@ -35,4 +35,10 @@ describe('reverse-shipping price bands', () => {
     expect(result.reverseShipping).toBe(82);
     expect(result.totalFees).toBe(86.1);
   });
+
+  it('prices a request whose zone, payment type or brand is not text instead of crashing', () => {
+    const rc = rateCard([{ category: 'kurta', weightSlab: '0-500 gm', local: 82, zonal: 102, national: 122 }]);
+    const result = calculateFees(rc, { category: 'kurta', price: 500, zone: ['x'], paymentType: 5, brandName: {}, isReturn: true });
+    expect(result.reverseShipping).toBe(122);
+  });
 });

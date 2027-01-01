@@ -114,6 +114,7 @@ describe('SOR routes — outstanding ledger', () => {
 
   it.each([
     ['from=2026-13-45', 'from'],
+    ['from=2026-02-31', 'from'],
     ['to=yesterday', 'to'],
     ['status=paid', 'status'],
   ])('rejects an invalid filter (%s) with a 400 before querying', async (query, label) => {

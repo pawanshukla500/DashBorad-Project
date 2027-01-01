@@ -160,9 +160,10 @@ Use DMY for Indian-style day/month/year dates.`;
   };
 }
 
-// An ISO day that needs no calendar check (day <= 28): the form every stored date already has.
-// The fee audit reads rule and order dates millions of times; parsing them again was most of its CPU.
-const SAFE_ISO_DAY = /^(19|20)\d\d-(0[1-9]|1[0-2])-(0[1-9]|1\d|2[0-8])$/;
+// An ISO day that exists in every year (all but 29 February): the form every stored date already has.
+// The fee audit reads rule and order dates millions of times; parsing them again was most of its CPU, and most
+// rate periods end on a 30th or 31st.
+const SAFE_ISO_DAY = /^(19|20)\d\d-((0[1-9]|1[0-2])-(0[1-9]|1\d|2[0-8])|(0[13-9]|1[0-2])-(29|30)|(0[13578]|1[02])-31)$/;
 
 export function normalizeSqlDate(value, hint = null) {
   if ((!hint?.format || hint.format === 'ISO') && typeof value === 'string' && SAFE_ISO_DAY.test(value)) return value;

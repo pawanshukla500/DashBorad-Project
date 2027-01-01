@@ -44,7 +44,7 @@ curl "https://payments.youthnic.shop/api/summary?startDate=2026-04-01&endDate=20
 
 | Status | `code` | Meaning |
 |---|---|---|
-| 400 | `INVALID_VALUE` | A date or number is not valid |
+| 400 | `INVALID_VALUE` | A date or number is not valid, or a filter was sent more than once |
 | 401 | `INVALID_API_KEY` | The key is wrong, expired or revoked |
 | 403 | `API_KEY_NOT_ALLOWED` | The endpoint does not accept keys |
 | 403 | | The key's role is too low |

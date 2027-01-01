@@ -538,30 +538,37 @@ export async function getRateCard(marketplace = 'flipkart', sellerAccount = 'def
 }
 
 // ── Lookup helpers ────────────────────────────────────────────────────────────
+// A card's rows by category, in their loaded order: the fee audit prices hundreds of thousands of orders, and each
+// one scanned the rows of every category. The matchers below check the price first, because reading dates is slow.
+const rowsByCategory = new WeakMap();
+function categoryRows(rows, cat) {
+  if (!rows) return [];
+  if (!rowsByCategory.has(rows)) rowsByCategory.set(rows, Map.groupBy(rows, r => r.category));
+  return rowsByCategory.get(rows).get(cat) || [];
+}
+
 function matchCommission(rc, cat, price, orderDate, brandName = null) {
-  const bn = (brandName || '').toLowerCase().trim();
+  const bn = String(brandName || '').toLowerCase().trim();
   // 1) Try brand-specific match first
   if (bn) {
-    const branded = rc.commission.find(r =>
-      r.category === cat &&
+    const branded = categoryRows(rc.commission, cat).find(r =>
+      price >= r.priceMin && price <= r.priceMax &&
       r.brandName && r.brandName.toLowerCase().trim() === bn &&
-      inRange(orderDate, r.startDate, r.endDate) &&
-      price >= r.priceMin && price <= r.priceMax
+      inRange(orderDate, r.startDate, r.endDate)
     );
     if (branded) return branded;
   }
   // 2) Fall back to generic (brandName null/empty = applies to all brands)
-  return rc.commission.find(r =>
-    r.category === cat &&
+  return categoryRows(rc.commission, cat).find(r =>
     !r.brandName &&
-    inRange(orderDate, r.startDate, r.endDate) &&
-    price >= r.priceMin && price <= r.priceMax
+    price >= r.priceMin && price <= r.priceMax &&
+    inRange(orderDate, r.startDate, r.endDate)
   ) ?? null;
 }
 
 function matchFranchiseFee(rc, cat, price, orderDate, brandName = null) {
   if (!rc.franchiseFee || rc.franchiseFee.length === 0) return null;
-  const bn = (brandName || '').toLowerCase().trim();
+  const bn = String(brandName || '').toLowerCase().trim();
   const tryMatch = (rows) => rows.find(r =>
     (r.category === cat || r.category === 'all') &&
     inRange(orderDate, r.startDate, r.endDate) &&
@@ -587,8 +594,8 @@ export function canonicalFulfilmentType(value, fallback = 'ALL') {
 // row. The portal's other tiers are stored but never charged (docs/RATE_CARD_FEE_MONITORING.md).
 function matchFixedFee(rc, cat, fulfilmentType, price, orderDate) {
   const ft = canonicalFulfilmentType(String(fulfilmentType || 'NON_FBF').replace('FLIPKART', 'FBF'));
-  const rows = rc.fixedFee.filter(r => r.category === cat && inRange(orderDate, r.startDate, r.endDate)
-    && price >= r.priceMin && price <= r.priceMax);
+  const rows = categoryRows(rc.fixedFee, cat).filter(r => price >= r.priceMin && price <= r.priceMax
+    && inRange(orderDate, r.startDate, r.endDate));
   // The loader puts the seller account's rows before the default card's, so an account outranks a tier.
   for (const account of new Set(rows.map(r => r.sellerAccount))) {
     for (const type of [ft, 'GOLD', 'ALL']) {
@@ -611,12 +618,12 @@ function matchCollectionFee(rc, cat, fulfilmentType, price, orderDate, sellerAcc
     ? [r => rowAcct(r) === 'default']
     : [r => rowAcct(r) === acct, r => rowAcct(r) === 'default'];
   for (const inTier of tiers) {
-    const exact = rc.collectionFee.find(r => inTier(r) && r.category === cat &&
-      inRange(orderDate, r.startDate, r.endDate) && price >= r.priceMin && price <= r.priceMax &&
+    const exact = categoryRows(rc.collectionFee, cat).find(r => inTier(r) &&
+      price >= r.priceMin && price <= r.priceMax && inRange(orderDate, r.startDate, r.endDate) &&
       canonicalFulfilmentType(r.fulfilmentType) === ft);
     if (exact) return exact;
-    const generic = rc.collectionFee.find(r => inTier(r) && r.category === cat &&
-      inRange(orderDate, r.startDate, r.endDate) && price >= r.priceMin && price <= r.priceMax &&
+    const generic = categoryRows(rc.collectionFee, cat).find(r => inTier(r) &&
+      price >= r.priceMin && price <= r.priceMax && inRange(orderDate, r.startDate, r.endDate) &&
       canonicalFulfilmentType(r.fulfilmentType) === 'ALL');
     if (generic) return generic;
   }
@@ -625,8 +632,7 @@ function matchCollectionFee(rc, cat, fulfilmentType, price, orderDate, sellerAcc
 
 function matchPickAndPack(rc, cat, fulfilmentType, price, orderDate, weight) {
   const ft = canonicalFulfilmentType(String(fulfilmentType || 'ALL').replace('FLIPKART', 'FBF'));
-  return rc.pickAndPack.find(r =>
-    r.category === cat &&
+  return categoryRows(rc.pickAndPack, cat).find(r =>
     (canonicalFulfilmentType(r.fulfilmentType) === ft || canonicalFulfilmentType(r.fulfilmentType) === 'ALL') &&
     inRange(orderDate, r.startDate, r.endDate) &&
     (r.allPrices || (price >= r.priceMin && price <= r.priceMax)) &&
@@ -646,14 +652,13 @@ export function reverseWeightUpperBound(weightSlab) {
 function findReverseShippingRow(rc, cat, price, weight, orderDate) {
   const w = parseFloat(weight) || 0.5;
   const p = parseFloat(price) || 0;
-  const matching = (rc.reverseShipping || [])
+  const matching = categoryRows(rc.reverseShipping, cat)
     .filter(r => {
-      if (r.category !== cat) return false;
-      if (!inRange(orderDate, r.startDate, r.endDate)) return false;
       const min = Number.isFinite(Number(r.priceMin)) ? Number(r.priceMin) : 0;
       const max = Number.isFinite(Number(r.priceMax)) ? Number(r.priceMax) : 999999;
       return p >= min && p <= max && w <= (r.weightMax ?? reverseWeightUpperBound(r.weightSlab)) &&
-        (r.weightMin == null || r.weightMin === 0 || w > r.weightMin);
+        (r.weightMin == null || r.weightMin === 0 || w > r.weightMin) &&
+        inRange(orderDate, r.startDate, r.endDate);
     });
   // Account-specific rows come first from the loader and win over the
   // 'default' fallback; within that account, only the latest effective
@@ -676,7 +681,7 @@ function dimensionalFee(row, weight, zone) {
 }
 
 function lookupReverseShippingAmount(rc, cat, price, weight, zone, orderDate) {
-  const z = (zone || 'national').toLowerCase();
+  const z = String(zone || 'national').toLowerCase();
   const match = findReverseShippingRow(rc, cat, price, weight, orderDate);
   if (!match) return null;
   return dimensionalFee(match, weight, z);
@@ -713,7 +718,7 @@ export function calculateFees(rc, params) {
   const fixedFee    = perUnit(fixedFeeRow?.rate ?? null);
 
   const collFeeRow    = matchCollectionFee(rc, cat, fulfilmentType, unit, orderDate, sellerAccount);
-  const colPt         = (paymentType || 'prepaid').toLowerCase();
+  const colPt         = String(paymentType || 'prepaid').toLowerCase();
   const colIsPost     = colPt === 'postpaid';
   const colRate       = collFeeRow ? (colIsPost ? collFeeRow.postpaid : collFeeRow.prepaid) : null;
   const colType       = collFeeRow ? (colIsPost ? (collFeeRow.postpaidType || 'pct') : (collFeeRow.prepaidType || 'pct')) : 'pct';
@@ -725,7 +730,7 @@ export function calculateFees(rc, params) {
   const reverseShipping = isReturn ? perUnit(lookupReverseShippingAmount(rc, cat, unit, weight, zone, orderDate)) : null;
 
   const ppRow     = matchPickAndPack(rc, cat, fulfilmentType, unit, orderDate, weight);
-  const pickPack  = ppRow ? perUnit(dimensionalFee(ppRow, weight, (zone || 'national').toLowerCase())) : null;
+  const pickPack  = ppRow ? perUnit(dimensionalFee(ppRow, weight, String(zone || 'national').toLowerCase())) : null;
 
   // Franchise fee (flat ₹ per unit, brand-specific or generic)
   const franRow     = matchFranchiseFee(rc, cat, unit, orderDate, brandName);

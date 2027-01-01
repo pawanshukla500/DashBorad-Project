@@ -2989,7 +2989,10 @@ export async function compareAmazonRows(pool, query = {}) {
   const feeCategories = new Map();
   const orderSkus = new Map(); // one shipment's weight handling is split over the lines of a multi-item order
   for (const row of rawRows) if (row.sku) orderSkus.set(row.order_id, (orderSkus.get(row.order_id) || new Set()).add(row.sku));
-  const comparedRows = rawRows.map(raw => {
+  const comparedRows = [];
+  for (const raw of rawRows) {
+    // The full history is a long loop: let health checks and other requests in between.
+    if (comparedRows.length % 500 === 499) await new Promise(setImmediate);
     const account = raw.seller_account || 'default';
     if (!feeCategories.has(account)) feeCategories.set(account, feeCategoryMap(rulesByAccount.get(account)));
     const row = {
@@ -2997,8 +3000,8 @@ export async function compareAmazonRows(pool, query = {}) {
       fee_category: feeCategories.get(account)[raw.category] || suggestFeeCategory(raw.category),
       order_lines: orderSkus.get(raw.order_id)?.size || 0,
     };
-    return { ...row, fees: buildAmazonFeeComparison(row, rulesByAccount.get(account) || [], waivers.filter(w => w.seller_account === account)) };
-  });
+    comparedRows.push({ ...row, fees: buildAmazonFeeComparison(row, rulesByAccount.get(account) || [], waivers.filter(w => w.seller_account === account)) });
+  }
   return { rows: comparedRows, rules };
 }
 

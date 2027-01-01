@@ -366,6 +366,12 @@ failed until a user opened the page). Each rule closes a whole class of bug.
    what the page sends with no filter set, and its route must answer from a
    request that has only `method`, `url`, `path`, `baseUrl`, `query` and
    `headers` (`reportWarmerPostgres.test.js`).
+   A report that walks the full history in Node pauses every 500 rows
+   (`await new Promise(setImmediate)`) and prepares its rate rows once, never
+   per order: one unpaced loop stops every request, the health check included
+   (2027-01-01, Amazon "All data"). A column a report filters on in
+   `unified_settlements` has the same SQL type in every branch of the view, or
+   PostgreSQL reads every account before it filters.
 5. **Type scale.** `text-2xs` (11px) is the smallest text size; do not add
    `text-[8px]`–`text-[11px]` or other arbitrary sizes below it. Page titles
    use `PageHeader` (or the identical `font-display text-headline-lg
@@ -833,7 +839,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging deploys**: a push to `master` runs CI and, when that passes, deploys production on Hostinger through `.github/workflows/deploy-hostinger.yml`. A pull request never deploys. `workflow_dispatch` remains available for a rollback drill or a redeploy.
 - **paymentapp backups**: `scripts/deploy/hostinger-deploy.sh` dumps `paymentapp` before every deploy (`/opt/backups/reconcentral-predeploy/`, newest 5) and `reconcentral-paymentapp-backup.timer` runs `scripts/deploy/paymentapp-nightly-backup.sh` at 03:00 IST (`/opt/backups/reconcentral-nightly/`, newest 7). Both log in as `DATABASE_URL`'s user, with its password only in `psql`/`pg_dump`'s environment (`docker exec -e PGPASSWORD`), never on argv or in logs; the shared helpers must stay identical (`test-hostinger-deploy.sh` 17d). Do not dispatch with `skip_predeploy_backup` except to unblock an urgent fix. Details: [`docs/HOSTINGER_DEPLOY.md`](docs/HOSTINGER_DEPLOY.md).
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2027-01-01 with the Myntra blank seller ID check: 211 files, 1940 tests, of which 29 files / 261 tests are skipped locally without `RATECARD_TEST_DATABASE_URL` (182 files / 1679 tests pass); they run with the loopback fixture URL (`backend/vitest.config.js` runs the files one at a time when that variable is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 50 files, 492 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2027-01-01 with the full API check: 211 files, 1945 tests, of which 29 files / 261 tests are skipped locally without `RATECARD_TEST_DATABASE_URL` (182 files / 1684 tests pass); they run with the loopback fixture URL (`backend/vitest.config.js` runs the files one at a time when that variable is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 50 files, 492 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 

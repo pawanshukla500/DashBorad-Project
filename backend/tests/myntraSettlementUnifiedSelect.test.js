@@ -37,7 +37,8 @@ describe('Myntra unified_settlements branch', () => {
     // line up positionally or the whole dashboard misreads its money columns.
     // 69th column: seller_account (appended so EJ/VB can be filtered).
     expect(countSelectColumns(sql)).toBe(69);
-    expect(sql).toMatch(/,\s*i\.seller_account\s+FROM mp_invoices i/);
+    // Text, like the other branches: a varchar here keeps account filters out of the UNION (10 s instead of 4 s).
+    expect(sql).toMatch(/\si\.seller_account::text\s+FROM mp_invoices i/);
   });
 
   it('maps payments onto the shared order reconciliation model', () => {

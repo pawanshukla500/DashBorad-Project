@@ -77,6 +77,13 @@ export function mountApiRoutes(app) {
     if (isHealthCheck) return next();
     return authMiddleware(req, res, next);
   });
+  // No report reads a list, and PostgreSQL stores no NUL character: either one crashed the handler (500) or matched nothing.
+  app.use('/api', (req, res, next) => {
+    const invalid = req.originalUrl.includes('%00') || Object.values(req.query).some(value => typeof value !== 'string');
+    return invalid
+      ? res.status(400).json({ error: 'Send each filter once, as plain text.', code: 'INVALID_VALUE' })
+      : next();
+  });
   // Large JSON bodies (bulk rate-card / catalog saves, screenshots) are only
   // buffered for requests whose Firebase token has already been verified.
   const largeJson = express.json({ limit: '50mb' });

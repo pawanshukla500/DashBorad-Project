@@ -1775,6 +1775,9 @@ router.post('/daily-validation/evaluate', async (req, res) => {
       effectiveDate: requestedEffectiveDate,
       notifyOnAnomalies = false,
     } = req.body;
+    if (!Array.isArray(currentCards) || (!currentCards.length && !activeDbChanges)) {
+      return res.status(400).json({ success: false, error: 'currentCards must list at least one extracted rate card.' });
+    }
     // The run date is only a placeholder: an effective date counts as documented only when the caller supplies one.
     const effectiveDate = requestedEffectiveDate || extractionDate;
     const effectiveDateSource = req.body.effectiveDateSource || (requestedEffectiveDate ? 'documented' : 'unknown');
@@ -1870,10 +1873,9 @@ router.post('/daily-validation/save', async (req, res) => {
   }
 });
 
-const pipelineFailure = (res, error, label) => {
+const pipelineFailure = (res, error) => {
   if (error.status) return res.status(error.status).json({ success: false, error: error.message, code: error.code });
-  console.error(`[rate-card/${label}]`, error);
-  return res.status(500).json({ success: false, error: 'Rate card monitoring request failed.' });
+  return sendApiError(res, error, { success: false });
 };
 
 /**
@@ -1899,7 +1901,7 @@ router.post('/daily-validation/process', async (req, res) => {
     });
     res.json({ success: true, result });
   } catch (error) {
-    pipelineFailure(res, error, 'daily-validation/process');
+    pipelineFailure(res, error);
   }
 });
 
@@ -1908,7 +1910,7 @@ router.get('/daily-validation/runs', async (req, res) => {
   try {
     res.json({ success: true, runs: await listExtractionRuns(getPool(), { status: req.query.status, limit: req.query.limit }) });
   } catch (error) {
-    pipelineFailure(res, error, 'daily-validation/runs');
+    pipelineFailure(res, error);
   }
 });
 
@@ -1918,7 +1920,7 @@ router.post('/daily-validation/:id/approve', async (req, res) => {
     const result = await approveRateCardExtraction(getPool(), req.params.id, { approvedBy: req.user?.email, effectiveDate: req.body?.effectiveDate });
     res.json({ success: true, result });
   } catch (error) {
-    pipelineFailure(res, error, 'daily-validation/approve');
+    pipelineFailure(res, error);
   }
 });
 
@@ -1927,7 +1929,7 @@ router.post('/daily-validation/:id/reject', async (req, res) => {
     const result = await rejectRateCardExtraction(getPool(), req.params.id, { rejectedBy: req.user?.email, reason: req.body?.reason });
     res.json({ success: true, result });
   } catch (error) {
-    pipelineFailure(res, error, 'daily-validation/reject');
+    pipelineFailure(res, error);
   }
 });
 
@@ -1942,7 +1944,7 @@ router.post('/notifications/retry', async (_req, res) => {
     const delivered = await dispatchRateCardAlerts(pool);
     res.json({ success: true, swept, missed, feeSignals, delivered });
   } catch (error) {
-    pipelineFailure(res, error, 'notifications/retry');
+    pipelineFailure(res, error);
   }
 });
 
@@ -1951,7 +1953,7 @@ router.get('/fee-signals', async (req, res) => {
   try {
     res.json({ success: true, signals: await listFeeSignals(getPool(), { status: req.query.status, limit: req.query.limit }) });
   } catch (error) {
-    pipelineFailure(res, error, 'fee-signals');
+    pipelineFailure(res, error);
   }
 });
 
@@ -1964,7 +1966,7 @@ router.post('/fee-signals/:id/acknowledge', async (req, res) => {
     if (!signal) return res.status(404).json({ success: false, error: 'Fee signal not found.', code: 'NOT_FOUND' });
     res.json({ success: true, signal });
   } catch (error) {
-    pipelineFailure(res, error, 'fee-signals/acknowledge');
+    pipelineFailure(res, error);
   }
 });
 
