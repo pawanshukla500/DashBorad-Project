@@ -219,7 +219,7 @@ function validateSellerIds(rows, type, sellerAccount) {
     .map((row, index) => ({ row, rowNum: index + 2, sellerId: value(row, sellerColumn) }))
     .filter(entry => entry.sellerId && entry.sellerId !== expectedSellerId && entry.sellerId.toLowerCase().replace(/[\s_-]+/g, '') !== 'sellerid');
   if (!mismatches.length) {
-    // Rows without an order line ID (a total line) are skipped by the import, never saved.
+    // Strict like the wrong-ID check: a duplicate or invalid row counts too. Only a row without an order line ID (a total line) does not.
     const lineColumn = type === 'orders' ? 'order line id' : 'order_line_id';
     const blanks = rows.flatMap((row, index) => (!value(row, sellerColumn) && value(row, lineColumn) && !isRepeatedMyntraHeader(row, type) ? [index + 2] : []));
     if (blanks.length) throw new InputError(blankSellerIdMessage(blanks, sellerAccount));

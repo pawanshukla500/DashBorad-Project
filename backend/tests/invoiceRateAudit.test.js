@@ -339,12 +339,12 @@ describe('invoice rate card auditing', () => {
     expect(() => validateMyntraInvoiceSellerIds([VB_PAYMENT_FORWARD], 'myntra_vb')).not.toThrow();
   });
 
-  it('rejects a payment row without a seller ID, whether the cell or the whole column is missing', () => {
+  it('rejects a payment row without a seller ID (even a duplicate), whether the cell or the whole column is missing', () => {
     const { Seller_Id, ...noColumn } = VB_PAYMENT_FORWARD;
     expect(() => validateMyntraInvoiceSellerIds([VB_PAYMENT_FORWARD, { ...VB_PAYMENT_FORWARD, Seller_Id: '' }], 'myntra_vb'))
       .toThrow('1 row(s) have no seller ID (row 3). Every row must carry seller ID 10708 for Myntra (VB).');
     expect(() => validateMyntraInvoiceSellerIds(Array(7).fill(noColumn), 'myntra_ej')).toThrow('7 row(s) have no seller ID (row 2, 3, 4, 5, 6, …)');
-    // A total line is skipped by the import, so it does not refuse the file.
+    // A total line is not a payment, so it does not refuse the file.
     expect(() => validateMyntraInvoiceSellerIds([VB_PAYMENT_FORWARD, { Settled_Amount: '777.113' }], 'myntra_vb')).not.toThrow();
   });
 

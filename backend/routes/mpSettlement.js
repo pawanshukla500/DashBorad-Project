@@ -446,7 +446,7 @@ export function validateMyntraInvoiceSellerIds(rows, sellerAccount) {
     }))
     .filter(entry => entry.sellerId && !isRepeatedHeaderValue(entry.sellerId) && entry.sellerId !== expectedSellerId);
   if (!mismatches.length) {
-    // mp_invoices stores no seller ID, so this is the only check. Rows the import skips (a total line) do not count.
+    // mp_invoices stores no seller ID, so this is the only check. A duplicate counts too; a row that is not a payment (a total line) does not.
     const blanks = rows.flatMap((row, index) => (
       !stripIdApostrophe(invoiceAlias(row, 'seller_id', 'sellerid'))
         && !parseInvoiceUploadRow(row, { marketplace: 'myntra', sellerAccount }).error ? [index + 2] : []));
