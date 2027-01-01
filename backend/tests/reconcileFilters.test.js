@@ -34,12 +34,13 @@ describe('GET /reconcile/summary', () => {
     const ask = async query => {
       statements.length = 0;
       await handler({ query }, { json() {}, status() { return this; } });
-      return statements.find(sql => sql.includes(') sc ON '));
+      // Only the count subquery: the rest of the statement names marketplaces too.
+      return statements.join().match(/WHERE\s+u\.marketplace IS DISTINCT FROM 'meesho'([\s\S]*?)GROUP BY u\.order_item_id/)[1].trim();
     };
     expect(await ask({ marketplace: 'myntra', seller_account: 'myntra_vb' })).toContain("= 'myntra_vb'");
     expect(await ask({ marketplace: 'flipkart' })).toContain("= 'flipkart'");
     for (const query of [{}, { marketplace: 'myntra' }, { marketplace: "x' OR 1=1 --" }]) {
-      expect(await ask(query)).toMatch(/IS DISTINCT FROM 'meesho'\s+GROUP BY u\.order_item_id/);
+      expect(await ask(query)).toBe('');
     }
   });
 });
