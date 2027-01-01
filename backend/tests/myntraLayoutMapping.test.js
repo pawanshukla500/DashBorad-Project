@@ -144,6 +144,16 @@ describe('Myntra layout mapping', () => {
     expect(() => validateSellerIds([{ ...order, 'seller id': '45833' }], 'orders', 'myntra_ej')).not.toThrow();
   });
 
+  it('rejects an order or return row without a seller ID and names the row', () => {
+    const vbOrder = { ...order, 'seller id': '10708' };
+    const vbReturn = { ...returned, seller_id: '10708' };
+    expect(() => validateSellerIds([vbOrder, { ...order, 'seller id': ' ' }], 'orders', 'myntra_vb'))
+      .toThrow('1 row(s) have no seller ID (row 3). Every row must carry seller ID 10708 for Myntra (VB).');
+    expect(() => validateSellerIds([vbReturn, { ...returned, seller_id: '' }], 'returns', 'myntra_vb')).toThrow('have no seller ID (row 3)');
+    // A total line has no order line ID: the import skips it, so it does not refuse the file.
+    expect(() => validateSellerIds([vbOrder, { 'final amount': '475' }], 'orders', 'myntra_vb')).not.toThrow();
+  });
+
   it('rejects malformed money, dates, and return quantities rather than coercing them to zero', () => {
     expect(parseMoney('₹1,234.50')).toBe(1234.5);
     expect(parseMoney('(250.00)')).toBe(-250);

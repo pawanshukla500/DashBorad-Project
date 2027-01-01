@@ -204,6 +204,13 @@ function isRepeatedMyntraHeader(row, type) {
   return false;
 }
 
+// A row without a Seller ID cannot be tied to an account, so the whole file is refused.
+function blankSellerIdMessage(rowNums, sellerAccount) {
+  return `${rowNums.length} row(s) have no seller ID (row ${rowNums.slice(0, 5).join(', ')}${rowNums.length > 5 ? ', …' : ''}). `
+    + `Every row must carry seller ID ${MYNTRA_SELLER_IDS[sellerAccount]} for ${sellerAccount === 'myntra_ej' ? 'Myntra (EJ)' : 'Myntra (VB)'}. `
+    + 'Download the report from Myntra again and upload it unchanged. No data was saved.';
+}
+
 function validateSellerIds(rows, type, sellerAccount) {
   const expectedSellerId = MYNTRA_SELLER_IDS[sellerAccount];
   const sellerColumn = type === 'orders' ? 'seller id' : 'seller_id';
@@ -211,9 +218,15 @@ function validateSellerIds(rows, type, sellerAccount) {
     .filter(row => !isRepeatedMyntraHeader(row, type))
     .map((row, index) => ({ row, rowNum: index + 2, sellerId: value(row, sellerColumn) }))
     .filter(entry => entry.sellerId && entry.sellerId !== expectedSellerId && entry.sellerId.toLowerCase().replace(/[\s_-]+/g, '') !== 'sellerid');
-  if (!mismatches.length) return;
+  if (!mismatches.length) {
+    // Rows without an order line ID (a total line) are skipped by the import, never saved.
+    const lineColumn = type === 'orders' ? 'order line id' : 'order_line_id';
+    const blanks = rows.flatMap((row, index) => (!value(row, sellerColumn) && value(row, lineColumn) && !isRepeatedMyntraHeader(row, type) ? [index + 2] : []));
+    if (blanks.length) throw new InputError(blankSellerIdMessage(blanks, sellerAccount));
+    return;
+  }
 
-  const foundIds = [...new Set(mismatches.map(entry => entry.sellerId || '(blank)'))].slice(0, 4);
+  const foundIds = [...new Set(mismatches.map(entry => entry.sellerId))].slice(0, 4);
   const selectedName = sellerAccount === 'myntra_ej' ? 'Myntra (EJ)' : 'Myntra (VB)';
   const correctName = sellerAccount === 'myntra_ej' ? 'Myntra (VB)' : 'Myntra (EJ)';
   const expectedOther = sellerAccount === 'myntra_ej' ? MYNTRA_SELLER_IDS.myntra_vb : MYNTRA_SELLER_IDS.myntra_ej;
@@ -790,6 +803,7 @@ export {
   RETURN_HEADERS,
   fulfillment,
   MYNTRA_SELLER_IDS,
+  blankSellerIdMessage,
   orderLifecycle,
   orderReturnType,
   resolveReturnCreatedDate,

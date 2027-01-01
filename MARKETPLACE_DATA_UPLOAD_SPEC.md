@@ -150,6 +150,8 @@ The business operates two distinct Myntra seller accounts:
    - If a file uploaded under `myntra_ej` contains Seller ID `10708` (or vice versa), the upload is **immediately rejected with HTTP 400**.
    - Zero rows are saved to the database.
    - The error message specifically informs the user: *"Wrong Myntra account selected. Myntra (EJ) accepts seller ID 45833, but rows contain 10708. This appears to be the Myntra (VB) file. No data was saved."*
+   - A row the import would save with a **blank** Seller ID (or a file without the column) is rejected the same way, and the message names the first rows. Rows the import skips anyway, such as a total line, do not count. Payments rely on this check alone: `mp_invoices` stores no Seller ID, while `myntra_order_details` and `myntra_return_details` also carry a database check.
+   - The Myntra invoice template therefore has a `Seller ID` column.
 
 ### 3.2 Myntra Orders
 - **Route**: `POST /api/upload/myntra/orders?seller_account=myntra_ej|myntra_vb`
