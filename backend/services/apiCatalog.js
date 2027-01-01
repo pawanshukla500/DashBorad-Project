@@ -92,7 +92,7 @@ const GROUPS = [
     ['POST', '/api/upload/returns-received', 'operator', 'Import the list of returns received at the warehouse.', { file: 'file', returns: IMPORT_RESULT }],
     ['GET', '/api/upload/returns-received/summary', 'viewer', 'Returns received, still missing, good and bad.'],
     ['GET', '/api/upload/returns-received/mismatches', 'viewer', 'Received rows that match no stored return.', { query: PAGING }],
-    ['GET', '/api/upload/returns/template', 'viewer', 'Excel sheet for marking returns received, filled in with open returns.', { returns: XLSX }],
+    ['GET', '/api/upload/returns/template', 'viewer', 'Excel sheet for marking returns received, filled in with all returns.', { returns: XLSX }],
     ['GET', '/api/upload/returns/tracker', 'viewer', 'Each return with its receipt, condition and claim status.', { query: ['marketplace', { filter: 'all, not-received, bad or spf-pending.' }, ...PAGING] }],
     ['GET', '/api/upload/spf-summary', 'viewer', 'Seller Protection Fund claims in total.'],
     ['GET', '/api/upload/spf-tracking', 'viewer', 'Seller Protection Fund status of each bad return.', { query: PAGING }],

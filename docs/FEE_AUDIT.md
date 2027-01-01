@@ -233,7 +233,9 @@ actual MP fees".
 
 ### Caching
 
-`computeFeeAudit()` memoises up to 6 audits keyed by the report-cache
+The orders are read and audited 500 at a time (`readInBatches()`), so a full
+history is never in memory at once and other requests are answered between
+batches. `computeFeeAudit()` memoises up to 3 audits keyed by the report-cache
 generation (`reportCacheGeneration()`), the data version and the scope, so issue
 pages, status filters and the export reuse one computation. Each call first
 drops entries of an older generation or version, which can never be served
@@ -332,7 +334,8 @@ last month.
 - `export=1` returns every issue row and is analyst+ (`requireRole`), checked
   **before** the cache, because cache hits never reach the handler. It runs
   under the concurrency gate but is not stored in the report cache
-  (`res.locals.reportCacheSkip`): the memo already holds the full list.
+  (`issueExportJson()` sends it in pieces): the memo already holds the full
+  list.
 - Every successful mutation, including a dispute status change, invalidates the
   whole report cache.
 

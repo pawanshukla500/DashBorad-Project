@@ -16,6 +16,7 @@ import { ORDER_RATE_MARKETPLACE_SQL, orderMarketplaceFilterSql } from './orderRa
 import { currentDataVersion, reportCacheGeneration } from './reportCache.js';
 import { ORDER_SETTLEMENT_TOTALS_TABLE } from './orderSettlementTotals.js';
 import { orderTotalsSql } from './orderScopeSql.js';
+import { readInBatches } from '../utils/dbBatch.js';
 
 /** A charged fee within ±₹2 of the rate card is not an issue. */
 export const FEE_AUDIT_TOLERANCE = 2;
@@ -40,8 +41,8 @@ export const TAX_LINES = [
 
 export const ISSUE_FILTERS = ['issues', 'overcharged', 'undercharged', 'no_rule'];
 
-// Each entry holds a scope's whole audit (issue and no-rule rows included).
-const MEMO_MAX = 6;
+// Each entry holds a scope's whole audit (issue and no-rule rows included), almost 1 KB per issue.
+const MEMO_MAX = 3;
 const memo = new Map();
 
 // Myntra orders without an account belong to VB, as on the Sale Statement.
@@ -426,18 +427,14 @@ function compactIssue(audit, month) {
  * Sale Statement universe). Expected values and variance cover comparable
  * settled orders only (status ok / overcharged / undercharged).
  */
-// Full-history loops pause every YIELD_EVERY orders so health checks and other requests are answered meanwhile.
-const YIELD_EVERY = 500;
-const runNow = steps => { let step; do step = steps.next(); while (!step.done); return step.value; };
-async function runPaced(steps) {
-  let step;
-  while (!(step = steps.next()).done) await new Promise(setImmediate);
-  return step.value;
-}
+// A full history is audited in batches of this many orders, so health checks and other requests are answered between
+// them and its rows are never in memory together. `steps` takes one batch per `yield` and returns the result.
+const ORDERS_PER_BATCH = 500;
+const runNow = (steps, rows) => { steps.next(); steps.next(rows); return steps.next().value; };
 
-export const aggregateFeeAudit = (rows, cards = new Map()) => runNow(feeAuditSteps(rows, cards));
+export const aggregateFeeAudit = (rows, cards = new Map()) => runNow(feeAuditSteps(cards), rows);
 
-function* feeAuditSteps(rows, cards) {
+function* feeAuditSteps(cards) {
   const lines = new Map([...FEE_LINES, ...TAX_LINES].map(line => [line.key, {
     key: line.key, label: line.label, group: FEE_LINES.includes(line) ? 'mp' : 'tax', actual: line.actual,
     compared: line.compared !== false, charged: 0, chargedCompared: 0, expected: 0, comparedOrders: 0,
@@ -449,9 +446,7 @@ function* feeAuditSteps(rows, cards) {
   const noRuleRows = [];
   let statutoryExpected = 0;
 
-  let seen = 0;
-  for (const row of rows) {
-    if (++seen % YIELD_EVERY === 0) yield;
+  for (let rows = yield; rows; rows = yield) for (const row of rows) {
     const o = toAuditOrder(row);
     const month = row.month || String(o.orderDate || '').slice(0, 7) || 'unknown';
     if (!months.has(month)) months.set(month, emptyMonth(month));
@@ -769,11 +764,17 @@ async function memoized(store, max, scope, work) {
   return result;
 }
 
-async function loadAuditRows(pool, scope) {
+/** Every order of a scope through `stepsOf(cards)`, batch by batch. */
+async function auditScope(pool, scope, stepsOf) {
   const { text, values } = buildFeeAuditQuery(scope);
-  const { rows } = await pool.query(text, values);
-  const cards = await cardsForRows(rows, scope);
-  return { rows, cards, rulesConfigured: [...cards.values()].some(Boolean) };
+  const cards = await loadRateCards([[scope.marketplace, scope.sellerAccount || (scope.marketplace === 'myntra' ? 'myntra_vb' : 'default')]]);
+  const steps = stepsOf(cards);
+  steps.next();
+  for await (const rows of readInBatches(pool, text, values, ORDERS_PER_BATCH)) {
+    await addCardsForRows(cards, rows);
+    steps.next(rows);
+  }
+  return { ...steps.next().value, rulesConfigured: [...cards.values()].some(Boolean) };
 }
 
 /**
@@ -781,23 +782,18 @@ async function loadAuditRows(pool, scope) {
  * filters and the export reuse one computation.
  */
 export async function computeFeeAudit(pool, scope) {
-  return memoized(memo, MEMO_MAX, scope, async () => {
-    const { rows, cards, rulesConfigured } = await loadAuditRows(pool, scope);
-    return { ...await runPaced(feeAuditSteps(rows, cards)), rulesConfigured };
-  });
+  return memoized(memo, MEMO_MAX, scope, () => auditScope(pool, scope, feeAuditSteps));
 }
 
-async function cardsForRows(rows, scope) {
-  const defaultAccount = scope.marketplace === 'myntra' ? 'myntra_vb' : 'default';
-  const account = scope.sellerAccount || defaultAccount;
-  const pairs = new Map([[cardKey(scope.marketplace, account), [scope.marketplace, account]]]);
-  let seen = 0;
+/** Loads the rate cards these orders need and `cards` does not hold yet. */
+async function addCardsForRows(cards, rows) {
+  const pairs = new Map();
   for (const row of rows) {
-    if (++seen % YIELD_EVERY === 0) await new Promise(setImmediate);
     const o = toAuditOrder(row);
-    pairs.set(cardKey(o.marketplace, o.sellerAccount), [o.marketplace, o.sellerAccount]);
+    const key = cardKey(o.marketplace, o.sellerAccount);
+    if (!cards.has(key)) pairs.set(key, [o.marketplace, o.sellerAccount]);
   }
-  return loadRateCards(pairs.values());
+  for (const [key, card] of await loadRateCards(pairs.values())) cards.set(key, card);
 }
 
 // Every order of an export goes out as JSON; beyond this the date range has to be narrowed.
@@ -810,11 +806,10 @@ const reconcileAuditRow = (cards, row) => {
 
 // What any status filter or page needs without keeping the priced orders: the particulars summed per status
 // (they add up) and one sort entry per order, largest difference first.
-function* summarizeReconciliation(rows, cards) {
+function* summarizeReconciliation(cards) {
   const statuses = new Map();
   const entries = [];
-  for (const [index, row] of rows.entries()) {
-    if (index % YIELD_EVERY === YIELD_EVERY - 1) yield;
+  for (let rows = yield; rows; rows = yield) for (const row of rows) {
     const result = reconcileAuditRow(cards, row);
     if (!statuses.has(result.status)) statuses.set(result.status, particularsTotals());
     statuses.get(result.status).add(result);
@@ -823,7 +818,7 @@ function* summarizeReconciliation(rows, cards) {
       difference: Math.abs(result.difference),
       id: String(result.orderItemId),
       account: row.seller_account,
-      index,
+      index: entries.length,
     });
   }
   entries.sort((a, b) => b.difference - a.difference || a.id.localeCompare(b.id));
@@ -860,7 +855,7 @@ const reconciliationOf = ({ particulars, counts, page }, rows, cards) => ({
  * the orders the status filter lists, so summary and order view cannot differ.
  */
 export function aggregateReconciliation(rows, cards, options) {
-  const picked = pickReconciliation(runNow(summarizeReconciliation(rows, cards)), options);
+  const picked = pickReconciliation(runNow(summarizeReconciliation(cards), rows), options);
   return reconciliationOf(picked, picked.slice.map(entry => rows[entry.index]), cards);
 }
 
@@ -873,25 +868,17 @@ const recoMemo = new Map();
  * its own orders again instead of pricing the whole history each time.
  */
 export async function computeReconciliation(pool, scope, options) {
-  let loaded = null;
-  const summary = await memoized(recoMemo, RECO_MEMO_MAX, scope, async () => {
-    loaded = await loadAuditRows(pool, scope);
-    return { ...await runPaced(summarizeReconciliation(loaded.rows, loaded.cards)), rulesConfigured: loaded.rulesConfigured };
-  });
+  const summary = await memoized(recoMemo, RECO_MEMO_MAX, scope, () => auditScope(pool, scope, summarizeReconciliation));
   const picked = pickReconciliation(summary, options);
-  let rows;
-  let cards;
-  if (loaded) {
-    rows = picked.slice.map(entry => loaded.rows[entry.index]);
-    cards = loaded.cards;
-  } else {
-    const page = picked.slice.length
-      ? await loadAuditRows(pool, { ...scope, orderItemIds: picked.slice.map(entry => entry.id) })
-      : { rows: [], cards: new Map() };
-    const byKey = new Map(page.rows.map(row => [`${row.seller_account}|${row.order_item_id}`, row]));
-    rows = picked.slice.map(entry => byKey.get(`${entry.account}|${entry.id}`)).filter(Boolean);
-    cards = page.cards;
+  const cards = new Map();
+  const byKey = new Map();
+  if (picked.slice.length) {
+    const { text, values } = buildFeeAuditQuery({ ...scope, orderItemIds: picked.slice.map(entry => entry.id) });
+    const page = await pool.query(text, values);
+    await addCardsForRows(cards, page.rows);
+    for (const row of page.rows) byKey.set(`${row.seller_account}|${row.order_item_id}`, row);
   }
+  const rows = picked.slice.map(entry => byKey.get(`${entry.account}|${entry.id}`)).filter(Boolean);
   return { ...reconciliationOf(picked, rows, cards), rulesConfigured: summary.rulesConfigured };
 }
 

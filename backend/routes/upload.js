@@ -4,7 +4,7 @@ import { createRequire } from 'module';
 import { getPool, isDbConfigured } from '../db/index.js';
 import { buildDateFormatMap, normalizeSqlDate, summarizeDateFormats } from '../utils/dateNormalizer.js';
 import { normalizeDeliveryState } from '../utils/geoNormalization.js';
-import { forEachDbBatch } from '../utils/dbBatch.js';
+import { forEachDbBatch, readInBatches } from '../utils/dbBatch.js';
 import { optionalQueryText, pagination } from '../utils/requestParams.js';
 import { optionalNumber as num, optionalString as str } from '../utils/valueParsers.js';
 import { getUploadHistory, logUpload, saveSkippedRows } from '../services/uploadLog.js';
@@ -21,6 +21,7 @@ import { MYNTRA_SYNTHESIZED_RETURN_REASONS, resetOrdersWithoutMyntraPayment } fr
 import { ORDER_SETTLEMENT_TOTALS_TABLE, refreshOrderSettlementTotals } from '../services/orderSettlementTotals.js';
 import { orderTotalsSql, sameOrderSql } from '../services/orderScopeSql.js';
 import { parseSpreadsheet } from '../services/spreadsheetWorker.js';
+import { largeXlsx } from '../services/largeXlsx.js';
 import { spreadsheetFileFilter } from '../utils/uploadSecurity.js';
 import { syncVbExportCatalog } from '../scripts/sync-vb-export-catalog.js';
 import { reportCacheMiddleware } from '../services/reportCache.js';
@@ -2670,8 +2671,7 @@ router.post('/spf-mark-received', async (req, res) => {
 router.get('/returns/template', async (req, res) => {
   if (!(await isDbConfigured())) return res.status(503).json({ error: 'DB not configured' });
   try {
-    const pool = getPool();
-    const { rows } = await pool.query(`
+    const sql = `
       SELECT
         r.order_item_id,
         o.order_id,
@@ -2701,7 +2701,7 @@ router.get('/returns/template', async (req, res) => {
                r.return_status, r.final_condition, r.quantity, o.final_invoice_amount,
                rr.received_date, rr.is_bad_return, rr.notes
       ORDER BY r.return_requested_date DESC NULLS LAST
-    `);
+    `;
 
     const headers = [
       'order_item_id', 'Order ID', 'FSN', 'SKU', 'Category', 'Marketplace',
@@ -2713,7 +2713,7 @@ router.get('/returns/template', async (req, res) => {
       'Notes',                       // ← user fills col R
     ];
 
-    const dataRows = rows.map(r => [
+    const toRow = r => [
       r.order_item_id,
       r.order_id   || '',
       r.fsn        || '',
@@ -2733,22 +2733,10 @@ router.get('/returns/template', async (req, res) => {
       (r.received_date || r.is_bad_return !== null) ? (r.is_bad_return ? 'Bad' : r.received_date ? 'Good' : '') : '',
       r.received_date ? String(r.received_date).slice(0, 10) : '',
       r.notes || '',
-    ]);
-
-    const wb = XLSX.utils.book_new();
-
-    // Main return tracker sheet
-    const ws = XLSX.utils.aoa_to_sheet([headers, ...dataRows]);
-    ws['!cols'] = [
-      {wch:24},{wch:18},{wch:16},{wch:18},{wch:22},{wch:12},
-      {wch:18},{wch:32},{wch:26},{wch:20},{wch:18},{wch:16},
-      {wch:5},{wch:18},{wch:24},{wch:20},{wch:22},{wch:30},
     ];
-    XLSX.utils.book_append_sheet(wb, ws, 'Return Tracker');
 
     // Instructions sheet
     const instrData = [
-      ['COLUMN', 'HEADER', 'VALID VALUES', 'INSTRUCTIONS'],
       ['O', 'Return Received? (Yes/No)', 'Yes  OR  No',
         'Yes = you physically received the item back. No = item not received yet.'],
       ['P', 'Condition (Good/Bad)', 'Good  OR  Bad',
@@ -2762,11 +2750,16 @@ router.get('/returns/template', async (req, res) => {
       ['', '', '', 'For Bad returns: we will automatically check if Flipkart SPF was received.'],
       ['', '', '', 'Upload this file back using the "Upload Return Status" button in the dashboard.'],
     ];
-    const instrWs = XLSX.utils.aoa_to_sheet(instrData);
-    instrWs['!cols'] = [{wch:12},{wch:28},{wch:20},{wch:70}];
-    XLSX.utils.book_append_sheet(wb, instrWs, 'Instructions');
-
-    const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    const batches = async function* () {
+      for await (const rows of readInBatches(getPool(), sql)) yield rows.map(toRow);
+    };
+    const buf = await largeXlsx([
+      {
+        name: 'Return Tracker', headers, batches: batches(),
+        widths: [24, 18, 16, 18, 22, 12, 18, 32, 26, 20, 18, 16, 5, 18, 24, 20, 22, 30],
+      },
+      { name: 'Instructions', headers: ['COLUMN', 'HEADER', 'VALID VALUES', 'INSTRUCTIONS'], batches: [instrData], widths: [12, 28, 20, 70] },
+    ]);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition',
       `attachment; filename="returns-tracker-${new Date().toISOString().slice(0,10)}.xlsx"`);

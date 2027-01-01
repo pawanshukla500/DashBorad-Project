@@ -1,5 +1,6 @@
 import express from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { cursorConnection } from './helpers/cursorConnection.js';
 
 // GET /api/rate-card/reconcile against a mocked pool; nothing reaches PostgreSQL.
 const mocks = vi.hoisted(() => ({ pool: { query: vi.fn() }, role: 'viewer', version: 1 }));
@@ -8,6 +9,8 @@ vi.mock('../db/index.js', async (importOriginal) => ({
   isDbConfigured: async () => true,
   getPool: () => mocks.pool,
 }));
+
+mocks.pool.connect = async () => cursorConnection((...args) => mocks.pool.query(...args));
 
 const RULE = { start_date: '2026-01-01', end_date: null, price_min: 0, price_max: 999999 };
 const auditRows = Array.from({ length: 5 }, (_, index) => ({
@@ -135,10 +138,20 @@ describe('GET /api/rate-card/reconcile', () => {
     const { status, body } = await get('/api/rate-card/reconcile?marketplace=flipkart&export=1&issuesPageSize=2');
     expect(status).toBe(200);
     expect(body.issues.rows).toHaveLength(5);
+    expect(body).toMatchObject({ summary: { issueCount: 5 }, issues: { total: 5, page: 1, pageSize: 5, status: 'issues' } });
     // The full list is not stored in the report cache too; a normal page is.
     expect(reportCacheSize()).toBe(0);
     await get('/api/rate-card/reconcile?marketplace=flipkart');
     expect(reportCacheSize()).toBe(1);
+  });
+
+  it('sends a long export in pieces as one valid answer, and an empty one too', async () => {
+    mocks.role = 'analyst';
+    const many = Array.from({ length: 1201 }, (_, index) => ({ ...auditRows[index % 5], order_item_id: `OI-${index}` }));
+    mocks.pool.query.mockImplementation(async (sql, params) => (/WITH disputes AS/.test(sql) ? { rows: many } : respond(sql, params)));
+    const { body } = await get('/api/rate-card/reconcile?marketplace=flipkart&export=1');
+    expect(new Set(body.issues.rows.map(row => row.orderItemId)).size).toBe(1201);
+    expect((await get('/api/rate-card/reconcile?marketplace=flipkart&export=1&status=no_rule')).body.issues).toMatchObject({ total: 0, rows: [] });
   });
 
   it('answers 500 when a rate card cannot be read, and neither memoises nor caches it', async () => {
@@ -158,7 +171,8 @@ describe('GET /api/rate-card/reconcile', () => {
     const retried = await get('/api/rate-card/reconcile?marketplace=flipkart');
     expect(retried.status).toBe(200);
     expect(retried.body).toMatchObject({ rulesConfigured: true, summary: { checkedOrders: 5 } });
-    expect(auditCalls()).toHaveLength(2);
+    // The card is read first, so the failed try never read the orders.
+    expect(auditCalls()).toHaveLength(1);
   });
 
   it('drops memoised audits of an older data version', async () => {

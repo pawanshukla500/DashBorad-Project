@@ -5,6 +5,7 @@
  *   rc_commission, rc_fixed_fee, rc_collection_fee, rc_pick_pack,
  *   rc_reverse_shipping, rc_franchise_fee, rate_card_versions
  */
+import { pipeline } from 'node:stream/promises';
 import express from 'express';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { getPool, isDbConfigured } from '../db/index.js';
@@ -1293,6 +1294,13 @@ router.get('/accounts', async (req, res) => {
   }
 });
 
+// Every issue row of a full history as one JSON text ran the server out of memory: it is sent in pieces.
+function* issueExportJson(report, issues, rows) {
+  yield `${JSON.stringify(report).slice(0, -1)},"issues":${JSON.stringify(issues).slice(0, -1)},"rows":[`;
+  for (let at = 0; at < rows.length; at += 500) yield `${at ? ',' : ''}${JSON.stringify(rows.slice(at, at + 500)).slice(1, -1)}`;
+  yield ']}}';
+}
+
 // GET /api/rate-card/reconcile — Payment Check's order-grain fee audit
 // (services/feeAudit.js). Explicit params only: startDate, endDate,
 // marketplace, seller_account (absent = all accounts), category (master),
@@ -1329,9 +1337,7 @@ router.get('/reconcile', async (req, res) => {
     const audit = await computeFeeAudit(getPool(), scope);
     const rows = filterIssueRows(audit, status);
     const isExport = req.query.export === '1';
-    // Still gated, but not stored: the memo already holds every issue row.
-    if (isExport) res.locals.reportCacheSkip = true;
-    res.json({
+    const report = {
       marketplace: scope.marketplace,
       sellerAccount: scope.sellerAccount || 'all',
       rulesConfigured: audit.rulesConfigured,
@@ -1339,14 +1345,12 @@ router.get('/reconcile', async (req, res) => {
       byFee: audit.byFee,
       statutoryGst: audit.statutoryGst,
       byMonth: audit.byMonth,
-      issues: {
-        rows: isExport ? rows : rows.slice((page - 1) * pageSize, page * pageSize),
-        total: rows.length,
-        page: isExport ? 1 : page,
-        pageSize: isExport ? rows.length : pageSize,
-        status,
-      },
-    });
+    };
+    const issues = { total: rows.length, page: isExport ? 1 : page, pageSize: isExport ? rows.length : pageSize, status };
+    if (!isExport) return res.json({ ...report, issues: { rows: rows.slice((page - 1) * pageSize, page * pageSize), ...issues } });
+    // Still gated, but not stored: the memo already holds every issue row. A browser that goes away ends the export.
+    res.type('json');
+    return await pipeline(issueExportJson(report, issues, rows), res).catch(() => {});
   } catch (err) {
     if (!err.status) console.error('[rate-card/reconcile]', err);
     sendApiError(res, err);

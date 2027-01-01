@@ -5,6 +5,7 @@
 // evidence; this service returns a small, cacheable report for the UI.
 
 import { currentDataVersion } from './reportCache.js';
+import { readTogether } from './reportStore.js';
 
 const REPORT_CACHE_TTL_MS = 5 * 60 * 1000;
 const cache = new Map();
@@ -375,12 +376,13 @@ export async function getSkuSettlementBenchmark(pool, { marketplace, month }) {
     ORDER BY has_change_alert DESC, ABS(COALESCE(c.representative_settlement - p.representative_settlement, 0)) DESC, c.delivered_orders DESC, c.sku
   `;
   const invoiceMarketplace = normalized === 'myntra';
-  const result = await pool.query(
-    sql,
-    invoiceMarketplace
-      ? [startDate, endDate, monthStart(selectedMonth), monthStart(previousMonth), normalized]
-      : [startDate, endDate, monthStart(selectedMonth), monthStart(previousMonth)]
-  );
+  const values = [startDate, endDate, monthStart(selectedMonth), monthStart(previousMonth), ...(invoiceMarketplace ? [normalized] : [])];
+  // PostgreSQL expects a handful of rows from these CTEs and would compare every SKU with every other one: 20,000
+  // Myntra SKUs ran into the statement timeout.
+  const [result] = await readTogether(pool, [], [async client => {
+    await client.query('SET LOCAL enable_nestloop = off');
+    return client.query(sql, values);
+  }]);
   const rows = result.rows.map(row => ({
     ...row,
     delivered_orders: number(row.delivered_orders), units: number(row.units),

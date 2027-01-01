@@ -1,15 +1,13 @@
 import express from 'express';
 import multer from 'multer';
-import { createRequire } from 'module';
 import { getPool, isDbConfigured } from '../db/index.js';
-import { forEachDbBatch } from '../utils/dbBatch.js';
+import { forEachDbBatch, readInBatches } from '../utils/dbBatch.js';
 import { logUpload, saveSkippedRows } from '../services/uploadLog.js';
 import { parseSpreadsheet } from '../services/spreadsheetWorker.js';
+import { largeXlsx } from '../services/largeXlsx.js';
 import { pagination } from '../utils/requestParams.js';
 import { sameOrderSql } from '../services/orderScopeSql.js';
 
-const require = createRequire(import.meta.url);
-const XLSX = require('xlsx');
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 5, parts: 10 },
@@ -217,8 +215,6 @@ router.get('/tracking/download', async (req, res) => {
       ORDER BY o.order_date DESC NULLS LAST
     `;
 
-    const { rows } = await pool.query(query, [marketplace]);
-
     const headers = [
       'Order ID', 'Order Item ID', 'SKU', 'Order Date', 
       'MP Return Status', 'MP Condition', 
@@ -226,7 +222,7 @@ router.get('/tracking/download', async (req, res) => {
       'System SPF Status', 'SPF Claim Amt'
     ];
 
-    const dataRows = rows.map(r => [
+    const toRow = r => [
       r.order_id || '',
       r.order_item_id || '',
       r.sku || '',
@@ -237,13 +233,12 @@ router.get('/tracking/download', async (req, res) => {
       r.manual_spf_status || '',
       r.spf_claim_status || '',
       r.spf_amount || ''
-    ]);
+    ];
 
-    const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.aoa_to_sheet([headers, ...dataRows]);
-    XLSX.utils.book_append_sheet(wb, ws, 'Return Tracking');
-
-    const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    const batches = async function* () {
+      for await (const rows of readInBatches(pool, query, [marketplace])) yield rows.map(toRow);
+    };
+    const buf = await largeXlsx([{ name: 'Return Tracking', headers, batches: batches(), widths: headers.map(() => 20) }]);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="return-tracking-${marketplace}-${new Date().toISOString().slice(0,10)}.xlsx"`);
     res.send(buf);
