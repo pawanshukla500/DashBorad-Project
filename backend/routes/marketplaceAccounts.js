@@ -349,6 +349,9 @@ router.put('/:id', requireRole('operator', 'admin'), async (req, res) => {
     metadata,
   } = req.body;
   // is_active is not accepted here: only DELETE (admin) deactivates an account.
+  if (!isAccountId(id)) {
+    return res.status(400).json({ error: 'Marketplace account id must be a positive whole number' });
+  }
   if (display_name !== undefined && !String(display_name ?? '').trim()) {
     return res.status(400).json({ error: 'Display name is required' });
   }

@@ -78,7 +78,9 @@ SELECT
     NULL,
     0,
     NULL,
-    i.seller_account
+    -- text like the view's other branches: PostgreSQL pushes a filter into a UNION only on a column of one type,
+    -- and without it one account's report aggregates both accounts first.
+    i.seller_account::text
 FROM mp_invoices i
 LEFT JOIN orders o
   ON o.marketplace = 'myntra'

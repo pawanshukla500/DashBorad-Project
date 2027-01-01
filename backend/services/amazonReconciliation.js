@@ -192,6 +192,14 @@ function normalizedRule(rule) {
   };
 }
 
+// Each rule list is prepared once: doing it for every order and fee held the server for a minute on the full history.
+const preparedRules = new WeakMap();
+function rulesForFee(rules, feeCode) {
+  if (!rules) return [];
+  if (!preparedRules.has(rules)) preparedRules.set(rules, Map.groupBy(rules.map(normalizedRule), rule => rule.code));
+  return preparedRules.get(rules).get(feeCode) || [];
+}
+
 // '0.5-1' is a band in kg (above 0.5 up to 1); anything else must equal the order's slab as text.
 function weightMatches(slab, weight) {
   if (!slab) return true;
@@ -239,9 +247,7 @@ export function matchAmazonRateRule(rules, row, feeCode) {
   const unitPrice = Number(((number(row.sale_amount) + shipping) / Math.max(1, number(row.quantity, 1))).toFixed(2));
   const orderDate = row.order_date || row.first_posted;
 
-  return (rules || [])
-    .map(normalizedRule)
-    .filter(rule => rule.code === feeCode)
+  return rulesForFee(rules, feeCode)
     .filter(rule => rule.sellerAccount === sellerAccount || rule.sellerAccount === 'default')
     .filter(rule => rule.program === 'ALL' || rule.program === program)
     .filter(rule => ['ALL', ''].includes(rule.category.toUpperCase()) || sameText(rule.category, category))

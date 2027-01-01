@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildFilters, marketplaceScope } from '../routes/reconcile.js';
+
+const statements = vi.hoisted(() => []);
+vi.mock('../db/index.js', async importOriginal => ({
+  ...(await importOriginal()),
+  isDbConfigured: async () => true,
+  getPool: () => ({ query: async sql => { statements.push(String(sql)); return { rows: [{}] }; } }),
+}));
 
 describe('Myntra account scoping', () => {
   it('maps a Myntra account selection to marketplace + seller_account', () => {
@@ -17,6 +24,23 @@ describe('Myntra account scoping', () => {
     const { where, values } = buildFilters({ marketplace: 'myntra_vb', startDate: '2026-06-01' });
     expect(where).toBe(' AND fko.marketplace = $1 AND fko.seller_account = $2 AND fko.payment_date >= $3');
     expect(values).toEqual(['myntra', 'myntra_vb', '2026-06-01']);
+  });
+});
+
+describe('GET /reconcile/summary', () => {
+  it('counts only the selected seller\'s settlements, and every seller\'s when none is selected', async () => {
+    const { default: router } = await import('../routes/reconcile.js');
+    const handler = router.stack.find(layer => layer.route?.path === '/summary').route.stack[0].handle;
+    const ask = async query => {
+      statements.length = 0;
+      await handler({ query }, { json() {}, status() { return this; } });
+      return statements.find(sql => sql.includes(') sc ON '));
+    };
+    expect(await ask({ marketplace: 'myntra', seller_account: 'myntra_vb' })).toContain("= 'myntra_vb'");
+    expect(await ask({ marketplace: 'flipkart' })).toContain("= 'flipkart'");
+    for (const query of [{}, { marketplace: 'myntra' }, { marketplace: "x' OR 1=1 --" }]) {
+      expect(await ask(query)).toMatch(/IS DISTINCT FROM 'meesho'\s+GROUP BY u\.order_item_id/);
+    }
   });
 });
 

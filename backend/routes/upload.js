@@ -1441,7 +1441,7 @@ router.delete('/clear/:type', async (req, res) => {
 
   // Generic orders / returns clears aimed at Meesho are the scoped Meesho clears: deleting only the projected rows would leave its events behind.
   const meeshoGeneric = marketplace === 'meesho' ? { orders: MEESHO_CLEARS.meesho_orders, returns: MEESHO_CLEARS.meesho_returns }[req.params.type] : null;
-  const cfg = meeshoGeneric || CONFIGS[req.params.type];
+  const cfg = meeshoGeneric || (Object.hasOwn(CONFIGS, req.params.type) && CONFIGS[req.params.type]);
   if (!cfg) return res.status(400).json({ error: `Unknown type: ${req.params.type}` });
   if (marketplace === 'meesho' && req.params.type === 'all') {
     return res.status(400).json({ error: 'Clear the Meesho datasets one at a time (meesho_orders, meesho_returns, meesho_settlements).' });

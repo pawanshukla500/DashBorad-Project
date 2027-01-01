@@ -193,6 +193,10 @@ router.get('/summary', async (req, res) => {
 
     const { mkt, sellerAcc } = marketplaceScope(req.query);
 
+    // Settlements of the selected seller only: no other can be of the same order.
+    const scope = mkt === 'myntra' ? sellerAcc : mkt;
+    const sameSeller = ['myntra_vb', 'myntra_ej', 'flipkart', 'amazon'].includes(scope) ? `AND ${orderScopeSql('u')} = '${scope}'` : '';
+
     let unsettleWhere = '';
     const unsettleVals = [];
     if (mkt) {
@@ -292,7 +296,7 @@ router.get('/summary', async (req, res) => {
         LEFT JOIN (
           SELECT u.order_item_id, ${orderScopeSql('u')} AS order_scope, COUNT(*) AS cnt
           FROM   unified_settlements u
-          WHERE  u.marketplace IS DISTINCT FROM 'meesho'
+          WHERE  u.marketplace IS DISTINCT FROM 'meesho' ${sameSeller}
           GROUP BY u.order_item_id, order_scope
         ) sc ON ${orderTotalsSql('sc', 'fko')}
         WHERE 1=1 ${where}

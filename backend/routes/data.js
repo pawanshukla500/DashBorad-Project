@@ -473,7 +473,7 @@ router.get('/top-products', async (req, res) => {
   try {
     const pool = getPool();
     const { limit = '10', ...q } = req.query;
-    const topLimit = Math.min(+limit || 10, 100);
+    const topLimit = Math.min(Math.max(+limit || 10, 1), 100);
     const { rows } = await orderReport(pool, q, (source, where, limitParam) => `
       SELECT
         o.sku, o.fsn, o.category,

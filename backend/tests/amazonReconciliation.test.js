@@ -52,6 +52,22 @@ describe('Amazon payment reconciliation parameters', () => {
   });
 });
 
+describe('Amazon comparison over the full history', () => {
+  it('lets other requests run while it prices thousands of orders', async () => {
+    const { compareAmazonRows } = await import('../routes/amazonUpload.js');
+    const orders = Array.from({ length: 1600 }, (_, i) => ({ order_id: `O${i}`, sku: 'S', program: 'FBA', sale_amount: 494, quantity: 1, seller_account: 'default' }));
+    let turns = 0;
+    const pool = { query: async sql => {
+      if (!String(sql).includes('FROM amazon_fee_waivers')) return { rows: String(sql).includes('FROM ledger') ? orders : [] };
+      setImmediate(function turn() { if (++turns < 50) setImmediate(turn); }); // the last read before the loop
+      return { rows: [] };
+    } };
+    const { rows } = await compareAmazonRows(pool);
+    expect(rows.map(row => row.order_id)).toEqual(orders.map(row => row.order_id));
+    expect(turns).toBeGreaterThanOrEqual(3);
+  });
+});
+
 describe('Amazon fee coverage', () => {
   const rule = (fee_code, rate, extra = {}) => ({ seller_account: 'default', fee_code, program: 'ALL', category: 'ALL', price_min: 0, price_max: 999999, calculation_basis: 'per_unit', rate, tax_rate: 0, ...extra });
   const line = (extra = {}) => ({ program: 'FBA', category: 'Kurta', quantity: 1, sale_amount: 500, order_date: '2026-10-01', order_lines: 1, ...extra });

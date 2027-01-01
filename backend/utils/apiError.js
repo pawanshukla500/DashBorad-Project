@@ -36,8 +36,8 @@ export function publicApiError(error) {
       body: { error: 'Unexpected upload field or file.', code: 'MULTIPART_INVALID' },
     };
   }
-  // PostgreSQL refused a value it was given (not a date, not a number, out of range).
-  if (['22007', '22008', '22P02', '22003'].includes(error?.code)) {
+  // PostgreSQL refused a value it was given (not a date, not a number, out of range, a NUL character).
+  if (['22007', '22008', '22P02', '22003', '22021', '22P05'].includes(error?.code)) {
     return {
       status: 400,
       body: { error: 'One of the values sent is not valid. Dates must be YYYY-MM-DD and numbers must be plain numbers.', code: 'INVALID_VALUE' },

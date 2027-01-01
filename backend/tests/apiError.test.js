@@ -65,8 +65,10 @@ describe('sendApiError', () => {
   });
 
   it('names the problem, not the query, when PostgreSQL refuses a value', () => {
-    const [status, body] = answer(Object.assign(new Error('invalid input syntax for type date: "x"'), { code: '22007' }));
-    expect([status, body.code]).toEqual([400, 'INVALID_VALUE']);
+    for (const code of ['22007', '22021']) {
+      const [status, body] = answer(Object.assign(new Error('invalid input syntax for type date: "x"'), { code }));
+      expect([status, body.code]).toEqual([400, 'INVALID_VALUE']);
+    }
   });
 
   it('logs a driver error and answers without its text', () => {

@@ -209,5 +209,30 @@ describe('API Security and Database Resilience Suite', () => {
       }
       expect(app.get('query parser fn')('marketplace[]=amazon&marketplace[]=ajio')).toEqual({ marketplace: ['amazon', 'ajio'] });
     });
+
+    it('answers 400, never a server error, for a repeated filter, a NUL character, a bad id or an empty rate check', async () => {
+      const admin = { uid: 'bad-input', email: 'admin@example.com', recon_role: 'admin' };
+      const spies = [vi.spyOn(auth, 'verifyIdToken').mockResolvedValue(admin), vi.spyOn(auth, 'getUser').mockResolvedValue({})];
+      const server = app.listen(0);
+      try {
+        for (const [method, path] of [
+          ['GET', '/api/reconcile/by-order?orderId=A&orderId=B'],
+          ['GET', '/api/top-products?marketplace[a]=amazon'],
+          ['GET', '/api/order/A%00'],
+          ['PUT', '/api/marketplace-accounts/abc'],
+          ['POST', '/api/rate-card/daily-validation/evaluate'],
+        ]) {
+          const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`, {
+            method,
+            headers: { Authorization: 'Bearer test', 'Content-Type': 'application/json' },
+            body: method === 'GET' ? undefined : '{}',
+          });
+          expect(res.status, path).toBe(400);
+        }
+      } finally {
+        server.close();
+        spies.forEach(spy => spy.mockRestore());
+      }
+    });
   });
 });
