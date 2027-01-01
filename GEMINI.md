@@ -192,34 +192,39 @@ reported done or a PR is opened:
 | `GEMINI.md` | Mirror of this section for Gemini CLI / Antigravity |
 | `docs/AGENT_TOOLING.md` | Full guide |
 
-## Mandatory Workflow: TaskFlow Pro Integration
+## TaskFlow Pro Integration (Mandatory Workflow)
 
-Whenever working on this codebase, **all coding sessions, tasks, bug fixes, refactors, and feature work must be tracked and synchronized on the TaskFlow Pro application**.
+Every coding agent connects to TaskFlow Pro **before writing code or changing files**.
+The project is **Payment Reco Dashbord**, project ID `ba6ee60a-5e8e-45d2-ae7d-6c05dce8996f`
+(key `PRD`). All tasks, agents, discussions, branches and pull requests map to it.
+The older `DashBorad Project` TaskFlow project takes no new work.
 
-### Instructions:
-1. **At the start of any coding session**:
-   - Always call `sync_coding_work` with:
-     - `project_name`: `"DashBorad Project"`
-     - `task_title`: A clear, descriptive title of the specific task or feature being worked on.
-     - `task_description`: Summary of what is being implemented, fixed, or audited.
-     - `status`: `"in_progress"` (default)
-   - This automatically creates/finds the project and assigns the task to the connected user (**Pawan Shukla** / `returnorders@vbexports.co.in`).
+### Lifecycle
+1. **Start**: create the task with `create_project_task` and that `project_id`
+   (reuse an open task for the same work), assigned to the connected user, with
+   status `in_progress`.
+2. **Progress**: `sync_coding_work` with `project_name: "Payment Reco Dashbord"`,
+   `task_id` and `progress_note`, naming the branch and PR. `in_review` while a PR
+   is open.
+3. **Done**: only after the work is verified, merged and shipped. The same rule
+   applies to the project itself.
 
-2. **During the session**:
-   - Keep the same task updated by passing:
-     - `task_id`: The task UUID returned from the initial call.
-     - `progress_note`: What changed, what was tested, decisions made, PR links, etc.
-     - `status`:
-       - `"in_progress"` while implementing
-       - `"in_review"` when a review or approval is needed / PR open
-       - `"done"` when finished and verified
+Server: `https://nekdjoquirhecmejuoba.supabase.co/functions/v1/mcp-server`
+(Gemini: `~/.gemini/config/mcp_config.json`). Web app: `https://task.youthnic.shop/`.
 
-3. **Rules**:
-   - **Do not create unassigned tasks**: The task must always be assigned to the connected user.
-   - **Persistence**: Git commits, PRs, and documentation stay in the repo/coding tool; TaskFlow Pro tracks progress, accountability, and project status.
-   - **MCP Server Connection**:
-     - Remote Server URL: `https://nekdjoquirhecmejuoba.supabase.co/functions/v1/mcp-server`
-     - MCP Config: Stored in `~/.gemini/config/mcp_config.json` under `taskflow-pro`.
+## Git & Branch Governance
+
+- The default branch is `master` (the "main" branch). GitHub protects it: a pull
+  request is required, the four CI checks must pass, review conversations must be
+  resolved, and direct pushes, force pushes and deletion are refused, admins
+  included. No human approval is required (one account owns the repo); the review
+  gate below is the review.
+- Reuse a relevant branch before creating one. A new branch is named
+  `feat/<task-id>-short-name` or `fix/<task-id>-short-name` (`chore/`, `docs/`
+  for the rest), where `<task-id>` is the first 8 characters of the TaskFlow task
+  ID. Write why it was created in that task.
+- Each new branch gets its own git worktree, so agents never share a checkout.
+- After its PR merges, remove the worktree and delete the branch, local and remote.
 
 ## Marketplace Data Upload Architecture & Specifications
 
