@@ -19,6 +19,7 @@ import { hasRole } from '../utils/roles';
 import { OPS_ROLES } from '../navigation';
 import useFetch from '../hooks/useFetch';
 import PageHeader from '../components/PageHeader';
+import OmsguruSyncPanel from '../components/OmsguruSyncPanel';
 import ExportButton from '../components/ExportButton';
 import {
   currencyCompact,
@@ -1168,6 +1169,8 @@ function SkuMasterSection({ onUpdated, initialSubTab = 'vb_catalog', unmergedCou
 
   return (
     <div className="space-y-4">
+      <OmsguruSyncPanel canRun={canEdit} onUpdated={loadRows} />
+
       {/* Sub-header & Tabs */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2 p-1 bg-surface-container rounded-xl">

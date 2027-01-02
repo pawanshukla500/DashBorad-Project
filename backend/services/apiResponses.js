@@ -286,6 +286,14 @@ export const RESPONSE_FIELDS = {
   unmapped: [{ catalog_id, marketplace, category, order_count, profit_gap_orders, total_revenue, first_order_date, last_order_date }],
   total: number
 }`,
+  'GET /api/omsguru-sync/status': `{
+  enabled: boolean, credentialsConfigured: boolean,
+  runs: [{ id, trigger, mode, status, started_at, finished_at, summary: { channels, masterSkus, fetchedSkus, fetchedListings, added, ordersLinked, sizedOrdersLinked, needsCategory, conflicts, marketplaces: [{ marketplace, listings, linked }] }, error_msg }]
+}`,
+  'GET /api/omsguru-sync/listings': `{
+  data: [{ row_id, marketplace, account_name, listing_id, seller_sku, vb_export_sku, omsguru_sku, category, title, retail_price: number, image_url, last_seen_at }],
+  total: number, page: number, pageSize: number
+}`,
   'GET /api/amazon-sync/status': `{
   enabled: boolean, credentialsConfigured: boolean,
   runs: [{ id, trigger, status, started_at, finished_at, summary: {…}, error_msg }],

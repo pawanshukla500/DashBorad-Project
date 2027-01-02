@@ -103,6 +103,10 @@ jobs:
           LWA_CLIENT_SECRET: ${{ secrets.LWA_CLIENT_SECRET }}
           SP_API_REFRESH_TOKEN: ${{ secrets.SP_API_REFRESH_TOKEN }}
           AMAZON_SYNC_ENABLED: ${{ vars.AMAZON_SYNC_ENABLED || 'false' }}
+          # Optional: without both secrets the OMSGuru sync stays off and the deploy goes ahead.
+          OMSGURU_API_KEY: ${{ secrets.OMSGURU_API_KEY }}
+          OMSGURU_CLIENT_ID: ${{ secrets.OMSGURU_CLIENT_ID }}
+          OMSGURU_SYNC_ENABLED: ${{ vars.OMSGURU_SYNC_ENABLED || 'true' }}
           HOSTINGER_HOST: ${{ secrets.HOSTINGER_HOST }}
           HOSTINGER_USER: ${{ secrets.HOSTINGER_USER }}
           HOSTINGER_PORT: ${{ secrets.HOSTINGER_SSH_PORT || 22 }}
@@ -149,6 +153,9 @@ jobs:
           LWA_CLIENT_ID=${LWA_CLIENT_ID}
           LWA_CLIENT_SECRET=${LWA_CLIENT_SECRET}
           SP_API_REFRESH_TOKEN=${SP_API_REFRESH_TOKEN}
+          OMSGURU_SYNC_ENABLED=${OMSGURU_SYNC_ENABLED}
+          OMSGURU_API_KEY=${OMSGURU_API_KEY}
+          OMSGURU_CLIENT_ID=${OMSGURU_CLIENT_ID}
           EOF
           chmod 600 /tmp/hostinger.env
 
