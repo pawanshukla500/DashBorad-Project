@@ -84,6 +84,8 @@ must use the importer for its own source layout.
 | **Meesho** | Sales / orders → Returns → Settlement (payment). Native jobs; see [`docs/MEESHO_RECONCILIATION.md`](docs/MEESHO_RECONCILIATION.md) |
 | **AJIO** | AJIO invoices (also refreshes the SOR ledger for Reliance Retail Ltd (AJIO)) |
 
+Marketplace SKU → VB EXPORT SKU mappings can also be fetched from OMSGuru: [`docs/OMSGURU_SYNC.md`](docs/OMSGURU_SYNC.md).
+
 Payment Check and SOR link here; they do not upload these files themselves.
 The links (`/upload?marketplace=&account=&dataset=`) are shown only to
 operators and admins.

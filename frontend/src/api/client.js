@@ -716,6 +716,9 @@ export const clearCatalogCogs = (marketplace) =>
 export const fetchLinkageHealth  = (marketplace) =>
   api.get('/upload/linkage-health', { params: marketplace ? { marketplace } : {} }).then(r => r.data);
 // Amazon SP-API sync: progress of the first fetch from 1 April, a manual run, and everything stored for one Amazon order id.
+export const fetchOmsguruSyncStatus = () => api.get('/omsguru-sync/status', { cache: false }).then(r => r.data);
+export const runOmsguruSync = () => api.post('/omsguru-sync/run').then(r => r.data);
+export const downloadOmsguruNeedsCategory = () => api.get('/omsguru-sync/needs-category.xlsx', { responseType: 'blob', cache: false }).then(r => r.data);
 export const fetchAmazonSyncStatus = () => api.get('/amazon-sync/status', { cache: false }).then(r => r.data);
 export const runAmazonSync = (body = { mode: 'first-fetch' }) => api.post('/amazon-sync/run', body).then(r => r.data);
 export const fetchAmazonOrderTrail = (orderId) => api.get(`/amazon-sync/order/${encodeURIComponent(orderId)}`, { cache: false }).then(r => r.data);

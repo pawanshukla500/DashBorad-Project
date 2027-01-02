@@ -52,6 +52,7 @@ export const VERSION_IGNORED_TABLES = [
   'meesho_import_files',
   'meesho_import_jobs',
   'meesho_import_rejects',
+  'omsguru_sync_runs',
   'rate_card_notification_log',
   // Derived from tables that are counted (services/reportStore.js).
   'report_order_facts',

@@ -12,6 +12,7 @@ import dataRoutes from './routes/data.js';
 import { recoverMeeshoJobs } from './services/meesho/jobs.js';
 import { getAmazonSyncEngine } from './services/amazonSpApi/index.js';
 import { startAmazonSyncScheduler } from './services/amazonSpApi/sync.js';
+import { startOmsguruScheduler } from './services/omsguruSync.js';
 import { initDb, finishSorSchema, finishMarketplaceAnalysisSchema, finishAmazonRefundFeeBackfill, finishReversalNettingRebuild, schemaMigrationsEnabled } from './db/initDb.js';
 import {
   getDatabaseStatus,
@@ -319,6 +320,8 @@ async function initialiseDatabaseWhenReachable() {
         .catch(error => console.error('[meesho] job recovery failed:', error.message));
       // Weekly Amazon SP-API sync: off unless AMAZON_SYNC_ENABLED=true, and (like every writer here) only where migrations are enabled.
       startAmazonSyncScheduler({ pool: getPool(), engine: getAmazonSyncEngine(getPool()), runInBackground });
+      // Weekly OMSGuru SKU mapping sync: off unless OMSGURU_SYNC_ENABLED=true.
+      startOmsguruScheduler({ pool: getPool(), runInBackground });
     }
   } catch (error) {
     // waitForDatabase normally does not return until success. Keep this guard

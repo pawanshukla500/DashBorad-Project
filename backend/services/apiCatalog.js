@@ -195,6 +195,11 @@ const GROUPS = [
     ['DELETE', '/api/upload/catalog-cogs/:id', 'admin', 'Delete one catalogue cost.'],
     ['DELETE', '/api/upload/catalog-cogs', 'admin', 'Delete every catalogue cost of a marketplace.', { query: [{ 'marketplace*': 'Marketplace key, or all.' }] }],
   ]],
+  ['OMSGuru', 'SKU mappings fetched from OMSGuru.', [
+    ['GET', '/api/omsguru-sync/status', 'viewer', 'State of the OMSGuru SKU mapping sync and its last runs.'],
+    ['GET', '/api/omsguru-sync/needs-category.xlsx', 'viewer', 'Master SKUs with no category, as the SKU master upload file.', { returns: 'An .xlsx file.' }],
+    ['POST', '/api/omsguru-sync/run', 'operator', 'Fetch OMSGuru listings now and add the missing SKU mappings.', { returns: 'HTTP 202. Poll the status endpoint.' }],
+  ]],
   ['Amazon', 'Amazon imports, settlements and the automatic sync.', [
     ['GET', '/api/amazon-sync/status', 'viewer', 'State of the automatic Amazon sync.'],
     ['POST', '/api/amazon-sync/run', 'operator', 'Start an Amazon sync now.', { body: { streams: 'List from orders, shipments, returns_fba, reimbursements, settlements, payments, settlements_history. Default: the weekly set.', mode: 'first-fetch fetches the full history.' }, returns: 'HTTP 202. Poll the status endpoint.' }],

@@ -377,6 +377,14 @@ SOR-specific invariants:
 
 Full design: [`docs/SOR_LEVEL_PAYMENT_RECO.md`](docs/SOR_LEVEL_PAYMENT_RECO.md).
 
+## OMSGuru SKU mapping sync
+
+`backend/services/omsguruSync.js` ([`docs/OMSGURU_SYNC.md`](docs/OMSGURU_SYNC.md)) fills missing `sku_master` mappings
+from OMSGuru channel listings (seller SKU → master code = `vb_export_sku`). **Gap fill only**: never update or delete an
+existing mapping, never map a master SKU without a category or a seller SKU pointing at two masters. Categories come from
+`vb_sku_master` (OMSGuru returns none). Off unless `OMSGURU_SYNC_ENABLED=true`; never enable it on a machine that reaches
+production from development.
+
 ## Marketplace Analysis Workspace Page
 
 Analytics → **Marketplace Analysis** (`/marketplace-analysis`, API
@@ -1018,7 +1026,7 @@ In October 2026, the codebase underwent a full multi-skill audit and remediation
 - **No Early Merging**: A PR must NEVER be merged before step 4 holds. A failing check, an unanswered finding or a missing CodeAnt review blocks the merge.
 - **Merging deploys**: a push to `master` runs CI and, when that passes, deploys production on Hostinger through `.github/workflows/deploy-hostinger.yml`. A pull request never deploys. `workflow_dispatch` remains available for a rollback drill or a redeploy.
 - **paymentapp backups**: `scripts/deploy/hostinger-deploy.sh` dumps `paymentapp` before every deploy (`/opt/backups/reconcentral-predeploy/`, newest 5) and `reconcentral-paymentapp-backup.timer` runs `scripts/deploy/paymentapp-nightly-backup.sh` at 03:00 IST (`/opt/backups/reconcentral-nightly/`, newest 7). Both log in as `DATABASE_URL`'s user, with its password only in `psql`/`pg_dump`'s environment (`docker exec -e PGPASSWORD`), never on argv or in logs; the shared helpers must stay identical (`test-hostinger-deploy.sh` 17d). Do not dispatch with `skip_predeploy_backup` except to unblock an urgent fix. Details: [`docs/HOSTINGER_DEPLOY.md`](docs/HOSTINGER_DEPLOY.md).
-- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2027-01-01 with the full API check: 213 files, 1951 tests, of which 30 files / 262 tests are skipped locally without `RATECARD_TEST_DATABASE_URL` (183 files / 1689 tests pass); they run with the loopback fixture URL (`backend/vitest.config.js` runs the files one at a time when that variable is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 50 files, 492 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
+- **Test Integrity**: Full backend test suite (`cd backend && npm test`; as of 2027-01-02 with the OMSGuru sync: 215 files, 1959 tests, of which 31 files / 264 tests are skipped locally without `RATECARD_TEST_DATABASE_URL` (184 files / 1695 tests pass); they run with the loopback fixture URL (`backend/vitest.config.js` runs the files one at a time when that variable is set, because the PostgreSQL files share one database) — the real-PostgreSQL files run in CI; on a busy Windows machine use `npx vitest run --maxWorkers=3`), frontend tests (`cd frontend && npm test`; 51 files, 494 tests) and the lint-gated frontend build (`cd frontend && npm run build`) must pass 100% green before any PR review transition. Keep these counts current (section 0.4).
 
 ## graphify
 

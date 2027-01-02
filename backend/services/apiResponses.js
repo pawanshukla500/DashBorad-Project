@@ -286,6 +286,10 @@ export const RESPONSE_FIELDS = {
   unmapped: [{ catalog_id, marketplace, category, order_count, profit_gap_orders, total_revenue, first_order_date, last_order_date }],
   total: number
 }`,
+  'GET /api/omsguru-sync/status': `{
+  enabled: boolean, credentialsConfigured: boolean,
+  runs: [{ id, trigger, status, started_at, finished_at, summary: { channels, masterSkus, listings, unlinked, added, ordersLinked, needsCategory, conflicts }, error_msg }]
+}`,
   'GET /api/amazon-sync/status': `{
   enabled: boolean, credentialsConfigured: boolean,
   runs: [{ id, trigger, status, started_at, finished_at, summary: {…}, error_msg }],

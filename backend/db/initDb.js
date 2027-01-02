@@ -46,6 +46,7 @@ export const CURRENT_SCHEMA_VERSION = '2026.10.sor-invoice-1';
 // sor-invoice-2: same Phase 0 steps as sor-invoice-1, now transactional. A
 // distinct string from CURRENT_SCHEMA_VERSION, so a failed SOR step on a fresh
 // install can never be marked done by the full pass's final version insert.
+const OMSGURU_SCHEMA_VERSION = '2027.01.omsguru-sync-1';
 const SOR_INVOICE_SCHEMA_VERSION = '2026.10.sor-invoice-2';
 // -2 suffixes: earlier unmerged revisions of these steps (PR #44 / #48) used
 // the -1 names with different contents, so a database where one of them ran
@@ -1116,6 +1117,7 @@ async function applyVersionedSchema(pool, db) {
   await ensureMarketplaceCredentialsSchema(db);
   recordRateCardWorkerReadiness(await ensureRateCardWorkerSchema(pool));
   await ensureAmazonSpApiSchema(pool);
+  await ensureOmsguruSchema(pool);
   // A read-model migration changes the view definition as well as the
   // backing table, so it must run on already-current installations too.
   // Per-shipment Amazon Sale Order ledger (CREATE TABLE IF NOT EXISTS).
@@ -3789,6 +3791,27 @@ export async function ensureAmazonSpApiSchema(pool) {
   await runAmazonRateCardMigration(pool, runVersionedMigration);
   await runAmazonFeeWaiverMigration(pool, runVersionedMigration);
   return result !== false;
+}
+
+// OMSGuru sync run log. The partial unique index allows one running row, so two runs can never overlap.
+export async function ensureOmsguruSchema(pool) {
+  const ready = await runVersionedMigration(pool, OMSGURU_SCHEMA_VERSION, async client => {
+    await client.query(`CREATE TABLE IF NOT EXISTS omsguru_sync_runs (
+      id             SERIAL PRIMARY KEY,
+      trigger        TEXT NOT NULL,
+      status         TEXT NOT NULL CHECK (status IN ('running', 'ok', 'error')),
+      started_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      heartbeat_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      finished_at    TIMESTAMPTZ,
+      summary        JSONB,
+      needs_category JSONB,
+      conflicts      JSONB,
+      error_msg      TEXT
+    )`);
+    await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS omsguru_sync_runs_one_running ON omsguru_sync_runs (status) WHERE status = 'running'`);
+  });
+  setFeatureReadiness('omsguru-sync', ready, 'The OMSGuru sync table is being prepared; try again after the next start.');
+  return ready;
 }
 
 async function ensureApiKeysSchema(pool) {
