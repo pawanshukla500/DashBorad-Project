@@ -117,30 +117,32 @@ export async function collectMappings(call, onProgress = async () => {}) {
 const CATEGORISED_MASTERS = `SELECT DISTINCT ON (lower(vb_export_sku)) vb_export_sku, category, cogs, weight_slab, product_name
   FROM vb_sku_master WHERE NULLIF(category, '') IS NOT NULL ORDER BY lower(vb_export_sku), vb_export_sku`;
 
-/** Insert missing listing mappings and link the orders that had none. Idempotent, so an interrupted run is simply repeated. */
+/** Insert missing listing mappings and, in the same statement, link the orders of those new mappings that had none. */
 export async function applyMappings(pool, mappings) {
   let added = 0;
   let ordersLinked = 0;
   await forEachDbBatch(mappings, 2, async batch => {
-    const listings = batch.map(([listing]) => listing);
-    const inserted = await pool.query(`
-      INSERT INTO sku_master (master_sku, marketplace, listing_sku, category, cogs, weight_slab, product_name)
-      SELECT v.vb_export_sku, 'all', x.listing, v.category, v.cogs, v.weight_slab, v.product_name
-        FROM unnest($1::text[], $2::text[]) AS x(listing, master)
-        JOIN (${CATEGORISED_MASTERS}) v ON lower(v.vb_export_sku) = lower(x.master)
-       WHERE NOT EXISTS (SELECT 1 FROM sku_master s WHERE s.listing_sku = x.listing)
-      ON CONFLICT (marketplace, listing_sku) DO NOTHING
-    `, [listings, batch.map(([, master]) => master)]);
-    added += inserted.rowCount || 0;
-    const linked = await pool.query(`
-      UPDATE orders o
-         SET vb_export_sku = sm.master_sku,
-             vb_export_category = COALESCE(NULLIF(o.vb_export_category, ''), sm.category)
-        FROM sku_master sm
-       WHERE sm.marketplace = 'all' AND sm.listing_sku = ANY($1::text[]) AND o.sku = sm.listing_sku
-         AND COALESCE(o.vb_export_sku, '') = ''
-    `, [listings]);
-    ordersLinked += linked.rowCount || 0;
+    const { rows } = await pool.query(`
+      WITH added AS (
+        INSERT INTO sku_master (master_sku, marketplace, listing_sku, category, cogs, weight_slab, product_name)
+        SELECT v.vb_export_sku, 'all', x.listing, v.category, v.cogs, v.weight_slab, v.product_name
+          FROM unnest($1::text[], $2::text[]) AS x(listing, master)
+          JOIN (${CATEGORISED_MASTERS}) v ON lower(v.vb_export_sku) = lower(x.master)
+         WHERE NOT EXISTS (SELECT 1 FROM sku_master s WHERE s.listing_sku = x.listing)
+        ON CONFLICT (marketplace, listing_sku) DO NOTHING
+        RETURNING master_sku, listing_sku, category
+      ), linked AS (
+        UPDATE orders o
+           SET vb_export_sku = a.master_sku,
+               vb_export_category = COALESCE(NULLIF(o.vb_export_category, ''), a.category)
+          FROM added a
+         WHERE o.sku = a.listing_sku AND COALESCE(o.vb_export_sku, '') = ''
+        RETURNING 1
+      )
+      SELECT (SELECT count(*) FROM added)::int AS added, (SELECT count(*) FROM linked)::int AS linked
+    `, [batch.map(([listing]) => listing), batch.map(([, master]) => master)]);
+    added += rows[0].added;
+    ordersLinked += rows[0].linked;
   });
   return { added, ordersLinked };
 }

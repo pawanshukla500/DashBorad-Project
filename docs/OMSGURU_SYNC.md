@@ -9,7 +9,7 @@ marketplace seller SKU belongs to which VB EXPORT SKU. Read-only on the OMSGuru 
 2. Maps each listing's seller SKU (`sku_name`, the value on the order) to the code of its OMSGuru master SKU, which is
    our `vb_export_sku`. Every master code also maps to itself.
 3. Inserts the mappings that are **missing** into `sku_master` (marketplace `all`), copying category, COGS and weight
-   slab from `vb_sku_master`, and links orders that had no VB EXPORT SKU.
+   slab from `vb_sku_master`, and links the orders of those new mappings that had no VB EXPORT SKU.
 
 It never changes or deletes an existing mapping. It never guesses:
 

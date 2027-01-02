@@ -39,7 +39,7 @@ describe.skipIf(!url)('OMSGuru sync on PostgreSQL', () => {
     await admin?.end();
   });
 
-  it('adds only missing mappings with a known category, links unlinked orders, and repeats safely', async () => {
+  it('adds only missing mappings with a known category, links only their unlinked orders, and repeats safely', async () => {
     const mappings = [['AMZ-9', 'ej-1'], ['KEEP', 'EJ-1'], ['NO-CATEGORY', 'EJ-2'], ['UNKNOWN', 'EJ-404']];
     expect(await applyMappings(pool, mappings)).toEqual({ added: 1, ordersLinked: 1 });
     expect(await applyMappings(pool, mappings)).toEqual({ added: 0, ordersLinked: 0 });
@@ -50,6 +50,8 @@ describe.skipIf(!url)('OMSGuru sync on PostgreSQL', () => {
     ]);
     const orders = (await pool.query(`SELECT vb_export_sku FROM orders WHERE sku = 'AMZ-9' ORDER BY 1`)).rows;
     expect(orders.map(o => o.vb_export_sku)).toEqual(['EJ-1', 'MANUAL']);
+    // A mapping that was already there is not this run's to act on.
+    expect((await pool.query(`SELECT vb_export_sku FROM orders WHERE sku = 'KEEP'`)).rows).toEqual([{ vb_export_sku: null }]);
     expect(await mastersNeedingCategory(pool, ['EJ-1', 'EJ-2', 'EJ-404'])).toEqual(['EJ-2', 'EJ-404']);
   });
 
