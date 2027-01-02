@@ -29,7 +29,13 @@ export default function OmsguruListings({ marketplaces, refreshKey }) {
     }
   }, [marketplace, search, page]);
 
-  useEffect(() => { load(); }, [load, refreshKey]);
+  // Waits for typing to stop: each request searches every listing.
+  useEffect(() => {
+    setResult(null);
+    setFailure(null);
+    const timer = setTimeout(load, 300);
+    return () => clearTimeout(timer);
+  }, [load, refreshKey]);
   const pages = result ? Math.max(1, Math.ceil(result.total / result.pageSize)) : 1;
 
   return (
