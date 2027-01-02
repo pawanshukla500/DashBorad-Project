@@ -106,7 +106,7 @@ jobs:
           # Optional: without both secrets the OMSGuru sync stays off and the deploy goes ahead.
           OMSGURU_API_KEY: ${{ secrets.OMSGURU_API_KEY }}
           OMSGURU_CLIENT_ID: ${{ secrets.OMSGURU_CLIENT_ID }}
-          OMSGURU_SYNC_ENABLED: ${{ vars.OMSGURU_SYNC_ENABLED || 'false' }}
+          OMSGURU_SYNC_ENABLED: ${{ vars.OMSGURU_SYNC_ENABLED || 'true' }}
           HOSTINGER_HOST: ${{ secrets.HOSTINGER_HOST }}
           HOSTINGER_USER: ${{ secrets.HOSTINGER_USER }}
           HOSTINGER_PORT: ${{ secrets.HOSTINGER_SSH_PORT || 22 }}

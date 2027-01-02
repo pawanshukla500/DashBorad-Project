@@ -380,6 +380,7 @@ From `backend/`, run `npm test` (on `master` as of 2026-11-18: 104 test files / 
 
 ## OMSGuru SKU mapping sync
 
-A weekly read-only fetch of OMSGuru channel listings adds the marketplace SKU mappings missing from `sku_master`.
+A nightly read-only fetch of OMSGuru channel listings stores them per marketplace (`omsguru_listings`, `omsguru_skus`)
+and adds the marketplace SKU mappings missing from `sku_master`.
 Design: [`OMSGURU_SYNC.md`](OMSGURU_SYNC.md).
 

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { downloadOmsguruNeedsCategory, fetchOmsguruSyncStatus, runOmsguruSync } from '../api/client';
 import ReportError from './ReportError';
+import OmsguruListings from './OmsguruListings';
+import { marketplaceName } from '../utils/marketplaceLabels';
 import { formatUploadTime, num } from '../utils/format';
 
 const POLL_MS = 20_000;
@@ -12,6 +14,7 @@ export default function OmsguruSyncPanel({ canRun, onUpdated }) {
   const [failure, setFailure] = useState(null); // { msg, status }
   const [message, setMessage] = useState(null);
   const [starting, setStarting] = useState(false);
+  const [showListings, setShowListings] = useState(false);
   const headingRef = useRef(null);
 
   const load = useCallback(async () => {
@@ -73,7 +76,7 @@ export default function OmsguruSyncPanel({ canRun, onUpdated }) {
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h3 ref={headingRef} tabIndex={-1} className="text-sm font-semibold text-ink">OMSGuru SKU sync</h3>
-          <p className="text-xs text-secondary mt-0.5">Adds missing marketplace SKU mappings. Existing mappings are never changed.</p>
+          <p className="text-xs text-secondary mt-0.5">Channel listings per marketplace, every night. Missing SKU mappings are added; existing ones are never changed.</p>
         </div>
         <div className="flex items-center gap-2">
           {summary && (summary.needsCategory > 0 || summary.conflicts > 0) && (
@@ -93,7 +96,7 @@ export default function OmsguruSyncPanel({ canRun, onUpdated }) {
       {status && (
         <>
           {!status.credentialsConfigured && <p className="text-xs text-secondary">OMSGuru credentials are not set on this server.</p>}
-          {running && <p role="status" className="text-xs text-secondary">Fetching from OMSGuru. A full run takes a few hours; you can leave this page.</p>}
+          {running && <p role="status" className="text-xs text-secondary">Fetching from OMSGuru. The first run takes a few hours; you can leave this page.</p>}
           {latest?.status === 'error' && <p role="alert" className="text-xs text-rose-700 break-words">The last run failed: {latest.error_msg}</p>}
           {summary ? (
             <p className="text-xs text-secondary">
@@ -102,7 +105,23 @@ export default function OmsguruSyncPanel({ canRun, onUpdated }) {
               <b className="text-ink">{num(summary.conflicts)}</b> conflicting listings left alone.
             </p>
           ) : (!running && !failure && <p className="text-xs text-secondary">No run has finished yet.</p>)}
-          <p className="text-xs text-secondary">Weekly automatic sync is {status.enabled ? 'on' : 'off'}.</p>
+          <p className="text-xs text-secondary">Nightly sync at 1 AM is {status.enabled ? 'on' : 'off'}.</p>
+          {summary?.marketplaces?.length > 0 && (
+            <ul className="flex flex-wrap gap-2">
+              {summary.marketplaces.map(m => (
+                <li key={m.marketplace} className="rounded-lg border border-border bg-surface-container-low px-3 py-1.5 text-xs text-secondary">
+                  <span className="font-medium text-ink">{marketplaceName(m.marketplace)}</span>{' '}
+                  <span className="whitespace-nowrap">{num(m.linked)} of {num(m.listings)} mapped</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {summary && (
+            <button type="button" aria-expanded={showListings} onClick={() => setShowListings(open => !open)} className={`${BUTTON} border border-border text-secondary hover:text-ink`}>
+              {showListings ? 'Hide listings' : 'Show listings'}
+            </button>
+          )}
+          {showListings && summary && <OmsguruListings marketplaces={summary.marketplaces || []} refreshKey={done.id} />}
         </>
       )}
       {message && <p role="alert" className="text-xs text-rose-700">{message}</p>}

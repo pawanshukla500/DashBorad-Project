@@ -1,22 +1,26 @@
-// OMSGuru → SKU master, gap fill only (docs/OMSGURU_SYNC.md). An existing mapping is never changed.
+// OMSGuru → channel listings and SKU master, gap fill only (docs/OMSGURU_SYNC.md). An existing mapping is never changed.
 import { forEachDbBatch } from '../utils/dbBatch.js';
 import { invalidateReportCache } from './reportCache.js';
 import { featureUnavailable } from './featureReadiness.js';
 
 const BASE_URL = 'https://client.omsguru.com/order_api/';
-const CHECK_MS = 30 * 60_000;
+const CHECK_MS = 10 * 60_000;
 
 export const omsguruConfigured = (env = process.env) =>
   ['OMSGURU_API_KEY', 'OMSGURU_CLIENT_ID'].every(name => String(env[name] || '').trim());
 export const omsguruEnabled = (env = process.env) => /^(1|true|yes)$/i.test(String(env.OMSGURU_SYNC_ENABLED || ''));
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms).unref?.());
+const text = value => String(value ?? '').trim();
+
+/** "Amazon FBA" → amazon, "Flipkart Advantage" → flipkart, "Myntra PPMP" → myntra, "Ajio Api" → ajio. */
+export const channelMarketplace = name => text(name).split(/\s+/)[0].toLowerCase() || 'other';
 
 /** Read-only client. Limit: 60 credits, one refilled every 5 s. */
 export function omsguruClient({ env = process.env, fetchImpl = fetch, sleep = wait } = {}) {
   const headers = {
-    Authorization: `Bearer ${String(env.OMSGURU_API_KEY || '').trim()}`,
-    'Oms-Cid': String(env.OMSGURU_CLIENT_ID || '').trim(),
+    Authorization: `Bearer ${text(env.OMSGURU_API_KEY)}`,
+    'Oms-Cid': text(env.OMSGURU_CLIENT_ID),
     Accept: 'application/json',
   };
   return async function call(path, body) {
@@ -43,9 +47,9 @@ export function omsguruClient({ env = process.env, fetchImpl = fetch, sleep = wa
   };
 }
 
-/** Every row of a cursor-paged list. Anything but a list is a failure, never "end of data". */
-async function eachPage(request, label, onRows) {
-  let lastId = 0;
+/** Every row after `from` of a cursor-paged list. Anything but a list is a failure, never "end of data". */
+async function eachPage(request, label, from, onRows) {
+  let lastId = from;
   for (;;) {
     const json = await request(lastId);
     const rows = Array.isArray(json) ? json : json?.data;
@@ -58,44 +62,83 @@ async function eachPage(request, label, onRows) {
   }
 }
 
-const text = value => String(value ?? '').trim();
+function storeSkus(pool, rows) {
+  return forEachDbBatch(rows.filter(row => text(row.sku_code)), 4, batch => pool.query(`
+    INSERT INTO omsguru_skus (oms_sku_id, sku_code, name, size)
+    SELECT * FROM unnest($1::bigint[], $2::text[], $3::text[], $4::text[])
+    ON CONFLICT (oms_sku_id) DO UPDATE SET sku_code = EXCLUDED.sku_code, name = EXCLUDED.name, size = EXCLUDED.size
+  `, [batch.map(r => r.id), batch.map(r => text(r.sku_code)), batch.map(r => text(r.name)), batch.map(r => text(r.sku_size_code))]));
+}
+
+function storeListings(pool, channel, rows) {
+  const price = value => (text(value) && Number.isFinite(Number(value)) ? Number(value) : null);
+  return forEachDbBatch(rows, 11, batch => pool.query(`
+    INSERT INTO omsguru_listings (row_id, channel_id, channel_name, account_name, marketplace, listing_id, seller_sku,
+                                  oms_sku_id, title, retail_price, image_url)
+    SELECT x.row_id, $1, $2, $3, $4, x.listing_id, x.seller_sku, x.oms_sku_id, x.title, x.retail_price, x.image_url
+      FROM unnest($5::bigint[], $6::text[], $7::text[], $8::bigint[], $9::text[], $10::numeric[], $11::text[])
+           AS x(row_id, listing_id, seller_sku, oms_sku_id, title, retail_price, image_url)
+    ON CONFLICT (row_id) DO UPDATE
+      SET channel_name = EXCLUDED.channel_name, account_name = EXCLUDED.account_name, marketplace = EXCLUDED.marketplace,
+          listing_id = EXCLUDED.listing_id, seller_sku = EXCLUDED.seller_sku, oms_sku_id = EXCLUDED.oms_sku_id,
+          title = EXCLUDED.title, retail_price = EXCLUDED.retail_price, image_url = EXCLUDED.image_url, last_seen_at = NOW()
+  `, [
+    channel.id, text(channel.channel_name), text(channel.name), channelMarketplace(channel.channel_name),
+    batch.map(r => r.id), batch.map(r => text(r.listing_id)), batch.map(r => text(r.sku_name)),
+    batch.map(r => Number(r.oms_sku_id) || null), batch.map(r => text(r.title)),
+    batch.map(r => price(r.retail_price)), batch.map(r => text(r.img_url)),
+  ]));
+}
 
 /**
- * Master SKU codes plus every channel listing's seller SKU → master code. A seller SKU that points at two
- * masters is a conflict and is not mapped. A master code always maps to itself.
+ * Fetch into omsguru_skus / omsguru_listings. 'new' reads only what was added after the newest stored row (which also
+ * resumes an interrupted run); 'full' re-reads everything to pick up changed listings.
  */
-export async function collectMappings(call, onProgress = async () => {}) {
+export async function fetchCatalog(pool, call, mode = 'new', onProgress = async () => {}) {
   const channels = (await call('list_channels'))?.data;
   if (!Array.isArray(channels) || !channels.length) throw new Error('OMSGuru list_channels: no channels returned');
+  const newest = async (sql, values) => (mode === 'full' ? 0 : Number((await pool.query(sql, values)).rows[0].id));
 
-  const masters = new Map(); // OMS sku id → master code
-  await eachPage(id => call(`skus?last_id=${id}`), 'skus', async rows => {
-    for (const row of rows) if (text(row.sku_code)) masters.set(String(row.id), text(row.sku_code));
-    await onProgress();
-  });
-  if (!masters.size) throw new Error('OMSGuru skus: no master SKUs returned');
-
-  const codes = new Map([...masters.values()].map(code => [code.toLowerCase(), code]));
-  const targets = new Map([...masters.values()].map(code => [code, new Set([code.toLowerCase()])]));
-  const conflicts = new Map();
-  let listings = 0;
-  let unlinked = 0;
-  for (const channel of channels) {
-    await eachPage(id => call('list_channel_listings', { last_id: id, channel_company_id: channel.id }), `listings of channel ${channel.id}`, async rows => {
-      for (const row of rows) {
-        listings++;
-        const listing = text(row.sku_name);
-        const master = masters.get(String(row.oms_sku_id))?.toLowerCase();
-        if (!listing || !master) { unlinked++; continue; }
-        if (codes.has(listing.toLowerCase()) && listing.toLowerCase() !== master) {
-          conflicts.set(listing, new Set([...(conflicts.get(listing) || []), listing.toLowerCase(), master]));
-          continue;
-        }
-        if (!targets.has(listing)) targets.set(listing, new Set());
-        targets.get(listing).add(master);
-      }
+  let fetchedSkus = 0;
+  let fetchedListings = 0;
+  await eachPage(id => call(`skus?last_id=${id}`), 'skus',
+    await newest('SELECT COALESCE(max(oms_sku_id), 0) AS id FROM omsguru_skus'), async rows => {
+      await storeSkus(pool, rows);
+      fetchedSkus += rows.length;
       await onProgress();
     });
+  for (const channel of channels) {
+    const from = await newest('SELECT COALESCE(max(row_id), 0) AS id FROM omsguru_listings WHERE channel_id = $1', [channel.id]);
+    await eachPage(id => call('list_channel_listings', { last_id: id, channel_company_id: channel.id }),
+      `listings of channel ${channel.id}`, from, async rows => {
+        await storeListings(pool, channel, rows);
+        fetchedListings += rows.length;
+        await onProgress();
+      });
+  }
+  return { channels: channels.length, fetchedSkus, fetchedListings };
+}
+
+/**
+ * [seller SKU, master code] pairs. A seller SKU that points at two masters, on one marketplace or across them, is a
+ * conflict and is not mapped. A master code always maps to itself.
+ */
+export function planMappings(masterCodes, rows) {
+  const codes = new Map(masterCodes.map(code => [code.toLowerCase(), code]));
+  const targets = new Map([...codes.values()].map(code => [code, new Set([code.toLowerCase()])]));
+  const conflicts = new Map();
+  const marketplaces = new Map(); // seller SKU → marketplaces that list it
+  for (const row of rows) {
+    const listing = text(row.seller_sku);
+    const master = text(row.sku_code).toLowerCase();
+    if (!listing || !codes.has(master)) continue;
+    marketplaces.set(listing, (marketplaces.get(listing) || new Set()).add(row.marketplace));
+    if (codes.has(listing.toLowerCase()) && listing.toLowerCase() !== master) {
+      conflicts.set(listing, new Set([...(conflicts.get(listing) || []), listing.toLowerCase(), master]));
+      continue;
+    }
+    if (!targets.has(listing)) targets.set(listing, new Set());
+    targets.get(listing).add(master);
   }
 
   const mappings = [];
@@ -104,12 +147,10 @@ export async function collectMappings(call, onProgress = async () => {}) {
     else conflicts.set(listing, new Set([...(conflicts.get(listing) || []), ...found]));
   }
   return {
-    channels: channels.length,
-    masterSkus: [...codes.values()],
-    listings,
-    unlinked,
     mappings,
-    conflicts: [...conflicts].map(([listing, found]) => ({ listing, masters: [...found].map(code => codes.get(code) || code) })),
+    conflicts: [...conflicts].map(([listing, found]) => ({
+      listing, marketplaces: [...(marketplaces.get(listing) || [])], masters: [...found].map(code => codes.get(code) || code),
+    })),
   };
 }
 
@@ -147,6 +188,25 @@ export async function applyMappings(pool, mappings) {
   return { added, ordersLinked };
 }
 
+/**
+ * Meesho records the SKU and the size separately, while VB EXPORT SKUs are per size: link an unlinked order through the
+ * mapping of "<sku>_<size>". An order with no size, or whose size changed, is left alone.
+ */
+export async function linkSizedOrders(pool) {
+  const { rowCount } = await pool.query(`
+    UPDATE orders o
+       SET vb_export_sku = sm.master_sku,
+           vb_export_category = COALESCE(NULLIF(o.vb_export_category, ''), sm.category)
+      FROM meesho_suborder_rollup r
+      JOIN sku_master sm ON sm.listing_sku = r.sku || '_' || r.latest_size AND sm.marketplace IN ('meesho', 'all')
+     WHERE o.marketplace = 'meesho' AND r.suborder_no = o.order_item_id AND r.seller_account = o.seller_account
+       AND r.sku = o.sku AND r.original_size IS NOT DISTINCT FROM r.latest_size
+       AND COALESCE(o.vb_export_sku, '') = ''
+       AND NOT EXISTS (SELECT 1 FROM sku_master own WHERE own.listing_sku = o.sku AND own.marketplace IN ('meesho', 'all'))
+  `);
+  return rowCount || 0;
+}
+
 export async function mastersNeedingCategory(pool, codes) {
   const { rows } = await pool.query(`
     SELECT x.sku FROM unnest($1::text[]) AS x(sku)
@@ -157,32 +217,70 @@ export async function mastersNeedingCategory(pool, codes) {
   return rows.map(row => row.sku);
 }
 
+// The VB EXPORT SKU a listing resolves to in this app: the marketplace's own mapping first, then 'all'.
+const LISTING_MASTER = `LEFT JOIN LATERAL (
+    SELECT s.master_sku FROM sku_master s WHERE s.listing_sku = l.seller_sku AND s.marketplace IN (l.marketplace, 'all')
+     ORDER BY (s.marketplace = 'all') LIMIT 1) m ON true`;
+
+async function marketplaceTotals(pool) {
+  const { rows } = await pool.query(`
+    SELECT l.marketplace, count(*)::int AS listings, count(m.master_sku)::int AS linked
+      FROM omsguru_listings l ${LISTING_MASTER}
+     GROUP BY 1 ORDER BY 2 DESC`);
+  return rows;
+}
+
+export async function listListings(pool, { marketplace = '', search = '', page = 1, pageSize = 50 } = {}) {
+  const like = search ? `%${search.replace(/[\\%_]/g, '\\$&')}%` : '';
+  const from = `FROM omsguru_listings l
+      LEFT JOIN omsguru_skus k ON k.oms_sku_id = l.oms_sku_id
+      ${LISTING_MASTER}
+      LEFT JOIN vb_sku_master v ON v.vb_export_sku = m.master_sku
+     WHERE ($1 = '' OR l.marketplace = $1)
+       AND ($2 = '' OR l.seller_sku ILIKE $2 OR l.listing_id ILIKE $2 OR k.sku_code ILIKE $2 OR m.master_sku ILIKE $2)`;
+  const [rows, total] = await Promise.all([
+    pool.query(`SELECT l.row_id, l.marketplace, l.account_name, l.listing_id, l.seller_sku, m.master_sku AS vb_export_sku,
+                       k.sku_code AS omsguru_sku, v.category, l.title, l.retail_price::float AS retail_price, l.image_url, l.last_seen_at
+                  ${from} ORDER BY l.marketplace, l.seller_sku, l.row_id LIMIT $3 OFFSET $4`,
+    [marketplace, like, pageSize, (page - 1) * pageSize]),
+    pool.query(`SELECT count(*)::int AS total ${from}`, [marketplace, like]),
+  ]);
+  return { data: rows.rows, total: total.rows[0].total, page, pageSize };
+}
+
 /** Claim the single running slot. A run whose process died stops its heartbeat and is closed here. */
-export async function startRun(pool, trigger) {
+export async function startRun(pool, trigger, mode = 'new') {
   await pool.query(`UPDATE omsguru_sync_runs SET status = 'error', error_msg = 'Interrupted before it finished.', finished_at = NOW()
                      WHERE status = 'running' AND heartbeat_at < NOW() - interval '15 minutes'`);
   const { rows } = await pool.query(
-    `INSERT INTO omsguru_sync_runs (trigger, status) VALUES ($1, 'running') ON CONFLICT DO NOTHING RETURNING id`, [trigger]);
-  return rows[0]?.id ?? null;
+    `INSERT INTO omsguru_sync_runs (trigger, mode, status) VALUES ($1, $2, 'running') ON CONFLICT DO NOTHING RETURNING id, mode`,
+    [trigger, mode]);
+  return rows[0] ?? null;
 }
 
-/** Fetch, map and record one run. Nothing is written to the SKU master unless the whole fetch succeeded. */
-export async function finishRun(pool, id, { call = omsguruClient(), log = console } = {}) {
+/** Fetch, map and record one run. Mappings are added only after the whole fetch succeeded. */
+export async function finishRun(pool, { id, mode }, { call = omsguruClient(), log = console } = {}) {
   const beat = () => pool.query('UPDATE omsguru_sync_runs SET heartbeat_at = NOW() WHERE id = $1', [id]);
   try {
-    const found = await collectMappings(call, beat);
+    const fetched = await fetchCatalog(pool, call, mode, beat);
     await beat();
-    const needsCategory = await mastersNeedingCategory(pool, found.masterSkus);
-    const { added, ordersLinked } = await applyMappings(pool, found.mappings);
+    const masters = (await pool.query('SELECT sku_code FROM omsguru_skus')).rows.map(row => row.sku_code);
+    if (!masters.length) throw new Error('OMSGuru skus: no master SKUs returned');
+    const { rows } = await pool.query(`SELECT l.marketplace, l.seller_sku, k.sku_code
+                                         FROM omsguru_listings l JOIN omsguru_skus k ON k.oms_sku_id = l.oms_sku_id`);
+    const { mappings, conflicts } = planMappings(masters, rows);
+    const needsCategory = await mastersNeedingCategory(pool, masters);
+    const { added, ordersLinked } = await applyMappings(pool, mappings);
+    const sizedOrdersLinked = await linkSizedOrders(pool);
     const summary = {
-      channels: found.channels, masterSkus: found.masterSkus.length, listings: found.listings, unlinked: found.unlinked,
-      added, ordersLinked, needsCategory: needsCategory.length, conflicts: found.conflicts.length,
+      ...fetched, masterSkus: masters.length, added, ordersLinked: ordersLinked + sizedOrdersLinked, sizedOrdersLinked,
+      needsCategory: needsCategory.length, conflicts: conflicts.length, marketplaces: await marketplaceTotals(pool),
     };
     await pool.query(
       `UPDATE omsguru_sync_runs SET status = 'ok', finished_at = NOW(), summary = $2, needs_category = $3, conflicts = $4 WHERE id = $1`,
-      [id, JSON.stringify(summary), JSON.stringify(needsCategory), JSON.stringify(found.conflicts)]);
-    if (added || ordersLinked) invalidateReportCache();
-    log.log?.(`[omsguru] run ${id}: ${added} mappings added, ${ordersLinked} orders linked, ${needsCategory.length} SKUs need a category.`);
+      [id, JSON.stringify(summary), JSON.stringify(needsCategory), JSON.stringify(conflicts)]);
+    if (added || summary.ordersLinked) invalidateReportCache();
+    log.log?.(`[omsguru] run ${id} (${mode}): ${added} mappings added, ${summary.ordersLinked} orders linked, ${needsCategory.length} SKUs need a category.`);
     return summary;
   } catch (error) {
     await pool.query(`UPDATE omsguru_sync_runs SET status = 'error', finished_at = NOW(), error_msg = $2 WHERE id = $1`,
@@ -191,11 +289,27 @@ export async function finishRun(pool, id, { call = omsguruClient(), log = consol
   }
 }
 
-/** Due weekly; a failed or interrupted run is retried after six hours. */
-export async function syncIsDue(pool) {
-  const { rowCount } = await pool.query(`SELECT 1 FROM omsguru_sync_runs
-     WHERE (status = 'ok' AND started_at > NOW() - interval '7 days') OR started_at > NOW() - interval '6 hours' LIMIT 1`);
-  return !rowCount;
+/** The most recent 01:00 IST (19:30 UTC). */
+export function lastNightSlot(now = new Date()) {
+  const slot = new Date(now);
+  slot.setUTCHours(19, 30, 0, 0);
+  if (slot > now) slot.setUTCDate(slot.getUTCDate() - 1);
+  return slot;
+}
+
+/**
+ * Nightly: 'new' once after each 01:00 IST, 'full' instead once a week. A failed or interrupted run is retried after
+ * three hours. Null when nothing is due.
+ */
+export async function dueMode(pool, now = new Date()) {
+  const { rows } = await pool.query(`
+    SELECT EXISTS (SELECT 1 FROM omsguru_sync_runs WHERE (status = 'ok' AND started_at >= $1) OR started_at > $2) AS waiting,
+           EXISTS (SELECT 1 FROM omsguru_sync_runs WHERE status = 'ok' AND started_at < $3) AS week_old,
+           EXISTS (SELECT 1 FROM omsguru_sync_runs WHERE status = 'ok' AND mode = 'full' AND started_at >= $3) AS recent_full
+  `, [lastNightSlot(now), new Date(now - 3 * 3_600_000), new Date(now - 7 * 86_400_000)]);
+  const { waiting, week_old: weekOld, recent_full: recentFull } = rows[0];
+  if (waiting) return null;
+  return weekOld && !recentFull ? 'full' : 'new';
 }
 
 export function startOmsguruScheduler({ pool, runInBackground, env = process.env, log = console }) {
@@ -204,9 +318,9 @@ export function startOmsguruScheduler({ pool, runInBackground, env = process.env
   const tick = async () => {
     if (featureUnavailable('omsguru-sync')) return;
     try {
-      if (!(await syncIsDue(pool))) return;
-      const id = await startRun(pool, 'schedule');
-      if (id) runInBackground('omsguru-sync', () => finishRun(pool, id, { call: omsguruClient({ env }), log }));
+      const mode = await dueMode(pool);
+      const run = mode && await startRun(pool, 'schedule', mode);
+      if (run) runInBackground('omsguru-sync', () => finishRun(pool, run, { call: omsguruClient({ env }), log }));
     } catch (error) {
       log.warn?.('[omsguru] schedule check failed:', error.message);
     }

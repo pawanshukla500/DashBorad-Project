@@ -1,38 +1,34 @@
-// OMSGuru fetch and mapping rules (no network, no database).
+// OMSGuru mapping, schedule and client rules (no network, no database).
 import { describe, expect, it } from 'vitest';
-import { collectMappings, omsguruClient, startOmsguruScheduler } from '../services/omsguruSync.js';
+import { channelMarketplace, lastNightSlot, omsguruClient, planMappings, startOmsguruScheduler } from '../services/omsguruSync.js';
 
-// Answers each list like the API: one page after cursor 0, then an empty page.
-const fakeCall = ({ skus, listings }) => async (path, body) => {
-  if (path === 'list_channels') return { success: true, data: Object.keys(listings).map(id => ({ id })) };
-  if (path.startsWith('skus')) return path.endsWith('=0') ? skus : [];
-  return { success: true, data: body.last_id === 0 ? listings[body.channel_company_id] : [] };
-};
-const skus = [{ id: '1', sku_code: 'EJ-1' }, { id: '2', sku_code: 'EJ-2' }];
-const listing = (id, sku_name, oms_sku_id) => ({ id, sku_name, oms_sku_id });
+const listing = (seller_sku, sku_code, marketplace = 'amazon') => ({ seller_sku, sku_code, marketplace });
 
 describe('OMSGuru mapping rules', () => {
-  it('maps seller SKUs to master codes, and masters to themselves', async () => {
-    const found = await collectMappings(fakeCall({ skus, listings: { 10: [listing(1, ' AMZ-9 ', '1'), listing(2, '', '1'), listing(3, 'LOST', '99')] } }));
-    expect(found.mappings).toEqual([['EJ-1', 'EJ-1'], ['EJ-2', 'EJ-2'], ['AMZ-9', 'EJ-1']]);
-    expect(found).toMatchObject({ listings: 3, unlinked: 2, conflicts: [] });
+  it('maps seller SKUs to master codes, and masters to themselves', () => {
+    const plan = planMappings(['EJ-1', 'EJ-2'], [listing(' AMZ-9 ', 'ej-1'), listing('', 'EJ-1'), listing('LOST', 'EJ-404')]);
+    expect(plan).toEqual({ mappings: [['EJ-1', 'EJ-1'], ['EJ-2', 'EJ-2'], ['AMZ-9', 'EJ-1']], conflicts: [] });
   });
 
-  it('never maps a seller SKU that points at two masters, across channels or against its own code', async () => {
-    const found = await collectMappings(fakeCall({
-      skus,
-      listings: { 10: [listing(1, 'SHARED', '1'), listing(2, 'ej-2', '1')], 11: [listing(3, 'SHARED', '2')] },
-    }));
-    expect(found.mappings).toEqual([['EJ-1', 'EJ-1'], ['EJ-2', 'EJ-2']]);
-    expect(found.conflicts).toEqual([
-      { listing: 'ej-2', masters: ['EJ-2', 'EJ-1'] },
-      { listing: 'SHARED', masters: ['EJ-1', 'EJ-2'] },
+  it('never maps a seller SKU that points at two masters, across marketplaces or against its own code', () => {
+    const plan = planMappings(['EJ-1', 'EJ-2'], [
+      listing('SHARED', 'EJ-1'), listing('ej-2', 'EJ-1'), listing('SHARED', 'EJ-2', 'meesho'),
+    ]);
+    expect(plan.mappings).toEqual([['EJ-1', 'EJ-1'], ['EJ-2', 'EJ-2']]);
+    expect(plan.conflicts).toEqual([
+      { listing: 'ej-2', marketplaces: ['amazon'], masters: ['EJ-2', 'EJ-1'] },
+      { listing: 'SHARED', marketplaces: ['amazon', 'meesho'], masters: ['EJ-1', 'EJ-2'] },
     ]);
   });
 
-  it('fails the run on anything that is not a list', async () => {
-    const broken = async path => (path === 'list_channels' ? { data: [{ id: 1 }] } : { error: -1, message: 'denied' });
-    await expect(collectMappings(broken)).rejects.toThrow('unexpected response');
+  it('names the marketplace of every channel', () => {
+    expect(['Amazon FBA', 'Flipkart Advantage', 'Myntra PPMP', 'Meesho', 'Ajio Api'].map(channelMarketplace))
+      .toEqual(['amazon', 'flipkart', 'myntra', 'meesho', 'ajio']);
+  });
+
+  it('is due from 1 AM India time', () => {
+    expect(lastNightSlot(new Date('2027-01-02T19:29:00Z')).toISOString()).toBe('2027-01-01T19:30:00.000Z');
+    expect(lastNightSlot(new Date('2027-01-02T19:31:00Z')).toISOString()).toBe('2027-01-02T19:30:00.000Z');
   });
 });
 

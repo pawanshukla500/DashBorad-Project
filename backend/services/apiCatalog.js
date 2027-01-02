@@ -195,10 +195,11 @@ const GROUPS = [
     ['DELETE', '/api/upload/catalog-cogs/:id', 'admin', 'Delete one catalogue cost.'],
     ['DELETE', '/api/upload/catalog-cogs', 'admin', 'Delete every catalogue cost of a marketplace.', { query: [{ 'marketplace*': 'Marketplace key, or all.' }] }],
   ]],
-  ['OMSGuru', 'SKU mappings fetched from OMSGuru.', [
+  ['OMSGuru', 'Channel listings and SKU mappings fetched from OMSGuru.', [
     ['GET', '/api/omsguru-sync/status', 'viewer', 'State of the OMSGuru SKU mapping sync and its last runs.'],
+    ['GET', '/api/omsguru-sync/listings', 'viewer', 'Channel listings with listing id, seller SKU and VB EXPORT SKU, 50 per page.', { query: ['marketplace', 'search', 'page'] }],
     ['GET', '/api/omsguru-sync/needs-category.xlsx', 'viewer', 'Master SKUs with no category, as the SKU master upload file.', { returns: 'An .xlsx file.' }],
-    ['POST', '/api/omsguru-sync/run', 'operator', 'Fetch OMSGuru listings now and add the missing SKU mappings.', { returns: 'HTTP 202. Poll the status endpoint.' }],
+    ['POST', '/api/omsguru-sync/run', 'operator', 'Fetch OMSGuru listings now and add the missing SKU mappings.', { body: { mode: 'new (default) reads only added listings; full re-reads everything.' }, returns: 'HTTP 202. Poll the status endpoint.' }],
   ]],
   ['Amazon', 'Amazon imports, settlements and the automatic sync.', [
     ['GET', '/api/amazon-sync/status', 'viewer', 'State of the automatic Amazon sync.'],

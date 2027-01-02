@@ -288,7 +288,11 @@ export const RESPONSE_FIELDS = {
 }`,
   'GET /api/omsguru-sync/status': `{
   enabled: boolean, credentialsConfigured: boolean,
-  runs: [{ id, trigger, status, started_at, finished_at, summary: { channels, masterSkus, listings, unlinked, added, ordersLinked, needsCategory, conflicts }, error_msg }]
+  runs: [{ id, trigger, mode, status, started_at, finished_at, summary: { channels, masterSkus, fetchedSkus, fetchedListings, added, ordersLinked, sizedOrdersLinked, needsCategory, conflicts, marketplaces: [{ marketplace, listings, linked }] }, error_msg }]
+}`,
+  'GET /api/omsguru-sync/listings': `{
+  data: [{ row_id, marketplace, account_name, listing_id, seller_sku, vb_export_sku, omsguru_sku, category, title, retail_price: number, image_url, last_seen_at }],
+  total: number, page: number, pageSize: number
 }`,
   'GET /api/amazon-sync/status': `{
   enabled: boolean, credentialsConfigured: boolean,
