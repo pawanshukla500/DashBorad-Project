@@ -121,7 +121,7 @@ export async function fetchCatalog(pool, call, mode = 'new', onProgress = async 
 
 /**
  * [seller SKU, master code] pairs. A seller SKU that points at two masters, on one marketplace or across them, is a
- * conflict and is not mapped. A master code always maps to itself.
+ * conflict and is not mapped. A master code maps to itself unless a listing under that code points elsewhere.
  */
 export function planMappings(masterCodes, rows) {
   const codes = new Map(masterCodes.map(code => [code.toLowerCase(), code]));
@@ -143,7 +143,7 @@ export function planMappings(masterCodes, rows) {
 
   const mappings = [];
   for (const [listing, found] of targets) {
-    if (found.size === 1) mappings.push([listing, codes.get([...found][0])]);
+    if (found.size === 1 && !conflicts.has(listing)) mappings.push([listing, codes.get([...found][0])]);
     else conflicts.set(listing, new Set([...(conflicts.get(listing) || []), ...found]));
   }
   return {
@@ -198,7 +198,11 @@ export async function linkSizedOrders(pool) {
        SET vb_export_sku = sm.master_sku,
            vb_export_category = COALESCE(NULLIF(o.vb_export_category, ''), sm.category)
       FROM meesho_suborder_rollup r
-      JOIN sku_master sm ON sm.listing_sku = r.sku || '_' || r.latest_size AND sm.marketplace IN ('meesho', 'all')
+     CROSS JOIN LATERAL (
+       SELECT s.master_sku, s.category FROM sku_master s
+        WHERE s.listing_sku = r.sku || '_' || r.latest_size AND s.marketplace IN ('meesho', 'all')
+        ORDER BY (s.marketplace = 'all') LIMIT 1
+     ) sm
      WHERE o.marketplace = 'meesho' AND r.suborder_no = o.order_item_id AND r.seller_account = o.seller_account
        AND r.sku = o.sku AND r.original_size IS NOT DISTINCT FROM r.latest_size
        AND COALESCE(o.vb_export_sku, '') = ''

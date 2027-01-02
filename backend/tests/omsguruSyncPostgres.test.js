@@ -64,6 +64,8 @@ describe.skipIf(!url)('OMSGuru sync on PostgreSQL', () => {
         ('meesho', 'default', 'm3', 'BT-1'), ('meesho', 'default', 'm4', 'BT-1');
       INSERT INTO meesho_suborder_rollup VALUES ('default', 'm1', 'BT-1', 'S', 'S'), ('default', 'm2', 'BT-1', 'XXL', 'XXL'),
         ('default', 'm3', 'BT-1', 'S', 'M'), ('default', 'm4', 'BT-1', NULL, NULL);
+      -- Meesho's own mapping wins over the shared one.
+      INSERT INTO sku_master (master_sku, marketplace, listing_sku) VALUES ('BT-1_S', 'all', 'BT-1_XXL'), ('BT-1_2XL', 'meesho', 'BT-1_XXL');
     `);
     const api = {
       channels: [{ id: 10, channel_name: 'Amazon FBA', name: 'Acc A' }, { id: 11, channel_name: 'Meesho', name: 'Acc M' }],
@@ -85,7 +87,7 @@ describe.skipIf(!url)('OMSGuru sync on PostgreSQL', () => {
     const first = await startRun(pool, 'schedule', 'new');
     expect(await startRun(pool, 'manual')).toBeNull();
     expect(await finishRun(pool, first, { call, log: {} })).toMatchObject({
-      fetchedSkus: 3, fetchedListings: 3, added: 4, ordersLinked: 3, sizedOrdersLinked: 2, needsCategory: 1, conflicts: 0,
+      fetchedSkus: 3, fetchedListings: 3, added: 3, ordersLinked: 3, sizedOrdersLinked: 2, needsCategory: 1, conflicts: 0,
       marketplaces: [{ marketplace: 'meesho', listings: 2, linked: 2 }, { marketplace: 'amazon', listings: 1, linked: 1 }],
     });
     const linked = await pool.query(`SELECT order_item_id, vb_export_sku FROM orders WHERE order_item_id IS NOT NULL ORDER BY 1`);

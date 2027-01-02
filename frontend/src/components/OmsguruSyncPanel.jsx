@@ -75,7 +75,7 @@ export default function OmsguruSyncPanel({ canRun, onUpdated }) {
     <div className="bg-surface rounded-xl border border-border p-4 shadow-sm space-y-2">
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
-          <h3 ref={headingRef} tabIndex={-1} className="text-sm font-semibold text-ink">OMSGuru SKU sync</h3>
+          <h2 ref={headingRef} tabIndex={-1} className="text-sm font-semibold text-ink">OMSGuru SKU sync</h2>
           <p className="text-xs text-secondary mt-0.5">Channel listings per marketplace, every night. Missing SKU mappings are added; existing ones are never changed.</p>
         </div>
         <div className="flex items-center gap-2">
@@ -93,6 +93,7 @@ export default function OmsguruSyncPanel({ canRun, onUpdated }) {
       </div>
 
       {failure && <ReportError msg={failure.msg} status={failure.status} onRetry={load} focusRef={headingRef} />}
+      {!status && !failure && <p role="status" className="text-xs text-secondary">Loading OMSGuru sync status…</p>}
       {status && (
         <>
           {!status.credentialsConfigured && <p className="text-xs text-secondary">OMSGuru credentials are not set on this server.</p>}
@@ -105,7 +106,7 @@ export default function OmsguruSyncPanel({ canRun, onUpdated }) {
               <b className="text-ink">{num(summary.conflicts)}</b> conflicting listings left alone.
             </p>
           ) : (!running && !failure && <p className="text-xs text-secondary">No run has finished yet.</p>)}
-          <p className="text-xs text-secondary">Nightly sync at 1 AM is {status.enabled ? 'on' : 'off'}.</p>
+          <p className="text-xs text-secondary">Nightly sync at 1 AM is {status.enabled && status.credentialsConfigured ? 'on' : 'off'}.</p>
           {summary?.marketplaces?.length > 0 && (
             <ul className="flex flex-wrap gap-2">
               {summary.marketplaces.map(m => (
@@ -117,11 +118,11 @@ export default function OmsguruSyncPanel({ canRun, onUpdated }) {
             </ul>
           )}
           {summary && (
-            <button type="button" aria-expanded={showListings} onClick={() => setShowListings(open => !open)} className={`${BUTTON} border border-border text-secondary hover:text-ink`}>
+            <button type="button" aria-expanded={showListings} aria-controls="omsguru-listings" onClick={() => setShowListings(open => !open)} className={`${BUTTON} border border-border text-secondary hover:text-ink`}>
               {showListings ? 'Hide listings' : 'Show listings'}
             </button>
           )}
-          {showListings && summary && <OmsguruListings marketplaces={summary.marketplaces || []} refreshKey={done.id} />}
+          {showListings && summary && <OmsguruListings id="omsguru-listings" marketplaces={summary.marketplaces || []} refreshKey={done.id} />}
         </>
       )}
       {message && <p role="alert" className="text-xs text-rose-700">{message}</p>}

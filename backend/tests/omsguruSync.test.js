@@ -21,6 +21,11 @@ describe('OMSGuru mapping rules', () => {
     ]);
   });
 
+  it('does not map a master code whose own listing points elsewhere', () => {
+    expect(planMappings(['EJ-1', 'EJ-2'], [listing('EJ-2', 'EJ-1'), listing('EJ-2', 'EJ-2', 'meesho')]).mappings)
+      .toEqual([['EJ-1', 'EJ-1']]);
+  });
+
   it('names the marketplace of every channel', () => {
     expect(['Amazon FBA', 'Flipkart Advantage', 'Myntra PPMP', 'Meesho', 'Ajio Api'].map(channelMarketplace))
       .toEqual(['amazon', 'flipkart', 'myntra', 'meesho', 'ajio']);

@@ -8,7 +8,7 @@ gaps in the SKU master: which marketplace seller SKU belongs to which VB EXPORT 
 1. **Fetch** `list_channels`, `skus` and `list_channel_listings` for every channel. Stored in `omsguru_skus` and
    `omsguru_listings`: channel, marketplace, seller account, listing ID, seller SKU, master SKU, title, price, image.
 2. **Map** each seller SKU (`sku_name`, the value on the order) to the code of its OMSGuru master SKU, which is our
-   `vb_export_sku`. Every master code also maps to itself.
+   `vb_export_sku`. A master code also maps to itself, unless a listing under that code points at another master.
 3. **Fill** the mappings that are missing from `sku_master` (marketplace `all`), with category, COGS and weight slab from
    `vb_sku_master`, and link the orders of those new mappings that had no VB EXPORT SKU.
 4. **Meesho sizes.** Meesho orders keep the SKU and the size apart (`BT218-Cat-Light Blue` + `S`), while VB EXPORT SKUs

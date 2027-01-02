@@ -8,7 +8,7 @@ const FIELD = 'min-h-10 rounded-lg border border-border bg-surface px-3 text-xs 
 const HEADS = ['Marketplace', 'Listing ID', 'Seller SKU', 'VB EXPORT SKU', 'Category', 'Title', 'Price'];
 
 // Channel listings fetched from OMSGuru, with the VB EXPORT SKU each one resolves to here.
-export default function OmsguruListings({ marketplaces, refreshKey }) {
+export default function OmsguruListings({ id: regionId, marketplaces, refreshKey }) {
   const [marketplace, setMarketplace] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -39,7 +39,7 @@ export default function OmsguruListings({ marketplaces, refreshKey }) {
   const pages = result ? Math.max(1, Math.ceil(result.total / result.pageSize)) : 1;
 
   return (
-    <div ref={regionRef} tabIndex={-1} className="space-y-2">
+    <div id={regionId} ref={regionRef} tabIndex={-1} className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <select aria-label="Marketplace" value={marketplace} onChange={e => { setMarketplace(e.target.value); setPage(1); }} className={FIELD}>
           <option value="">All marketplaces</option>
@@ -59,7 +59,7 @@ export default function OmsguruListings({ marketplaces, refreshKey }) {
         <div className="overflow-x-auto rounded-lg border border-border">
           <table className="w-full text-xs">
             <thead className="bg-surface-container-low text-secondary">
-              <tr>{HEADS.map(head => <th key={head} scope="col" className="px-3 py-2 text-left font-medium whitespace-nowrap">{head}</th>)}</tr>
+              <tr>{HEADS.map(head => <th key={head} scope="col" className={`px-3 py-2 font-medium whitespace-nowrap ${head === 'Price' ? 'text-right' : 'text-left'}`}>{head}</th>)}</tr>
             </thead>
             <tbody className="divide-y divide-border">
               {result.data.map(row => (
